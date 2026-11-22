@@ -20,7 +20,6 @@ import FriendsPanel from "@/components/friends/FriendsPanel";
 import ModuleSkeleton, { HomeSkeleton, PageSkeleton } from "@/components/ModuleSkeleton";
 import ChunkErrorBoundary, { ChunkRetry, reloadIfOnline } from "@/components/ChunkErrorBoundary";
 import { lazyModule, whenIdle, canPrefetch, useOpenCount } from "@/lib/lazy-module";
-import { TrackerPage } from "./lazy-pages";
 import { useFriends } from "@/hooks/useFriends";
 import { useAssistant, useAssistantCurrentScope } from "@/hooks/useAssistant";
 import { useHotkeys } from "@/hooks/useHotkeys";
@@ -62,6 +61,7 @@ const DEFAULT_TAB_ORDER: Tab[] = ["dashboard", "tracker", "paths", "oracle", "ar
 // ── Code splitting ─────────────────────────────────────────────
 // Every module view is its own chunk, fetched when its tab is opened, when its
 // tab button is hovered/focused/pressed, or ahead of time on idle (see below).
+const TrackerView = lazyModule(() => import("@/components/tracker/TrackerView"));
 const DashboardView = lazyModule(() => import("@/components/dashboard/DashboardView"));
 const PathsView = lazyModule(() => import("@/components/paths/PathsView"));
 const OracleView = lazyModule(() => import("@/components/oracle/OracleView"));
@@ -80,7 +80,7 @@ const InboxBell = lazyModule(() => import("@/components/inbox/InboxBell"));
 
 const TAB_PRELOAD: Record<Tab, () => Promise<void>> = {
   dashboard: DashboardView.preload,
-  tracker: TrackerPage.preload,
+  tracker: TrackerView.preload,
   paths: PathsView.preload,
   oracle: OracleView.preload,
   archive: ArchiveView.preload,
@@ -274,10 +274,6 @@ const Index = () => {
         setSettingsOpen(true);
         return;
       }
-      if (module === "tracker") {
-        navigate(user ? "/tracker" : "/auth");
-        return;
-      }
       if (!(DEFAULT_TAB_ORDER as string[]).includes(module)) return;
       if (module !== "dashboard" && !preferences.enabledModules.includes(module)) {
         toast(`Moduł ${ALL_TAB_LABELS[module as Tab]} jest wyłączony w ustawieniach`);
@@ -363,6 +359,7 @@ const Index = () => {
     return (
       <>
         {contentTab === "dashboard" && (user ? <DashboardView /> : renderAuthGate("mission dashboard", contentTab))}
+        {on("tracker") && (user ? <TrackerView /> : renderAuthGate("stats", contentTab))}
         {on("paths") && (user ? <PathsView /> : renderAuthGate("paths", contentTab))}
         {on("oracle") && (user ? <OracleView /> : renderAuthGate("oracle", contentTab))}
         {on("archive") && (user ? <ArchiveView /> : renderAuthGate("archive", contentTab))}
@@ -395,11 +392,7 @@ const Index = () => {
   }
 
   const handleTabClick = (id: Tab) => {
-    if (id === "tracker") {
-      navigate(user ? "/tracker" : "/auth");
-    } else {
-      setActiveTab(id);
-    }
+    setActiveTab(id);
     setMenuOpen(false);
   };
 
@@ -513,15 +506,7 @@ const Index = () => {
             </div>
           ) : (
             <div className="inline-flex items-center gap-1.5 p-1.5 rounded-2xl bg-muted/50 backdrop-blur-lg border border-white/10 max-w-full scrollbar-hide">
-              {inlineTabs.map(id => {
-                if (id === "tracker") {
-                  return tabButton(id, ALL_TAB_LABELS[id], () => {
-                    if (user) navigate("/tracker");
-                    else navigate("/auth");
-                  });
-                }
-                return tabButton(id, ALL_TAB_LABELS[id]);
-              })}
+              {inlineTabs.map(id => tabButton(id, ALL_TAB_LABELS[id]))}
               {hasOverflow && (
                 <Popover open={moreOpen} onOpenChange={setMoreOpen}>
                   <PopoverTrigger asChild>
