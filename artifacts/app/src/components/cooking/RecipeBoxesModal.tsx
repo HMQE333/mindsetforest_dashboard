@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { Check, ChefHat, Minus, Package, Plus, RotateCcw, X } from "lucide-react";
 import type { CookingRecipe } from "@/hooks/useCookingState";
+import { useWakeLock } from "@/hooks/useWakeLock";
 import { MAX_BOXES, MIN_BOXES, boxContents, moveTo, parseIngredients, readBoxes, setCount, type RecipeBoxes } from "@/lib/recipe-boxes";
 
 /**
@@ -20,6 +21,8 @@ export default function RecipeBoxesModal({ recipe, onSave, onClose }: { recipe: 
   const [mode, setMode] = useState<"arrange" | "cook">(() => (Object.keys(readBoxes(recipe.boxes).assign).length ? "cook" : "arrange"));
   const [step, setStep] = useState(0);
   const { boxes: inBox, loose } = boxContents(ingredients, boxes);
+  // Cooking: the screen stays on while the phone sits on the counter.
+  const awake = useWakeLock(mode === "cook");
 
   // Saved a moment after the last change, and on close.
   const changed = useRef(false);
@@ -81,6 +84,7 @@ export default function RecipeBoxesModal({ recipe, onSave, onClose }: { recipe: 
             <button type="button" onClick={() => setMode("arrange")} aria-pressed={mode === "arrange"} className={`rounded-md px-2.5 py-1 ${mode === "arrange" ? "bg-primary/25 text-primary" : "text-muted-foreground"}`}>Arrange</button>
             <button type="button" onClick={() => { setMode("cook"); setStep(0); }} aria-pressed={mode === "cook"} className={`flex items-center gap-1 rounded-md px-2.5 py-1 ${mode === "cook" ? "bg-primary/25 text-primary" : "text-muted-foreground"}`}><ChefHat className="h-3.5 w-3.5" /> Cook</button>
           </div>
+          {mode === "cook" && awake && <span className="hidden text-[11px] text-muted-foreground sm:inline" title="The screen will not turn off while you cook">☀ screen on</span>}
           <button type="button" onClick={close} className="p-1 text-muted-foreground hover:text-foreground" aria-label="Close"><X className="h-4 w-4" /></button>
         </div>
 
