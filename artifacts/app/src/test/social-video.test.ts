@@ -8,6 +8,17 @@ describe("socialVideoUrl", () => {
     expect(socialVideoUrl("https://x.com/someone/status/1234567890")).toBe("https://x.com/someone/status/1234567890");
     expect(socialVideoUrl("https://youtube.com/shorts/abcdefghijk")).toBe("https://youtube.com/shorts/abcdefghijk");
   });
+  it("finds Facebook video links, the Share button's too", () => {
+    expect(socialVideoUrl("https://www.facebook.com/share/v/1E1cLGRLTs/")).toBe("https://www.facebook.com/share/v/1E1cLGRLTs/");
+    expect(socialVideoUrl("zobacz https://www.facebook.com/share/r/18abCdEf/?mibextid=xyz!")).toBe("https://www.facebook.com/share/r/18abCdEf/?mibextid=xyz");
+    expect(socialVideoUrl("https://m.facebook.com/reel/123456789")).toBe("https://m.facebook.com/reel/123456789");
+    expect(socialVideoUrl("https://fb.watch/abcDEF123/")).toBe("https://fb.watch/abcDEF123/");
+    expect(socialVideoUrl("https://www.facebook.com/someone/videos/987654321/")).toBe("https://www.facebook.com/someone/videos/987654321/");
+  });
+  it("does not take a Facebook post or page for a video", () => {
+    expect(socialVideoUrl("https://www.facebook.com/share/p/1AbCdEf/")).toBeNull();
+    expect(socialVideoUrl("https://www.facebook.com/someone")).toBeNull();
+  });
   it("ignores other links", () => {
     expect(socialVideoUrl("https://instagram.com/someprofile")).toBeNull();
     expect(socialVideoUrl("https://example.com/reel/1")).toBeNull();

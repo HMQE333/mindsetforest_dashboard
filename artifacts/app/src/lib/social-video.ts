@@ -1,5 +1,5 @@
 /** A link to a reel / short / post video the social-transcript function reads. */
-const SOCIAL_VIDEO = /https?:\/\/(?:www\.|m\.)?(?:instagram\.com\/(?:reel|reels|p|tv)\/[\w-]+|(?:vm\.)?tiktok\.com\/\S+|(?:x|twitter)\.com\/\w+\/status\/\d+|(?:facebook\.com\/\S*(?:reel|videos|watch)\S*|fb\.watch\/\S+)|youtube\.com\/shorts\/[\w-]+)\S*/i;
+const SOCIAL_VIDEO = /https?:\/\/(?:www\.|m\.)?(?:instagram\.com\/(?:reel|reels|p|tv)\/[\w-]+|(?:vm\.)?tiktok\.com\/\S+|(?:x|twitter)\.com\/\w+\/status\/\d+|(?:facebook\.com\/(?:share\/[vr]\/[\w-]+|\S*(?:reel|videos|watch)\S*)|fb\.watch\/\S+)|youtube\.com\/shorts\/[\w-]+)\S*/i;
 
 export function socialVideoUrl(text: string): string | null {
   return text.match(SOCIAL_VIDEO)?.[0].replace(/[)\].,;!?'"]+$/, "") ?? null;

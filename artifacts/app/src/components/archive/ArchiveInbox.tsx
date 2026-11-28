@@ -4,7 +4,8 @@ import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { Upload, X, Sparkles, MessageSquare, Hash, Save, Loader2, Copy, Clapperboard } from "lucide-react";
+import { Upload, X, Sparkles, MessageSquare, Hash, Save, Loader2, Copy, Clapperboard, Paperclip } from "lucide-react";
+import { fileNoteContent } from "@/lib/file-kind";
 import {
   ArchiveSaveError,
   agoText,
@@ -49,6 +50,8 @@ interface Props {
 }
 
 const IMAGE_URL_REGEX = /\[image\]\s*(https?:\/\/[^\s]+)/g;
+/** Files other than pictures: the largest one the Inbox attaches. */
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
 const DRAFT_KEY = "archive-inbox-draft";
 /** "one" or "many": the last answer to "1 note or N notes?". */
@@ -130,6 +133,7 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
     return urls;
   }, [text]);
 
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadImage = useCallback(async (file: File) => {
     if (!user) { toast.error("Sign in to upload images"); return null; }
     if (!file.type.startsWith("image/")) { toast.error("Only image files are supported"); return null; }
@@ -149,9 +153,26 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
     } finally { setUploading(false); }
   }, [user]);
 
-  const insertImageUrl = useCallback((url: string) => {
+  /** Any file (not only a picture): stored next to the images, the note gets "📎 name" and the link. */
+  const uploadFile = useCallback(async (file: File): Promise<{ name: string; url: string } | null> => {
+    if (!user) { toast.error("Sign in to attach files"); return null; }
+    if (file.size > MAX_FILE_BYTES) { toast.error(`${file.name}: files can be up to 25 MB`); return null; }
+    setUploading(true);
+    try {
+      const safe = file.name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.\- ]+/g, "_").replace(/\s+/g, "-").slice(-80) || "file";
+      const path = `${user.id}/files/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safe}`;
+      const { error } = await supabase.storage.from("archive-images").upload(path, file, { contentType: file.type || undefined });
+      if (error) throw error;
+      return { name: file.name, url: supabase.storage.from("archive-images").getPublicUrl(path).data.publicUrl };
+    } catch (e: any) {
+      console.error("Upload error:", e);
+      toast.error(e?.message || `${file.name} could not be uploaded`);
+      return null;
+    } finally { setUploading(false); }
+  }, [user]);
+
+  const insertTag = useCallback((tag: string, message: string) => {
     const el = textareaRef.current;
-    const tag = `[image] ${url}`;
     const current = textRef.current;
     if (el) {
       const start = el.selectionStart;
@@ -163,24 +184,35 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
     } else {
       updateText(current ? current + "\n" + tag : tag);
     }
-    toast.success("Image added");
+    toast.success(message);
   }, [updateText]);
 
+  const insertImageUrl = useCallback((url: string) => insertTag(`[image] ${url}`, "Image added"), [insertTag]);
+
+  /** Pictures keep their [image] tag; every other file becomes a 📎 line the peek and the card know. */
+  const attachFiles = useCallback(async (files: File[]) => {
+    for (const file of files) {
+      if (file.type.startsWith("image/")) { const url = await uploadImage(file); if (url) insertImageUrl(url); continue; }
+      const up = await uploadFile(file);
+      if (up) insertTag(fileNoteContent(up.name, up.url, file.type), `${up.name} attached`);
+    }
+  }, [uploadImage, uploadFile, insertImageUrl, insertTag]);
+
   const handlePaste = useCallback(async (e: React.ClipboardEvent) => {
-    const files = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+    const files = Array.from(e.clipboardData.files);
     if (files.length === 0) return;
     e.preventDefault();
-    for (const file of files) { const url = await uploadImage(file); if (url) insertImageUrl(url); }
-  }, [uploadImage, insertImageUrl]);
+    await attachFiles(files);
+  }, [attachFiles]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => { e.preventDefault(); setDragging(true); }, []);
   const handleDragLeave = useCallback(() => setDragging(false), []);
   const handleDrop = useCallback(async (e: React.DragEvent) => {
     e.preventDefault(); setDragging(false);
-    const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith("image/"));
+    const files = Array.from(e.dataTransfer.files);
     if (files.length === 0) return;
-    for (const file of files) { const url = await uploadImage(file); if (url) insertImageUrl(url); }
-  }, [uploadImage, insertImageUrl]);
+    await attachFiles(files);
+  }, [attachFiles]);
 
   // ---- Video -> note ----
 
@@ -429,6 +461,22 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
           <h3 className="text-lg font-bold">📥 Paste your knowledge</h3>
           <div className="flex items-center gap-2">
             {uploading && <span className="text-xs text-muted-foreground animate-pulse">⏳ Uploading...</span>}
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => { const list = Array.from(e.target.files ?? []); e.target.value = ""; if (list.length) void attachFiles(list); }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+              title="Attach files: PDF, documents, audio, video, code, archives (up to 25 MB each). Pictures stay pictures."
+              className="flex items-center gap-1 rounded-lg bg-muted px-2 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+            >
+              <Paperclip size={13} /> Attach
+            </button>
             {items.length > 1 && (
               <span className="text-xs text-muted-foreground bg-muted px-2 py-1 rounded-lg" title="Parts separated by a line of ---">
                 {items.length} parts
@@ -447,7 +495,7 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
             <div className="absolute inset-0 z-10 bg-primary/10 backdrop-blur-sm rounded-xl flex items-center justify-center border-2 border-dashed border-primary/50">
               <div className="flex flex-col items-center gap-2 text-primary">
                 <Upload size={28} />
-                <span className="text-sm font-semibold">Drop image here</span>
+                <span className="text-sm font-semibold">Drop files here</span>
               </div>
             </div>
           )}
@@ -458,7 +506,7 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
             onPaste={handlePaste}
             onKeyDown={handleKeyDown}
             onFocus={() => void TagSuggestionList.preload()}
-            placeholder={"Paste a note, an idea, a link or an image here. One paste is one note.\n\n#tags in the text become the note's tags (they stay in the text).\nSeveral notes at once? Put a line of --- between them.\nImages: Ctrl+V or drag & drop."}
+            placeholder={"Paste a note, an idea, a link or an image here. One paste is one note.\n\n#tags in the text become the note's tags (they stay in the text).\nSeveral notes at once? Put a line of --- between them.\nFiles and images: the Attach button, Ctrl+V or drag & drop."}
             className="min-h-[200px] bg-background/50 border-white/10 text-sm"
           />
         </div>

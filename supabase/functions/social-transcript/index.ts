@@ -130,6 +130,29 @@ async function summarize(transcript: string, caption: string) {
 // deno-lint-ignore no-explicit-any
 type Result = { status: "done"; note: any } | { status: "pending"; jobId: string } | { error: string; code?: string; httpStatus: number };
 
+/**
+ * Facebook's Share button gives facebook.com/share/v/<id> (or /share/r/, or fb.watch/<id>): a
+ * redirect to the video's own address, which the readers know. Followed here; when it fails
+ * (a login wall with no address in it) the link goes on as it was.
+ */
+async function resolveFacebook(url: string): Promise<string> {
+  if (!/facebook\.com\/share\/[vr]\/|fb\.watch\//i.test(url)) return url;
+  try {
+    const res = await fetch(url.startsWith("http") ? url : `https://${url}`, {
+      redirect: "follow",
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36", "Accept-Language": "en" },
+      signal: AbortSignal.timeout(6000),
+    });
+    void res.body?.cancel();
+    let final = res.url;
+    // A login wall carries the address it was asked for in ?next=.
+    if (/facebook\.com\/(?:login|checkpoint)/i.test(final)) final = new URL(final).searchParams.get("next") ?? final;
+    return /facebook\.com\/(?:reel\/|watch\/?\?|[\w.-]+\/videos\/)/i.test(final) ? final.split("#")[0] : url;
+  } catch {
+    return url;
+  }
+}
+
 /** One step of reading a video: done, still pending at Supadata (jobId), or an error. */
 async function readVideo(url: string, jobId: string | null, userId: string): Promise<Result> {
   // 1. Instagram through Apify and our own speech model (cheapest); 2. Supadata for the rest, or when that fails.
@@ -146,6 +169,8 @@ async function readVideo(url: string, jobId: string | null, userId: string): Pro
   const key = Deno.env.get("SUPADATA_API_KEY");
   if (!key) return { error: "The video could not be read (no fallback service set up)", httpStatus: 502 };
 
+  // The note keeps the link as given; the readers get the video's own address.
+  const target = await resolveFacebook(url);
   let transcript = "";
   let lang = "";
   if (jobId) {
@@ -156,7 +181,7 @@ async function readVideo(url: string, jobId: string | null, userId: string): Pro
     transcript = typeof c === "string" ? c : Array.isArray(c) ? c.map((x: { text?: string }) => x.text ?? "").join(" ") : "";
     lang = r.body.result?.lang ?? r.body.lang ?? "";
   } else {
-    const r = await supa(`/transcript?url=${encodeURIComponent(url)}&text=true&mode=auto`, key);
+    const r = await supa(`/transcript?url=${encodeURIComponent(target)}&text=true&mode=auto`, key);
     if (r.status === 202 || r.body?.jobId) return { status: "pending", jobId: r.body.jobId };
     if (r.status === 206) transcript = "";
     else if (r.status !== 200) {
@@ -168,7 +193,7 @@ async function readVideo(url: string, jobId: string | null, userId: string): Pro
     }
   }
 
-  const meta = (await supa(`/metadata?url=${encodeURIComponent(url)}`, key)).body ?? {};
+  const meta = (await supa(`/metadata?url=${encodeURIComponent(target)}`, key)).body ?? {};
   const caption = String(meta.description ?? meta.title ?? "").trim();
   const [summary, cover] = await Promise.all([summarize(transcript, caption), copyCover(meta.media?.thumbnailUrl, userId)]);
 

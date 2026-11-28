@@ -53,7 +53,7 @@ BROWSER_SUFFIX = re.compile(
 # same links get a transcript on both. re.ASCII: JavaScript's \w is ASCII-only.
 SOCIAL_VIDEO = re.compile(
     r"https?://(?:www\.|m\.)?(?:instagram\.com/(?:reel|reels|p|tv)/[\w-]+|(?:vm\.)?tiktok\.com/\S+"
-    r"|(?:x|twitter)\.com/\w+/status/\d+|(?:facebook\.com/\S*(?:reel|videos|watch)\S*|fb\.watch/\S+)"
+    r"|(?:x|twitter)\.com/\w+/status/\d+|(?:facebook\.com/(?:share/[vr]/[\w-]+|\S*(?:reel|videos|watch)\S*)|fb\.watch/\S+)"
     r"|youtube\.com/shorts/[\w-]+)\S*",
     re.IGNORECASE | re.ASCII,
 )
