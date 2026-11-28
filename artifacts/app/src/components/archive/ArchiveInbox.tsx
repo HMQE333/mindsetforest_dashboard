@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { Upload, X, Sparkles, MessageSquare, Hash, Save, Loader2, Copy, Clapperboard, Paperclip } from "lucide-react";
+import { Upload, X, Sparkles, MessageSquare, Hash, Save, Loader2, Copy, Clapperboard, Paperclip, Camera } from "lucide-react";
 import { fileNoteContent } from "@/lib/file-kind";
 import {
   ArchiveSaveError,
@@ -134,6 +134,7 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
   }, [text]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const uploadImage = useCallback(async (file: File) => {
     if (!user) { toast.error("Sign in to upload images"); return null; }
     if (!file.type.startsWith("image/")) { toast.error("Only image files are supported"); return null; }
@@ -461,22 +462,6 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
           <h3 className="text-lg font-bold">📥 Paste your knowledge</h3>
           <div className="flex items-center gap-2">
             {uploading && <span className="text-xs text-muted-foreground animate-pulse">⏳ Uploading...</span>}
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => { const list = Array.from(e.target.files ?? []); e.target.value = ""; if (list.length) void attachFiles(list); }}
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploading}
-              title="Attach files: PDF, documents, audio, video, code, archives (up to 25 MB each). Pictures stay pictures."
-              className="flex items-center gap-1 rounded-lg bg-muted px-2 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
-            >
-              <Paperclip size={13} /> Attach
-            </button>
             {items.length > 1 && (
               <span className="text-xs text-muted-foreground bg-muted px-2 py-1 rounded-lg" title="Parts separated by a line of ---">
                 {items.length} parts
@@ -534,7 +519,43 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
         )}
 
         {/* Actions */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          className="hidden"
+          onChange={(e) => { const list = Array.from(e.target.files ?? []); e.target.value = ""; if (list.length) void attachFiles(list); }}
+        />
+        {/* The phone's camera: opens it straight away; the picture is attached like any other. */}
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          className="hidden"
+          onChange={(e) => { const list = Array.from(e.target.files ?? []); e.target.value = ""; if (list.length) void attachFiles(list); }}
+        />
         <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading}
+            title="Attach files: PDF, documents, audio, video, code, archives (up to 25 MB each). Pictures stay pictures."
+            className={ghostBtn}
+          >
+            {uploading ? <Loader2 size={13} className="animate-spin" /> : <Paperclip size={13} />}
+            Attach
+          </button>
+          <button
+            type="button"
+            onClick={() => cameraInputRef.current?.click()}
+            disabled={uploading}
+            title="Take a picture and attach it"
+            aria-label="Take a picture"
+            className={`${ghostBtn} px-2.5`}
+          >
+            <Camera size={13} />
+          </button>
           <button
             onClick={() => runOnDraft("clean")}
             onPointerEnter={ai?.preload}
