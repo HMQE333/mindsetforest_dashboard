@@ -54,7 +54,7 @@ BROWSER_SUFFIX = re.compile(
 SOCIAL_VIDEO = re.compile(
     r"https?://(?:www\.|m\.)?(?:instagram\.com/(?:reel|reels|p|tv)/[\w-]+|(?:vm\.)?tiktok\.com/\S+"
     r"|(?:x|twitter)\.com/\w+/status/\d+|(?:facebook\.com/(?:share/[vr]/[\w-]+|\S*(?:reel|videos|watch)\S*)|fb\.watch/\S+)"
-    r"|youtube\.com/shorts/[\w-]+)\S*",
+    r"|youtube\.com/shorts/[\w-]+|(?:[a-z]{2}\.)?pinterest\.[a-z.]{2,6}/pin/\d+|pin\.it/[\w-]+)\S*",
     re.IGNORECASE | re.ASCII,
 )
 _TRAILING_PUNCT = re.compile(r"[)\].,;!?'\"]+$")

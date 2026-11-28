@@ -3,14 +3,16 @@ import { toast } from "sonner";
 import { useTagSuggestions, type TagSuggestion } from "@/hooks/useTagSuggestions";
 import type { ArchiveBlock } from "@/lib/archive-data";
 import { pillarTag } from "@/lib/archive-tags";
-import { noteTags } from "./archive-index";
+import { isLinkOnly, noteTags } from "./archive-index";
 import { isPillarChip, pillarIdOf } from "./TagChips";
 
 type UpdateBlock = (id: string, updates: Partial<ArchiveBlock>) => Promise<unknown>;
 type SuggestApi = ReturnType<typeof useTagSuggestions>;
 
-/** A note that wants chips: no tag, or no type. */
+/** A note that wants chips: no tag, or no type (a note that is only a link does not). */
 export function wantsSuggestions(b: ArchiveBlock): boolean {
+  // A saved link needs no tag or type: nothing is asked for unless he presses ✨ Suggest.
+  if (isLinkOnly(b)) return false;
   const t = noteTags(b);
   return t.folders.length === 0 || t.type === null;
 }

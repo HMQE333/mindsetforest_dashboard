@@ -95,6 +95,25 @@ export function renameFolder(notes: readonly NoteTagsRef[], from: string, to: st
   });
 }
 
+/**
+ * Tidy tags: several tags become one. On every note each of `froms` (and what is below it) moves to
+ * `to`, once, in one pass, so a note that had two of them is written once and ends with `to` once.
+ */
+export function mergeTagsInto(notes: readonly NoteTagsRef[], froms: readonly string[], to: string): TagChange[] {
+  const target = normaliseTag(to);
+  if (!target || isTypeTag(target)) return [];
+  const sources = froms.filter((f) => f !== target);
+  return changes(notes, (tags) => {
+    const out: string[] = [];
+    for (const t of tags) {
+      let r = t;
+      if (!isTypeTag(t)) for (const f of sources) if (inFolder(t, f)) { r = renameTag(t, f, target); break; }
+      if (!out.includes(r)) out.push(r);
+    }
+    return out;
+  });
+}
+
 /** Delete the folder: its tag and every sub-folder's come off the notes; the notes stay. */
 export const deleteFolder = (notes: readonly NoteTagsRef[], folder: string) => removeFromFolder(notes, folder);
 

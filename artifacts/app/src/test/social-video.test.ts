@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { socialNoteContent, socialVideoUrl } from "@/lib/social-video";
+import { isPinUrl, socialNoteContent, socialVideoUrl } from "@/lib/social-video";
 
 describe("socialVideoUrl", () => {
   it("finds reel and short links in text", () => {
@@ -14,6 +14,18 @@ describe("socialVideoUrl", () => {
     expect(socialVideoUrl("https://m.facebook.com/reel/123456789")).toBe("https://m.facebook.com/reel/123456789");
     expect(socialVideoUrl("https://fb.watch/abcDEF123/")).toBe("https://fb.watch/abcDEF123/");
     expect(socialVideoUrl("https://www.facebook.com/someone/videos/987654321/")).toBe("https://www.facebook.com/someone/videos/987654321/");
+  });
+  it("finds Pinterest pins, short and long, in any country", () => {
+    expect(socialVideoUrl("https://pin.it/4AbCdEf")).toBe("https://pin.it/4AbCdEf");
+    expect(socialVideoUrl("zobacz https://www.pinterest.com/pin/99360735500167749/ fajne")).toBe("https://www.pinterest.com/pin/99360735500167749/");
+    expect(socialVideoUrl("https://pl.pinterest.com/pin/123456/")).toBe("https://pl.pinterest.com/pin/123456/");
+    expect(socialVideoUrl("https://www.pinterest.co.uk/pin/123456/sent/?invite_code=x")).toBe("https://www.pinterest.co.uk/pin/123456/sent/?invite_code=x");
+    expect(isPinUrl("https://pin.it/4AbCdEf")).toBe(true);
+    expect(isPinUrl("https://www.instagram.com/reel/abc/")).toBe(false);
+  });
+  it("does not take a Pinterest board or profile for a pin", () => {
+    expect(socialVideoUrl("https://www.pinterest.com/someone/")).toBeNull();
+    expect(socialVideoUrl("https://www.pinterest.com/someone/my-board/")).toBeNull();
   });
   it("does not take a Facebook post or page for a video", () => {
     expect(socialVideoUrl("https://www.facebook.com/share/p/1AbCdEf/")).toBeNull();

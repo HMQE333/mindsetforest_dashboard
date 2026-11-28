@@ -56,6 +56,7 @@ interface Entry {
   images?: string[];
   card?: CardView;
   hay?: { title: string; content: string; tags: string[] };
+  linkOnly?: boolean;
   tags?: NoteTags;
 }
 
@@ -167,6 +168,26 @@ export function matchesQuery(b: ArchiveBlock, q: string, includeTags = false, ex
 
 export const hasLink = (b: ArchiveBlock) => !!b.source_url || blockUrls(b).length > 0;
 
+/** Letters of a note's own words (outside links) below which a note with a link is "just a link". */
+export const LINK_ONLY_LETTERS = 25;
+
+/**
+ * A note that is only a saved link: no words of its own, no picture, no file. There is nothing to
+ * tag (the link says it all) and, when looking for notes with text, it is in the way. A link with
+ * a transcript, a summary or a written thought is not link-only.
+ */
+export function isLinkOnly(b: ArchiveBlock): boolean {
+  const e = entry(b);
+  if (e.linkOnly === undefined) {
+    if (!hasLink(b) || blockImages(b).length > 0 || /^📎 /m.test(b.content)) e.linkOnly = false;
+    else {
+      const own = b.content.replace(/https?:\/\/\S+/gi, " ");
+      e.linkOnly = (own.match(/\p{L}/gu)?.length ?? 0) < LINK_ONLY_LETTERS;
+    }
+  }
+  return e.linkOnly;
+}
+
 export type SortMode = "newest" | "oldest" | "az";
 
 // -- tags ----------------------------------------------------------------------------------
@@ -236,6 +257,8 @@ export interface TagStats {
   types: Map<TypeTag, number>;
   untyped: number;
   untagged: number;
+  /** Untagged notes that are worth a tag: link-only notes are not counted ("Tag untagged"). */
+  toTag: number;
 }
 
 /** Every count the filter rows, the folder tree and "Tag untagged (N)" show, in one pass over the notes. */
@@ -245,12 +268,14 @@ export function tagStats(blocks: readonly ArchiveBlock[]): TagStats {
   const types = new Map<TypeTag, number>();
   let untyped = 0;
   let untagged = 0;
+  let toTag = 0;
   for (const b of blocks) {
     const t = noteTags(b);
     if (t.type) types.set(t.type, (types.get(t.type) ?? 0) + 1);
     else untyped++;
     if (t.folders.length === 0) {
       untagged++;
+      if (!isLinkOnly(b)) toTag++;
       continue;
     }
     const paths = new Set<string>();
@@ -260,7 +285,7 @@ export function tagStats(blocks: readonly ArchiveBlock[]): TagStats {
     }
     for (const p of paths) folderCounts.set(p, (folderCounts.get(p) ?? 0) + 1);
   }
-  return { counts, folderCounts, types, untyped, untagged };
+  return { counts, folderCounts, types, untyped, untagged, toTag };
 }
 
 export interface LibraryFilter {
@@ -268,6 +293,8 @@ export interface LibraryFilter {
   includeTags: boolean;
   pillar: string | null;
   hideLinks: boolean;
+  /** Leave out notes that are only a saved link. */
+  hideLinkOnly?: boolean;
   sort: SortMode;
   /** A folder (the tag or anything below it), UNTAGGED, or null for every note. */
   folder?: string | null;
@@ -280,7 +307,7 @@ export interface LibraryFilter {
 }
 
 /** The filters every list shares: pillar, links, folder and type. */
-type SharedFilter = Pick<LibraryFilter, "pillar" | "hideLinks" | "folder" | "type" | "hue" | "imageHues">;
+type SharedFilter = Pick<LibraryFilter, "pillar" | "hideLinks" | "hideLinkOnly" | "folder" | "type" | "hue" | "imageHues">;
 
 function passes(b: ArchiveBlock, f: SharedFilter): boolean {
   if (f.hue && !f.imageHues?.get(b.id)?.has(f.hue)) return false;
@@ -288,6 +315,7 @@ function passes(b: ArchiveBlock, f: SharedFilter): boolean {
   if (f.folder && !inFolderFilter(b, f.folder)) return false;
   if (f.type && !matchesType(b, f.type)) return false;
   if (f.hideLinks && hasLink(b)) return false;
+  if (f.hideLinkOnly && isLinkOnly(b)) return false;
   return true;
 }
 

@@ -18,7 +18,7 @@ import {
 import { isTypeTag, mergeTags, normaliseTag, parseInlineTags } from "@/lib/archive-tags";
 import { AI_ACTIONS, aiTooLong } from "@/lib/archive-ai";
 import { invokeFunction } from "@/lib/function-error";
-import { socialNoteContent, socialVideoUrl } from "@/lib/social-video";
+import { isPinUrl, socialNoteContent, socialVideoUrl } from "@/lib/social-video";
 import { fetchSocialNote } from "@/lib/social-video-fetch";
 import { takeSharedText } from "@/lib/share-target";
 import { CREDENTIAL_MESSAGE, looksLikeCredential } from "@/lib/credential-check";
@@ -229,19 +229,20 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
    */
   const saveVideo = async (source: string, url: string, fromDraft: boolean) => {
     setBusy("video");
-    const id = toast.loading("Transcribing the video…");
+    const pin = isPinUrl(url);
+    const id = toast.loading(pin ? "Saving the pin…" : "Transcribing the video…");
     const comment = source.replace(url, "").trim();
     try {
       const n = await fetchSocialNote(url);
       await addBlocks([{ title: n.title, content: socialNoteContent(n, comment), source_url: n.url, pillars: [], directions: [], tags: mergeTags([], parseInlineTags(comment)) }]);
-      toast.success(n.transcript ? "Saved with transcript" : "Saved (the video has no speech)", { id, description: n.title });
+      toast.success(pin ? "Pin saved with its picture" : n.transcript ? "Saved with transcript" : "Saved (the video has no speech)", { id, description: n.title });
       if (fromDraft) clearDraft();
     } catch (e) {
       const reason = e instanceof Error ? e.message : undefined;
-      if (fromDraft) toast.error("Couldn't transcribe the video", { id, description: reason });
+      if (fromDraft) toast.error(pin ? "Couldn't save the pin" : "Couldn't transcribe the video", { id, description: reason });
       else {
         await addBlocks([{ title: autoTitle(source), content: source, source_url: url, pillars: [], directions: [], tags: mergeTags([], parseInlineTags(source)) }]);
-        toast.warning("Saved the link without a transcript", { id, description: reason });
+        toast.warning(pin ? "Saved the link without the picture" : "Saved the link without a transcript", { id, description: reason });
       }
     } finally {
       setBusy(null);
@@ -329,6 +330,8 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
     if (!hasText || processing) return;
     if (pending?.kind === "split") return chooseSplit(splitDefault);
     if (pending?.kind === "dup") return void writeNotes(pending.contents);
+    // A pin is only worth saving with its picture: Save fetches it (no separate button).
+    if (items.length === 1 && videoUrl && isPinUrl(videoUrl)) { handleVideo(); return; }
     if (items.length > 1) {
       setPending({ kind: "split", parts: items.length });
       return;
@@ -589,7 +592,7 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
             {busy === "prompt" ? <Loader2 size={13} className="animate-spin" /> : <MessageSquare size={13} />}
             Prompt
           </button>
-          {videoUrl && (
+          {videoUrl && !isPinUrl(videoUrl) && (
             <button
               onClick={handleVideo}
               disabled={processing}

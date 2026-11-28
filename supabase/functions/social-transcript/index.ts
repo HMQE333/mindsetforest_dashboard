@@ -4,7 +4,8 @@ import { corsHeaders, getUserClient, jsonResponse } from "../_shared/planner.ts"
 
 /**
  * A reel or short (Instagram, TikTok, X, Facebook, YouTube) as an Archive
- * note: what it says, in a few points, and the whole transcript.
+ * note: what it says, in a few points, and the whole transcript. A Pinterest
+ * pin is the same call: its picture (copied) and title, no transcript.
  *
  *   { url }    -> { status: "done", note } | { status: "pending", jobId } | { error }
  *   { jobId, url } -> the same, for a transcript Supadata is still making.
@@ -66,7 +67,8 @@ async function viaApify(url: string): Promise<Found | null> {
   }
 }
 const MODEL = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-2.5-flash";
-const SOCIAL = /^(?:https?:\/\/)?(?:www\.|m\.)?(?:instagram\.com|tiktok\.com|vm\.tiktok\.com|x\.com|twitter\.com|facebook\.com|fb\.watch|youtube\.com|youtu\.be)\//i;
+const SOCIAL = /^(?:https?:\/\/)?(?:www\.|m\.|[a-z]{2}\.)?(?:instagram\.com|tiktok\.com|vm\.tiktok\.com|x\.com|twitter\.com|facebook\.com|fb\.watch|youtube\.com|youtu\.be|pinterest\.[a-z.]{2,6}|pin\.it)\//i;
+const PIN = /^(?:https?:\/\/)?(?:www\.|m\.|[a-z]{2}\.)?(?:pinterest\.[a-z.]{2,6}|pin\.it)\//i;
 
 async function supa(path: string, key: string) {
   const res = await fetch(`${SUPADATA}${path}`, { headers: { "x-api-key": key } });
@@ -130,6 +132,71 @@ async function summarize(transcript: string, caption: string) {
 // deno-lint-ignore no-explicit-any
 type Result = { status: "done"; note: any } | { status: "pending"; jobId: string } | { error: string; code?: string; httpStatus: number };
 
+const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
+
+const metaTag = (html: string, prop: string): string => {
+  const m = new RegExp(`<meta[^>]+(?:property|name)=["']${prop}["'][^>]*>`, "i").exec(html)?.[0] ?? "";
+  const c = /content=["']([^"']*)["']/i.exec(m)?.[1] ?? "";
+  return c.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
+};
+
+/**
+ * A Pinterest pin (pinterest.com/pin/<id>, a localized domain, or the short pin.it link): its
+ * picture, copied into archive-images (pin image links are fine, but his archive should not
+ * depend on them), and its title. The note is the pin's link plus the picture.
+ */
+async function readPin(url: string, userId: string): Promise<Result> {
+  try {
+    const first = url.startsWith("http") ? url : `https://${url}`;
+    // pin.it/<code> redirects to pinterest.com/pin/<id>/...; the page is read at its canonical address.
+    let id = /\/pin\/(\d+)/.exec(first)?.[1];
+    if (!id) {
+      const res = await fetch(first, { redirect: "follow", headers: { "User-Agent": BROWSER_UA, "Accept-Language": "en" }, signal: AbortSignal.timeout(7000) });
+      void res.body?.cancel();
+      id = /\/pin\/(\d+)/.exec(res.url)?.[1];
+    }
+    if (!id) return { error: "That Pinterest link is not a pin", httpStatus: 400 };
+    const canonical = `https://www.pinterest.com/pin/${id}/`;
+
+    let image = "";
+    let title = "";
+    let description = "";
+    let author: string | null = null;
+    try {
+      const page = await fetch(canonical, { headers: { "User-Agent": BROWSER_UA, "Accept-Language": "en" }, signal: AbortSignal.timeout(8000) });
+      if (page.ok) {
+        // Pinterest puts its og tags after about 1.2 MB of inline state: read the whole page.
+        const html = (await page.text()).slice(0, 3_000_000);
+        image = metaTag(html, "og:image");
+        title = metaTag(html, "og:title");
+        description = metaTag(html, "og:description");
+      }
+    } catch { /* the oEmbed below can still give the picture */ }
+
+    // oEmbed is Pinterest's own public endpoint: the picture (smaller) and the pin's author.
+    try {
+      const o = await fetch(`https://www.pinterest.com/oembed.json?url=${encodeURIComponent(canonical)}`, { signal: AbortSignal.timeout(6000) });
+      if (o.ok) {
+        const j = await o.json();
+        if (!image && typeof j.thumbnail_url === "string") image = j.thumbnail_url.replace(/\/\d+x\//, "/736x/");
+        if (!title && typeof j.title === "string") title = j.title;
+        if (typeof j.author_name === "string") author = j.author_name;
+      }
+    } catch { /* optional */ }
+
+    if (!image) return { error: "Pinterest did not give this pin's picture (a private pin?)", httpStatus: 502 };
+    const cover = await copyCover(image, userId);
+    const short = title.split(/\s+\|\s+/)[0].trim().slice(0, 100);
+    return {
+      status: "done",
+      note: { url: canonical, platform: "pinterest", author, title: short || "Pinterest pin", points: [], transcript: "", caption: description && description !== short ? description.slice(0, 600) : "", cover: cover ?? image, lang: "", duration: null, via: "pinterest" },
+    };
+  } catch (e) {
+    console.error("pin", e);
+    return { error: "The pin could not be read", httpStatus: 502 };
+  }
+}
+
 /**
  * Facebook's Share button gives facebook.com/share/v/<id> (or /share/r/, or fb.watch/<id>): a
  * redirect to the video's own address, which the readers know. Followed here; when it fails
@@ -155,6 +222,7 @@ async function resolveFacebook(url: string): Promise<string> {
 
 /** One step of reading a video: done, still pending at Supadata (jobId), or an error. */
 async function readVideo(url: string, jobId: string | null, userId: string): Promise<Result> {
+  if (PIN.test(url)) return readPin(url, userId);
   // 1. Instagram through Apify and our own speech model (cheapest); 2. Supadata for the rest, or when that fails.
   if (!jobId) {
     const found = await viaApify(url);
@@ -315,7 +383,7 @@ serve(async (req) => {
   const url = typeof body?.url === "string" ? body.url.trim() : "";
   const jobId = typeof body?.jobId === "string" && /^[\w-]{4,80}$/.test(body.jobId) ? body.jobId : null;
   const blockId = typeof body?.blockId === "string" && /^[0-9a-f-]{36}$/i.test(body.blockId) ? body.blockId : null;
-  if (!SOCIAL.test(url)) return jsonResponse({ error: "Paste a link to an Instagram, TikTok, X, Facebook or YouTube video" }, 400);
+  if (!SOCIAL.test(url)) return jsonResponse({ error: "Paste a link to an Instagram, TikTok, X, Facebook, YouTube or Pinterest post" }, 400);
 
   // { action: "workshop", url, blockId }: Gemini watches the reel; the note gets a Workshop section (a placeholder at once).
   if (body?.action === "workshop") {

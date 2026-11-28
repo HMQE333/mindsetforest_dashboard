@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef, useCallback, useDeferredValue, memo, Suspense, type DragEvent } from "react";
 import { Input } from "@/components/ui/input";
-import { Link2Off, Download, Upload, FileText, FolderTree as FoldersIcon, Tags, CheckSquare, X, Loader2, LayoutDashboard, Trash2, SlidersHorizontal, ArrowDownUp, List, MoreHorizontal, RefreshCw } from "lucide-react";
+import { Link2Off, Download, Upload, FileText, FolderTree as FoldersIcon, Tags, CheckSquare, X, Loader2, LayoutDashboard, Trash2, SlidersHorizontal, ArrowDownUp, List, MoreHorizontal, RefreshCw, Merge } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { HUE_SWATCH, type Hue } from "@/lib/image-palette";
 import { toast } from "sonner";
@@ -29,7 +29,8 @@ import type { ArchiveBlock } from "@/lib/archive-data";
 import type { NoteAIAction } from "@/lib/archive-ai";
 import { TYPE_INFO, TYPE_TAGS, tagTree, type TypeTag } from "@/lib/archive-tags";
 import { todayKey } from "@/lib/today";
-import { UNTAGGED, cardView, filterLibrary, filterRanked, isUntagged, tagStats, type SortMode, type TagStats, type TypeFilter } from "./archive-index";
+import { openGroups } from "./tidy-groups";
+import { UNTAGGED, cardView, filterLibrary, filterRanked, isLinkOnly, isUntagged, tagStats, type SortMode, type TagStats, type TypeFilter } from "./archive-index";
 import { useRemembered } from "./remembered";
 import NoteReader, { preloadNoteReader, readerRequest, type ReaderRequest } from "./NoteReader";
 import { canPrefetch, lazyModule, whenIdle } from "@/lib/lazy-module";
@@ -49,6 +50,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { blockImageIndex, useImageMeta } from "@/hooks/useImageMeta";
 import ColorFilterRow from "@/components/shared/ColorFilterRow";
 const ArchiveTrash = lazyModule(() => import("./ArchiveTrash"));
+const TidyTagsDialog = lazyModule(() => import("./TidyTagsDialog"));
 
 // The peek and the tag queue render notes with the reader's Markdown renderer: code-split, fetched on idle.
 const ArchivePeek = lazyModule(() => import("./ArchivePeek"));
@@ -253,6 +255,8 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
   // Phones: the type and tag rows sit behind a "Filters" toggle so the first note is not pushed below the fold.
   const [moreFilters, setMoreFilters] = useRemembered<boolean>("library.moreFilters", false);
   const [hideLinks, setHideLinks] = useRemembered("library.hideLinks", false);
+  // Notes that are only a saved link (no words, picture or file): out of the way when looking for text.
+  const [hideLinkOnly, setHideLinkOnly] = useRemembered("library.hideLinkOnly", false);
   const [editBlock, setEditBlock] = useState<ArchiveBlock | null>(null);
   const [reading, setReading] = useState<ReaderRequest | null>(null);
   const [sortMode, setSortMode] = useRemembered<SortMode>("library.sort", "newest");
@@ -380,10 +384,10 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
     try { localStorage.setItem("mf.sensitiveDismissed", String(n)); } catch { /* private mode */ }
   };
   const filteredAll = useMemo(() => {
-    const shared = { pillar: filterPillar, hideLinks, folder, type: typeFilter, hue, imageHues: pictures.hues };
+    const shared = { pillar: filterPillar, hideLinks, hideLinkOnly, folder, type: typeFilter, hue, imageHues: pictures.hues };
     // The word matches stay put in the chosen sort; meaning only adds a separate "Similar in meaning" list below.
     return filterLibrary(blocks, { ...shared, search: words, includeTags, sort: sortMode, imageText: withPictures ? pictures.text : undefined });
-  }, [blocks, words, includeTags, filterPillar, hideLinks, sortMode, folder, typeFilter, hue, pictures, withPictures]);
+  }, [blocks, words, includeTags, filterPillar, hideLinks, hideLinkOnly, sortMode, folder, typeFilter, hue, pictures, withPictures]);
   /**
    * The flagged notes as a Bitwarden CSV, downloaded on this device. Nothing
    * is deleted: the list of those notes opens so he can check and remove them himself.
@@ -406,6 +410,10 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
     });
   };
   const [trashOpen, setTrashOpen] = useState(false);
+  // Tidy tags: tags that look the same; "not the same" answers are kept on this device.
+  const [tidyOpen, setTidyOpen] = useState(false);
+  const [tidyNo, setTidyNo] = useRemembered<string[]>("library.tidyNo", []);
+  const tidyCount = useMemo(() => openGroups(stats.counts, tidyNo).length, [stats.counts, tidyNo]);
   // List or mosaic, remembered on this device.
   const [mosaic, setMosaicState] = useState<boolean>(() => {
     try { return localStorage.getItem("mf.libraryMosaic") === "1"; } catch { return false; }
@@ -424,7 +432,7 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
   const related = useMemo(() => {
     if (!bySense || semanticResults === null) return [];
     const shown = new Set(filtered.map((b) => b.id));
-    const shared = { pillar: filterPillar, hideLinks, folder, type: typeFilter, hue, imageHues: pictures.hues };
+    const shared = { pillar: filterPillar, hideLinks, hideLinkOnly, folder, type: typeFilter, hue, imageHues: pictures.hues };
     // Notes found through one of their pictures: only with Pictures on, and only notes loaded here.
     const live = new Set(blocks.map((x) => x.id));
     const viaPicture = (r: ArchiveBlock) => !!(r as { viaPicture?: boolean }).viaPicture;
@@ -433,12 +441,12 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
       (b) => !shown.has(b.id) && (similarityScores[b.id] ?? 1) >= RELATED_MIN && (!sensitiveOnly || sensitiveIds.has(b.id)),
     );
     return filterByDate(ranked, dateFilter, (b) => b.created_at).slice(0, RELATED_MAX);
-  }, [bySense, semanticResults, filtered, filterPillar, hideLinks, folder, typeFilter, hue, pictures, blocks, pending, similarityScores, withPictures, sensitiveOnly, sensitiveIds, dateFilter]);
+  }, [bySense, semanticResults, filtered, filterPillar, hideLinks, hideLinkOnly, folder, typeFilter, hue, pictures, blocks, pending, similarityScores, withPictures, sensitiveOnly, sensitiveIds, dateFilter]);
 
   // The first cards render at once and the rest as the end of the list comes
   // near, so a new search shows its top matches without building every card.
   const [limit, setLimit] = useState(CARDS_PAGE);
-  useEffect(() => setLimit(CARDS_PAGE), [query, includeTags, filterPillar, hideLinks, sortMode, smartSearch, semanticResults, folder, typeFilter, hue]);
+  useEffect(() => setLimit(CARDS_PAGE), [query, includeTags, filterPillar, hideLinks, hideLinkOnly, sortMode, smartSearch, semanticResults, folder, typeFilter, hue]);
   const visible = useMemo(() => filtered.slice(0, limit), [filtered, limit]);
   const complete = limit >= filtered.length;
 
@@ -813,8 +821,9 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
   const showScores = bySense && semanticResults !== null;
 
   const openQueue = useCallback(() => {
+    // A saved link needs no tag: the queue is for notes with words.
     const ids = blocks
-      .filter(isUntagged)
+      .filter((b) => isUntagged(b) && !isLinkOnly(b))
       .sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0))
       .map((b) => b.id);
     setPeekId(null);
@@ -930,6 +939,7 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
     ...(hue ? [{ key: "hue", label: hue, swatch: HUE_SWATCH[hue as Hue], clear: () => setHue(null) }] : []),
     ...(isDateFiltered(dateFilter) ? [{ key: "date", label: dateFilterLabel(dateFilter), clear: () => setDateFilter(ALL_DATES) }] : []),
     ...(folder && !foldersOn ? [{ key: "tag", label: folder === UNTAGGED ? "Untagged" : `#${folder}`, clear: () => setFolder(null) }] : []),
+    ...(hideLinkOnly ? [{ key: "linkonly", label: "No link-only", clear: () => setHideLinkOnly(false) }] : []),
     ...(hideLinks ? [{ key: "links", label: "No links", clear: () => setHideLinks(false) }] : []),
   ];
 
@@ -1059,8 +1069,11 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
                   <CheckSquare className="mr-2 h-4 w-4" /> {selectMode ? "Stop selecting" : "Select notes"}
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem disabled={stats.untagged === 0} onSelect={openQueue} onPointerEnter={() => void ArchiveTagQueue.preload()}>
-                <Tags className="mr-2 h-4 w-4" /> Tag untagged <span className="ml-auto text-[10px] text-muted-foreground">{stats.untagged}</span>
+              <DropdownMenuItem disabled={stats.toTag === 0} onSelect={openQueue} onPointerEnter={() => void ArchiveTagQueue.preload()}>
+                <Tags className="mr-2 h-4 w-4" /> Tag untagged <span className="ml-auto text-[10px] text-muted-foreground">{stats.toTag}</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setTidyOpen(true)} onPointerEnter={() => void TidyTagsDialog.preload()}>
+                <Merge className="mr-2 h-4 w-4" /> Tidy tags {tidyCount > 0 && <span className="ml-auto rounded-full bg-primary/20 px-1.5 text-[10px] font-semibold text-primary">{tidyCount}</span>}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => setTrashOpen(true)} onPointerEnter={() => void ArchiveTrash.preload()}>
@@ -1082,8 +1095,11 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
             <DateFilterRow value={dateFilter} onChange={setDateFilter} />
             {!foldersOn && <TagFilterRow stats={stats} value={folder} onChange={setFolder} />}
             <div className={FILTER_ROW}>
-              <button onClick={() => setHideLinks(!hideLinks)} className={toggleBtn(hideLinks)} aria-pressed={hideLinks}>
-                <Link2Off size={12} /> Hide links
+              <button onClick={() => setHideLinkOnly(!hideLinkOnly)} className={toggleBtn(hideLinkOnly)} aria-pressed={hideLinkOnly} title="Hide notes that are only a saved link, to find the ones with text">
+                <Link2Off size={12} /> Link-only notes
+              </button>
+              <button onClick={() => setHideLinks(!hideLinks)} className={toggleBtn(hideLinks)} aria-pressed={hideLinks} title="Hide every note that contains a link">
+                <Link2Off size={12} /> Any note with a link
               </button>
             </div>
           </div>
@@ -1234,6 +1250,12 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
           <div ref={sentinelRef} className="h-1" />
         </div>
       </div>
+
+      {tidyOpen && (
+        <Suspense fallback={null}>
+          <TidyTagsDialog open={tidyOpen} onOpenChange={setTidyOpen} blocks={blocks} counts={stats.counts} dismissed={tidyNo} onDismiss={(id) => setTidyNo((n) => [...n, id])} updateBlock={updateBlock} />
+        </Suspense>
+      )}
 
       {trashOpen && (
         <Suspense fallback={null}>

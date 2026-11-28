@@ -33,7 +33,7 @@ fun buildCapture(text: String, source: String, subject: String = ""): Pair<Strin
 }
 
 private val SOCIAL_VIDEO = Regex(
-    """https?://(?:www\.|m\.)?(?:instagram\.com/(?:reel|reels|p|tv)/[\w-]+|(?:vm\.)?tiktok\.com/\S+|(?:x|twitter)\.com/\w+/status/\d+|facebook\.com/(?:share/[vr]/[\w-]+|\S*(?:reel|videos|watch)\S*)|fb\.watch/\S+|youtube\.com/shorts/[\w-]+)\S*""",
+    """https?://(?:www\.|m\.)?(?:instagram\.com/(?:reel|reels|p|tv)/[\w-]+|(?:vm\.)?tiktok\.com/\S+|(?:x|twitter)\.com/\w+/status/\d+|facebook\.com/(?:share/[vr]/[\w-]+|\S*(?:reel|videos|watch)\S*)|fb\.watch/\S+|youtube\.com/shorts/[\w-]+|(?:[a-z]{2}\.)?pinterest\.[a-z.]{2,6}/pin/\d+|pin\.it/[\w-]+)\S*""",
     RegexOption.IGNORE_CASE,
 )
 

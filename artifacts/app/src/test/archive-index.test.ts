@@ -9,6 +9,8 @@ import {
   countLinks,
   filterLibrary,
   filterRanked,
+  isLinkOnly,
+  tagStats,
   mergeHybrid,
   matchesQuery,
   noteWithoutLinks,
@@ -207,5 +209,28 @@ describe("pictures in search", () => {
     const k1 = block(), k2 = block(), s1 = block(), both = block();
     const out = mergeHybrid([k1, both, k2], [s1, both]);
     expect(out.map((b) => b.id)).toEqual([both.id, k1.id, k2.id, s1.id]);
+  });
+});
+
+describe("link-only notes", () => {
+  it("a bare link is link-only; a link with words, a picture or a file is not", () => {
+    expect(isLinkOnly(block({ content: "https://example.com/article" }))).toBe(true);
+    expect(isLinkOnly(block({ content: "https://example.com/article\nnice" }))).toBe(true);
+    expect(isLinkOnly(block({ content: "https://example.com/a", source_url: "https://example.com/a" }))).toBe(true);
+    expect(isLinkOnly(block({ content: "https://www.instagram.com/reel/x (ann)\n\n**Key points**\n- the first idea is about habits\n\n**Transcript**\nlong words here about the topic" }))).toBe(false);
+    expect(isLinkOnly(block({ content: "A thought I had while reading this: it connects to my idea of loops.\nhttps://example.com/a" }))).toBe(false);
+    expect(isLinkOnly(block({ content: "[image] https://x.supabase.co/a.png\nhttps://pin.it/abc" }))).toBe(false);
+    expect(isLinkOnly(block({ content: "📎 report.pdf\nhttps://x.supabase.co/file.pdf" }))).toBe(false);
+    expect(isLinkOnly(block({ content: "Just words, no link at all here to speak of" }))).toBe(false);
+  });
+  it("hides them on request and leaves them out of the notes worth tagging", () => {
+    const link = block({ content: "https://example.com/article" });
+    const text = block({ content: "A real note with enough words of its own to read." });
+    const base = { search: "", includeTags: false, pillar: null, hideLinks: false, sort: "newest" as const };
+    expect(filterLibrary([link, text], { ...base, hideLinkOnly: true }).map((b) => b.id)).toEqual([text.id]);
+    expect(filterLibrary([link, text], base)).toHaveLength(2);
+    const stats = tagStats([link, text]);
+    expect(stats.untagged).toBe(2);
+    expect(stats.toTag).toBe(1);
   });
 });
