@@ -1,5 +1,4 @@
 import { zipSync, type Zippable } from "fflate";
-import { signedFileUrl } from "@/lib/book-files";
 import type { Book } from "@/lib/library-data";
 
 /** A book's PDF file name in the zip: "<title>.pdf", unique and safe for every system. */
@@ -19,6 +18,8 @@ export interface ZipResult { blob: Blob; included: string[]; missing: string[] }
  * be fetched is listed as missing, the rest still go in. onProgress(done, total) for the button.
  */
 export async function booksZip(books: Book[], onProgress?: (done: number, total: number) => void): Promise<ZipResult> {
+  // Loaded here, not at import: the Supabase client reads storage when it loads, and this file is also tested alone.
+  const { signedFileUrl } = await import("@/lib/book-files");
   const withFile = books.filter((b) => b.file?.path);
   const entries: Zippable = {};
   const included: string[] = [];
