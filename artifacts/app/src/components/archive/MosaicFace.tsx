@@ -4,6 +4,7 @@ import { typeOf } from "@/lib/archive-tags";
 import { useLinkPreview } from "@/hooks/useLinkPreview";
 import { noteVideoDuration, socialVideoUrl, transcriptPending } from "@/lib/social-video";
 import { blockImages, blockUrls, cardView, classifyUrl, noteWithoutLinks } from "./archive-index";
+import { ratioFor, rememberRatio } from "@/lib/image-ratio";
 
 /**
  * A note's face in the mosaic (mymind-style): the picture when it has one,
@@ -44,8 +45,19 @@ export default function MosaicFace({ block, sensitive, onImage }: { block: Archi
   if (face.kind === "image") {
     return (
       <div>
-        <button type="button" tabIndex={-1} onClick={(e) => { e.stopPropagation(); onImage(face.url!); }} className="relative block w-full overflow-hidden rounded-xl bg-muted/40">
-          <img src={face.url} alt="" loading="lazy" decoding="async" className="w-full h-auto max-h-[28rem] object-cover" onError={(e) => (e.currentTarget.style.display = "none")} />
+        {/* The tile keeps its shape from the first paint (remembered per picture), so the mosaic does not jump as pictures arrive. */}
+        <button type="button" tabIndex={-1} onClick={(e) => { e.stopPropagation(); onImage(face.url!); }} className="relative block w-full overflow-hidden rounded-xl bg-muted/40" style={{ aspectRatio: String(ratioFor(face.url!)) }}>
+          <img
+            src={face.url}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            width={800}
+            height={Math.round(800 / ratioFor(face.url!))}
+            className="absolute inset-0 h-full w-full object-cover"
+            onLoad={(e) => rememberRatio(face.url!, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
+            onError={(e) => (e.currentTarget.style.display = "none")}
+          />
           {reel && (
             <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-sm flex items-center justify-center"><Play className="h-5 w-5 text-white fill-white ml-0.5" /></span>
