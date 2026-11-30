@@ -1086,7 +1086,6 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
           </DropdownMenu>
         </div>
 
-        <PillarFilter pillars={pillars} value={filterPillar} onChange={setFilterPillar} />
 
         {moreFilters && (
           <div className="space-y-2 rounded-xl border border-white/10 bg-background/30 p-2.5">

@@ -256,26 +256,6 @@ const ArchiveImagesView = ({ blocks, loading, updateBlock, deleteBlock, addBlock
       <div className="space-y-4">
         {/* Filter bar */}
         <div className="flex items-center gap-2 flex-wrap">
-          <button
-            onClick={() => setFilterPillar(null)}
-            className={`text-xs px-3 py-1.5 rounded-lg font-semibold transition-all ${
-              !filterPillar ? "gradient-purple text-primary-foreground" : "bg-muted/60 text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            All
-          </button>
-          {pillars.map((p) => (
-            <button
-              key={p.id}
-              onClick={() => setFilterPillar(filterPillar === p.id ? null : p.id)}
-              className={`text-xs px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1 ${
-                filterPillar === p.id ? "text-primary-foreground" : "bg-muted/60 text-muted-foreground hover:text-foreground"
-              }`}
-              style={filterPillar === p.id ? { backgroundColor: p.color } : undefined}
-            >
-              <PillarIcon icon={p.icon} iconUrl={p.iconUrl} size={14} className="inline-block" /> {p.name}
-            </button>
-          ))}
           <span className="ml-auto text-sm text-muted-foreground">{filtered.length} images</span>
           {addBlock && (
             <>

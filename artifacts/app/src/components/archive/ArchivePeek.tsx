@@ -41,7 +41,7 @@ import { NoteText, useNoteText } from "./NoteText";
 import { blockImages, noteTags } from "./archive-index";
 import { useNoteSuggestions } from "./note-suggestions";
 import { noteHeading, readingLabel } from "./reader-model";
-import { NoteTagChips, PillarRow, SuggestionChips, aiNote } from "./TagChips";
+import { NoteTagChips, SuggestionChips, aiNote } from "./TagChips";
 
 type UpdateBlock = (id: string, updates: Partial<ArchiveBlock>) => Promise<unknown>;
 
@@ -235,8 +235,6 @@ function PeekBody({
           )}
         </div>
       )}
-
-      <PillarRow pillars={pillars} active={pillarsOn} onToggle={onTogglePillar} numbered={!phone} />
 
       <PictureInsights block={block} />
 
