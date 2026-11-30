@@ -17,7 +17,8 @@ import { noteTags } from "./archive-index";
 import { useNoteSuggestions } from "./note-suggestions";
 import { deleteWithUndo, usePendingDeletes } from "./pending-deletes";
 import { usePillarToggle } from "./pillar-toggle";
-import { NoteTagChips, SuggestionChips, aiNote } from "./TagChips";
+import { NoteTagChips, PillarRow, SuggestionChips, aiNote } from "./TagChips";
+import { useArchivePillarsOn } from "@/hooks/useUserSettings";
 
 export interface ArchiveReaderProps {
   /** The list the note was opened from, in the order shown (its search, filters and sort applied). */
@@ -467,6 +468,7 @@ function NoteView({
   const content = useMemo(() => (heading.skip ? block.content.slice(heading.skip) : block.content), [block.content, heading.skip]);
   const text = useNoteText(content);
   const tags = noteTags(block).shown;
+  const showPillars = useArchivePillarsOn();
   const source = safeUrl(block.source_url);
   const label = readingLabel(block.content.length);
   const toc = text.whole !== null ? text.layout.toc : [];
@@ -500,6 +502,7 @@ function NoteView({
             saving={sugg.saving}
           />
         )}
+        {showPillars && <PillarRow pillars={pillarList} active={pillarsOn} onToggle={onTogglePillar} />}
         {source && (
           <a href={source} target="_blank" rel="noopener noreferrer" className="inline-block max-w-full truncate text-xs text-primary hover:underline" title={source}>
             🔗 {hostOf(source)}

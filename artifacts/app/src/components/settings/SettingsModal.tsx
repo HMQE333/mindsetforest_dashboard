@@ -128,6 +128,10 @@ export default function SettingsModal({ open, onClose, initialTab }: SettingsMod
                       onSaveCompletionEffect={(effect) => {
                         settings.savePreferences({ ...settings.preferences, completionEffect: effect });
                       }}
+                      archivePillars={!!settings.preferences.archivePillars}
+                      onSaveArchivePillars={(val) => {
+                        void settings.saveArchivePillars(val);
+                      }}
                       showCompletionBadge={settings.preferences.showCompletionBadge !== false}
                       onSaveCompletionBadge={(val) => {
                         settings.savePreferences({ ...settings.preferences, showCompletionBadge: val });

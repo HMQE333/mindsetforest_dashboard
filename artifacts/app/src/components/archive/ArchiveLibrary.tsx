@@ -30,6 +30,7 @@ import type { NoteAIAction } from "@/lib/archive-ai";
 import { TYPE_INFO, TYPE_TAGS, tagTree, type TypeTag } from "@/lib/archive-tags";
 import { todayKey } from "@/lib/today";
 import { openGroups } from "./tidy-groups";
+import { useArchivePillarsOn } from "@/hooks/useUserSettings";
 import { UNTAGGED, cardView, filterLibrary, filterRanked, isLinkOnly, isUntagged, tagStats, type SortMode, type TagStats, type TypeFilter } from "./archive-index";
 import { useRemembered } from "./remembered";
 import NoteReader, { preloadNoteReader, readerRequest, type ReaderRequest } from "./NoteReader";
@@ -255,6 +256,7 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
   // Phones: the type and tag rows sit behind a "Filters" toggle so the first note is not pushed below the fold.
   const [moreFilters, setMoreFilters] = useRemembered<boolean>("library.moreFilters", false);
   const [hideLinks, setHideLinks] = useRemembered("library.hideLinks", false);
+  const pillarsOn = useArchivePillarsOn();
   // Notes that are only a saved link (no words, picture or file): out of the way when looking for text.
   const [hideLinkOnly, setHideLinkOnly] = useRemembered("library.hideLinkOnly", false);
   const [editBlock, setEditBlock] = useState<ArchiveBlock | null>(null);
@@ -1103,6 +1105,8 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
             </div>
           </div>
         )}
+
+        {pillarsOn && (moreFilters || filterPillar) && <PillarFilter pillars={pillars} value={filterPillar} onChange={setFilterPillar} />}
 
         {activeFilters.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5" aria-label="Active filters">

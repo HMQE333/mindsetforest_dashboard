@@ -44,6 +44,8 @@ interface ModulesTabProps {
   onSaveCompletionEffect?: (effect: CompletionEffect) => void;
   showCompletionBadge?: boolean;
   onSaveCompletionBadge?: (val: boolean) => void;
+  archivePillars?: boolean;
+  onSaveArchivePillars?: (val: boolean) => void;
   completionSound?: boolean;
   onSaveCompletionSound?: (val: boolean) => void;
 }
@@ -61,7 +63,7 @@ function getOrderedModules(order?: string[]): ModuleConfig[] {
   return ordered;
 }
 
-export default function ModulesTab({ enabledModules, moduleOrder, onSave, completionEffect = "burst", onSaveCompletionEffect, showCompletionBadge = true, onSaveCompletionBadge, completionSound = true, onSaveCompletionSound }: ModulesTabProps) {
+export default function ModulesTab({ enabledModules, moduleOrder, onSave, completionEffect = "burst", onSaveCompletionEffect, showCompletionBadge = true, onSaveCompletionBadge, completionSound = true, onSaveCompletionSound, archivePillars = false, onSaveArchivePillars }: ModulesTabProps) {
   const [enabled, setEnabled] = useState<Set<string>>(new Set());
   const [orderedModules, setOrderedModules] = useState<ModuleConfig[]>(() => getOrderedModules(moduleOrder));
   const [dirty, setDirty] = useState(false);
@@ -287,6 +289,23 @@ export default function ModulesTab({ enabledModules, moduleOrder, onSave, comple
           <button onClick={() => playMissionSound()} className="text-[11px] text-primary hover:underline text-left">▶ Mission</button>
           <button onClick={() => playFanfareSound()} className="text-[11px] text-primary hover:underline text-left">▶ Fanfare</button>
         </div>
+      </div>
+
+      {/* Pillars in the Archive (off by default) */}
+      <div className="mt-4 p-3 rounded-xl border border-border bg-muted/10">
+        <button
+          onClick={() => onSaveArchivePillars?.(!archivePillars)}
+          className="w-full flex items-center gap-3 text-left"
+        >
+          <span className="text-xl">🏷️</span>
+          <div className="flex-1 min-w-0">
+            <div className="text-sm font-semibold text-foreground">Pillars in Archive</div>
+            <div className="text-xs text-muted-foreground">Life-area chips on notes and a pillar filter in the Library. Off: tags only.</div>
+          </div>
+          <span className={`w-10 h-5 rounded-full flex items-center px-0.5 transition-colors ${archivePillars ? "bg-primary justify-end" : "bg-muted/50 justify-start"}`}>
+            <span className="w-4 h-4 rounded-full bg-white" />
+          </span>
+        </button>
       </div>
 
       {/* Completion Badge Toggle */}

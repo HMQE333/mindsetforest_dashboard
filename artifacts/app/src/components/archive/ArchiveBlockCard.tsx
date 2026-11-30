@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, memo, type DragEvent } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Download, RefreshCw } from "lucide-react";
 import type { Pillar } from "@/hooks/usePillars";
+import { useArchivePillarsOn } from "@/hooks/useUserSettings";
 import PillarIcon from "@/components/shared/PillarIcon";
 import type { ArchiveBlock } from "@/lib/archive-data";
 import type { TypeTag } from "@/lib/archive-tags";
@@ -117,6 +118,9 @@ const ArchiveBlockCard = ({
   }, [lightboxUrl, handleKeyDown]);
 
   const openLightbox = (url: string) => { setOverlays(true); setLightboxUrl(url); };
+
+  const pillarsOn = useArchivePillarsOn();
+  const pillarChips = pillarsOn ? block.pillars.map((p) => pillars.get(p)).filter((p): p is Pillar => !!p) : [];
 
   const tone = peeked
     ? "border-primary/70 ring-1 ring-primary/50 bg-primary/[0.04]"
@@ -265,10 +269,15 @@ const ArchiveBlockCard = ({
           </div>
         )}
 
-        {/* Type and tags */}
-        {tags.shown.length > 0 && (
+        {/* Type, tags and (when on) pillars */}
+        {(tags.shown.length > 0 || pillarChips.length > 0) && (
           <div className="flex flex-wrap items-center gap-1.5">
             <NoteTagChips tags={tags.shown} onTag={onFilterTag} onType={onFilterType} max={5} active={activeFolder} />
+            {pillarChips.map((p) => (
+              <span key={p.id} className="text-[10px] px-2 py-0.5 rounded-full font-semibold flex items-center gap-0.5" style={{ backgroundColor: p.color + "22", color: p.color }}>
+                <PillarIcon icon={p.icon} iconUrl={p.iconUrl} size={12} className="inline-block" /> {p.name}
+              </span>
+            ))}
           </div>
         )}
 

@@ -70,6 +70,8 @@ export interface UserPreferences {
   trackerXp?: TrackerXpConfig;
   /** Archive → Library shows its tags as a folder tree. Off unless true. */
   archiveFolders?: boolean;
+  /** Archive shows the pillars (life areas): filter row, card chips, peek and reader rows. Off unless true. */
+  archivePillars?: boolean;
   /** Archive notes he marked "not sensitive" (false positives of the password check): id -> fingerprint of the text he checked. */
   archiveNotSensitive?: Record<string, string>;
 }
@@ -457,6 +459,19 @@ export function useUserSettings() {
    * toast (a failure puts it back and says so). Not before the settings have
    * loaded: a save then would write the defaults over his preferences.
    */
+  /** The Archive's Pillars switch (Settings → Modules): off by default. Saved like the other preferences. */
+  const saveArchivePillars = useCallback(async (on: boolean) => {
+    if (!user || loading) return;
+    const prev = preferences;
+    const next = { ...preferences, archivePillars: on };
+    setPreferences(next);
+    const { error } = await persistOnboarding(customCategories, next);
+    if (error) {
+      if (store.state.preferences === next) setPreferences(prev);
+      toast.error("Couldn't save the Pillars setting");
+    }
+  }, [user, loading, preferences, customCategories, persistOnboarding, setPreferences]);
+
   const saveArchiveFolders = useCallback(async (on: boolean) => {
     if (!user || loading) return;
     const prev = preferences;
@@ -533,8 +548,14 @@ export function useUserSettings() {
     saveKeybinds,
     savePreferences,
     saveArchiveFolders,
+    saveArchivePillars,
     saveNotSensitive,
     resetMetricsToDefaults,
     resetRewardsToDefaults,
   };
+}
+
+/** Whether the Archive shows pillars (Settings → Modules → Pillars in Archive). Off by default. */
+export function useArchivePillarsOn(): boolean {
+  return !!useUserSettings().preferences.archivePillars;
 }
