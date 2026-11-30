@@ -481,3 +481,12 @@ describe("assistant log_reading action", () => {
     expect(b).toEqual({ type: "log_reading", bookTitle: "Influence", toPage: 50 });
   });
 });
+
+describe("Stats from any section", () => {
+  it("log_metric is offered and accepted without the Stats section", () => {
+    expect(buildActionInstructions(["dashboard"])).toContain("- log_metric:");
+    expect(parseActions(block([{ type: "log_metric", metric: "Pages Read", value: 30 }]), ["dashboard"]).actions).toEqual([
+      { type: "log_metric", metric: "Pages Read", value: 30 },
+    ]);
+  });
+});

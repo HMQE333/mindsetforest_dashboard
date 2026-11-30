@@ -235,7 +235,8 @@ export const ACTION_SCOPE: Record<ActionType, ScopeId | null> = {
   remove_mission: "dashboard",
   save_preset: "dashboard",
   create_preset: "dashboard",
-  log_metric: "tracker",
+  // Stats is reachable from any section: "I read 30 pages" works on Home too.
+  log_metric: null,
   log_path_step: "paths",
   create_path: "paths",
   complete_task: "planning",
@@ -463,9 +464,9 @@ export function buildActionInstructions(scopes: ScopeId[]): string {
     );
   }
 
-  if (scopes.includes("tracker")) {
+  {
     specs.push(
-      "- log_metric: log a number for one of the user's Stats metrics today (awards Stats XP). Fields: metric (the metric id or its exact label from the \"Metrics you can log\" list), " +
+      "- log_metric: log a number for one of the user's Stats metrics today (awards Stats XP). Always available, whatever section is open. Fields: metric (the metric id or its exact label from the \"Metrics you can log\" list), " +
         'value (number in the metric\'s unit: convert first, 30 min into an "h" metric is 0.5). Use when the user reports a measurable amount ("przeczytałem 30 stron", "3 hours of deep work"). ' +
         "Pick the metric whose label means the activity; when none fits, log nothing and say which metric is missing. " +
         "In your reply name the metric by its label and unit, never by its id.",

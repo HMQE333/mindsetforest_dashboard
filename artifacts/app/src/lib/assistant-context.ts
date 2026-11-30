@@ -878,6 +878,16 @@ export async function gatherContext(
     }
   }
 
+  // Stats can be written from anywhere (log_metric): without the Stats section, its metric list still comes.
+  if (!scopes.includes("tracker")) {
+    try {
+      const metrics = await loadMetrics(userId);
+      if (metrics.length) {
+        sections.push(`## 📊 Stats metrics (log_metric)\nMetrics you can log with log_metric (id: label, unit): ${metrics.map((m) => `${m.id}: ${m.label} (${m.unit})`).join("; ")}`);
+      }
+    } catch { /* the reply goes on without it */ }
+  }
+
   const now = new Date();
   // Weekday of the logical date, so "2026-09-28 (Monday)" still holds at 01:00 Tuesday.
   const header =
