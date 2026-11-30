@@ -1,6 +1,7 @@
 import { useState, useMemo, useRef, useEffect, lazy, Suspense } from "react";
 import { motion } from "framer-motion";
-import { Plus, Search, Sparkles, Filter, Tag, LayoutGrid, List, Link2, FileText } from "lucide-react";
+import { Plus, Search, Sparkles, Filter, Tag, LayoutGrid, List, Link2, FileText, Archive as ArchiveIcon } from "lucide-react";
+import { booksZip, downloadZip } from "@/lib/books-zip";
 import { useLibraryState } from "@/hooks/useLibraryState";
 import { useReadingLog } from "@/hooks/useReadingLog";
 import { useCoursesState } from "@/hooks/useCoursesState";
@@ -48,6 +49,25 @@ export default function LibraryView() {
   // Held by id so the open book picks up changes (a PDF finishing, a saved position).
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
   const [readingId, setReadingId] = useState<string | null>(null);
+  const [zipping, setZipping] = useState(false);
+  const [zipProgress, setZipProgress] = useState("");
+  const downloadBooks = async () => {
+    setZipping(true);
+    setZipProgress("");
+    try {
+      const { blob, included, missing } = await booksZip(books, (d, t) => setZipProgress(`${d}/${t}`));
+      if (included.length === 0) { toast.error("None of the books has a file that could be downloaded"); return; }
+      const day = new Date().toISOString().slice(0, 10);
+      downloadZip(blob, `library-books-${day}.zip`);
+      if (missing.length) toast.warning(`${included.length} PDFs saved. Could not get: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "…" : ""}`);
+      else toast.success(`${included.length} PDF${included.length === 1 ? "" : "s"} in one zip`);
+    } catch (e) {
+      toast.error("The zip could not be made", { description: e instanceof Error ? e.message : undefined });
+    } finally {
+      setZipping(false);
+      setZipProgress("");
+    }
+  };
   const selectedBook = useMemo(() => books.find(b => b.id === selectedBookId) ?? null, [books, selectedBookId]);
   const readingBook = useMemo(() => books.find(b => b.id === readingId) ?? null, [books, readingId]);
   // The end-of-book screen: "ask" after the reader's last page, "done" to celebrate.
@@ -266,6 +286,16 @@ export default function LibraryView() {
           {tab === "books" && books.length >= 2 && (
             <button onClick={() => setSuggestOpen(true)} className="flex items-center gap-1.5 px-4 py-2 rounded-xl glass-card text-sm font-semibold text-muted-foreground hover:text-foreground transition-all border border-white/5 hover:border-white/15">
               <Sparkles className="w-4 h-4" /> AI Suggest
+            </button>
+          )}
+          {tab === "books" && books.some(b => b.file?.path) && (
+            <button
+              onClick={() => void downloadBooks()}
+              disabled={zipping}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl glass-card text-sm font-semibold text-muted-foreground hover:text-foreground transition-all border border-white/5 hover:border-white/15 disabled:opacity-60"
+              title="Download every book's PDF in one zip"
+            >
+              <ArchiveIcon className="w-4 h-4" /> {zipping ? `Zipping ${zipProgress}…` : "All PDFs (zip)"}
             </button>
           )}
           <button
