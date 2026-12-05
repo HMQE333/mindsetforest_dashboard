@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
+import { isAuthError, recoverSession } from "@/lib/auth-recover";
 import {
   DEFAULT_PRESET_EMOJI,
   MISSION_PRESETS_CHANGED_EVENT,
@@ -39,6 +40,7 @@ export function useMissionPresets() {
   const [loading, setLoading] = useState(true);
   const [tableReady, setTableReady] = useState(true);
   const req = useRef(0);
+  const authRetried = useRef(false);
 
   const refetch = useCallback(async () => {
     if (!user) { setPresets([]); setLoading(false); return; }
@@ -52,10 +54,15 @@ export function useMissionPresets() {
     if (id !== req.current) return;
     if (error) {
       if (MISSING_TABLE.test(`${error.code} ${error.message}`)) setTableReady(false);
+      else if (isAuthError(error) && !authRetried.current) {
+        authRetried.current = true;
+        if (await recoverSession()) void refetch();
+      }
       else toast.error("Nie udało się wczytać presetów");
       setLoading(false);
       return;
     }
+    authRetried.current = false;
     setTableReady(true);
     setPresets((data || []).map(rowToPreset));
     setLoading(false);

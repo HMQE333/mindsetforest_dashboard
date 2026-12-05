@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
+import { isAuthError, recoverSession } from "@/lib/auth-recover";
 import { Mission } from "@/lib/dashboard-data";
 
 export interface CustomCategory {
@@ -28,12 +29,21 @@ export function useOnboarding() {
     let cancelled = false;
     const check = async () => {
       setLoading(true);
-      const { data, error } = await supabase
+      const read = () => supabase
         .from("user_onboarding" as any)
         .select("*")
         .eq("user_id", user.id)
         .maybeSingle();
+      let { data, error } = await read();
+      // An expired/revoked login is not "offline": refresh it and read again,
+      // or sign out (the login screen appears) when the refresh is refused.
+      if (error && isAuthError(error)) {
+        if (!(await recoverSession())) return;
+        if (cancelled) return;
+        ({ data, error } = await read());
+      }
       if (cancelled) return;
+      if (error) console.error("[onboarding] read failed", error);
 
       if (error) {
         setFailed(true);

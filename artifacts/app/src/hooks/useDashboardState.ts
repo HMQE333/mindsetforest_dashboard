@@ -1,3 +1,4 @@
+import { isAuthError, recoverSession } from "@/lib/auth-recover";
 import {
   useState,
   useEffect,
@@ -184,6 +185,8 @@ function useDashboardStateValue() {
         // leaves persist() blocked so a subsequent mutation can't overwrite the
         // real (unread) row with default/stale state.
         // Home shows a notice and the load is retried on reconnect.
+        // An expired login is not offline: refresh it (or sign out) instead.
+        if (isAuthError(error)) void recoverSession();
         setLoadFailed(true);
         setLoading(false);
         return;
