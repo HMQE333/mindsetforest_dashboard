@@ -3,7 +3,7 @@ import { Bot, Check, Copy, KeyRound, Laptop, RotateCcw, Trash2 } from "lucide-re
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { AGENT_SCOPES, SCOPE_PRESETS, mcpUrl, undoAgentAction, type AgentAction, type AgentKey } from "@/lib/agents";
+import { AGENT_SCOPES, SCOPE_PRESETS, canUndo, mcpUrl, undoAgentAction, type AgentAction, type AgentKey } from "@/lib/agents";
 
 const db = supabase as unknown as { from: (t: string) => any; rpc: (f: string, a: Record<string, unknown>) => any };
 
@@ -100,7 +100,7 @@ export default function AgentsTab() {
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           {AGENT_SCOPES.map((s) => (
-            <label key={s.id} className="flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-secondary/60 cursor-pointer">
+            <label key={s.id} className={`flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-secondary/60 cursor-pointer ${s.live ? "" : "opacity-60"}`}>
               <input type="checkbox" className="mt-0.5" checked={scopes.includes(s.id)} disabled={s.id === "read"}
                 onChange={(e) => setScopes((cur) => (e.target.checked ? [...cur, s.id] : cur.filter((x) => x !== s.id)))} />
               <span><span className="text-xs font-medium">{s.label}</span><span className="block text-[11px] text-muted-foreground">{s.hint}</span></span>
@@ -138,7 +138,7 @@ export default function AgentsTab() {
               <div className={`text-xs truncate ${a.status === "undone" ? "line-through" : ""}`}>{a.summary || a.tool}</div>
               <div className="text-[11px] text-muted-foreground">{a.agent_name} · {a.tool} · {new Date(a.created_at).toLocaleString("pl-PL")}</div>
             </div>
-            {a.status === "done" && a.target_table && (
+            {canUndo(a) && (
               <button onClick={() => undo(a)} className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"><RotateCcw className="h-3 w-3" /> Cofnij</button>
             )}
           </div>
