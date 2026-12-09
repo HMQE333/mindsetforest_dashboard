@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { GripVertical } from "lucide-react";
 import type { CompletionEffect } from "@/hooks/useUserSettings";
 import { playFanfareSound, playMissionSound } from "@/lib/ui-sounds";
+import { completeModuleOrder } from "@/lib/workspace-module";
 
 export interface ModuleConfig {
   id: string;
@@ -14,6 +15,7 @@ export interface ModuleConfig {
 
 const ALL_MODULES: ModuleConfig[] = [
   { id: "dashboard", label: "Home", icon: "🎮", description: "Main mission dashboard with XP & levels", alwaysOn: true },
+  { id: "workspace", label: "Workspace", icon: "🧭", description: "Your agents at work: questions waiting on you, tasks, next actions, feed" },
   { id: "tracker", label: "Stats Tracker", icon: "📊", description: "Track daily metrics and habits" },
   { id: "paths", label: "Paths", icon: "🪜", description: "Goals broken into steps - one-offs and repeat-for-N-days" },
   { id: "oracle", label: "Oracle & Rewards", icon: "🔮", description: "Sacrifice XP for real-life rewards" },
@@ -53,14 +55,8 @@ interface ModulesTabProps {
 function getOrderedModules(order?: string[]): ModuleConfig[] {
   if (!order || order.length === 0) return ALL_MODULES;
   const byId = new Map(ALL_MODULES.map(m => [m.id, m]));
-  const ordered: ModuleConfig[] = [];
-  for (const id of order) {
-    const mod = byId.get(id);
-    if (mod) { ordered.push(mod); byId.delete(id); }
-  }
-  // Append any new modules not in order
-  byId.forEach(mod => ordered.push(mod));
-  return ordered;
+  // A module newer than the saved order goes after its default neighbour.
+  return completeModuleOrder(order, ALL_MODULES.map(m => m.id)).map(id => byId.get(id)!);
 }
 
 export default function ModulesTab({ enabledModules, moduleOrder, onSave, completionEffect = "burst", onSaveCompletionEffect, showCompletionBadge = true, onSaveCompletionBadge, completionSound = true, onSaveCompletionSound, archivePillars = false, onSaveArchivePillars }: ModulesTabProps) {

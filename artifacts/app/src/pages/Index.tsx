@@ -27,8 +27,9 @@ import { matchesHotkey } from "@/lib/hotkeys";
 import type { ScopeId } from "@/lib/assistant-context";
 import { sharedOpenArchive } from "@/lib/share-target";
 import { setRemembered } from "@/components/archive/remembered";
+import { completeModuleOrder } from "@/lib/workspace-module";
 
-type Tab = "dashboard" | "tracker" | "paths" | "oracle" | "archive" | "library" | "cooking" | "finance" | "breathing" | "calendar" | "planning" | "health";
+type Tab = "dashboard" | "workspace" | "tracker" | "paths" | "oracle" | "archive" | "library" | "cooking" | "finance" | "breathing" | "calendar" | "planning" | "health";
 
 const TAB_TO_SCOPE: Partial<Record<Tab, ScopeId>> = {
   dashboard: "dashboard",
@@ -43,6 +44,7 @@ const TAB_TO_SCOPE: Partial<Record<Tab, ScopeId>> = {
 
 const ALL_TAB_LABELS: Record<Tab, string> = {
   dashboard: "🎮 Home",
+  workspace: "🧭 Workspace",
   tracker: "📊 Stats",
   paths: "🪜 Paths",
   oracle: "🔮 Oracle",
@@ -56,13 +58,14 @@ const ALL_TAB_LABELS: Record<Tab, string> = {
   health: "❤️ Health",
 };
 
-const DEFAULT_TAB_ORDER: Tab[] = ["dashboard", "tracker", "paths", "oracle", "archive", "library", "cooking", "finance", "breathing", "calendar", "planning", "health"];
+const DEFAULT_TAB_ORDER: Tab[] = ["dashboard", "workspace", "tracker", "paths", "oracle", "archive", "library", "cooking", "finance", "breathing", "calendar", "planning", "health"];
 
 // ── Code splitting ─────────────────────────────────────────────
 // Every module view is its own chunk, fetched when its tab is opened, when its
 // tab button is hovered/focused/pressed, or ahead of time on idle (see below).
 const TrackerView = lazyModule(() => import("@/components/tracker/TrackerView"));
 const DashboardView = lazyModule(() => import("@/components/dashboard/DashboardView"));
+const WorkspaceView = lazyModule(() => import("@/components/workspace/WorkspaceView"));
 const PathsView = lazyModule(() => import("@/components/paths/PathsView"));
 const OracleView = lazyModule(() => import("@/components/oracle/OracleView"));
 const ArchiveView = lazyModule(() => import("@/components/archive/ArchiveView"));
@@ -80,6 +83,7 @@ const InboxBell = lazyModule(() => import("@/components/inbox/InboxBell"));
 
 const TAB_PRELOAD: Record<Tab, () => Promise<void>> = {
   dashboard: DashboardView.preload,
+  workspace: WorkspaceView.preload,
   tracker: TrackerView.preload,
   paths: PathsView.preload,
   oracle: OracleView.preload,
@@ -119,7 +123,7 @@ if (typeof window !== "undefined" && hasStoredSession()) {
 // ones are prefetched on idle after Home is on screen. Without history, Archive
 // first (where notes are saved), then Library.
 const VISITS_KEY = "mf-module-visits";
-const PREFETCH_FALLBACK: Tab[] = ["tracker", "archive", "library", "paths", "planning", "calendar", "finance", "health", "oracle", "cooking", "breathing"];
+const PREFETCH_FALLBACK: Tab[] = ["tracker", "archive", "library", "paths", "planning", "calendar", "finance", "health", "oracle", "cooking", "breathing", "workspace"];
 function readVisits(): Partial<Record<Tab, number>> {
   try {
     const v = JSON.parse(localStorage.getItem(VISITS_KEY) || "{}");
@@ -314,12 +318,8 @@ const Index = () => {
     navigate(location.pathname, { replace: true, state: null });
   }, [location.state, location.pathname, navigate]);
 
-  // Respect saved module order
-  const moduleOrder = preferences.moduleOrder;
-  const TAB_ORDER: Tab[] = moduleOrder && moduleOrder.length > 0
-    ? (moduleOrder.filter(id => DEFAULT_TAB_ORDER.includes(id as Tab)) as Tab[])
-        .concat(DEFAULT_TAB_ORDER.filter(id => !moduleOrder.includes(id)))
-    : DEFAULT_TAB_ORDER;
+  // Respect saved module order; a module newer than it goes after its default neighbour (Workspace after Home).
+  const TAB_ORDER: Tab[] = completeModuleOrder(preferences.moduleOrder, DEFAULT_TAB_ORDER);
 
   // Filter tabs based on enabled modules
   const enabledModules = new Set(preferences.enabledModules);
@@ -330,13 +330,13 @@ const Index = () => {
 
   // Split tab icons/labels for the grid
   const TAB_ICONS: Record<Tab, string> = {
-    dashboard: "🎮", tracker: "📊", paths: "🪜",
+    dashboard: "🎮", workspace: "🧭", tracker: "📊", paths: "🪜",
     oracle: "🔮", archive: "📦", library: "📚", cooking: "🍳",
     finance: "💰", breathing: "🌬️", calendar: "📅", planning: "🧠",
     health: "❤️",
   };
   const TAB_SHORT_LABELS: Record<Tab, string> = {
-    dashboard: "Home", tracker: "Stats", paths: "Paths",
+    dashboard: "Home", workspace: "Workspace", tracker: "Stats", paths: "Paths",
     oracle: "Oracle", archive: "Archive", library: "Library", cooking: "Cooking",
     finance: "Finance", breathing: "Breathe", calendar: "Calendar", planning: "Planning",
     health: "Health",
@@ -359,6 +359,7 @@ const Index = () => {
     return (
       <>
         {contentTab === "dashboard" && (user ? <DashboardView /> : renderAuthGate("mission dashboard", contentTab))}
+        {on("workspace") && (user ? <WorkspaceView /> : renderAuthGate("workspace", contentTab))}
         {on("tracker") && (user ? <TrackerView /> : renderAuthGate("stats", contentTab))}
         {on("paths") && (user ? <PathsView /> : renderAuthGate("paths", contentTab))}
         {on("oracle") && (user ? <OracleView /> : renderAuthGate("oracle", contentTab))}

@@ -12,6 +12,8 @@ import { USER_SETTINGS_CHANGED_EVENT, emitAppEvent, onAppEvent } from "@/lib/app
 import type { HotkeyMap } from "@/lib/hotkeys";
 import type { InboxSettings } from "@/lib/inbox";
 import { setHotkeysCache } from "@/hooks/useHotkeys";
+import { introduceModules } from "@/lib/workspace-module";
+import type { WorkspaceLayout } from "@/lib/workspace-layout";
 
 export interface CustomCategory {
   id: string;
@@ -74,9 +76,13 @@ export interface UserPreferences {
   archivePillars?: boolean;
   /** Archive notes he marked "not sensitive" (false positives of the password check): id -> fingerprint of the text he checked. */
   archiveNotSensitive?: Record<string, string>;
+  /** Modules already switched on once for this account when they were new (lib/workspace-module.ts). */
+  introducedModules?: string[];
+  /** Workspace widgets: order, size, hidden (lib/workspace-layout.ts; read through normalizeLayout). */
+  workspace?: WorkspaceLayout;
 }
 
-const DEFAULT_MODULES = ["dashboard", "tracker", "paths", "oracle", "archive", "projects", "library", "monthly-focus", "finance", "breathing", "health"];
+const DEFAULT_MODULES = ["dashboard", "workspace", "tracker", "paths", "oracle", "archive", "projects", "library", "monthly-focus", "finance", "breathing", "health"];
 
 /**
  * Mastery Ladder + Habit Loop were merged into one module ("paths"). Saved
@@ -175,11 +181,12 @@ function loadSettings(userId: string, force = false): Promise<void> {
     if (onb?.preferences) {
       const prefs = onb.preferences as unknown as UserPreferences;
       if (prefs.enabledModules && prefs.enabledModules.length > 0) {
-        patch.preferences = {
+        // A module added since these settings were saved is switched on once (Workspace).
+        patch.preferences = introduceModules({
           ...prefs,
           enabledModules: normalizeModuleIds(prefs.enabledModules)!,
           moduleOrder: normalizeModuleIds(prefs.moduleOrder),
-        };
+        });
       }
       if (prefs.theme || prefs.accentColor || prefs.frameStyle || prefs.fontPair || prefs.cardStyle) {
         const args = [prefs.theme || "dark", prefs.accentColor || "purple", prefs.frameStyle || "default", prefs.fontPair || "default", prefs.cardStyle || "default", prefs.customAccentHue, prefs.borderRadius, prefs.cardOpacity] as const;
@@ -500,6 +507,21 @@ export function useUserSettings() {
     }
   }, [user, loading, preferences, customCategories, persistOnboarding, setPreferences]);
 
+  /** The Workspace layout (edit mode's Done): shows at once, saved quietly; a failure puts it back and says so. */
+  const saveWorkspaceLayout = useCallback(async (layout: WorkspaceLayout) => {
+    if (!user || loading) return false;
+    const prev = preferences;
+    const next = { ...preferences, workspace: layout };
+    setPreferences(next);
+    const { error } = await persistOnboarding(customCategories, next);
+    if (error) {
+      if (store.state.preferences === next) setPreferences(prev);
+      toast.error("Couldn't save the Workspace layout");
+      return false;
+    }
+    return true;
+  }, [user, loading, preferences, customCategories, persistOnboarding, setPreferences]);
+
   const saveEnabledModules = useCallback(async (modules: string[], order?: string[]) => {
     const newPrefs = { ...preferences, enabledModules: modules };
     if (order) newPrefs.moduleOrder = order;
@@ -550,6 +572,7 @@ export function useUserSettings() {
     saveArchiveFolders,
     saveArchivePillars,
     saveNotSensitive,
+    saveWorkspaceLayout,
     resetMetricsToDefaults,
     resetRewardsToDefaults,
   };
