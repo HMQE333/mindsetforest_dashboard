@@ -10,7 +10,8 @@ import { fmtAgo, fmtDue, fmtMinutes } from "@/ui/format";
 import { Composer, Thread } from "@/ui/Chat";
 import { REGISTRY } from "@/widget-engine/registry";
 import { patchWidget } from "@/widget-engine/WidgetGrid";
-import { CATEGORY, FeedWidget } from "@/widgets/builtin";
+import { CATEGORY, FeedWidget, SOURCE, SuggestionRow } from "@/widgets/builtin";
+import { GitBranch, GitCommitHorizontal, MessagesSquare, Wand2 } from "lucide-react";
 import type { ActivityCategory, Certainty, ContextKind, Note, Widget, WidgetType } from "@/core/types";
 
 export function SheetHost() {
@@ -135,9 +136,58 @@ function ProjectSheet({ id }: { id: string }) {
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <div className="card p-4"><div className="eyebrow">Current focus</div><p className="mt-1.5 text-[14px]">{p.focus}</p></div>
-        <div className="card p-4"><div className="eyebrow">Next action</div><p className="mt-1.5 text-[14px]">{p.nextAction}</p></div>
+        <div className="card p-4"><div className="eyebrow">Next action{p.suggestions?.some((x) => x.status === "accepted" && x.text === p.nextAction) ? " · accepted suggestion" : ""}</div><p className="mt-1.5 text-[14px]">{p.nextAction}</p></div>
       </div>
       <div className="mt-7" />
+      <Section title="Suggested next actions" right={<span className="text-[11px] text-faint">sample</span>}>
+        {(p.suggestions ?? []).some((x) => x.status === "open") ? (
+          <div className="card divide-y divide-line/60 px-4">
+            {(p.suggestions ?? []).filter((x) => x.status === "open").map((sg) => <SuggestionRow key={sg.id} projectId={p.id} s={sg} />)}
+          </div>
+        ) : <p className="text-[13.5px] text-faint">No open suggestions.</p>}
+        <p className="mt-2 text-[11.5px] text-faint">✓ makes a suggestion the next action. Each one says where it came from.</p>
+      </Section>
+      {p.sources?.sessions.length ? (
+        <Section title="AI conversations working on this">
+          <div className="flex flex-col gap-2.5">
+            {p.sources.sessions.map((c) => (
+              <div key={c.id} className="card p-4">
+                <div className="flex items-center gap-2">
+                  <span className="grid h-7 w-7 place-items-center rounded-lg bg-cyan/15"><MessagesSquare className="h-3.5 w-3.5 text-cyan" /></span>
+                  <div className="min-w-0 flex-1"><div className="truncate text-[14px] font-medium">{c.title}</div><div className="text-[11.5px] text-faint">{c.agent} · {fmtAgo(c.at)}</div></div>
+                  <span className={`flex items-center gap-1.5 text-[11.5px] capitalize ${c.status === "active" ? "text-cyan" : "text-faint"}`}>{c.status === "active" && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-cyan" />}{c.status}</span>
+                </div>
+                <p className="mt-2.5 text-[13.5px] leading-relaxed text-dim">{c.summary}</p>
+                {!!c.pending.length && (
+                  <div className="mt-2.5 rounded-xl bg-raised/60 px-3 py-2">
+                    <div className="text-[11px] font-medium text-amber">Waiting on you</div>
+                    <ul className="mt-1 flex flex-col gap-0.5">{c.pending.map((x) => <li key={x} className="text-[13px]">{x}</li>)}</ul>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </Section>
+      ) : null}
+      {p.sources?.repo && (
+        <Section title="GitHub">
+          <div className="card overflow-hidden">
+            <div className="flex items-center gap-2 border-b border-line/60 px-4 py-3">
+              <GitBranch className="h-4 w-4 text-dim" />
+              <span className="truncate text-[13.5px] font-medium">{p.sources.repo.name}</span>
+              <span className="ml-auto truncate text-[11.5px] text-faint">{p.sources.repo.branch}</span>
+            </div>
+            {p.sources.repo.commits.map((c) => (
+              <div key={c.sha} className="flex items-center gap-3 px-4 py-2.5">
+                <GitCommitHorizontal className="h-3.5 w-3.5 shrink-0 text-faint" />
+                <span className="min-w-0 flex-1 truncate text-[13px]">{c.msg}</span>
+                <span className="shrink-0 font-mono text-[11px] text-faint">{c.sha}</span>
+              </div>
+            ))}
+            {!!p.sources.repo.open.length && <div className="bg-raised/40 px-4 py-2 text-[12px] text-dim">{p.sources.repo.open.join(" · ")}</div>}
+          </div>
+        </Section>
+      )}
       <Section title="Current state"><p className="text-[14px] leading-relaxed text-ink/90">{p.state}</p></Section>
       <Section title="Decisions"><Bullets items={p.decisions} empty="No decisions recorded." /></Section>
       <Section title="Open questions"><Bullets items={p.questions} empty="No open questions." /></Section>
@@ -282,7 +332,8 @@ function NotesSheet({ tag }: { tag?: string }) {
   const { open } = useNav();
   const [q, setQ] = useState("");
   const [active, setActive] = useState<string | undefined>(tag);
-  const rows = notes.filter((n) => (!active || n.tags.includes(active)) && (!q || `${n.title} ${n.body}`.toLowerCase().includes(q.toLowerCase())));
+  const [smart, setSmart] = useState(false);
+  const rows = notes.filter((n) => (!smart || n.intelligence) && (!active || n.tags.includes(active)) && (!q || `${n.title} ${n.body}`.toLowerCase().includes(q.toLowerCase())));
   const create = () => {
     const id = uid("n"); const now = new Date().toISOString();
     store.update("user", "create_note", id, (s) => ({ ...s, notes: [{ id, title: "Untitled", body: "", tags: active ? [active] : [], links: [], related: [], meta: {}, origin: "user", createdAt: now, updatedAt: now, history: [] }, ...s.notes] }));
@@ -292,11 +343,35 @@ function NotesSheet({ tag }: { tag?: string }) {
     <Frame eyebrow="Everything starts as a note" title="Notes" actions={<button onClick={create} className="btn-soft"><Plus className="h-3.5 w-3.5" /> New</button>}>
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search notes" className="field !rounded-full !px-4" />
       <div className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-1 no-scrollbar">
-        <button onClick={() => setActive(undefined)} className={`chip !px-3 !py-1 !text-[12px] shrink-0 ${!active ? "!bg-ink !text-bg" : ""}`}>All</button>
+        <button onClick={() => { setActive(undefined); setSmart(false); }} className={`chip !px-3 !py-1 !text-[12px] shrink-0 ${!active && !smart ? "!bg-ink !text-bg" : ""}`}>All</button>
+        <button onClick={() => setSmart((v) => !v)} className={`chip !px-3 !py-1 !text-[12px] shrink-0 ${smart ? "!bg-violet !text-white" : "!text-violet"}`}><Wand2 className="h-3 w-3" /> Smart notes</button>
         {tags.map((t) => <button key={t.name} onClick={() => setActive(t.name)} className={`chip !px-3 !py-1 !text-[12px] shrink-0 ${active === t.name ? "!bg-ink !text-bg" : ""}`}>#{t.name}</button>)}
       </div>
-      <div className="mt-5"><NoteRows notes={rows} /></div>
+      <div className="mt-5">{smart ? <SmartNoteCards notes={rows} /> : <NoteRows notes={rows} />}</div>
     </Frame>
+  );
+}
+
+function SmartNoteCards({ notes }: { notes: Note[] }) {
+  const { open } = useNav();
+  if (!notes.length) return <p className="text-[13.5px] text-faint">No smart notes. Give any note a purpose and AI instructions to make it one.</p>;
+  const when = (n: Note) => {
+    const u = n.intelligence?.updatePolicy;
+    if (!u || u.mode === "manual") return "Updates manually";
+    if (u.mode === "on-change") return "Updates when sources change";
+    return `Updates ${u.frequency ?? "daily"}`;
+  };
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {notes.map((n) => (
+        <button key={n.id} onClick={() => open({ kind: "note", id: n.id })} className="card flex flex-col p-4 text-left hover:shadow-lift transition-shadow">
+          <span className="flex items-center gap-2"><Wand2 className="h-3.5 w-3.5 text-violet" /><span className="truncate text-[14.5px] font-medium">{n.title}</span></span>
+          <p className="mt-2 line-clamp-3 text-[13px] leading-relaxed text-dim">{n.intelligence?.purpose ?? n.body}</p>
+          <div className="mt-3 flex flex-wrap gap-1">{(n.intelligence?.sources?.tags ?? []).map((t) => <span key={t} className="chip !text-[10.5px]">reads #{t}</span>)}</div>
+          <div className="mt-auto pt-3 text-[11.5px] text-faint">{when(n)}{n.intelligence?.contextRelevance === "always" ? " · always in context" : ""}</div>
+        </button>
+      ))}
+    </div>
   );
 }
 

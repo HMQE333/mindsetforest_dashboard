@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import type { Widget, WidgetSize, WidgetType } from "@/core/types";
 import {
-  AgentsWidget, CounterWidget, FeedWidget, InsightsWidget, LearnWidget, ListWidget, NoteWidget,
+  AgentsWidget, CounterWidget, FeedWidget, InsightsWidget, LearnWidget, ListWidget, NextActionsWidget, NoteWidget,
   ProgressWidget, ProjectsWidget, QuickActionsWidget, RememberWidget, TodayWidget,
 } from "@/widgets/builtin";
 
@@ -25,6 +25,7 @@ export const REGISTRY: Partial<Record<WidgetType, WidgetDef>> = {
   remember: { label: "Remember", description: "Commitments and dates", sizes: ["small", "medium", "large"], component: RememberWidget, source: "builtin", sheet: "remember" },
   feed: { label: "My Feed", description: "Curated discoveries", sizes: ["large", "wide"], component: FeedWidget, source: "builtin", sheet: "feed" },
   today: { label: "Today", description: "Where your time went", sizes: ["medium", "large", "wide"], component: TodayWidget, source: "builtin", sheet: "today" },
+  "next-actions": { label: "Next actions", description: "Suggested from repos, AI conversations and notes", sizes: ["medium", "large", "wide"], component: NextActionsWidget, source: "builtin" },
   agents: { label: "AI Agents", description: "What your agents are doing", sizes: ["medium", "large"], component: AgentsWidget, source: "builtin" },
   list: { label: "List", description: "Notes matching tags", sizes: ["small", "medium", "large"], component: ListWidget, source: "tag_query", sheet: "notes" },
   checklist: { label: "Checklist", description: "Notes as a checklist", sizes: ["small", "medium"], component: ListWidget, source: "tag_query" },

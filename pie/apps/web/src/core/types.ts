@@ -67,7 +67,7 @@ export type Tag = z.infer<typeof Tag>;
 // ---- Widgets: declarative only. No HTML, CSS or code from agents. ----
 export const WidgetType = z.enum([
   "learn", "projects", "remember", "feed", "today", "agents",
-  "list", "checklist", "progress", "counter", "note", "insights", "quick-actions", "gallery", "timeline",
+  "list", "checklist", "next-actions", "progress", "counter", "note", "insights", "quick-actions", "gallery", "timeline",
 ]);
 export type WidgetType = z.infer<typeof WidgetType>;
 
@@ -102,10 +102,26 @@ export interface Course {
   nextLessons: string[]; concepts: string[]; harness: "synced" | "pending" | "not-exported";
 }
 
+/** Where a suggested next action came from. Shown on every suggestion. */
+export type SuggestionSource = "github" | "conversation" | "notes";
+
+export interface NextActionSuggestion {
+  id: string; text: string; why: string; source: SuggestionSource; ref: string;
+  status: "open" | "accepted" | "dismissed";
+}
+
+export interface ProjectSources {
+  repo?: { name: string; branch: string; commits: { sha: string; msg: string; at: string }[]; open: string[] };
+  /** Conversations with other AI tools that are working on this project right now. */
+  sessions: { id: string; agent: string; title: string; summary: string; at: string; status: "active" | "idle" | "done"; pending: string[] }[];
+}
+
 export interface Project {
   id: string; name: string; icon: string; accent: Accent; progress: number; // set by the user, never guessed
   description: string; focus: string; nextAction: string;
   state: string; decisions: string[]; questions: string[]; agentTasks: string[]; activity: string[];
+  sources?: ProjectSources;
+  suggestions?: NextActionSuggestion[];
 }
 
 export interface Reminder {

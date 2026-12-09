@@ -1,3 +1,5 @@
+import { GitBranch, MessagesSquare, StickyNote } from "lucide-react";
+import type { NextActionSuggestion, SuggestionSource } from "@/core/types";
 import { ArrowUpRight, Bot, Check, ChevronRight, Clock, MoreHorizontal, Play, Sparkles, ThumbsDown, ThumbsUp, Archive, X } from "lucide-react";
 import type { ActivityCategory, Widget } from "@/core/types";
 import { store, useStore } from "@/data/store";
@@ -317,3 +319,60 @@ export function InsightsWidget() {
 }
 
 export const Icons = { Clock, MoreHorizontal };
+
+// ---------- Next actions (suggested from GitHub, AI conversations, notes) ----------
+
+export const SOURCE: Record<SuggestionSource, { label: string; Icon: typeof GitBranch; cls: string }> = {
+  github: { label: "GitHub", Icon: GitBranch, cls: "text-ink bg-raised" },
+  conversation: { label: "AI conversation", Icon: MessagesSquare, cls: "text-cyan bg-cyan/15" },
+  notes: { label: "Notes", Icon: StickyNote, cls: "text-violet bg-violet/15" },
+};
+
+export function setSuggestion(projectId: string, id: string, status: NextActionSuggestion["status"]) {
+  store.update("user", `${status}_suggestion`, id, (s) => ({
+    ...s,
+    projects: s.projects.map((p) => {
+      if (p.id !== projectId) return p;
+      const sg = p.suggestions?.find((x) => x.id === id);
+      return {
+        ...p,
+        nextAction: status === "accepted" && sg ? sg.text : p.nextAction,
+        suggestions: p.suggestions?.map((x) => (x.id === id ? { ...x, status } : x)),
+      };
+    }),
+  }));
+}
+
+export function SuggestionRow({ projectId, s, project }: { projectId: string; s: NextActionSuggestion; project?: { name: string; icon: string } }) {
+  const src = SOURCE[s.source];
+  return (
+    <div className="group flex items-start gap-3 py-2.5">
+      <span className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg ${src.cls}`}><src.Icon className="h-3.5 w-3.5" /></span>
+      <div className="min-w-0 flex-1">
+        <div className="text-[14px] leading-snug">{s.text}</div>
+        <div className="mt-0.5 text-[11.5px] text-faint">
+          {project && <span className="text-dim">{project.icon} {project.name} · </span>}
+          {s.why} <span className="text-faint/80">({src.label} · {s.ref})</span>
+        </div>
+      </div>
+      <div className="flex shrink-0 gap-1 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+        <button onClick={() => setSuggestion(projectId, s.id, "accepted")} title="Make it the next action" className="grid h-7 w-7 place-items-center rounded-full text-faint hover:bg-mint/15 hover:text-mint"><Check className="h-3.5 w-3.5" /></button>
+        <button onClick={() => setSuggestion(projectId, s.id, "dismissed")} title="Dismiss" className="grid h-7 w-7 place-items-center rounded-full text-faint hover:bg-raised hover:text-ink"><X className="h-3.5 w-3.5" /></button>
+      </div>
+    </div>
+  );
+}
+
+export function NextActionsWidget({ compact }: P) {
+  const projects = useStore((s) => s.projects);
+  const rows = projects.flatMap((p) => (p.suggestions ?? []).filter((x) => x.status === "open").slice(0, compact ? 1 : 2).map((s) => ({ p, s })));
+  if (!rows.length) return <p className="py-3 text-sm text-faint">No open suggestions. New ones appear when a repo or a conversation moves.</p>;
+  return (
+    <div>
+      <div className={`grid gap-x-8 ${compact ? "" : "md:grid-cols-2"} divide-line/60`}>
+        {rows.slice(0, compact ? 3 : 6).map(({ p, s }) => <SuggestionRow key={s.id} projectId={p.id} s={s} project={p} />)}
+      </div>
+      <p className="mt-1 text-[11px] text-faint">Sample suggestions. Later they are drafted from each project's GitHub repo and the AI conversations working on it.</p>
+    </div>
+  );
+}

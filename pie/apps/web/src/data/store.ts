@@ -13,7 +13,7 @@ export interface Repository {
   watch(onChange: (state: AppState) => void): () => void;
 }
 
-const KEY = "mf.pie.state.v1";
+const KEY = "mf.pie.state.v2";
 
 export const browserRepository: Repository = {
   load() {
