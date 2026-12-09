@@ -1,5 +1,6 @@
 import { LINK_REGEX, type ArchiveBlock } from "@/lib/archive-data";
 import { inFolder, isTypeTag, tagPaths, type TypeTag } from "@/lib/archive-tags";
+import { isSmartNote } from "@/lib/smart-note";
 
 /**
  * What the Archive views read out of a note, worked out once per note.
@@ -304,10 +305,12 @@ export interface LibraryFilter {
   /** A colour word: only notes with a picture of that colour. */
   hue?: string | null;
   imageHues?: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Only smart notes (archive_blocks.smart set). */
+  smartOnly?: boolean;
 }
 
-/** The filters every list shares: pillar, links, folder and type. */
-type SharedFilter = Pick<LibraryFilter, "pillar" | "hideLinks" | "hideLinkOnly" | "folder" | "type" | "hue" | "imageHues">;
+/** The filters every list shares: pillar, links, folder, type and smart. */
+type SharedFilter = Pick<LibraryFilter, "pillar" | "hideLinks" | "hideLinkOnly" | "folder" | "type" | "hue" | "imageHues" | "smartOnly">;
 
 function passes(b: ArchiveBlock, f: SharedFilter): boolean {
   if (f.hue && !f.imageHues?.get(b.id)?.has(f.hue)) return false;
@@ -316,6 +319,7 @@ function passes(b: ArchiveBlock, f: SharedFilter): boolean {
   if (f.type && !matchesType(b, f.type)) return false;
   if (f.hideLinks && hasLink(b)) return false;
   if (f.hideLinkOnly && isLinkOnly(b)) return false;
+  if (f.smartOnly && !isSmartNote(b)) return false;
   return true;
 }
 

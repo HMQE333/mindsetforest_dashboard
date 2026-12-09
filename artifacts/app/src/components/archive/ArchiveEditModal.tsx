@@ -10,6 +10,8 @@ import { shortTitle, tagsFromInput, type ArchiveBlock } from "@/lib/archive-data
 import TagLibraryPopover from "@/components/shared/TagLibraryPopover";
 import { deleteWithUndo } from "./pending-deletes";
 import { keyedPillars } from "./TagChips";
+import SmartNoteSection from "./SmartNoteSection";
+import { draftFromSmart, sameSmart, smartFromDraft, type SmartDraft } from "@/lib/smart-note";
 
 const IMAGE_TAG_REGEX = /\[image\]\s*(https?:\/\/[^\s]+)/g;
 
@@ -29,6 +31,7 @@ const ArchiveEditModal = ({ block, open, onClose, onSave, onDelete, semanticSear
   const [content, setContent] = useState("");
   const [pillars, setPillars] = useState<string[]>([]);
   const [tags, setTags] = useState("");
+  const [smart, setSmart] = useState<SmartDraft>(() => draftFromSmart(null));
   const [saving, setSaving] = useState(false);
   const [relatedOpen, setRelatedOpen] = useState(false);
   const [relatedBlocks, setRelatedBlocks] = useState<ArchiveBlock[]>([]);
@@ -42,6 +45,7 @@ const ArchiveEditModal = ({ block, open, onClose, onSave, onDelete, semanticSear
       setContent(block.content);
       setPillars(block.pillars);
       setTags(block.tags.join(", "));
+      setSmart(draftFromSmart(block.smart));
     }
   }, [block]);
 
@@ -86,6 +90,8 @@ const ArchiveEditModal = ({ block, open, onClose, onSave, onDelete, semanticSear
       pillars,
       // Read with the tag rules: "Książki" is "książki", one type at most (the last one written wins).
       tags: tagsFromInput(tags, block.tags ?? []),
+      // Written only when it changed, so an ordinary edit never touches the column.
+      ...(sameSmart(smartFromDraft(smart), block.smart ?? null) ? {} : { smart: smartFromDraft(smart) }),
     });
     setSaving(false);
     onClose();
@@ -156,6 +162,8 @@ const ArchiveEditModal = ({ block, open, onClose, onSave, onDelete, semanticSear
             </div>
             <Input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Custom tags (comma separated)" className="bg-background/50 border-white/10" onKeyDown={(e) => e.stopPropagation()} />
           </div>
+
+          <SmartNoteSection key={block.id} value={smart} onChange={setSmart} />
 
           {semanticSearch && (
             <Collapsible open={relatedOpen} onOpenChange={async (isOpen) => {

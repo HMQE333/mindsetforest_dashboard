@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { ARCHIVE_BLOCKS_CHANGED_EVENT, ArchiveSaveError, archiveFingerprint, chunkForInsert, type ArchiveBlock } from "@/lib/archive-data";
+import { ARCHIVE_BLOCKS_CHANGED_EVENT, ArchiveSaveError, archiveFingerprint, chunkForInsert, toArchiveBlock, type ArchiveBlock } from "@/lib/archive-data";
 import { trackEmbedding } from "@/lib/archive-embeddings";
+import { serializeSmart } from "@/lib/smart-note";
 import { toast } from "sonner";
 
 /** Embed one note now; a suggestion request for it waits for this (archive-embeddings.ts). */
@@ -45,7 +46,12 @@ async function embedInBackground(ids: string[], concurrency = 3) {
 
 // Every column but the embedding: the vectors are only read server-side, and
 // each one is ~20 KB of text the list never shows.
-const BLOCK_COLUMNS = "id,user_id,title,content,pillars,directions,tags,source_url,is_pinned,is_starred,created_at,updated_at,from_seed_id";
+const BASE_COLUMNS = "id,user_id,title,content,pillars,directions,tags,source_url,is_pinned,is_starred,created_at,updated_at,from_seed_id";
+// `smart` (smart notes) arrives with migration 20261210130000_agent_work.sql. Until the database
+// has it, the list is read without it rather than not at all, and later reads leave it out too.
+let BLOCK_COLUMNS = `${BASE_COLUMNS},smart`;
+const missingSmartColumn = (error: { code?: string; message?: string } | null) =>
+  !!error && (error.code === "42703" || error.code === "PGRST204") && /smart/.test(error.message ?? "");
 
 /** A video summary that matched a meaning search. */
 export interface VideoMatch {
@@ -110,13 +116,18 @@ export function useArchiveState({ live = true }: { live?: boolean } = {}) {
     gcTime: 30 * 60 * 1000,
     refetchOnWindowFocus: false,
     queryFn: async () => {
-      const { data, error } = await supabase
+      const read = () => supabase
         .from("archive_blocks" as any)
         .select(BLOCK_COLUMNS)
         .eq("user_id", userId!)
         .order("created_at", { ascending: false });
+      let { data, error } = await read();
+      if (missingSmartColumn(error) && BLOCK_COLUMNS !== BASE_COLUMNS) {
+        BLOCK_COLUMNS = BASE_COLUMNS;
+        ({ data, error } = await read());
+      }
       if (error) throw error;
-      return (data as any as ArchiveBlock[]) || [];
+      return ((data as any as ArchiveBlock[]) || []).map(toArchiveBlock);
     },
   });
 
@@ -245,10 +256,11 @@ export function useArchiveState({ live = true }: { live?: boolean } = {}) {
       toast.error("Failed to save block");
       return null;
     }
-    await setBlocks((prev) => [(data as any), ...prev]);
+    const saved = toArchiveBlock(data as any as ArchiveBlock);
+    await setBlocks((prev) => [saved, ...prev]);
     announce(userId);
-    embedBlock((data as any).id);
-    return data as any as ArchiveBlock;
+    embedBlock(saved.id);
+    return saved;
   }, [userId, setBlocks]);
 
   /**
@@ -270,7 +282,7 @@ export function useArchiveState({ live = true }: { live?: boolean } = {}) {
         failure = new ArchiveSaveError(error.message || "Save failed", saved.length);
         break;
       }
-      saved.push(...(((data as any) || []) as ArchiveBlock[]));
+      saved.push(...(((data as any) || []) as ArchiveBlock[]).map(toArchiveBlock));
     }
     if (saved.length > 0) {
       await setBlocks((prev) => [...saved, ...prev]);
@@ -289,6 +301,8 @@ export function useArchiveState({ live = true }: { live?: boolean } = {}) {
     // change bumps updated_at again (the table's trigger), so one refetch
     // follows until supabase/migrations/20261019130000_archive_embedding_updated_at.sql
     // is applied.
+    // A smart note's settings are written only in their validated shape (lib/smart-note.ts).
+    if (updates.smart !== undefined) updates = { ...updates, smart: serializeSmart(updates.smart) };
     const { data, error } = await supabase
       .from("archive_blocks" as any)
       .update(updates as any)

@@ -25,7 +25,7 @@ export default function AgentsTab() {
     if (!user) return;
     const [k, a] = await Promise.all([
       db.from("agent_keys").select("id,name,kind,key_prefix,scopes,created_at,last_used_at,revoked_at").order("created_at", { ascending: false }),
-      db.from("agent_actions").select("id,agent_name,tool,summary,status,created_at,target_table,target_id,before").order("created_at", { ascending: false }).limit(50),
+      db.from("agent_actions").select("id,agent_name,tool,summary,status,created_at,target_table,target_id,before,after").order("created_at", { ascending: false }).limit(50),
     ]);
     if (k.error && /agent_keys/.test(k.error.message ?? "")) { setKeys([]); return; }
     setKeys((k.data ?? []) as AgentKey[]);

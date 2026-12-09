@@ -1,5 +1,6 @@
 import { CATEGORIES } from "./dashboard-data";
 import { isTypeTag, normaliseTag } from "./archive-tags";
+import { parseSmart, type SmartNote } from "./smart-note";
 
 /** Fired when archive blocks change from outside (e.g. AI saving a quick note). */
 export const ARCHIVE_BLOCKS_CHANGED_EVENT = "archive-blocks-changed";
@@ -222,4 +223,12 @@ export type ArchiveBlock = {
   created_at: string;
   updated_at: string;
   from_seed_id?: string | null;
+  /** A smart note's purpose and AI instructions (lib/smart-note.ts); null or missing is an ordinary note. */
+  smart?: SmartNote | null;
 };
+
+/** A row read from archive_blocks as the app holds it: `smart` validated (anything else there is not a smart note). */
+export function toArchiveBlock(row: ArchiveBlock): ArchiveBlock {
+  if (row.smart === undefined || row.smart === null) return row;
+  return { ...row, smart: parseSmart(row.smart) };
+}
