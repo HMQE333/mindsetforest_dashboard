@@ -8,7 +8,7 @@ import {
   questionOptions, safeHref, sessionPending, smartPurpose, sortTasks,
   type AgentSession, type AgentTask, type NextAction,
 } from "../lib/workspace-data";
-import { completeModuleOrder, introduceModules } from "../lib/workspace-module";
+import { completeModuleOrder, introduceModules, offeredModules } from "../lib/workspace-module";
 
 const ids = (l: WorkspaceLayout) => l.widgets.map((w) => w.id);
 
@@ -169,6 +169,16 @@ describe("introducing the Workspace module", () => {
     expect(once.introducedModules).toEqual(["workspace"]);
     const off = { ...once, enabledModules: ["dashboard", "tracker"] };
     expect(introduceModules(off)).toBe(off);
+  });
+  it("keeps it off when a user on the default list switches it off", () => {
+    // Defaults carry the marker; a save of an explicit list carries it too.
+    const defaults = { enabledModules: ["dashboard", "workspace", "tracker"], introducedModules: offeredModules(undefined) };
+    const saved = { ...defaults, enabledModules: ["dashboard", "tracker"], introducedModules: offeredModules(defaults.introducedModules) };
+    const reloaded = introduceModules(saved);
+    expect(reloaded.enabledModules).toEqual(["dashboard", "tracker"]);
+    // The assistant's toggle writes the marker the same way.
+    expect(introduceModules({ enabledModules: ["dashboard"], introducedModules: offeredModules(undefined) }).enabledModules).toEqual(["dashboard"]);
+    expect(offeredModules(["other", "workspace"])).toEqual(["other", "workspace"]);
   });
   it("places a module the saved order does not know after its default predecessor", () => {
     const defaults = ["dashboard", "workspace", "tracker", "paths"] as const;

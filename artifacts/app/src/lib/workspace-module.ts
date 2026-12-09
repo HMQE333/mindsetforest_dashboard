@@ -29,6 +29,15 @@ export function introduceModules<T extends ModulePrefs>(prefs: T, introduced: re
 }
 
 /**
+ * The offered-marker for a write that stores `enabledModules`: such a list is
+ * an explicit choice made with every module in view, so each introduced module
+ * counts as offered from then on and a module left out of it stays off.
+ */
+export function offeredModules(introducedModules: readonly string[] | undefined, introduced: readonly string[] = INTRODUCED_MODULES): string[] {
+  return Array.from(new Set([...(introducedModules ?? []), ...introduced]));
+}
+
+/**
  * A saved order completed with the modules it does not name: each one goes
  * right after its nearest predecessor in the default order that the saved
  * order does contain (or first, when none does). Unknown saved ids are dropped.

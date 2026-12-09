@@ -12,7 +12,7 @@ import { USER_SETTINGS_CHANGED_EVENT, emitAppEvent, onAppEvent } from "@/lib/app
 import type { HotkeyMap } from "@/lib/hotkeys";
 import type { InboxSettings } from "@/lib/inbox";
 import { setHotkeysCache } from "@/hooks/useHotkeys";
-import { introduceModules } from "@/lib/workspace-module";
+import { introduceModules, offeredModules } from "@/lib/workspace-module";
 import type { WorkspaceLayout } from "@/lib/workspace-layout";
 
 export interface CustomCategory {
@@ -118,7 +118,9 @@ const freshState = (loading: boolean): SettingsState => ({
   customCategories: getCachedCategories(),
   userMetrics: [],
   customRewards: null,
-  preferences: { enabledModules: DEFAULT_MODULES },
+  // The defaults already include every introduced module, so they count as offered:
+  // a user on the defaults who switches one off keeps it off.
+  preferences: { enabledModules: DEFAULT_MODULES, introducedModules: offeredModules(undefined) },
   loading,
 });
 
@@ -523,7 +525,7 @@ export function useUserSettings() {
   }, [user, loading, preferences, customCategories, persistOnboarding, setPreferences]);
 
   const saveEnabledModules = useCallback(async (modules: string[], order?: string[]) => {
-    const newPrefs = { ...preferences, enabledModules: modules };
+    const newPrefs = { ...preferences, enabledModules: modules, introducedModules: offeredModules(preferences.introducedModules) };
     if (order) newPrefs.moduleOrder = order;
     await savePreferences(newPrefs);
   }, [savePreferences, preferences]);
