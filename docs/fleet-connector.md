@@ -32,9 +32,10 @@ device key. Nothing is opened to the internet on the PC.
    - `params.flow` - name of a saved Fleet flow. Present: the bridge calls Fleet's
      `fleet_run_flow(flow, params.inputs)`. Absent: `fleet_run(instruction)`.
    - `params.inputs` - object passed to the flow.
-   - Any budget or approval key (`budget`, `max_cost`, `max_spend`, `auto_approve`,
-     `approved`, `skip_approval`, ...) is **dropped** by the bridge and reported in the
-     task's progress line. Limits come from Fleet, never from the task.
+   - Any budget or approval key is **dropped** by the bridge, at any depth of `params` and
+     `params.inputs`, and reported in the task's progress line. A key counts when its name,
+     lowercased and without `_`, `-`, `.` and spaces, contains `approv`, `budget`, `spend` or
+     `cost` (`auto_approve`, `autoApprove`, `require_approval`, `max_budget_usd`, ...). Limits come from Fleet, never from the task.
 2. **Claim.** The bridge calls `claim_next_task({assignee: "fleet"})`. The server picks the
    oldest `queued` row for that assignee, sets `status = 'running'`, `claimed_by_key`,
    `claimed_at`, and returns it. Claiming is atomic, so two bridges never get the same task.
@@ -50,6 +51,11 @@ device key. Nothing is opened to the internet on the PC.
    `ask_user({task_id, kind, question, detail, options})`:
    - `kind`: `approve` (send/publish/delete/pay), `choice` (pick one of `options`), `text`
      (free answer), `login` (log in or solve a captcha on the PC).
+     A Fleet question type the bridge does not know (`pay`, `publish`, `send`, ...) is
+     mirrored as `approve`, so only an explicit yes approves it. A `choice` with fewer than
+     2 or more than 10 options is mirrored as `text` with the options listed in `detail`; an
+     empty question gets "Fleet needs you". If the server still refuses `ask_user`, the
+     question is left to the 8710 panel and the loop goes on.
    - `detail`: the exact draft - the email body, the post, the payment summary.
    The task goes to `status = 'waiting'` while any mirrored question is open.
    The bridge then polls `get_answer({id})` until the status is `answered`.
@@ -92,7 +98,7 @@ route, so there is no extra local auth to forge), passing:
 | channel / via | `mindsetforest` (from `answer.source`), plus `answer.mf_question_id` for the audit trail |
 | decision | `approve`: `answer.approved` (`True` only for yes/tak/approve/ok; anything else is a no) |
 | choice / text | `answer.choice` / `answer.text` |
-| draft check | `answer.fingerprint` = sha256 of `[kind, question, detail, options]` as mirrored |
+| draft check | `answer.fingerprint` = sha256 of `[kind, question, detail, options]` of Fleet's question as `list_inbox_questions` returned it |
 
 Fleet should re-check inside that function that the question is still open and that its
 current draft hashes to `answer.fingerprint`, and refuse otherwise. The bridge already
@@ -162,8 +168,14 @@ If the server ends up with different names, change only the string literals in
   catches up when the network returns. A question raised while offline is asked when it is back.
 - HTTP 401: the key is wrong or revoked. The bridge stops (`AuthError`) instead of hammering.
   Fleet should show this in its panel.
+- After any network or RPC failure the next good pass re-runs the start-up reconciliation
+  (`list_tasks(mine=true)`), so a claim that committed on the server but whose reply was lost
+  is failed with the "run was lost" reason instead of sitting as `running`.
 - A tool error (`isError: true`, e.g. a missing scope) on claim or report is logged and the
-  tick retried; on `fail_task` / `cancel_question` it is ignored (already settled).
+  tick retried; on `fail_task` / `cancel_question` it is ignored (already settled). A tool
+  error while syncing one task is logged and does not block the other tasks or the claim.
+  `get_task` refusing a task (deleted in the app) counts as cancelled: the Fleet run is
+  cancelled and the entry dropped.
 
 ## Device key
 

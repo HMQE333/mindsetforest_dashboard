@@ -34,6 +34,7 @@ class FakeMF:
         self.auth_headers: list[str] = []
         self.down = False
         self.revoked = False
+        self.drop_next_reply_to: Optional[str] = None  # commit the tool call, then lose the reply
         self._n = 0
 
     # what the user does in the app
@@ -79,6 +80,9 @@ class FakeMF:
             out = getattr(self, f"t_{name}")(args)
         except LookupError as e:
             return httpx.Response(200, json={"jsonrpc": "2.0", "id": msg["id"], "result": {"isError": True, "content": [{"type": "text", "text": str(e)}]}})
+        if self.drop_next_reply_to == name:
+            self.drop_next_reply_to = None
+            raise httpx.ReadTimeout("reply lost", request=request)
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": msg["id"], "result": {
             "content": [{"type": "text", "text": json.dumps(out)}], "structuredContent": out}})
 
@@ -117,6 +121,10 @@ class FakeMF:
         return {"id": t["id"]}
 
     def t_ask_user(self, a: dict[str, Any]) -> dict[str, Any]:
+        if a["kind"] == "choice" and not (2 <= len(a.get("options") or []) <= 10):
+            raise LookupError("choice needs 2-10 options")
+        if not (1 <= len(a.get("question") or "") <= 2000):
+            raise LookupError("question must be 1-2000 characters")
         self._n += 1
         qid = f"q-{self._n}"
         self.questions[qid] = {**a, "id": qid, "status": "open", "answer": None, "answered_at": None}
@@ -210,7 +218,7 @@ def test_run_spec_maps_flow_and_drops_budget_and_approval_keys():
     spec = mb.build_run_spec(t)
     assert spec.flow == "leads-search"
     assert spec.inputs == {"city": "Kraków"}
-    assert spec.dropped_params == ["auto_approve", "budget"]
+    assert spec.dropped_params == ["auto_approve", "budget", "inputs.max_cost"]
     assert spec.goal == "Find leads" and spec.mf_task_id == "t1"
     assert mb.build_run_spec(mb.MFTask(id="t2", title="Just do it")).flow is None
 
@@ -489,3 +497,139 @@ def test_run_forever_survives_network_outage_and_stops_on_revoked_key():
             await asyncio.wait_for(loop_task, timeout=2)
 
     run(go())
+
+
+# ------------------------------------------------------------------ review fixes
+def test_nested_and_variant_budget_and_approval_keys_are_dropped():
+    t = mb.MFTask(id="t1", title="Leads", params={
+        "flow": "leads", "autoApprove": True, "auto-approve": 1, "max_budget_usd": 5, "require_approval": False,
+        "no_approval": True, "inputs": {"city": "Kraków", "opts": {"spendLimit": 9, "depth": 2},
+                                        "steps": [{"Cost-Cap": 1, "q": "x"}]}})
+    spec = mb.build_run_spec(t)
+    assert spec.inputs == {"city": "Kraków", "opts": {"depth": 2}, "steps": [{"q": "x"}]}
+    assert set(spec.dropped_params) == {"autoApprove", "auto-approve", "max_budget_usd", "require_approval",
+                                        "no_approval", "inputs.opts.spendLimit", "inputs.steps[0].Cost-Cap"}
+
+
+def test_url_check_only_allows_plain_http_for_loopback():
+    ok = ["https://x.supabase.co/functions/v1/mcp", "http://127.0.0.1:54321/functions/v1/mcp", "http://localhost:54321/mcp"]
+    bad = ["http://127.0.0.1.attacker.example/mcp", "http://127.0.0.1@attacker.example/", "https://u:p@x.supabase.co/mcp",
+           "http://x.supabase.co/mcp", "ftp://127.0.0.1/", ""]
+    for u in ok:
+        assert mb.BridgeConfig.from_env({"MF_MCP_URL": u, "MF_AGENT_KEY": KEY}).mcp_url == u
+    for u in bad:
+        with pytest.raises(ValueError):
+            mb.BridgeConfig.from_env({"MF_MCP_URL": u, "MF_AGENT_KEY": KEY})
+
+
+def test_task_deleted_in_app_cancels_run_and_next_task_is_claimed():
+    fake = FakeMF()
+    first, second = fake.add_task("a"), fake.add_task("b")
+    fleet = mb.FakeFleetAdapter(steps=10)
+
+    async def go():
+        bridge, _ = make(fake, fleet)
+        await bridge.start()
+        await bridge.tick()
+        assert set(bridge.state.tasks) == {first}
+        del fake.tasks[first]  # the user deleted the row
+        await bridge.tick()
+        assert fleet.cancelled == ["run-1"]
+        assert set(bridge.state.tasks) == {second}
+
+    run(go())
+    assert fake.tasks[second]["status"] == "running"
+
+
+class AskingFleet(mb.FakeFleetAdapter):
+    """Asks one fixed Inbox question on the first status call."""
+
+    def __init__(self, question: mb.InboxQuestion):
+        super().__init__(steps=0)
+        self.q = question
+
+    async def task_status(self, run_id):
+        run = self.runs[run_id]
+        if run["state"] == "running" and run["question"] is None:
+            run["question"] = mb.InboxQuestion(id=f"{run_id}-q1", kind=self.q.kind, question=self.q.question,
+                                               detail=self.q.detail, options=self.q.options)
+            run["state"] = "waiting"
+        return mb.RunStatus(state=run["state"], progress="", result=run["result"], error=run["error"])
+
+
+def test_unknown_question_kind_fails_closed_to_approve():
+    fake = FakeMF()
+    tid = fake.add_task()
+    fleet = AskingFleet(mb.InboxQuestion(id="x", kind="pay", question="Pay 300 PLN?", detail="Invoice 12"))
+
+    async def go():
+        bridge, _ = make(fake, fleet)
+        await bridge.start()
+        await bridge.tick()
+        await bridge.tick()
+        q = fake.open_questions()[0]
+        assert q["kind"] == "approve" and "pay" in q["detail"] and "Invoice 12" in q["detail"]
+        fake.user_answers(q["id"], "sure, whatever you think")
+        await bridge.tick()
+        await bridge.tick()  # Fleet reports the declined run -> fail_task
+
+    run(go())
+    (_, ans), = fleet.answers
+    assert ans.kind == "approve" and ans.approved is False
+    assert fake.tasks[tid]["status"] == "failed"
+
+
+def test_bad_choice_and_empty_question_are_normalised_not_looping():
+    one = mb.normalize_question(mb.InboxQuestion(id="a", kind="choice", question="", options=["only"]))
+    assert one.kind == "text" and one.options == [] and "- only" in one.detail and one.question == "Fleet needs you"
+    many = mb.normalize_question(mb.InboxQuestion(id="b", kind="choice", question="Pick", options=[str(i) for i in range(11)]))
+    assert many.kind == "text"
+    fake = FakeMF()
+    tid = fake.add_task()
+    fleet = AskingFleet(mb.InboxQuestion(id="x", kind="choice", question="", options=["only"]))
+
+    async def go():
+        bridge, _ = make(fake, fleet)
+        await bridge.start()
+        await bridge.tick()
+        await bridge.tick()
+        q = fake.open_questions()[0]
+        assert q["kind"] == "text" and q["question"] == "Fleet needs you"
+        assert fake.tasks[tid]["status"] == "waiting"
+
+    run(go())
+
+
+def test_ask_user_refusal_does_not_block_the_loop():
+    fake = FakeMF()
+    tid, other = fake.add_task("a"), fake.add_task("b")
+    fleet = AskingFleet(mb.InboxQuestion(id="x", kind="text", question="?"))
+    fake.t_ask_user = lambda a: (_ for _ in ()).throw(LookupError("missing scope: questions"))
+
+    async def go():
+        bridge, _ = make(fake, fleet, max_concurrent=2)
+        await bridge.start()
+        await bridge.tick()  # claims a, b
+        await bridge.tick()  # both ask -> refused, loop keeps going
+        await bridge.tick()
+        assert set(bridge.state.tasks) == {tid, other}
+
+    run(go())
+    assert fake.tool_names().count("ask_user") == 2  # asked once each, not every tick
+
+
+def test_lost_claim_reply_is_reconciled_without_a_restart():
+    fake = FakeMF()
+    tid = fake.add_task()
+    fake.drop_next_reply_to = "claim_next_task"
+
+    async def go():
+        bridge, _ = make(fake, mb.FakeFleetAdapter(steps=10), poll_interval=0.01, max_backoff=0.02)
+        stop = asyncio.Event()
+        loop_task = asyncio.create_task(bridge.run_forever(stop))
+        await asyncio.sleep(0.2)
+        stop.set()
+        await asyncio.wait_for(loop_task, timeout=2)
+
+    run(go())
+    assert fake.tasks[tid]["status"] == "failed" and "lost" in fake.tasks[tid]["error"]

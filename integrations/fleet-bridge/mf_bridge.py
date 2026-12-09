@@ -45,6 +45,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -52,7 +53,7 @@ __all__ = [
     "AuthError", "TransportError", "ToolCallError", "RpcError",
     "MCPClient", "MFTask", "RunSpec", "RunStatus", "InboxQuestion", "Answer",
     "FleetAdapter", "FakeFleetAdapter", "BridgeConfig", "BridgeState", "Bridge",
-    "build_run_spec", "interpret_answer",
+    "build_run_spec", "interpret_answer", "normalize_question",
 ]
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -60,11 +61,14 @@ CLIENT_INFO = {"name": "fleet-bridge", "version": "0.1.0"}
 KEY_RE = re.compile(r"^mfa_[0-9a-f]{48}$")
 
 # Keys a task may never smuggle into Fleet. Budgets and approvals are Fleet's own.
-FORBIDDEN_PARAM_KEYS = frozenset({
-    "budget", "max_budget", "max_cost", "max_spend", "spend_limit",
-    "approve", "approved", "auto_approve", "preapproved", "skip_approval",
-})
+# A key is dropped when its normalised name (lowercase, without "_", "-", " "
+# and ".") contains any of these fragments, at any depth of params / inputs:
+# autoApprove, auto-approve, require_approval, no_approval, max_budget_usd ...
+FORBIDDEN_KEY_FRAGMENTS = ("approv", "budget", "spend", "cost")
 QUESTION_KINDS = ("approve", "choice", "text", "login")
+CHOICE_MIN, CHOICE_MAX = 2, 10  # the server refuses a choice question outside this range
+FALLBACK_QUESTION = "Fleet needs you"
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 YES_WORDS = frozenset({"yes", "y", "approve", "approved", "ok", "tak"})
 
 log = logging.getLogger("mf_bridge")
@@ -291,19 +295,64 @@ class Answer:
     source: str = "mindsetforest"
 
 
+def is_forbidden_key(key: Any) -> bool:
+    norm = re.sub(r"[\s_.\-]", "", str(key)).lower()
+    return any(f in norm for f in FORBIDDEN_KEY_FRAGMENTS)
+
+
+def _strip_forbidden(value: Any, path: str, dropped: list[str]) -> Any:
+    """Copy of ``value`` without forbidden keys at any depth; records their paths."""
+    if isinstance(value, dict):
+        out: dict[str, Any] = {}
+        for k, v in value.items():
+            where = f"{path}.{k}" if path else str(k)
+            if is_forbidden_key(k):
+                dropped.append(where)
+                continue
+            out[k] = _strip_forbidden(v, where, dropped)
+        return out
+    if isinstance(value, list):
+        return [_strip_forbidden(v, f"{path}[{i}]", dropped) for i, v in enumerate(value)]
+    return value
+
+
 def build_run_spec(task: MFTask) -> RunSpec:
-    params = dict(task.params or {})
-    dropped = sorted(k for k in params if k.lower() in FORBIDDEN_PARAM_KEYS)
-    for k in dropped:
-        params.pop(k)
+    dropped: list[str] = []
+    params = _strip_forbidden(dict(task.params or {}), "", dropped)
+    dropped.sort()
     flow = params.get("flow")
     flow = flow.strip() if isinstance(flow, str) and flow.strip() else None
     inputs = params.get("inputs") if isinstance(params.get("inputs"), dict) else {}
-    inputs = {k: v for k, v in inputs.items() if k.lower() not in FORBIDDEN_PARAM_KEYS}
     return RunSpec(
         goal=(task.instruction or task.title).strip(), title=task.title, flow=flow, inputs=inputs,
         mf_task_id=task.id, created_by=task.created_by, dropped_params=dropped,
     )
+
+
+def normalize_question(q: InboxQuestion) -> InboxQuestion:
+    """Shape a Fleet Inbox question so the server accepts it, failing closed.
+
+    * An unknown kind (e.g. "pay", "publish", "send") becomes ``approve``: only
+      an explicit yes approves it, anything else is a no. Never free text.
+    * A choice with fewer than 2 or more than 10 options becomes ``text``,
+      with the options listed in ``detail``.
+    * An empty question gets a fallback line, so the 1-2000 char rule holds.
+    """
+    kind = (q.kind or "").strip().lower()
+    options = [str(o) for o in (q.options or [])]
+    detail = q.detail or ""
+    if kind not in QUESTION_KINDS:
+        if kind:
+            detail = f"[Fleet question type: {q.kind}]\n{detail}".rstrip()
+        kind = "approve"
+    if kind == "choice" and not (CHOICE_MIN <= len(options) <= CHOICE_MAX):
+        listed = "\n".join(f"- {o}" for o in options)
+        detail = (detail + ("\n\nOptions:\n" + listed if listed else "")).strip()
+        kind = "text"
+    if kind != "choice":
+        options = []
+    question = (q.question or "").strip()[:2000] or FALLBACK_QUESTION
+    return InboxQuestion(id=q.id, kind=kind, question=question, detail=detail, options=options)
 
 
 def interpret_answer(q: InboxQuestion, mf_question_id: str, fingerprint: str, raw: str, answered_at: Optional[str]) -> Optional[Answer]:
@@ -446,7 +495,7 @@ class BridgeConfig:
         MF_POLL_SECONDS, MF_MAX_CONCURRENT, MF_STATE_PATH, MF_ALLOWED_CREATORS (comma list)."""
         e = dict(os.environ if env is None else env)
         url = e.get("MF_MCP_URL", "").strip()
-        if not url.startswith("https://") and not url.startswith("http://127.0.0.1"):
+        if not _url_is_safe(url):
             raise ValueError("MF_MCP_URL must be the https:// address shown in Settings -> Agents (MCP)")
         key = (key_loader() if key_loader else e.get("MF_AGENT_KEY", "")).strip()
         if not KEY_RE.match(key):
@@ -460,6 +509,21 @@ class BridgeConfig:
             state_path=Path(e.get("MF_STATE_PATH", "mf_bridge_state.json")),
             allowed_creators=frozenset(c.strip() for c in creators.split(",") if c.strip()) or None,
         )
+
+
+def _url_is_safe(url: str) -> bool:
+    """https anywhere, plain http only to this machine; never userinfo in the URL."""
+    try:
+        u = urlsplit(url)
+        host = u.hostname
+        u.port  # raises ValueError on a malformed port
+    except ValueError:
+        return False
+    if not host or u.username is not None or u.password is not None or "@" in u.netloc:
+        return False
+    if u.scheme == "https":
+        return True
+    return u.scheme == "http" and host in LOOPBACK_HOSTS
 
 
 @dataclass
@@ -546,18 +610,27 @@ class Bridge:
         if tracked is None:
             return
         try:
-            status = (await self.mcp.call("get_task", {"id": tid})).get("task", {}).get("status")
+            status = ((await self.mcp.call("get_task", {"id": tid})).get("task") or {}).get("status")
         except ToolCallError:
             status = None  # deleted in the app
         if status in (None, "cancelled", "done", "failed"):
-            await self._safe_cancel_run(tracked.run_id)
-            await self._cancel_mirrors(tracked)
-            self.state.tasks.pop(tid, None)
+            await self._drop(tid, tracked)
+
+    async def _drop(self, tid: str, tracked: TrackedTask) -> None:
+        """The task is gone or closed in the app: stop the Fleet run and forget it."""
+        await self._safe_cancel_run(tracked.run_id)
+        await self._cancel_mirrors(tracked)
+        self.state.tasks.pop(tid, None)
 
     # -- one pass ------------------------------------------------------------
     async def tick(self) -> None:
         for tid in list(self.state.tasks):
-            await self._sync(tid)
+            try:
+                await self._sync(tid)
+            except (AuthError, TransportError, RpcError):
+                raise  # whole-loop problems: back off / stop
+            except Exception as e:  # one task's refusal or Fleet error must not block the others
+                log.warning("sync of task %s failed: %s", tid, e)
             self.state.save()
         if len(self.state.tasks) < self.cfg.max_concurrent:
             await self._claim()
@@ -587,12 +660,16 @@ class Bridge:
 
     async def _sync(self, tid: str) -> None:
         tracked = self.state.tasks[tid]
-        remote = (await self.mcp.call("get_task", {"id": tid})).get("task") or {}
+        try:
+            remote = (await self.mcp.call("get_task", {"id": tid})).get("task") or {}
+        except ToolCallError as e:
+            # Deleted in the app (or no longer visible to this key): same as cancelled.
+            log.info("task %s is gone (%s); cancelling its Fleet run", tid, e)
+            await self._drop(tid, tracked)
+            return
         if remote.get("status") in ("cancelled", "done", "failed"):
             # The user stopped or closed it in the app.
-            await self._safe_cancel_run(tracked.run_id)
-            await self._cancel_mirrors(tracked)
-            self.state.tasks.pop(tid, None)
+            await self._drop(tid, tracked)
             return
 
         st = await self.fleet.task_status(tracked.run_id)
@@ -627,21 +704,27 @@ class Bridge:
             if m.state == "open":
                 await self._cancel_question(m.mf_question_id)
 
-        for qid, q in open_now.items():
-            if q.kind not in QUESTION_KINDS:
-                q = InboxQuestion(id=q.id, kind="text", question=q.question, detail=q.detail, options=q.options)
+        for qid, raw_q in open_now.items():
+            q = normalize_question(raw_q)  # unknown kinds fail closed to approve
             m = tracked.questions.get(qid)
-            fp = q.fingerprint()
+            fp = raw_q.fingerprint()  # of Fleet's own question, so Fleet can re-check it
             if m is not None and m.fingerprint != fp:
                 # The draft changed: an answer about the old draft must not approve the new one.
                 if m.state == "open":
                     await self._cancel_question(m.mf_question_id)
                 m = None
             if m is None:
-                out = await self.mcp.call("ask_user", {
-                    "task_id": tid, "kind": q.kind, "question": q.question[:2000],
-                    "detail": q.detail[:10000] or None, "options": q.options if q.kind == "choice" else [],
-                })
+                try:
+                    out = await self.mcp.call("ask_user", {
+                        "task_id": tid, "kind": q.kind, "question": q.question[:2000],
+                        "detail": q.detail[:10000] or None, "options": q.options if q.kind == "choice" else [],
+                    })
+                except ToolCallError as e:
+                    # The server refused this question. Leave it to the 8710 panel
+                    # and keep the loop going; it is re-asked only if the draft changes.
+                    log.warning("ask_user refused for %s (%s); leaving it to the Fleet panel", qid, e)
+                    tracked.questions[qid] = QuestionMirror(mf_question_id="", fingerprint=fp, state="dismissed")
+                    continue
                 tracked.questions[qid] = QuestionMirror(mf_question_id=str(out["id"]), fingerprint=fp)
                 continue
             if m.state != "open":
@@ -659,7 +742,7 @@ class Bridge:
                 tracked.questions.pop(qid)
                 continue
             try:
-                await self.fleet.answer_inbox_question(q, answer)
+                await self.fleet.answer_inbox_question(raw_q, answer)
             except Exception as e:
                 log.warning("Fleet did not take the answer for %s: %s", qid, e)
                 tracked.questions.pop(qid)  # Fleet re-lists it if still open -> asked again
@@ -719,11 +802,16 @@ class Bridge:
                 raise
             except (TransportError, RpcError) as e:
                 failures += 1
+                # A call may have committed on the server with its reply lost (e.g. a
+                # claim): re-run resume() on the next good pass so such orphans are
+                # reconciled via list_tasks(mine=true) instead of waiting for a restart.
+                started = False
                 delay = min(self.cfg.max_backoff, self.cfg.poll_interval * 2 ** min(failures, 8))
                 delay += random.uniform(0, delay / 10)
                 log.warning("MindsetForest unreachable (%s); retry in %.0fs", e, delay)
             except Exception:
                 failures += 1
+                started = False
                 delay = min(self.cfg.max_backoff, self.cfg.poll_interval * 2 ** min(failures, 8))
                 log.exception("bridge tick failed; retry in %.0fs", delay)
             self.state.save()
