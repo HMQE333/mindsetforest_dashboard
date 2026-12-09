@@ -8,6 +8,7 @@ import { PLANNING_TASKS_CHANGED_EVENT } from "@/hooks/usePlanningState";
 import { ensureBoard, getRememberedBoard } from "@/lib/planning-board";
 import { settleDrops, statePatch, type PlanNode } from "@/lib/planning-model";
 import { answerChoices, matchChoice } from "@/lib/planning-list";
+import { offeredModules } from "@/lib/workspace-module";
 import {
   CALENDAR_EVENTS_CHANGED_EVENT,
   FINANCE_CHANGED_EVENT,
@@ -847,8 +848,12 @@ export async function patchPreferences(userId: string, patch: Record<string, unk
 
 export async function setModuleEnabled(userId: string, module: string, enabled: boolean): Promise<WriteResult> {
   const { data } = await supabase.from("user_onboarding").select("preferences").eq("user_id", userId).maybeSingle();
-  const prefs = (data?.preferences as { enabledModules?: string[] } | null) || {};
+  const prefs = (data?.preferences as { enabledModules?: string[]; introducedModules?: string[] } | null) || {};
   const current = Array.isArray(prefs.enabledModules) ? prefs.enabledModules : [];
   const next = enabled ? Array.from(new Set([...current, module])) : current.filter((m) => m !== module);
-  return patchPreferences(userId, { enabledModules: next.includes("dashboard") ? next : ["dashboard", ...next] });
+  return patchPreferences(userId, {
+    enabledModules: next.includes("dashboard") ? next : ["dashboard", ...next],
+    // An explicit module list: introduced modules count as offered, so this choice sticks.
+    introducedModules: offeredModules(Array.isArray(prefs.introducedModules) ? prefs.introducedModules : undefined),
+  });
 }

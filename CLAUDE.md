@@ -102,6 +102,17 @@ in chat is one click to undo.
 - Edited in Settings → AI Context. Migrations: `20260827130000_user_context.sql`,
   `20260829120000_paths_engine.sql`.
 
+## Workspace (agents tab, next to Home)
+
+- Tab `workspace` (`components/workspace/*`). Home is untouched. Live data from `agent_tasks`, `agent_questions`,
+  `agent_sessions`, `feed_items`, `next_actions` over one realtime channel (`hooks/useWorkspaceData.ts`), plus
+  reminders (`useReminders`) and smart notes (`archive_blocks.smart`, user-written; agents only read it).
+- Only the signed-in user answers `agent_questions` (Approve/Deny → `yes`/`no`); the chat bar goes to the existing
+  assistant, or with "Ask Fleet" inserts an `agent_tasks` row for Fleet.
+- Layout (order, size, hidden) lives in `user_onboarding.preferences.workspace`; pure rules in `lib/workspace-layout.ts`
+  and `lib/workspace-data.ts`. A module added after a saved module list is switched on once and placed after its
+  default neighbour (`lib/workspace-module.ts`, `preferences.introducedModules`).
+
 ## Architecture decisions
 
 - **Supabase was intentionally kept** rather than migrated to Replit primitives. The app is large (240+ files, ~20 tables, 8 RPCs, 14 edge functions, 4 storage buckets, Supabase Auth); the user only needed a functional app that looks like the original, so the fastest, lowest-risk path was to preserve the existing Supabase backend and just port the frontend into the Replit workspace.
