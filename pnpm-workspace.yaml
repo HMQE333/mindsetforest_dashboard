@@ -36,6 +36,7 @@ minimumReleaseAgeExclude:
 
 packages:
   - artifacts/app
+  - pie/apps/*
 
 catalog:
   '@replit/vite-plugin-cartographer': ^0.5.21

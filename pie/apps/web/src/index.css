@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 230 25% 4%;
+  --surface: 230 20% 7.5%;
+  --raised: 230 17% 11%;
+  --line: 230 15% 15%;
+  --ink: 220 20% 96%;
+  --dim: 220 10% 62%;
+  --faint: 220 8% 40%;
+  --violet: 263 70% 62%;
+  --magenta: 292 84% 63%;
+  --cyan: 187 92% 69%;
+  --mint: 161 84% 47%;
+  --amber: 45 97% 56%;
+  --coral: 25 95% 58%;
+  --indigo: 242 83% 70%;
+  color-scheme: dark;
+}
+
+html, body, #root { height: 100%; }
+body {
+  @apply bg-bg text-ink font-sans antialiased;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-tap-highlight-color: transparent;
+}
+
+@layer components {
+  .card { @apply bg-surface rounded-card shadow-card; }
+  .eyebrow { @apply text-[11px] font-semibold uppercase tracking-[0.08em] text-faint; }
+  .accent-grad { background: linear-gradient(135deg, hsl(var(--violet)), hsl(var(--magenta))); }
+  .accent-text {
+    background: linear-gradient(135deg, hsl(var(--violet)), hsl(var(--magenta)));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-full text-[13px] font-medium transition-colors; }
+  .btn-ghost { @apply btn px-3 h-8 text-dim hover:text-ink hover:bg-raised; }
+  .btn-soft { @apply btn px-3.5 h-8 bg-raised text-ink hover:bg-line; }
+  .btn-accent { @apply btn px-4 h-9 accent-grad text-white shadow-lg shadow-violet/20 hover:opacity-95; }
+  .chip { @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium bg-raised text-dim; }
+  .field { @apply w-full rounded-xl bg-raised px-3 py-2 text-sm text-ink placeholder:text-faint outline-none focus:ring-2 focus:ring-violet/50; }
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: hsl(var(--line)); border-radius: 10px; border: 3px solid hsl(var(--bg)); }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+@keyframes jiggle { 0%,100% { transform: rotate(-0.35deg); } 50% { transform: rotate(0.35deg); } }
+.jiggle { animation: jiggle 0.32s ease-in-out infinite; }
+.jiggle:nth-child(2n) { animation-delay: -0.16s; }
+@media (prefers-reduced-motion: reduce) { .jiggle { animation: none; } }
