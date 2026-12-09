@@ -1017,7 +1017,7 @@ async function undo(db: SupabaseClient, userId: string, act: Json) {
     if (keys.length) {
       const { data: now } = await db.from(table).select(keys.join(",")).eq("user_id", userId).eq("id", act.target_id).maybeSingle();
       if (!now) throw new ToolError("The changed row no longer exists");
-      if (keys.some((k) => JSON.stringify((now as Json)[k]) !== JSON.stringify(after[k]))) {
+      if (keys.some((k) => JSON.stringify((now as unknown as Json)[k]) !== JSON.stringify(after[k]))) {
         throw new ToolError("The row was edited after this change, so it cannot be undone");
       }
       const { error } = await db.from(table).update({ ...patch, ...("updated_at" in after ? { updated_at: new Date().toISOString() } : {}) })
