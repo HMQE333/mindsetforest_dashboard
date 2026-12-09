@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { AGENT_SCOPES, SCOPE_PRESETS, UNDOABLE, UNDO_CREATE_ONLY, canUndo } from "./agents";
+import { AGENT_SCOPES, SCOPE_PRESETS, UNDOABLE, UNDO_CREATE_ONLY, canUndo, omitSmart } from "./agents";
 
 const repo = (p: string) => fileURLToPath(new URL(`../../../../${p}`, import.meta.url));
 const server = readFileSync(repo("supabase/functions/mcp/index.ts"), "utf8");
@@ -57,5 +57,15 @@ describe("undo rules stay in step with the MCP server", () => {
     const block = server.match(/const UNDO_CREATE_ONLY[^{]*\{([^}]+)\}/)![1];
     const guards = Object.fromEntries([...block.matchAll(/([a-z_]+): \["([a-z_]+)", "([a-z_]+)"\]/g)].map((m) => [m[1], [m[2], m[3]]]));
     expect(guards).toEqual(UNDO_CREATE_ONLY);
+  });
+});
+
+describe("smart notes stay the user's", () => {
+  it("omitSmart drops only the smart setup", () => {
+    expect(omitSmart({ id: "n", title: "t", smart: { purpose: "p" } })).toEqual({ id: "n", title: "t" });
+  });
+  it("the server never deletes a smart note on undo and never writes created_by as the user", () => {
+    expect(server).toMatch(/del = del\.is\("smart", null\)/);
+    expect(server).toContain("created_by: `agent:${ctx.agent.name}`");
   });
 });

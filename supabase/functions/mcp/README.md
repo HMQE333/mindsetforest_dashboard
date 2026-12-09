@@ -16,7 +16,13 @@ browser agent on the user's PC).
 - **Only the user answers.** Agents ask with `ask_user`; there is no tool to
   answer or approve.
 - **Smart notes** (`archive_blocks.smart`) are written only by the user. Agents
-  can read them (`list_smart_notes`) but no tool writes `smart`.
+  can read them (`list_smart_notes`) but no tool writes `smart`. Undo never
+  writes `smart` either, and never deletes a note the user has since made
+  smart or edited.
+- **Who wrote a task:** every task carries `from_user`. Agent-written tasks are
+  stored as `created_by = 'agent:<name>'`; a worker must get the user's
+  approval (`ask_user`, kind approve) before acting outside MindsetForest on one.
+- **Assignees** are stored trimmed and lowercased (trigger), so matching is exact.
 
 Deploy with `verify_jwt = false` (agents hold no Supabase session; the key is
 checked in the function). Needs migrations `20261210120000_agents_mcp.sql`,
@@ -46,8 +52,8 @@ checked in the function). Needs migrations `20261210120000_agents_mcp.sql`,
 | `get_task` | tasks | One task in full |
 | `claim_next_task` | tasks | Atomically take the oldest queued task for `{assignee}` (default: your name) |
 | `update_task` | tasks | `{id, status: running\|waiting, progress?}`, claimer only |
-| `complete_task` | tasks | `{id, result, note_title?}`, claimer only; optional Archive note linked as `result_note_id` |
-| `fail_task` | tasks | `{id, error}`, claimer only |
+| `complete_task` | tasks | `{id, result, note_title?}`, claimer only; optional Archive note linked as `result_note_id`; withdraws its open questions |
+| `fail_task` | tasks | `{id, error}`, claimer only; withdraws its open questions |
 | `cancel_task` | tasks | `{id}`, creator only; withdraws its open questions |
 | `ask_user` | questions | `{question, kind: approve\|choice\|text\|login, detail?, options?, task_id?}`; sets the task to waiting |
 | `get_answer` | questions | `{id}` → status, answer, `approved` for approve questions |

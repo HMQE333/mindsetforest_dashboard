@@ -51,6 +51,12 @@ export function canUndo(a: Pick<AgentAction, "status" | "target_table" | "target
   return a.target_table in UNDO_CREATE_ONLY && a.before === null;
 }
 
+/** A logged row without its smart-note setup, so a restore never writes `smart`. */
+export function omitSmart(row: Record<string, unknown>): Record<string, unknown> {
+  const { smart: _smart, ...rest } = row;
+  return rest;
+}
+
 export function mcpUrl(base = import.meta.env.VITE_SUPABASE_URL as string | undefined) {
   return `${(base ?? "").replace(/\/$/, "")}/functions/v1/mcp`;
 }
@@ -66,10 +72,23 @@ export async function undoAgentAction(a: AgentAction): Promise<{ ok: true } | { 
     if (res.error) return { ok: false, error: "Nie udało się cofnąć" };
     if (!res.data?.length) return { ok: false, error: "To już się zmieniło (przejęte, zapisane lub załatwione), zostaje jak jest" };
   } else {
-    const res = a.before === null
-      ? await db.from(a.target_table).delete().eq("id", a.target_id)
-      : await db.from(a.target_table).upsert(a.before);
-    if (res.error) return { ok: false, error: "Nie udało się cofnąć" };
+    const isNote = a.target_table === "archive_blocks";
+    if (a.before === null) {
+      // A note made smart since keeps its setup: undoing the agent's creation must not delete it.
+      let del = db.from(a.target_table).delete().eq("id", a.target_id);
+      if (isNote) del = del.is("smart", null);
+      const res = await del.select("id");
+      if (res.error) return { ok: false, error: "Nie udało się cofnąć" };
+      if (isNote && !res.data?.length) {
+        const still = await db.from(a.target_table).select("id").eq("id", a.target_id).maybeSingle();
+        if (still.data) return { ok: false, error: "To jest teraz smart notatka, zostaje jak jest" };
+      }
+    } else {
+      // Smart-note setup is edited only by the user; restoring an older snapshot keeps the current one.
+      const row = isNote ? omitSmart(a.before) : a.before;
+      const res = await db.from(a.target_table).upsert(row);
+      if (res.error) return { ok: false, error: "Nie udało się cofnąć" };
+    }
   }
   await db.from("agent_actions").update({ status: "undone", undone_at: new Date().toISOString() }).eq("id", a.id);
   return { ok: true };

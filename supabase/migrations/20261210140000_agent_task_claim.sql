@@ -8,6 +8,22 @@
 --
 -- Returns the row before and after the claim, for the agent_actions log.
 
+-- Assignee names are stored trimmed and lowercased, whoever writes the row (the
+-- app's own inserts too), so every reader can match them exactly.
+CREATE OR REPLACE FUNCTION public.agent_tasks_normalize_assignee()
+RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
+BEGIN
+  NEW.assignee := lower(btrim(NEW.assignee));
+  RETURN NEW;
+END $$;
+
+DROP TRIGGER IF EXISTS agent_tasks_normalize_assignee ON public.agent_tasks;
+CREATE TRIGGER agent_tasks_normalize_assignee
+  BEFORE INSERT OR UPDATE OF assignee ON public.agent_tasks
+  FOR EACH ROW EXECUTE FUNCTION public.agent_tasks_normalize_assignee();
+
+UPDATE public.agent_tasks SET assignee = lower(btrim(assignee)) WHERE assignee <> lower(btrim(assignee));
+
 CREATE OR REPLACE FUNCTION public.claim_agent_task(p_user uuid, p_assignee text, p_key uuid)
 RETURNS TABLE (old_row jsonb, new_row jsonb)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -22,7 +38,7 @@ BEGIN
   SELECT * INTO v_old
   FROM public.agent_tasks
   WHERE user_id = p_user
-    AND lower(assignee) = lower(btrim(p_assignee))
+    AND assignee = lower(btrim(p_assignee))
     AND status = 'queued'
   ORDER BY created_at, id
   LIMIT 1

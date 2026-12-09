@@ -18,7 +18,7 @@ COMMENT ON COLUMN public.archive_blocks.smart IS
 CREATE TABLE IF NOT EXISTS public.agent_tasks (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  created_by text NOT NULL DEFAULT 'user',            -- 'user' or the agent's name
+  created_by text NOT NULL DEFAULT 'user',            -- 'user', or 'agent:<name>' (created_by_key set)
   created_by_key uuid REFERENCES public.agent_keys(id) ON DELETE SET NULL,
   assignee text NOT NULL CHECK (char_length(assignee) BETWEEN 1 AND 60), -- e.g. 'fleet', 'grokbot', 'claude'
   title text NOT NULL CHECK (char_length(title) BETWEEN 1 AND 200),
