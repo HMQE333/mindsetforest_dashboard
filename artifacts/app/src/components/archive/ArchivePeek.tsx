@@ -39,6 +39,7 @@ import { DeleteConfirmButton, type Armed } from "./DeleteConfirm";
 import FolderPicker from "./FolderPicker";
 import { NoteText, useNoteText } from "./NoteText";
 import { blockImages, noteTags } from "./archive-index";
+import SmartBadge from "./SmartBadge";
 import { useNoteSuggestions } from "./note-suggestions";
 import { noteHeading, readingLabel } from "./reader-model";
 import { NoteTagChips, PillarRow, SuggestionChips, aiNote } from "./TagChips";
@@ -196,6 +197,7 @@ function PeekBody({
           <time dateTime={block.created_at}>{new Date(block.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</time>
           {label && <span>· {label}</span>}
           {pinned && <span>· 📌 Pinned</span>}
+          <SmartBadge smart={block.smart} max={60} />
         </p>
       </div>
 

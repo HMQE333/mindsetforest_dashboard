@@ -32,6 +32,7 @@ import { todayKey } from "@/lib/today";
 import { openGroups } from "./tidy-groups";
 import { useArchivePillarsOn } from "@/hooks/useUserSettings";
 import { UNTAGGED, cardView, filterLibrary, filterRanked, isLinkOnly, isUntagged, tagStats, type SortMode, type TagStats, type TypeFilter } from "./archive-index";
+import { isSmartNote } from "@/lib/smart-note";
 import { useRemembered } from "./remembered";
 import NoteReader, { preloadNoteReader, readerRequest, type ReaderRequest } from "./NoteReader";
 import { canPrefetch, lazyModule, whenIdle } from "@/lib/lazy-module";
@@ -259,6 +260,8 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
   const pillarsOn = useArchivePillarsOn();
   // Notes that are only a saved link (no words, picture or file): out of the way when looking for text.
   const [hideLinkOnly, setHideLinkOnly] = useRemembered("library.hideLinkOnly", false);
+  // Only smart notes (a note with a purpose and AI instructions; lib/smart-note.ts).
+  const [smartOnly, setSmartOnly] = useRemembered("library.smartOnly", false);
   const [editBlock, setEditBlock] = useState<ArchiveBlock | null>(null);
   const [reading, setReading] = useState<ReaderRequest | null>(null);
   const [sortMode, setSortMode] = useRemembered<SortMode>("library.sort", "newest");
@@ -350,6 +353,7 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
 
   // Counts for the type and tag rows, the folder tree and "Tag untagged": one pass per change of the notes.
   const stats = useMemo(() => tagStats(blocks), [blocks]);
+  const smartCount = useMemo(() => blocks.reduce((n, b) => n + (isSmartNote(b) ? 1 : 0), 0), [blocks]);
   const { folders: savedFolders } = useSavedFolders();
   const tree = useMemo(
     () => (foldersOn ? tagTree([...stats.counts, ...savedFolders.map((f) => [f, 0] as const)], { noteCounts: stats.folderCounts }) : []),
@@ -386,10 +390,10 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
     try { localStorage.setItem("mf.sensitiveDismissed", String(n)); } catch { /* private mode */ }
   };
   const filteredAll = useMemo(() => {
-    const shared = { pillar: filterPillar, hideLinks, hideLinkOnly, folder, type: typeFilter, hue, imageHues: pictures.hues };
+    const shared = { pillar: filterPillar, hideLinks, hideLinkOnly, folder, type: typeFilter, hue, imageHues: pictures.hues, smartOnly };
     // The word matches stay put in the chosen sort; meaning only adds a separate "Similar in meaning" list below.
     return filterLibrary(blocks, { ...shared, search: words, includeTags, sort: sortMode, imageText: withPictures ? pictures.text : undefined });
-  }, [blocks, words, includeTags, filterPillar, hideLinks, hideLinkOnly, sortMode, folder, typeFilter, hue, pictures, withPictures]);
+  }, [blocks, words, includeTags, filterPillar, hideLinks, hideLinkOnly, sortMode, folder, typeFilter, hue, pictures, withPictures, smartOnly]);
   /**
    * The flagged notes as a Bitwarden CSV, downloaded on this device. Nothing
    * is deleted: the list of those notes opens so he can check and remove them himself.
@@ -434,7 +438,7 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
   const related = useMemo(() => {
     if (!bySense || semanticResults === null) return [];
     const shown = new Set(filtered.map((b) => b.id));
-    const shared = { pillar: filterPillar, hideLinks, hideLinkOnly, folder, type: typeFilter, hue, imageHues: pictures.hues };
+    const shared = { pillar: filterPillar, hideLinks, hideLinkOnly, folder, type: typeFilter, hue, imageHues: pictures.hues, smartOnly };
     // Notes found through one of their pictures: only with Pictures on, and only notes loaded here.
     const live = new Set(blocks.map((x) => x.id));
     const viaPicture = (r: ArchiveBlock) => !!(r as { viaPicture?: boolean }).viaPicture;
@@ -443,12 +447,12 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
       (b) => !shown.has(b.id) && (similarityScores[b.id] ?? 1) >= RELATED_MIN && (!sensitiveOnly || sensitiveIds.has(b.id)),
     );
     return filterByDate(ranked, dateFilter, (b) => b.created_at).slice(0, RELATED_MAX);
-  }, [bySense, semanticResults, filtered, filterPillar, hideLinks, hideLinkOnly, folder, typeFilter, hue, pictures, blocks, pending, similarityScores, withPictures, sensitiveOnly, sensitiveIds, dateFilter]);
+  }, [bySense, semanticResults, filtered, filterPillar, hideLinks, hideLinkOnly, folder, typeFilter, hue, pictures, blocks, pending, similarityScores, withPictures, sensitiveOnly, sensitiveIds, dateFilter, smartOnly]);
 
   // The first cards render at once and the rest as the end of the list comes
   // near, so a new search shows its top matches without building every card.
   const [limit, setLimit] = useState(CARDS_PAGE);
-  useEffect(() => setLimit(CARDS_PAGE), [query, includeTags, filterPillar, hideLinks, hideLinkOnly, sortMode, smartSearch, semanticResults, folder, typeFilter, hue]);
+  useEffect(() => setLimit(CARDS_PAGE), [query, includeTags, filterPillar, hideLinks, hideLinkOnly, sortMode, smartSearch, semanticResults, folder, typeFilter, hue, smartOnly]);
   const visible = useMemo(() => filtered.slice(0, limit), [filtered, limit]);
   const complete = limit >= filtered.length;
 
@@ -941,6 +945,7 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
     ...(hue ? [{ key: "hue", label: hue, swatch: HUE_SWATCH[hue as Hue], clear: () => setHue(null) }] : []),
     ...(isDateFiltered(dateFilter) ? [{ key: "date", label: dateFilterLabel(dateFilter), clear: () => setDateFilter(ALL_DATES) }] : []),
     ...(folder && !foldersOn ? [{ key: "tag", label: folder === UNTAGGED ? "Untagged" : `#${folder}`, clear: () => setFolder(null) }] : []),
+    ...(smartOnly ? [{ key: "smart", label: "Smart", clear: () => setSmartOnly(false) }] : []),
     ...(hideLinkOnly ? [{ key: "linkonly", label: "No link-only", clear: () => setHideLinkOnly(false) }] : []),
     ...(hideLinks ? [{ key: "links", label: "No links", clear: () => setHideLinks(false) }] : []),
   ];
@@ -1096,6 +1101,9 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
             <DateFilterRow value={dateFilter} onChange={setDateFilter} />
             {!foldersOn && <TagFilterRow stats={stats} value={folder} onChange={setFolder} />}
             <div className={FILTER_ROW}>
+              <button onClick={() => setSmartOnly(!smartOnly)} className={toggleBtn(smartOnly)} aria-pressed={smartOnly} title="Only smart notes: notes with a purpose and AI instructions">
+                <span aria-hidden>✦</span> Smart <span className="tabular-nums opacity-70">{smartCount}</span>
+              </button>
               <button onClick={() => setHideLinkOnly(!hideLinkOnly)} className={toggleBtn(hideLinkOnly)} aria-pressed={hideLinkOnly} title="Hide notes that are only a saved link, to find the ones with text">
                 <Link2Off size={12} /> Link-only notes
               </button>
