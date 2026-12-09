@@ -294,6 +294,21 @@ const TOOLS: Tool[] = [
 
 const UNDOABLE = new Set(["archive_blocks", "reminders", "tracker_entries"]);
 
+/**
+ * The fields an action changed, with the values to put back. updated_at is left
+ * out (the undo stamps its own). Only these are written on undo, so a column the
+ * action never touched (a note's `smart`, its embedding, a title the user edited
+ * since) is never overwritten. Mirrors undoPatch in artifacts/app/src/lib/agents.ts.
+ */
+function undoPatch(before: Json, after: Json): Json {
+  const patch: Json = {};
+  for (const k of Object.keys(before)) {
+    if (k === "updated_at" || !(k in after)) continue;
+    if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) patch[k] = before[k];
+  }
+  return patch;
+}
+
 /** Put a row back the way it was. Shared with the app's Undo button via the same rules. */
 async function undo(db: SupabaseClient, userId: string, act: Json) {
   if (act.status !== "done") throw new ToolError("Already undone");
@@ -303,8 +318,20 @@ async function undo(db: SupabaseClient, userId: string, act: Json) {
     const { error } = await db.from(table).delete().eq("user_id", userId).eq("id", act.target_id);
     if (error) throw new ToolError("Undo failed");
   } else {
-    const { error } = await db.from(table).upsert(act.before as Json);
-    if (error) throw new ToolError("Undo failed");
+    if (!act.after || typeof act.after !== "object") throw new ToolError("This change cannot be undone");
+    const after = act.after as Json;
+    const patch = undoPatch(act.before as Json, after);
+    const keys = Object.keys(patch);
+    if (keys.length) {
+      const { data: now } = await db.from(table).select(keys.join(",")).eq("user_id", userId).eq("id", act.target_id).maybeSingle();
+      if (!now) throw new ToolError("The changed row no longer exists");
+      if (keys.some((k) => JSON.stringify((now as Json)[k]) !== JSON.stringify(after[k]))) {
+        throw new ToolError("The row was edited after this change, so it cannot be undone");
+      }
+      const { error } = await db.from(table).update({ ...patch, ...("updated_at" in after ? { updated_at: new Date().toISOString() } : {}) })
+        .eq("user_id", userId).eq("id", act.target_id);
+      if (error) throw new ToolError("Undo failed");
+    }
   }
   await db.from("agent_actions").update({ status: "undone", undone_at: new Date().toISOString() }).eq("id", act.id).eq("user_id", userId);
 }
