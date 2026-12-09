@@ -13,8 +13,9 @@ import ProfileTab from "./ProfileTab";
 import ContextTab from "./ContextTab";
 import StatsXpTab from "./StatsXpTab";
 import DevicesTab from "./DevicesTab";
+import AgentsTab from "./AgentsTab";
 
-type SettingsTab = "profile" | "context" | "modules" | "theme" | "keybinds" | "categories" | "projects" | "metrics" | "rewards" | "stats-xp" | "devices";
+type SettingsTab = "profile" | "context" | "modules" | "theme" | "keybinds" | "categories" | "projects" | "metrics" | "rewards" | "stats-xp" | "devices" | "agents";
 
 const TABS: { id: SettingsTab; label: string; icon: string }[] = [
   { id: "profile", label: "Profile", icon: "👤" },
@@ -28,6 +29,7 @@ const TABS: { id: SettingsTab; label: string; icon: string }[] = [
   { id: "stats-xp", label: "Stats XP", icon: "✨" },
   { id: "rewards", label: "Rewards", icon: "🎁" },
   { id: "devices", label: "Apps & devices", icon: "📲" },
+  { id: "agents", label: "Agents (MCP)", icon: "🤖" },
 ];
 
 interface SettingsModalProps {
@@ -113,6 +115,7 @@ export default function SettingsModal({ open, onClose, initialTab }: SettingsMod
               ) : (
                 <>
                   {activeTab === "devices" && <DevicesTab />}
+                  {activeTab === "agents" && <AgentsTab />}
                   {activeTab === "profile" && (
                     <ProfileTab />
                   )}
