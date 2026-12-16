@@ -129,6 +129,7 @@ function Thumb({ src }: { src: string | undefined }) {
 
 /** Card grid: a 2-column grid on phones, 3 columns from md up. Each card is one link when it has one. */
 function CardsBody({ rows }: { rows: ViewRow[] }) {
+  if (!rows.length) return <Empty />;
   return (
     <ul className="grid grid-cols-2 gap-3 md:grid-cols-3">
       {rows.map((r) => <li key={r.key} className="min-w-0"><CardItem r={r} /></li>)}

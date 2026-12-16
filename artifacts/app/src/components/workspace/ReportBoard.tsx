@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ReportRow } from "@/hooks/useWorkspaceData";
+import { thumbHostOk } from "@/lib/workspace-widget-spec";
 import { openAgentSettings } from "./shared";
 
 type Item = { label: string; detail?: string; url?: string; progress?: number };
@@ -61,7 +62,8 @@ function Card({ row }: { row: ReportRow }) {
         </div>}
       </li>)}
     </ul>
-    {report?.screenshot && <Screenshot key={report.screenshot} src={report.screenshot} />}
+    {/* The screenshot loads when the card opens, so it follows the same host allowlist as thumbnails. */}
+    {report?.screenshot && thumbHostOk(report.screenshot) && <Screenshot key={report.screenshot} src={report.screenshot} />}
   </article>;
 }
 
