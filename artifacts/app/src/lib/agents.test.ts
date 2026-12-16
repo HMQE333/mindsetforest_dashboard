@@ -5,7 +5,8 @@ import { AGENT_SCOPES, SCOPE_PRESETS, UNDOABLE, UNDO_CREATE_ONLY, canUndo, omitS
 
 const repo = (p: string) => fileURLToPath(new URL(`../../../../${p}`, import.meta.url));
 const server = readFileSync(repo("supabase/functions/mcp/index.ts"), "utf8");
-const migration = readFileSync(repo("supabase/migrations/20261210130000_agent_work.sql"), "utf8");
+// The newest create_agent_key (it adds the widgets scope).
+const migration = readFileSync(repo("supabase/migrations/20261217120000_workspace_widgets.sql"), "utf8");
 
 const act = (over: Partial<Parameters<typeof canUndo>[0]>) => ({ status: "done", target_table: "reminders", target_id: "x", before: null, ...over });
 

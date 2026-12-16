@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
+import { validateWidgetSpec, type WidgetSpec } from "./widget-spec.ts";
 
 /**
  * MindsetForest MCP server (Streamable HTTP, stateless, JSON responses).
@@ -25,7 +26,7 @@ const cors = {
 
 type Scope =
   | "read" | "notes" | "reminders" | "metrics" | "missions" | "feed" | "sessions"
-  | "tasks" | "questions" | "suggestions" | "devices";
+  | "tasks" | "questions" | "suggestions" | "devices" | "widgets";
 interface Agent { keyId: string; userId: string; name: string; scopes: Scope[] }
 interface Ctx { db: SupabaseClient; agent: Agent }
 type Json = Record<string, unknown>;
@@ -33,6 +34,24 @@ type Json = Record<string, unknown>;
 class ToolError extends Error {}
 
 // ---------------------------------------------------------------- helpers
+/** The most widgets an agent may leave visible on the user's Workspace. */
+const WIDGET_CAP = 40;
+
+/** A widget spec from tool arguments: the one validator, first problem as the message. */
+function checkWidget(v: unknown): WidgetSpec {
+  const r = validateWidgetSpec(v);
+  if (!r.ok) throw new ToolError(r.error);
+  return r.value;
+}
+
+async function loadWidget(ctx: Ctx, id: string): Promise<Json> {
+  const { data } = await ctx.db.from("workspace_widgets").select("*").eq("user_id", ctx.agent.userId).eq("id", id).maybeSingle();
+  if (!data) throw new ToolError("Widget not found");
+  // Only the agent that made a widget changes it here; the user's own widgets are theirs.
+  if (data.created_by_key !== ctx.agent.keyId) throw new ToolError("Only the agent that created this widget can change it");
+  return data as Json;
+}
+
 const str = (v: unknown, name: string, max: number, required = true): string | undefined => {
   if (v === undefined || v === null || v === "") {
     if (required) throw new ToolError(`${name} is required`);
@@ -930,6 +949,131 @@ const TOOLS: Tool[] = [
     },
   },
 
+  // ------------------------------------------------------------ workspace widgets
+  {
+    name: "create_widget",
+    description: "Add a widget to the user's Workspace. A widget is declarative: a type and a source, never markup or code. type: list (rows, with optional thumb and link), checklist, table, text (one static item; its detail is the body), counter or progress (today's total of one of the user's metrics), tasks, sessions, reminders, feed, next_actions, smart_notes. source.kind: static (items you write, at most 30; each item has label, optional detail, done, link, thumb), notes (tags: 1-10 Archive tags), smart_notes, tasks (status, assignee), sessions, reminders, feed (status), next_actions (project), metric (metric_id from list_metrics, goal). Every source has limit 1-50 except static and metric. Links and thumbs are https only. Text is plain: no < or >. Undo with undo_action while nobody has changed the widget.",
+    scope: "widgets",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", maxLength: 60 },
+        type: { type: "string", enum: ["list", "checklist", "table", "counter", "progress", "text", "feed", "next_actions", "tasks", "sessions", "reminders", "smart_notes"] },
+        size: { type: "string", enum: ["small", "medium", "large", "wide"], default: "medium" },
+        source: { type: "object", description: "{kind, ...} as described above. Unknown fields are refused." },
+      },
+      required: ["title", "type", "source"],
+    },
+    run: async (ctx, a) => {
+      const spec = checkWidget(a);
+      const uid = ctx.agent.userId;
+      // The same agent making the same widget within ten minutes is a retry.
+      const since = new Date(Date.now() - 10 * 60_000).toISOString();
+      const { data: dup } = await ctx.db.from("workspace_widgets").select("id").eq("user_id", uid).eq("created_by_key", ctx.agent.keyId)
+        .eq("title", spec.title).eq("type", spec.type).eq("hidden", false).gte("created_at", since).limit(1);
+      if (dup?.length) return { id: dup[0].id, duplicate: true };
+      const { count } = await ctx.db.from("workspace_widgets").select("id", { count: "exact", head: true }).eq("user_id", uid).eq("hidden", false);
+      if ((count ?? 0) >= WIDGET_CAP) throw new ToolError(`The Workspace already has ${WIDGET_CAP} visible widgets. The user can hide some first.`);
+      const { data: last } = await ctx.db.from("workspace_widgets").select("position").eq("user_id", uid)
+        .order("position", { ascending: false }).limit(1).maybeSingle();
+      const { data, error } = await ctx.db.from("workspace_widgets").insert({
+        user_id: uid, created_by: `agent:${ctx.agent.name}`, created_by_key: ctx.agent.keyId,
+        title: spec.title, type: spec.type, size: spec.size, source: spec.source, position: Number(last?.position ?? -1) + 1,
+      }).select().single();
+      if (error || !data) throw new ToolError("Couldn't add the widget");
+      const action = await log(ctx, "create_widget", `Widget: ${spec.title}`, "workspace_widgets", data.id, null, data);
+      return { id: data.id, title: spec.title, type: spec.type, size: spec.size, action_id: action };
+    },
+  },
+  {
+    name: "update_widget",
+    description: "Change a widget this agent created: title, source (must still fit its type), size, position (0-10000) or hidden. Only the fields you send change. Logged with the widget before and after, so the change can be undone.",
+    scope: "widgets",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        title: { type: "string", maxLength: 60 },
+        source: { type: "object" },
+        size: { type: "string", enum: ["small", "medium", "large", "wide"] },
+        position: { type: "integer", minimum: 0, maximum: 10000 },
+        hidden: { type: "boolean" },
+      },
+      required: ["id"],
+    },
+    run: async (ctx, a) => {
+      const id = uuid(a.id, "id");
+      const uid = ctx.agent.userId;
+      for (const k of Object.keys(a)) {
+        if (!["id", "title", "source", "size", "position", "hidden"].includes(k)) throw new ToolError(`${k} cannot be set here`);
+      }
+      const before = await loadWidget(ctx, id);
+      const patch: Json = {};
+      if (a.title !== undefined) patch.title = a.title;
+      if (a.source !== undefined) patch.source = a.source;
+      if (a.size !== undefined) patch.size = a.size;
+      if (Object.keys(patch).length) {
+        // The merged widget must pass the same validator as a new one (type and source must still fit).
+        const merged = checkWidget({ title: before.title, type: before.type, size: before.size, source: before.source, ...patch });
+        Object.assign(patch, { title: merged.title, source: merged.source, size: merged.size });
+      }
+      if (a.position !== undefined) {
+        const n = num(a.position, "position");
+        if (!Number.isInteger(n) || n < 0 || n > 10000) throw new ToolError("position must be a whole number from 0 to 10000");
+        patch.position = n;
+      }
+      if (a.hidden !== undefined) {
+        if (typeof a.hidden !== "boolean") throw new ToolError("hidden must be true or false");
+        patch.hidden = a.hidden;
+      }
+      if (!Object.keys(patch).length) throw new ToolError("Nothing to change");
+      if (Object.entries(patch).every(([k, v]) => JSON.stringify(before[k] ?? null) === JSON.stringify(v ?? null))) {
+        return { id, unchanged: true };
+      }
+      const { data: after, error } = await ctx.db.from("workspace_widgets").update({ ...patch, updated_at: now() })
+        .eq("user_id", uid).eq("id", id).eq("created_by_key", ctx.agent.keyId).select().maybeSingle();
+      if (error) throw new ToolError("Couldn't update the widget");
+      if (!after) throw new ToolError("The widget changed in the meantime. Call list_widgets to see it.");
+      const action = await log(ctx, "update_widget", `Widget: ${String(after.title)}`, "workspace_widgets", id, before, after);
+      return { id, changed: Object.keys(patch), action_id: action };
+    },
+  },
+  {
+    name: "remove_widget",
+    description: "Hide a widget this agent created. It is not deleted: the user can show it again, and undo_action puts it back.",
+    scope: "widgets",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+    run: async (ctx, a) => {
+      const id = uuid(a.id, "id");
+      const before = await loadWidget(ctx, id);
+      if (before.hidden) return { id, hidden: true, duplicate: true };
+      const { data: after, error } = await ctx.db.from("workspace_widgets").update({ hidden: true, updated_at: now() })
+        .eq("user_id", ctx.agent.userId).eq("id", id).eq("created_by_key", ctx.agent.keyId).eq("hidden", false).select().maybeSingle();
+      if (error) throw new ToolError("Couldn't hide the widget");
+      if (!after) throw new ToolError("The widget changed in the meantime. Call list_widgets to see it.");
+      const action = await log(ctx, "remove_widget", `Hidden: ${String(before.title)}`, "workspace_widgets", id, before, after);
+      return { id, hidden: true, action_id: action };
+    },
+  },
+  {
+    name: "list_widgets",
+    description: "The user's Workspace widgets (hidden ones too), in order: id, title, type, size, hidden, created_by. created_by 'user' means the user made it; 'agent:<name>' means that agent did. Only the widgets you created can be changed.",
+    scope: "widgets",
+    inputSchema: { type: "object", properties: {} },
+    run: async (ctx) => {
+      const { data, error } = await ctx.db.from("workspace_widgets").select("id,title,type,size,hidden,created_by,position")
+        .eq("user_id", ctx.agent.userId).order("position", { ascending: true }).limit(WIDGET_CAP * 2);
+      if (error) throw new ToolError("Couldn't list widgets");
+      const rows = (data ?? []) as Json[];
+      return {
+        widgets: rows.map((w) => ({
+          id: w.id, title: w.title, type: w.type, size: w.size, hidden: w.hidden, created_by: w.created_by,
+          created_by_you: w.created_by === `agent:${ctx.agent.name}`,
+        })),
+      };
+    },
+  },
+
   // ------------------------------------------------------------ read: overview
   {
     name: "list_smart_notes",
@@ -1004,7 +1148,7 @@ const TOOLS: Tool[] = [
   },
 ];
 
-const UNDOABLE = new Set(["archive_blocks", "reminders", "tracker_entries"]);
+const UNDOABLE = new Set(["archive_blocks", "reminders", "tracker_entries", "workspace_widgets"]);
 /**
  * Tables where only a creation can be undone, and only while the row is still
  * untouched: a task nobody claimed yet, a feed item the user has not saved or
@@ -1056,11 +1200,21 @@ async function undo(db: SupabaseClient, userId: string, act: Json) {
       del = del.is("smart", null);
       if (typeof stamp === "string") del = del.eq("updated_at", stamp);
     }
+    if (table === "workspace_widgets") {
+      // Removed only while nothing has changed since it was made: the updated_at logged with the creation.
+      const stamp = (act.after as Json | null)?.updated_at;
+      if (typeof stamp !== "string") throw new ToolError("This change cannot be undone");
+      del = del.eq("updated_at", stamp);
+    }
     const { data, error } = await del.select("id");
     if (error) throw new ToolError("Undo failed");
     if (!data?.length) {
       const { data: still } = await db.from(table).select("id").eq("user_id", userId).eq("id", act.target_id).maybeSingle();
-      if (still) throw new ToolError("The user has changed it since (edited it or made it a smart note), so it is left as it is");
+      if (still) {
+        throw new ToolError(table === "workspace_widgets"
+          ? "The widget has changed since it was added, so it is left as it is"
+          : "The user has changed it since (edited it or made it a smart note), so it is left as it is");
+      }
     }
   } else {
     if (!act.after || typeof act.after !== "object") throw new ToolError("This change cannot be undone");
