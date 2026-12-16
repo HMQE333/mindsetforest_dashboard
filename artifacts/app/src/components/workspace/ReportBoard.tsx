@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
 import type { ReportRow } from "@/hooks/useWorkspaceData";
 import { thumbHostOk } from "@/lib/workspace-widget-spec";
 import { openAgentSettings } from "./shared";
@@ -45,10 +47,26 @@ function Screenshot({ src }: { src: string }) {
 
 function Card({ row }: { row: ReportRow }) {
   const report = parse(row.summary);
+  const [gone, setGone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  // The owner can remove a report; the row is the agent's session record, so nothing else changes.
+  const remove = async () => {
+    if (!window.confirm(`Usunąć raport „${row.title}”?`)) return;
+    setBusy(true);
+    const db = supabase as unknown as { from: (t: string) => any };
+    const { error } = await db.from("agent_sessions").delete().eq("id", row.id);
+    setBusy(false);
+    if (error) { toast.error("Nie udało się usunąć raportu"); return; }
+    setGone(true);
+  };
+  if (gone) return null;
   return <article className="glass-card min-w-0 rounded-2xl p-5 text-left [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
       <span className="font-semibold capitalize text-purple-300">{report?.template ?? "Report"} · {row.agent_name}</span>
-      <time dateTime={row.updated_at}>{new Date(row.updated_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>
+      <span className="flex items-center gap-3">
+        <time dateTime={row.updated_at}>{new Date(row.updated_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>
+        <button type="button" onClick={remove} disabled={busy} className="font-semibold text-muted-foreground hover:text-red-300 disabled:opacity-50">Usuń</button>
+      </span>
     </div>
     <h3 className="mt-3 text-lg font-bold">{row.title}</h3>
     <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{report?.text ?? "This report could not be displayed. Ask the agent to republish it."}</p>
