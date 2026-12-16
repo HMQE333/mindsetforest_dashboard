@@ -5,13 +5,12 @@ import type { WidgetRow } from "@/hooks/useWorkspaceWidgets";
 import { useFetchedSource } from "@/hooks/useWidgetSource";
 import {
   feedViewRows, nextActionViewRows, reminderViewRows, sessionViewRows, smartNoteViewRows, staticRows,
-  taskRows, taskViewRows, type ViewRow,
+  taskMatches, taskRows, taskViewRows, type ViewRow,
 } from "@/lib/workspace-data";
 import { safeHttpsUrl } from "@/lib/workspace-widget-spec";
 import FeedWidget from "./FeedWidget";
 import NextActionsWidget from "./NextActionsWidget";
 import AgentsWidget from "./AgentsWidget";
-import RememberWidget from "./RememberWidget";
 import SmartNotesWidget from "./SmartNotesWidget";
 
 /**
@@ -24,7 +23,8 @@ export default function WidgetBody({ w, ws, compact }: { w: WidgetRow; ws: Works
   const s = w.source;
   const fetched = useFetchedSource(w);
 
-  if (w.type === "feed" && s.kind === "feed") {
+  // The feed card shows only new items; saved or dismissed ones are fetched and listed below.
+  if (w.type === "feed" && s.kind === "feed" && (!s.status || s.status === "new")) {
     return <FeedWidget ws={{ ...ws, feed: ws.feed.slice(0, s.limit) }} compact={compact} />;
   }
   if (w.type === "next_actions" && s.kind === "next_actions") {
@@ -37,16 +37,14 @@ export default function WidgetBody({ w, ws, compact }: { w: WidgetRow; ws: Works
   if (w.type === "sessions" && s.kind === "sessions") {
     return <AgentsWidget ws={{ ...ws, tasks: [], sessions: ws.sessions.slice(0, s.limit) }} compact={compact} />;
   }
-  if (w.type === "reminders" && s.kind === "reminders") {
-    return <RememberWidget compact={compact} />;
-  }
   if (w.type === "smart_notes" && s.kind === "smart_notes") {
     return <SmartNotesWidget ws={{ ...ws, smart: ws.smart.slice(0, s.limit) }} compact={compact} />;
   }
 
   if (w.type === "counter" || w.type === "progress") {
     if (s.kind === "metric") return <MetricBody type={w.type} total={fetched.total} share={fetched.share} goal={s.goal} loading={fetched.loading} />;
-    const tasks = s.kind === "tasks" ? taskRows(ws.tasks, s).length : 0;
+    // A counter counts every match, not the rows the list would show.
+    const tasks = s.kind === "tasks" ? taskMatches(ws.tasks, s).length : 0;
     return <CounterBody value={tasks} label="matching" />;
   }
   if (w.type === "text") {
@@ -54,15 +52,19 @@ export default function WidgetBody({ w, ws, compact }: { w: WidgetRow; ws: Works
     return <TextBody body={item?.detail ?? item?.label ?? ""} />;
   }
 
-  if (s.kind === "reminders") return <ReminderRows type={w.type} compact={compact} />;
-  const rows = rowsFor(s, ws, fetched.rows, fetched.loading);
+  if (s.kind === "reminders") return <ReminderRows type={w.type} limit={Math.min(s.limit, compact ? 8 : 30)} />;
+  const rows = rowsFor(s, ws, fetched.rows, fetched.loading, w.created_by === "user");
   if (rows === null) return <Loading />;
   return <RowsBody type={w.type} rows={rows.slice(0, compact ? 8 : 30)} />;
 }
 
-function rowsFor(s: WidgetSourceLike, ws: WorkspaceApi, fetched: ViewRow[], loading: boolean): ViewRow[] | null {
+/**
+ * Thumbnails load by themselves when the page opens, so an agent-written thumb could
+ * carry data in its URL. Only widgets the user made show thumbnails; agent ones are text.
+ */
+function rowsFor(s: WidgetSourceLike, ws: WorkspaceApi, fetched: ViewRow[], loading: boolean, userMade: boolean): ViewRow[] | null {
   switch (s.kind) {
-    case "static": return staticRows(s.items);
+    case "static": return staticRows(userMade ? s.items : s.items.map(({ thumb: _thumb, ...rest }) => rest));
     case "notes": return loading ? null : fetched;
     case "smart_notes": return smartNoteViewRows(ws.smart, s.limit);
     case "tasks": return taskViewRows(taskRows(ws.tasks, s));
@@ -74,9 +76,8 @@ function rowsFor(s: WidgetSourceLike, ws: WorkspaceApi, fetched: ViewRow[], load
 }
 type WidgetSourceLike = WidgetRow["source"];
 
-function ReminderRows({ type, compact }: { type: WidgetRow["type"]; compact: boolean }) {
+function ReminderRows({ type, limit }: { type: WidgetRow["type"]; limit: number }) {
   const { due, upcoming } = useReminders();
-  const limit = compact ? 8 : 30;
   return <RowsBody type={type} rows={reminderViewRows([...due, ...upcoming], limit)} />;
 }
 

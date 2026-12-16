@@ -65,13 +65,15 @@ const bad = (error: string) => ({ ok: false as const, error });
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function keysOnly(o: Record<string, unknown>, allowed: readonly string[], where: string): string | null {
-  for (const k of Object.keys(o)) if (!allowed.includes(k)) return `${where} has an unknown field "${k}"`;
+  // Fields left undefined count as absent (same as the server copy).
+  for (const k of Object.keys(o)) if (o[k] !== undefined && !allowed.includes(k)) return `${where} has an unknown field "${k}"`;
   return null;
 }
 
 /** A plain text field: a string, trimmed, within the limit, with no angle brackets. */
 function plainText(v: unknown, where: string, max: number, required: boolean): R<string | undefined> {
-  if (v === undefined || v === null) return required ? bad(`${where} is required`) : { ok: true, value: undefined };
+  // Only an absent field (undefined) is skipped; null is not text (same as the server copy).
+  if (v === undefined) return required ? bad(`${where} is required`) : { ok: true, value: undefined };
   if (typeof v !== "string") return bad(`${where} must be text`);
   const t = v.trim();
   if (required && !t) return bad(`${where} cannot be empty`);
@@ -80,14 +82,17 @@ function plainText(v: unknown, where: string, max: number, required: boolean): R
   return { ok: true, value: t };
 }
 
-/** An https link: no other scheme, no user:pass@ credentials, at most 2000 characters. */
+/**
+ * An https link: no other scheme, no spaces, control characters, < > or quotes,
+ * no user:pass@ credentials, at most 2000 characters. Same rule as the server copy.
+ */
 export function safeHttpsUrl(v: unknown): string | null {
   if (typeof v !== "string") return null;
   const s = v.trim();
-  if (!s || s.length > MAX_URL || /\s/.test(s)) return null;
+  if (!s || [...s].length > MAX_URL || !/^https:\/\/[^\s<>"\x00-\x1f\x7f]+$/i.test(s)) return null;
   try {
     const u = new URL(s);
-    if (u.protocol !== "https:" || u.username || u.password) return null;
+    if (u.protocol !== "https:" || u.username || u.password || !u.hostname) return null;
     return s;
   } catch {
     return null;
@@ -95,7 +100,7 @@ export function safeHttpsUrl(v: unknown): string | null {
 }
 
 function httpsField(v: unknown, where: string): R<string | undefined> {
-  if (v === undefined || v === null) return { ok: true, value: undefined };
+  if (v === undefined) return { ok: true, value: undefined };
   const u = safeHttpsUrl(v);
   return u ? { ok: true, value: u } : bad(`${where} must be an https link (max ${MAX_URL} characters, no credentials)`);
 }
@@ -110,7 +115,7 @@ function limitField(v: unknown): R<number> {
 }
 
 function oneOf<T extends string>(v: unknown, list: readonly T[], where: string, required: boolean): R<T | undefined> {
-  if (v === undefined || v === null) return required ? bad(`${where} is required`) : { ok: true, value: undefined };
+  if (v === undefined) return required ? bad(`${where} is required`) : { ok: true, value: undefined };
   return (list as readonly string[]).includes(v as string) ? { ok: true, value: v as T } : bad(`${where} must be one of: ${list.join(", ")}`);
 }
 
@@ -173,13 +178,15 @@ export function validateSource(raw: unknown): R<WidgetSource> {
       return items.ok ? { ok: true, value: { kind: "static", items: items.value } } : items;
     }
     case "notes": {
-      if (!Array.isArray(raw.tags)) return bad("tags must be a list");
-      if (raw.tags.length > 10) return bad("tags can hold at most 10");
+      if (!Array.isArray(raw.tags) || raw.tags.length < 1 || raw.tags.length > 10) return bad("tags must be a list of 1 to 10 tags");
       const tags: string[] = [];
-      for (const t of raw.tags) {
-        const c = plainText(t, "tag", 60, true);
+      for (let i = 0; i < raw.tags.length; i++) {
+        const c = plainText(raw.tags[i], `tag ${i + 1}`, 60, true);
         if (!c.ok) return c;
-        tags.push(c.value!);
+        // Archive tags are stored normalised: no leading #, lowercase.
+        const v = c.value!.replace(/^#+/, "").trim().toLowerCase();
+        if (!v) return bad(`tag ${i + 1} cannot be empty`);
+        if (!tags.includes(v)) tags.push(v);
       }
       const limit = limitField(raw.limit);
       return limit.ok ? { ok: true, value: { kind: "notes", tags, limit: limit.value } } : limit;
@@ -193,6 +200,7 @@ export function validateSource(raw: unknown): R<WidgetSource> {
       if (!status.ok) return status;
       const assignee = plainText(raw.assignee, "assignee", 60, false);
       if (!assignee.ok) return assignee;
+      if (assignee.value) assignee.value = assignee.value.toLowerCase();
       const limit = limitField(raw.limit);
       if (!limit.ok) return limit;
       const value: WidgetSource = { kind: "tasks", limit: limit.value };
@@ -225,8 +233,8 @@ export function validateSource(raw: unknown): R<WidgetSource> {
     }
     case "metric": {
       if (typeof raw.metric_id !== "string" || !UUID.test(raw.metric_id)) return bad("metric_id must be a metric id (uuid)");
-      if (raw.goal !== undefined && (typeof raw.goal !== "number" || !Number.isFinite(raw.goal) || raw.goal <= 0)) {
-        return bad("goal must be a number above 0");
+      if (raw.goal !== undefined && (typeof raw.goal !== "number" || !Number.isFinite(raw.goal) || raw.goal <= 0 || raw.goal > 1e9)) {
+        return bad("goal must be a number above 0 and at most 1000000000");
       }
       const value: WidgetSource = { kind: "metric", metric_id: raw.metric_id.toLowerCase() };
       if (raw.goal !== undefined) value.goal = raw.goal as number;
@@ -244,7 +252,7 @@ export function validateWidgetSpec(input: unknown): SpecResult {
   if (!title.ok) return title;
   const type = oneOf(input.type, WIDGET_TYPES, "type", true);
   if (!type.ok) return type;
-  const size = oneOf(input.size ?? "medium", WIDGET_SIZES, "size", false);
+  const size = oneOf(input.size === undefined ? "medium" : input.size, WIDGET_SIZES, "size", false);
   if (!size.ok) return size;
   const source = validateSource(input.source);
   if (!source.ok) return source;
@@ -262,7 +270,7 @@ export function validateWidgetSpec(input: unknown): SpecResult {
   }
   return {
     ok: true,
-    value: { title: title.value!, type: type.value!, source: source.value, size: size.value ?? "medium" },
+    value: { title: title.value!, type: type.value!, source: source.value, size: (size.value as WidgetSize | undefined) ?? "medium" },
   };
 }
 

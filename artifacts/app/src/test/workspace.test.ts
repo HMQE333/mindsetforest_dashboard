@@ -5,12 +5,13 @@ import {
 } from "../lib/workspace-layout";
 import {
   answerFor, answerPatch, canCancel, feedNote, fleetTask, groupNextActions, groupSessions, metricToday, preview,
-  questionOptions, safeHref, sessionPending, smartPurpose, sortTasks, staticRows, taskRows, taskViewRows,
+  questionOptions, safeHref, sessionPending, smartPurpose, sortTasks, staticRows, taskMatches, taskRows, taskViewRows,
   nextActionViewRows, feedViewRows, reminderViewRows,
   type AgentSession, type AgentTask, type NextAction,
 } from "../lib/workspace-data";
 import { validateWidgetSpec, safeHttpsUrl } from "../lib/workspace-widget-spec";
 import { completeModuleOrder, introduceModules, offeredModules } from "../lib/workspace-module";
+import widgetSpecCases from "./widget-spec-cases.json";
 
 const row = (id: string, position: number, extra: Partial<LayoutRow> = {}): LayoutRow => ({ id, position, size: "medium", hidden: false, ...extra });
 const ids = (rows: LayoutRow[]) => orderWidgets(rows).map((w) => w.id);
@@ -98,16 +99,47 @@ describe("widget spec validator", () => {
     }
     expect(safeHttpsUrl("https://a.example/path?q=1")).toBe("https://a.example/path?q=1");
   });
+  it("normalises note tags the way the archive stores them, and refuses empty ones", () => {
+    const r = validateWidgetSpec({ title: "Learn", type: "list", source: { kind: "notes", tags: ["#Learn", " learn ", "Nauka"], limit: 5 } });
+    expect(r.ok).toBe(true);
+    if (r.ok && r.value.source.kind === "notes") expect(r.value.source.tags).toEqual(["learn", "nauka"]);
+    expect(validateWidgetSpec({ title: "x", type: "list", source: { kind: "notes", tags: ["#"], limit: 3 } }).ok).toBe(false);
+    expect(validateWidgetSpec({ title: "x", type: "list", source: { kind: "notes", tags: Array.from({ length: 11 }, (_, i) => `t${i}`), limit: 3 } }).ok).toBe(false);
+  });
+  it("lowercases the assignee and bounds the metric goal", () => {
+    const r = validateWidgetSpec({ title: "x", type: "table", source: { kind: "tasks", assignee: "Fleet", limit: 3 } });
+    if (r.ok && r.value.source.kind === "tasks") expect(r.value.source.assignee).toBe("fleet");
+    expect(validateWidgetSpec({ title: "x", type: "counter", source: { kind: "metric", metric_id: "3f2a1b4c-1234-4abc-8def-0123456789ab", goal: 2e9 } }).ok).toBe(false);
+  });
+  it("refuses a link with a quote in it, and reads an undefined field as absent", () => {
+    expect(safeHttpsUrl('https://a.example/"x')).toBeNull();
+    expect(validateWidgetSpec(list([{ label: "a", link: undefined, detail: undefined }])).ok).toBe(true);
+    expect(validateWidgetSpec({ title: "x", type: "list", source: { kind: "static", items: [{ label: "a" }] }, size: null }).ok).toBe(false);
+  });
   it("checks the text widget and the item count", () => {
     expect(validateWidgetSpec({ title: "Note", type: "text", source: { kind: "static", items: [{ label: "Hi", detail: "body" }] } }).ok).toBe(true);
     expect(validateWidgetSpec({ title: "Note", type: "text", source: { kind: "static", items: [{ label: "a" }, { label: "b" }] } }).ok).toBe(false);
   });
 });
 
+// The same case table the server copy (supabase/functions/mcp/widget-spec.ts) must pass.
+describe("widget spec parity cases", () => {
+  for (const c of widgetSpecCases) {
+    it(`${c.name}: ${c.ok ? "accepted" : "refused"}`, () => {
+      expect(validateWidgetSpec(c.input).ok).toBe(c.ok);
+    });
+  }
+});
+
 describe("widget rows", () => {
   it("maps static items and keeps only https links", () => {
     const r = staticRows([{ label: "A", link: "https://a.example", thumb: "https://img.example/a.png", done: true }]);
     expect(r[0]).toMatchObject({ label: "A", link: "https://a.example", done: true });
+  });
+  it("counts every matching task, not only the rows a list shows", () => {
+    const list = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, status: "queued", assignee: "fleet", title: `t${i}`, progress: "", result: null, error: null, updated_at: "2026-12-01" } as unknown as AgentTask));
+    expect(taskMatches(list, { status: "queued" })).toHaveLength(12);
+    expect(taskRows(list, { status: "queued", limit: 5 })).toHaveLength(5);
   });
   it("filters tasks by status and assignee, then limits", () => {
     const t = (id: string, status: AgentTask["status"], assignee: string) => ({ id, status, assignee, title: id, progress: "", result: null, error: null, updated_at: "2026-12-01" } as AgentTask);

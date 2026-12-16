@@ -6,6 +6,9 @@ import { applyChanges, nextPosition, orderWidgets, type LayoutChange } from "@/l
 
 // The workspace tables are not in the generated types yet.
 const db = supabase as unknown as { from: (t: string) => any };
+// Layout writes go through a function (migration 20261217130000), typed loosely here.
+const rpc = (name: string, args: Record<string, unknown>) =>
+  (supabase as unknown as { rpc: (n: string, a: Record<string, unknown>) => Promise<{ error: { message: string } | null }> }).rpc(name, args);
 
 /** A row of workspace_widgets as the app holds it. */
 export interface WidgetRow {
@@ -81,17 +84,20 @@ export function useWorkspaceWidgets() {
 
   const ordered = useMemo(() => orderWidgets(rows), [rows]);
 
-  /** Layout changes: shown at once, then written row by row. A failure reloads the truth. */
+  /**
+   * Layout changes: shown at once, then written row by row through the layout
+   * function (works for agent-made widgets too; RLS would silently match nothing
+   * for them). A failure reloads the truth, so nothing stays on screen unsaved.
+   */
   const applyLayout = useCallback(async (changes: LayoutChange[]): Promise<Result> => {
     if (!userId || !changes.length) return { ok: true };
     setRows((r) => applyChanges(r, changes));
-    const results = await Promise.all(changes.map((c) => {
-      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
-      if (c.position !== undefined) patch.position = c.position;
-      if (c.size !== undefined) patch.size = c.size;
-      if (c.hidden !== undefined) patch.hidden = c.hidden;
-      return db.from("workspace_widgets").update(patch).eq("id", c.id).eq("user_id", userId);
-    }));
+    const results = await Promise.all(changes.map((c) => rpc("set_workspace_widget_layout", {
+      p_id: c.id,
+      p_position: c.position ?? null,
+      p_size: c.size ?? null,
+      p_hidden: c.hidden ?? null,
+    })));
     if (results.some((r) => r.error)) { void load(); return fail("Couldn't save the layout"); }
     return { ok: true };
   }, [userId, load]);

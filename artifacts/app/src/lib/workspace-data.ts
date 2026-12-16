@@ -221,9 +221,13 @@ export const staticRows = (items: readonly StaticItem[]): ViewRow[] =>
 
 const byLimit = <T>(list: readonly T[], limit: number) => list.slice(0, limit);
 
+/** Every task the source matches, before the limit (a counter counts these). */
+export function taskMatches(tasks: readonly AgentTask[], src: { status?: TaskStatus; assignee?: string }): AgentTask[] {
+  return sortTasks(tasks).filter((t) => (!src.status || t.status === src.status) && (!src.assignee || t.assignee === src.assignee));
+}
+
 export function taskRows(tasks: readonly AgentTask[], src: { status?: TaskStatus; assignee?: string; limit: number }): AgentTask[] {
-  const rows = sortTasks(tasks).filter((t) => (!src.status || t.status === src.status) && (!src.assignee || t.assignee === src.assignee));
-  return byLimit(rows, src.limit);
+  return byLimit(taskMatches(tasks, src), src.limit);
 }
 
 export const taskViewRows = (tasks: readonly AgentTask[]): ViewRow[] =>
