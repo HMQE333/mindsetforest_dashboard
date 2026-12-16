@@ -32,6 +32,7 @@ from mindsetforest_tracker.setup_gui import (
     hotkey_label,
     hotkey_problem,
     include_existing_default,
+    mouse_token,
     initial_form,
     is_full_path,
     obsidian_action,
@@ -101,6 +102,33 @@ def test_rejects_unsupported_keys_and_missing_modifiers():
         assert hotkey_from_event(keysym, CONTROL_MASK, platform=X11) is None
     assert hotkey_from_event("space", CONTROL_MASK, keycode=0x20, platform=WIN) is None
     assert hotkey_from_event("Win_L", 0, keycode=0x5B, platform=WIN) is None
+
+
+def test_f13_to_f24_are_accepted_alone_and_f1_to_f12_are_not():
+    assert hotkey_from_event("F13", 0, platform=X11) == "f13"
+    assert hotkey_from_event("F24", 0, keycode=0x87, platform=WIN) == "f24"
+    for keysym in ("F1", "F5", "F12"):
+        assert hotkey_from_event(keysym, 0, platform=X11) is None
+
+
+def test_mouse_buttons_map_to_tracker_tokens():
+    assert mouse_token(1, platform=WIN) == "mouseleft"
+    assert mouse_token(3, platform=WIN) == "mouseright"
+    assert mouse_token(2, platform=WIN) == "mousemiddle"
+    assert mouse_token(4, platform=WIN) == "mouse4" and mouse_token(5, platform=WIN) == "mouse5"
+    assert mouse_token(8, platform=X11) == "mouse4" and mouse_token(9, platform=X11) == "mouse5"
+    assert mouse_token(4, platform=X11) is None  # on X11 4 and 5 are the wheel
+    assert mouse_token(6, platform=WIN) is None
+
+
+def test_mouse_hotkeys_label_and_check():
+    assert hotkey_label("ctrl+mouse4") == "Ctrl + mouse4"
+    assert hotkey_label("mousemiddle") == "mousemiddle"
+    for spec in ("mouse4", "shift+mouse5", "ctrl+alt+mousemiddle", "f13"):
+        assert hotkey_problem(spec) is None, spec  # a mouse button types nothing: no AltGr or capitals warning
+    assert "przycisk myszy" in hotkey_problem("mouseleft")
+    assert "przycisk myszy" in hotkey_problem("ctrl+mouseright")
+    assert hotkey_problem("mouse3")  # any other mouse name is refused
 
 
 def test_super_key_tracking():
@@ -669,6 +697,18 @@ def test_install_window_end_to_end(gui, monkeypatch, tmp_path):
     dialog.press(SimpleNamespace(keysym="Return", state=0, keycode=0x0D))
     assert window.hotkey_var.get() == "alt+shift+k"
     assert window.hotkey_text.get() == "Alt + Shift + K"
+
+    # Mouse presses: left click is refused with the reason, a side button with Ctrl held is the hotkey.
+    mouse = window.capture_hotkey()
+    mouse.press_mouse(SimpleNamespace(num=1, state=0, widget=None))
+    assert mouse.chosen is None and "przycisk myszy" in mouse.hint.get()
+    side = 4 if sys.platform == "win32" else 8
+    mouse.press_mouse(SimpleNamespace(num=side, state=CONTROL_MASK, widget=None))
+    assert mouse.chosen == "ctrl+mouse4" and mouse.live.get() == "Ctrl + mouse4"
+    mouse.press_mouse(SimpleNamespace(num=2, state=0, widget=mouse.ok_button))  # OK keeps its own click
+    assert mouse.chosen == "ctrl+mouse4"
+    mouse.top.destroy()  # cancelled: the window keeps alt+shift+k
+    assert window.hotkey_var.get() == "alt+shift+k"
 
     vault = tmp_path / "Vault"
     window.vault_var.set(f'"{vault}"')

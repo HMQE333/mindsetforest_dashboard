@@ -34,7 +34,7 @@ import psutil
 import requests
 
 from . import __version__
-from .archive_capture import parse_hotkey
+from .archive_capture import parse_hotkey, parse_trigger
 from .config import (
     CONFIG_FILE_NAME, DEFAULT_DASHBOARD_URL, LEGACY_DASHBOARD_URLS, Config, _known_folder, documents_dir,
     legacy_or_known, load_config, save_config, videos_dir,
@@ -820,14 +820,14 @@ def _validate(choices: SetupChoices) -> Path:
     hotkey = choices.capture_hotkey.strip().lower()
     if hotkey:
         try:
-            parse_hotkey(hotkey)
+            parse_trigger(hotkey)
         except ValueError as exc:
             raise SetupError(f"Skrót {hotkey} jest nieprawidłowy: potrzebny Ctrl, Alt, Shift lub Win "
                              "i jedna litera, cyfra albo F1-F24 (np. alt+shift+s).") from exc
     shot = (choices.screenshot_hotkey or "").strip().lower()
     if shot:
         try:
-            parse_hotkey(shot)
+            parse_trigger(shot)
         except ValueError as exc:
             raise SetupError(f"Skrót zrzutu ekranu {shot} jest nieprawidłowy (np. alt+shift+a).") from exc
         if shot == hotkey:

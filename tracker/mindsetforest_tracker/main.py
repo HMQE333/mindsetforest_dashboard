@@ -36,7 +36,7 @@ from . import __version__, notify, screenshot_capture, tray, updater
 from .imports import ImportState, ImportWatcher
 from .recordings import IntakeState, IntakeWorker, KosClient, VaultMirror, write_study_prompts
 from .archive_capture import (
-    ArchiveClient, HotkeyListener, clean_source, foreground_title, parse_hotkey, read_selection,
+    ArchiveClient, HotkeyListener, clean_source, foreground_title, parse_trigger, read_selection,
     social_video_url,
 )
 from .auth import AuthError, AuthUnavailable, SupabaseAuth
@@ -583,7 +583,7 @@ class TrackerApp:
         spec = (spec or "").strip().lower()
         if spec:
             try:
-                parse_hotkey(spec)
+                parse_trigger(spec)
             except ValueError:
                 return
         with self._lock:

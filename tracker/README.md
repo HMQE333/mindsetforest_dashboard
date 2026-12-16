@@ -85,7 +85,9 @@
 >   znikają tylko, jeśli to potwierdzisz.
 > - **Zapis do Archive**: zaznacz tekst w dowolnym programie (Chrome, PDF, Word) i wciśnij skrót (domyślnie **Alt+Shift+S**). Tekst
 >   trafia do Archive jako notatka z tagiem `quick-capture` i tytułem okna jako źródłem. Skrót to modyfikator (Ctrl, Alt, Shift, Win,
->   można je łączyć) plus dokładnie jeden klawisz: litera, cyfra albo F1-F24, np. `alt+shift+s`, `ctrl+shift+f9`. To jedno ustawienie:
+>   można je łączyć) plus dokładnie jeden klawisz: litera, cyfra albo F1-F24, np. `alt+shift+s`, `ctrl+shift+f9`. F13-F24 działają
+>   bez modyfikatora, a przycisk myszy (`mouse4` - boczny wstecz, `mouse5` - boczny przód, `mousemiddle` - kółko) też, np. `ctrl+mouse4`.
+>   Skrót na przycisk myszy ukrywa to kliknięcie przed innymi programami (np. wstecz w przeglądarce). Lewego i prawego przycisku nie można. To jedno ustawienie:
 >   zmieniasz je w dashboardzie (**Settings → Keybinds**) albo w **Ustawienia...**, a tracker przełącza się w ciągu minuty, bez
 >   restartu. Unikaj Ctrl+Alt: na polskiej klawiaturze to AltGr (Ctrl+Alt+S pisze "ś"). Jeśli inny program zajął kombinację, dostaniesz
 >   powiadomienie.

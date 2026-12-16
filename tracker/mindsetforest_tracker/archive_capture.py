@@ -16,7 +16,12 @@ nothing: paste it into the Archive inbox later.
 Ctrl+Alt combinations are avoided: on Polish and other AltGr keyboards
 Ctrl+Alt+S types "ś", and a global hotkey there would swallow the letter.
 
-Windows only (RegisterHotKey, keybd_event, the clipboard). The pure parts
+The hotkey can also be a side or wheel mouse button (mouse4, mouse5, mousemiddle),
+with or without modifiers. Such a hotkey is a low-level mouse hook that hides the
+click from other apps (so Back does not also happen); left and right are refused.
+F13-F24 work without a modifier, since no one types them by accident.
+
+Windows only (RegisterHotKey, the mouse hook, keybd_event, the clipboard). The pure parts
 (hotkey parsing, the note, the upload) import and are tested on Linux.
 """
 from __future__ import annotations
@@ -27,6 +32,7 @@ import re
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import requests
@@ -66,29 +72,81 @@ def social_video_url(text: str) -> str | None:
     return _TRAILING_PUNCT.sub("", m.group(0)) if m else None
 
 
-def parse_hotkey(spec: str) -> tuple[int, int]:
-    """``"alt+shift+s"`` -> (RegisterHotKey modifiers, virtual-key code).
+MOUSE_BUTTONS = ("mouse4", "mouse5", "mousemiddle")  # side back, side forward, wheel click
+REFUSED_MOUSE = ("mouseleft", "mouseright")  # a hotkey there would block normal clicking
+_BARE_KEY = re.compile(r"f(1[3-9]|2[0-4])")  # F13-F24 are not on normal keyboards: no modifier needed
 
-    Needs at least one modifier and exactly one key: a letter, a digit or F1-F24.
+
+@dataclass(frozen=True)
+class Trigger:
+    """A parsed hotkey. Exactly one of ``vk`` (a key) or ``mouse`` (a button) is set."""
+
+    spec: str  # normalised: lowercase, "+"-joined, modifiers in the order given
+    modifiers: tuple[str, ...]  # "alt", "ctrl", "shift", "win", each at most once
+    vk: int | None = None  # the virtual-key code for RegisterHotKey
+    mouse: str | None = None  # "mouse4", "mouse5" or "mousemiddle"
+
+    @property
+    def reg_mods(self) -> int:
+        """The RegisterHotKey modifier bits (without MOD_NOREPEAT)."""
+        return sum(MODIFIERS[m] for m in self.modifiers)
+
+
+def parse_trigger(spec: str) -> Trigger:
+    """``"alt+shift+s"``, ``"f13"``, ``"ctrl+mouse4"`` -> a Trigger; ValueError with the reason otherwise.
+
+    One non-modifier token: a letter, a digit, F1-F24 or a mouse button (mouse4, mouse5,
+    mousemiddle). A letter, digit or F1-F12 needs a modifier; F13-F24 and mouse buttons
+    do not. mouseleft and mouseright are refused: a hotkey there would block clicking.
     """
-    parts = [p.strip().lower() for p in spec.split("+") if p.strip()]
-    mods = 0
+    tokens = [p.strip().lower() for p in (spec or "").split("+") if p.strip()]
+    if not tokens:
+        raise ValueError("the hotkey is empty")
+    mods: list[str] = []
     key: str | None = None
-    for p in parts:
-        if p in MODIFIERS:
-            mods |= MODIFIERS[p]
+    for tok in tokens:
+        if tok in MODIFIERS:
+            name = "ctrl" if tok == "control" else tok
+            if name in mods:
+                raise ValueError(f"{tok!r} appears twice in {spec!r}")
+            mods.append(name)
+        elif tok in REFUSED_MOUSE:
+            raise ValueError(f"{tok} cannot be a hotkey: it would block normal clicking")
+        elif tok.startswith("mouse") and tok not in MOUSE_BUTTONS:
+            raise ValueError(f"unknown mouse button {tok!r} in {spec!r}; use mouse4, mouse5 or mousemiddle")
         elif key is None:
-            key = p
+            key = tok
         else:
             raise ValueError(f"more than one key in {spec!r}")
-    if key is None or mods == 0:
-        raise ValueError(f"{spec!r} needs a modifier and a key, e.g. alt+shift+s")
+    if key is None:
+        raise ValueError(f"{spec!r} needs a key or mouse button as well as modifiers, e.g. alt+shift+s")
+    if key in MOUSE_BUTTONS:
+        return Trigger(_join(mods, key), tuple(mods), mouse=key)
     if len(key) == 1 and key.isascii() and key.isalnum():
-        return mods, ord(key.upper())
+        if not mods:
+            raise ValueError(f"{spec!r} needs a modifier and a key, e.g. alt+shift+s")
+        return Trigger(_join(mods, key), tuple(mods), vk=ord(key.upper()))
     m = re.fullmatch(r"f([1-9]|1\d|2[0-4])", key)
     if m:
-        return mods, 0x70 + int(m.group(1)) - 1
+        if not mods and not _BARE_KEY.fullmatch(key):
+            raise ValueError(f"{spec!r} needs a modifier and a key, e.g. ctrl+f5 (F13-F24 work alone)")
+        return Trigger(_join(mods, key), tuple(mods), vk=0x70 + int(m.group(1)) - 1)
     raise ValueError(f"unknown key {key!r} in {spec!r}")
+
+
+def _join(mods: list[str], key: str) -> str:
+    return "+".join([*mods, key])
+
+
+def parse_hotkey(spec: str) -> tuple[int, int]:
+    """``"alt+shift+s"`` -> (RegisterHotKey modifiers, virtual-key code) for a key hotkey.
+
+    A mouse-button hotkey has no RegisterHotKey form: use ``parse_trigger`` for it.
+    """
+    trigger = parse_trigger(spec)
+    if trigger.mouse:
+        raise ValueError(f"{spec!r} is a mouse button, not a key hotkey")
+    return trigger.reg_mods, trigger.vk
 
 
 def clean_source(title: str) -> str:
@@ -180,6 +238,20 @@ VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VK_C = 0x10, 0x11, 0x12, 0x5B, 
 KEYEVENTF_KEYUP = 0x2
 WM_HOTKEY, WM_QUIT = 0x0312, 0x0012
 CF_UNICODETEXT = 13
+WH_MOUSE_LL = 14
+WM_MBUTTONDOWN, WM_MBUTTONUP, WM_XBUTTONDOWN, WM_XBUTTONUP = 0x0207, 0x0208, 0x020B, 0x020C
+# token -> (press message, release message, XBUTTON number; None for the wheel click)
+_MOUSE_MESSAGES = {
+    "mousemiddle": (WM_MBUTTONDOWN, WM_MBUTTONUP, None),
+    "mouse4": (WM_XBUTTONDOWN, WM_XBUTTONUP, 1),
+    "mouse5": (WM_XBUTTONDOWN, WM_XBUTTONUP, 2),
+}
+_MODIFIER_VKS = {"ctrl": (VK_CONTROL,), "alt": (VK_MENU,), "shift": (VK_SHIFT,), "win": (VK_LWIN, VK_RWIN)}
+
+
+def _modifiers_down(names: tuple[str, ...]) -> bool:  # pragma: no cover - Windows only
+    user32 = ctypes.windll.user32
+    return all(any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in _MODIFIER_VKS[m]) for m in names)
 
 
 def foreground_title() -> str:  # pragma: no cover - Windows only
@@ -257,6 +329,10 @@ class HotkeyListener(threading.Thread):  # pragma: no cover - Windows only
         self.on_fail = on_fail
         self._thread_id = 0
         self._stopped = threading.Event()
+        self._trigger: Trigger | None = None
+        self._hook = 0  # the mouse hook handle, for a mouse-button hotkey
+        self._hook_proc: Any = None  # kept alive: Windows calls it from the message loop
+        self._swallow_up = False  # the trigger button's release is hidden too, once its press was
 
     def run(self) -> None:
         from ctypes import wintypes
@@ -269,13 +345,20 @@ class HotkeyListener(threading.Thread):  # pragma: no cover - Windows only
         if self._stopped.is_set():  # replaced before it got going
             return
         try:
-            mods, vk = parse_hotkey(self.spec)
+            self._trigger = parse_trigger(self.spec)
         except ValueError as exc:
             log.error("%s: %s", self.setting, exc)
             if self.on_fail:
                 self.on_fail(f"Hotkey {self.spec!r} is not valid")
             return
-        if not user32.RegisterHotKey(None, 1, mods | MOD_NOREPEAT, vk):
+        if self._trigger.mouse:
+            self._hook = self._install_mouse_hook(user32, kernel32)
+            if not self._hook:
+                log.error("Could not hook %s", self.spec)
+                if self.on_fail:
+                    self.on_fail(f"{self.spec} could not be set up; set {self.setting} in config.json")
+                return
+        elif not user32.RegisterHotKey(None, 1, self._trigger.reg_mods | MOD_NOREPEAT, self._trigger.vk):
             log.error("Could not register %s (another app uses it?)", self.spec)
             if self.on_fail:
                 self.on_fail(f"{self.spec} is taken by another app; set {self.setting} in config.json")
@@ -283,9 +366,46 @@ class HotkeyListener(threading.Thread):  # pragma: no cover - Windows only
         try:
             while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
                 if msg.message == WM_HOTKEY:
-                    threading.Thread(target=self._fire, name="mf-capture-text", daemon=True).start()
+                    self._start_capture()
         finally:
-            user32.UnregisterHotKey(None, 1)
+            if self._hook:
+                user32.UnhookWindowsHookEx(self._hook)
+            else:
+                user32.UnregisterHotKey(None, 1)
+
+    def _install_mouse_hook(self, user32: Any, kernel32: Any) -> int:
+        """A low-level mouse hook (WH_MOUSE_LL); it runs on this thread's message loop."""
+        from ctypes import wintypes
+
+        self._hook_proc = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)(self._on_mouse)
+        user32.SetWindowsHookExW.restype = ctypes.c_void_p
+        kernel32.GetModuleHandleW.restype = ctypes.c_void_p
+        return user32.SetWindowsHookExW(WH_MOUSE_LL, self._hook_proc, kernel32.GetModuleHandleW(None), 0) or 0
+
+    def _on_mouse(self, n_code: int, w_param: int, l_param: int) -> int:
+        """The trigger button with its modifiers held starts a capture and is swallowed (so Back does not also happen).
+
+        Must never raise and must stay fast: it only starts a thread, as WM_HOTKEY does.
+        """
+        user32 = ctypes.windll.user32
+        try:
+            down, up, xbutton = _MOUSE_MESSAGES[self._trigger.mouse]
+            if n_code >= 0 and w_param in (down, up):
+                data = ctypes.c_uint32.from_address(l_param + 8).value  # MSLLHOOKSTRUCT.mouseData: after the POINT
+                if xbutton is None or data >> 16 == xbutton:
+                    if w_param == up and self._swallow_up:
+                        self._swallow_up = False
+                        return 1
+                    if w_param == down and _modifiers_down(self._trigger.modifiers):
+                        self._swallow_up = True
+                        self._start_capture()
+                        return 1
+        except Exception:  # an exception here would stop the whole mouse
+            log.exception("mouse hook")
+        return user32.CallNextHookEx(None, n_code, w_param, l_param)
+
+    def _start_capture(self) -> None:
+        threading.Thread(target=self._fire, name="mf-capture-text", daemon=True).start()
 
     def _fire(self) -> None:
         try:

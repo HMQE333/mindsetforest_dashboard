@@ -40,7 +40,7 @@ from typing import Any
 from urllib.parse import quote, urlparse
 
 from . import winsetup
-from .archive_capture import parse_hotkey
+from .archive_capture import REFUSED_MOUSE, parse_trigger
 from .auth import AuthError, AuthUnavailable, SupabaseAuth
 from .config import Config
 from .recordings import count_recordings
@@ -117,6 +117,7 @@ _OTHER_MODIFIER_KEYSYMS = frozenset({
 _MOD_ORDER = ("ctrl", "alt", "shift", "win")  # the dashboard writes ctrl, alt, shift in this order too
 _MOD_LABELS = {"ctrl": "Ctrl", "control": "Ctrl", "alt": "Alt", "shift": "Shift", "win": "Win"}
 _FKEY = re.compile(r"F([1-9]|1\d|2[0-4])")
+_BARE_FKEY = re.compile(r"f(1[3-9]|2[0-4])")  # F13-F24 need no modifier; F1-F12 do
 _EVERYWHERE = {f"ctrl+{k}" for k in "acvxzysfpo"}  # copy, paste, save...: as in the dashboard
 
 
@@ -149,16 +150,27 @@ def hotkey_from_event(keysym: str, state: int, *, win: bool = False, keycode: in
                       platform: str = sys.platform) -> str | None:
     """A tk KeyPress as a hotkey spec ("alt+shift+s").
 
-    None for a modifier pressed on its own, a key with no modifier, or a key the tracker
-    cannot register (it takes a-z, 0-9 and F1-F24 only).
+    None for a modifier pressed on its own, a key with no modifier (F13-F24 excepted, they
+    need none), or a key the tracker cannot register (a-z, 0-9 and F1-F24 only).
     """
     if keysym in _MODIFIER_OF_KEYSYM or keysym in _OTHER_MODIFIER_KEYSYMS:
         return None
     key = _key_name(keysym, keycode, platform)
     mods = held_modifiers(state, win=win, platform=platform)
-    if key is None or not mods:
+    if key is None or (not mods and not _BARE_FKEY.fullmatch(key)):
         return None
     return "+".join([*mods, key])
+
+
+def mouse_token(button: int, platform: str = sys.platform) -> str | None:
+    """The tracker's name for a tk mouse button number ("mouse4"), or None for one it does not show.
+
+    Tk reports the side buttons as 4 and 5 on Windows; on X11, 4 and 5 are the wheel, so the
+    side buttons are 8 and 9 there.
+    """
+    names = {1: "mouseleft", 2: "mousemiddle", 3: "mouseright"}
+    names.update({4: "mouse4", 5: "mouse5"} if platform == "win32" else {8: "mouse4", 9: "mouse5"})
+    return names.get(button)
 
 
 def pressed_label(keysym: str, state: int, *, win: bool = False, release: bool = False,
@@ -199,7 +211,7 @@ def hotkey_label(spec: str) -> str:
     parts = [p.strip().lower() for p in (spec or "").split("+") if p.strip()]
     if not parts:
         return "wyłączony"
-    return " + ".join(_MOD_LABELS.get(p, p.upper()) for p in parts)
+    return " + ".join(_MOD_LABELS.get(p, p if p.startswith("mouse") else p.upper()) for p in parts)
 
 
 def hotkey_problem(spec: str) -> str | None:
@@ -209,13 +221,17 @@ def hotkey_problem(spec: str) -> str | None:
     """
     if not spec:
         return None
-    try:
-        parse_hotkey(spec)
-    except ValueError:
-        return "Skrót to Ctrl, Alt, Shift lub Win i jedna litera, cyfra albo F1-F24."
     parts = [p.strip().lower() for p in spec.split("+") if p.strip()]
+    if any(p in REFUSED_MOUSE for p in parts):
+        return "Lewy i prawy przycisk myszy nie mogą być skrótem: blokowałyby zwykłe klikanie."
+    try:
+        parse_trigger(spec)
+    except ValueError:
+        return "Skrót to Ctrl, Alt, Shift lub Win i jedna litera, cyfra, F1-F24 albo przycisk myszy."
     mods = {"ctrl" if p == "control" else p for p in parts if p in _MOD_LABELS}
     key = next(p for p in parts if p not in _MOD_LABELS)
+    if key.startswith("mouse"):  # a mouse button types nothing, so the typing rules below do not apply
+        return None
     if {"ctrl", "alt"} <= mods:
         return "Ctrl + Alt to na polskiej klawiaturze AltGr (ą, ę, ś, ż...). Wybierz inną kombinację."
     if mods == {"shift"} and not re.fullmatch(r"f\d+", key):
@@ -291,7 +307,7 @@ def validate(form: Mapping[str, Any]) -> list[Problem]:
     hotkey = str(form.get("hotkey") or "")
     if hotkey:
         try:
-            parse_hotkey(hotkey)
+            parse_trigger(hotkey)
         except ValueError:
             errors.append(f"Nieprawidłowy skrót „{hotkey}”. Kliknij „Zmień...” i naciśnij nowy.")
         else:
@@ -301,7 +317,7 @@ def validate(form: Mapping[str, Any]) -> list[Problem]:
     shot = str(form.get("screenshot_hotkey") or "")
     if shot:
         try:
-            parse_hotkey(shot)
+            parse_trigger(shot)
         except ValueError:
             errors.append(f"Nieprawidłowy skrót zrzutu ekranu „{shot}”. Kliknij „Zmień...” i naciśnij nowy.")
         else:
@@ -1676,7 +1692,9 @@ class SetupWindow:
 class HotkeyDialog:
     """Modal "press the new hotkey" dialog; OK is enabled only for a usable combination."""
 
-    HINT = "Przytrzymaj Ctrl, Alt, Shift albo Win i naciśnij literę, cyfrę lub F1-F24."
+    HINT = ("Przytrzymaj Ctrl, Alt, Shift albo Win i naciśnij literę, cyfrę lub F1-F24. "
+            "Można też użyć przycisków myszy (boczny albo kółko) i klawiszy F13-F24 bez modyfikatorów. "
+            "Skrót na przycisk myszy ukrywa to kliknięcie przed innymi programami.")
 
     def __init__(self, owner: SetupWindow, on_accept: Callable[[str], None]) -> None:
         px = owner.px
@@ -1700,9 +1718,11 @@ class HotkeyDialog:
         self.ok_button = ttk.Button(row, text="OK", command=self.accept, takefocus=False)
         self.ok_button.state(["disabled"])
         self.ok_button.pack(side="right")
-        ttk.Button(row, text="Anuluj", command=top.destroy, takefocus=False).pack(side="right", padx=(0, px(8)))
+        self.cancel_button = ttk.Button(row, text="Anuluj", command=top.destroy, takefocus=False)
+        self.cancel_button.pack(side="right", padx=(0, px(8)))
         top.bind("<KeyPress>", self.press)
         top.bind("<KeyRelease>", self.release)
+        top.bind("<ButtonPress>", self.press_mouse)
         top.bind("<FocusOut>", lambda _e: self.supers.reset())
         owner._modal(top)
 
@@ -1738,6 +1758,22 @@ class HotkeyDialog:
             self._offer(None, "Ten klawisz nie zadziała. Użyj litery, cyfry albo F1-F24.")
         else:
             self._offer(None, "Dodaj Ctrl, Alt, Shift albo Win, inaczej skrót działałby przy zwykłym pisaniu.")
+        return "break"
+
+    def press_mouse(self, event: Any) -> str | None:
+        """A mouse press: a side or wheel button is the hotkey, left and right are refused with the reason.
+
+        The OK and Anuluj buttons keep their own clicks.
+        """
+        if event.widget in (self.ok_button, self.cancel_button):
+            return None
+        token = mouse_token(event.num)
+        if token is None:
+            return None
+        spec = "+".join([*held_modifiers(event.state, win=self.supers.down), token])
+        self.live.set(hotkey_label(spec))
+        problem = hotkey_problem(spec)
+        self._offer(None if problem else spec, problem or "Kliknij OK albo naciśnij Enter.")
         return "break"
 
     def release(self, event: Any) -> None:
