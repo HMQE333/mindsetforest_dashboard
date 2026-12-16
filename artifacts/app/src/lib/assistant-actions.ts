@@ -1,4 +1,5 @@
 import { validateWidgetSpec, type WidgetSpec } from "./workspace-widget-spec";
+import { parseStats, amount, type Point } from "./stats-notes";
 import type { RepeatRule } from "@/lib/reminders";
 import { describeRepeat } from "@/lib/reminders";
 import { CATEGORIES } from "@/lib/dashboard-data";
@@ -125,6 +126,7 @@ export type AssistantAction =
       missions: Record<string, { title: string; description?: string; duration?: string; xp: number }[]>;
       apply: boolean;
     }
+  | { type: "log_stats_note"; day:string; points:Point[]; body:string }
   | { type: "log_metric"; metric: string; value: number }
   | { type: "log_path_step"; pathName: string }
   | {
@@ -246,6 +248,7 @@ export const ACTION_SCOPE: Record<ActionType, ScopeId | null> = {
   save_preset: "dashboard",
   create_preset: "dashboard",
   // Stats is reachable from any section: "I read 30 pages" works on Home too.
+  log_stats_note: null,
   log_metric: null,
   log_path_step: "paths",
   create_path: "paths",
@@ -502,10 +505,9 @@ export function buildActionInstructions(scopes: ScopeId[]): string {
 
   {
     specs.push(
-      "- log_metric: log a number for one of the user's Stats metrics today (awards Stats XP). Always available, whatever section is open. Fields: metric (the metric id or its exact label from the \"Metrics you can log\" list), " +
-        'value (number in the metric\'s unit: convert first, 30 min into an "h" metric is 0.5). Use when the user reports a measurable amount ("przeczytałem 30 stron", "3 hours of deep work"). ' +
-        "Pick the metric whose label means the activity; when none fits, log nothing and say which metric is missing. " +
-        "In your reply name the metric by its label and unit, never by its id.",
+      '- log_stats_note: Default for reporting completed measurements, in any language or section. Propose ONE action for ONE day. Example "Wczoraj 45 min biologii i 20 stron" => {"type":"log_stats_note","day":"yesterday","points":[{"label":"Biologia","unit":"min","value":45,"mode":"sum"},{"label":"Pages Read","unit":"pages","value":20,"mode":"sum"}]}. ' +
+        "Use today, yesterday or YYYY-MM-DD. Up to 24 different points. Reuse existing labels and compatible units, invent a concise label when needed. Preserve specific subjects. Durations in min. Use sum for quantities, average for ratings (/10), last for weight, max for personal bests, count with value 1 for an occurrence. Ask for clarification if ambiguous or multiple dates. Never infer numbers, log plans, questions, negations or duplicate measurements. Confirmation saves the original message. " +
+        "- log_metric: For explicit classic XP tracking or linked book/mission flows only, use log_metric instead, fields metric (exact id or label), value (positive number converted to classic unit). Never mix both types in one reply.",
     );
   }
 
@@ -724,6 +726,10 @@ function coerceAction(raw: unknown): AssistantAction | null {
     };
   }
 
+  if (type === "log_stats_note") {
+    const note=parseStats(o);
+    return note ? {type, ...note, body:""} : null;
+  }
   if (type === "log_metric") {
     const metric = typeof o.metric === "string" ? o.metric.trim().slice(0, 80) : "";
     const value = Number(o.value);
@@ -1010,11 +1016,16 @@ export function parseActions(text: string, allowedScopes: ScopeId[]): ParseResul
     const list = Array.isArray(parsed) ? parsed : [parsed];
     for (const item of list) {
       const action = coerceAction(item);
-      if (!action) continue;
+      if (!action) { if(item?.type==="log_stats_note") broken=true; continue; }
       const scope = ACTION_SCOPE[action.type];
       if (scope === null || allowed.has(scope)) actions.push(action);
       else dropped.push(action);
     }
+  }
+  const stats=actions.filter(a=>a.type==="log_stats_note");
+  if (stats.length>1 || (stats.length && actions.some(a=>a.type==="log_metric"))) broken=true;
+  if (broken) {
+    for(let i=actions.length-1;i>=0;i--) if(["log_stats_note","log_metric"].includes(actions[i].type)) actions.splice(i,1);
   }
   return { text: split.text.trim(), actions, dropped, ...(broken ? { broken } : {}) };
 }
@@ -1091,6 +1102,9 @@ export function describeAction(action: AssistantAction, names: ActionNames = {})
     return `${action.apply ? "Create and load" : "Create"} preset "${action.emoji ? `${action.emoji} ` : ""}${action.name}" (${n} missions)${action.apply ? ", replaces the missions on Home" : ""}`;
   }
   if (action.type === "save_preset") return `Save current missions as preset "${action.emoji ? `${action.emoji} ` : ""}${action.name}"`;
+  if (action.type === "log_stats_note") {
+    return "Stats · "+action.day+" · Save message + "+action.points.map(p=>p.label+" "+amount(p.value,p.unit)+" ("+p.mode+")").join(", ");
+  }
   if (action.type === "log_metric") {
     const m = names.metric?.(action.metric);
     return m ? `Stats · ${m.icon ? `${m.icon} ` : ""}${m.label}: +${action.value}${m.unit ? ` ${m.unit}` : ""} today` : `Stats · ${action.metric}: +${action.value} today`;
@@ -1168,8 +1182,9 @@ export function describeAction(action: AssistantAction, names: ActionNames = {})
 export function spokenReadBack(actions: AssistantAction[], lang: "pl-PL" | "en-US"): string {
   const pl = lang === "pl-PL";
   return actions
-    .filter((a): a is Extract<AssistantAction, { type: "complete_task" }> => a.type === "complete_task")
+    .filter((a): a is Extract<AssistantAction, { type: "complete_task" | "log_stats_note" }> => a.type === "complete_task" || a.type === "log_stats_note")
     .map((a) => {
+      if(a.type==="log_stats_note") return (pl?"Zapiszę wiadomość w Stats. ":"Save this message to Stats. ")+a.day+". "+a.points.map(p=>p.label+" "+amount(p.value,p.unit)).join(", ");
       if (a.ask || (a.ask === undefined && a.outcome)) {
         return pl ? `Zamknę pytanie „${a.title}” odpowiedzią „${a.outcome ?? ""}”.` : `I will settle "${a.title}" with the answer "${a.outcome ?? ""}".`;
       }

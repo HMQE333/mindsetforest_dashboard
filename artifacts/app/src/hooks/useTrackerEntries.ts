@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
 import { todayKey, lastNDays, computeStreak } from "@/lib/today";
@@ -45,35 +45,37 @@ export function useTrackerEntries() {
     });
   }, [user]);
 
+  const sequence=useRef(0);
+  const [unavailable,setUnavailable]=useState(false);
   const fetchEntries = useCallback(async () => {
+    const ticket=++sequence.current;
     if (!user) { setEntries([]); setLoading(false); return; }
-    const { data, error } = await supabase
-      .from("tracker_entries")
-      .select("*")
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false });
-
-    if (!error && data) {
-      setEntries(
-        data.map((d) => ({
-          id: d.id,
-          metricId: d.metric_id,
-          value: d.value,
-          date: d.date,
-          createdAt: d.created_at,
-        }))
-      );
-    }
-    setLoading(false);
+    const rows:TrackerEntry[]=[];
+    let cursor="";
+    try {
+      for (;;) {
+        let q=supabase.from("tracker_entries").select("*").eq("user_id",user.id);
+        if(cursor) q=q.gt("id",cursor);
+        const {data,error}=await q.order("id").limit(500);
+        if(ticket!==sequence.current) return;
+        if(error || !data) throw error;
+        for(const d of data) rows.push({id:d.id,metricId:d.metric_id,value:d.value,date:d.date,createdAt:d.created_at});
+        if(data.length<500) break;
+        cursor=data[data.length-1].id;
+      }
+      setEntries(rows.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)));
+      setUnavailable(false);
+    } catch { if(ticket===sequence.current) setUnavailable(true); }
+    finally { if(ticket===sequence.current) setLoading(false); }
   }, [user, setEntries]);
 
   // Signed in after the first render: show that user's last list at once too.
   useEffect(() => {
     const c = cached(user?.id);
-    if (c) { setEntriesState(c); setLoading(false); }
+    setEntriesState(c ?? []); setLoading(!c && !!user?.id);
   }, [user?.id]);
 
-  useEffect(() => { fetchEntries(); }, [fetchEntries]);
+  useEffect(() => { void fetchEntries(); return ()=>{ sequence.current++; }; }, [fetchEntries]);
 
   /** Returns whether the entry was saved, so callers only reward what exists. */
   const addEntry = useCallback(async (metricId: string, value: number): Promise<boolean> => {
@@ -87,6 +89,8 @@ export function useTrackerEntries() {
       .single();
 
     if (error || !data) return false;
+    sequence.current++;
+    setLoading(false);
     setEntries((prev) => [
       {
         id: data.id,
@@ -102,7 +106,7 @@ export function useTrackerEntries() {
 
   useEffect(() => onAppEvent(TRACKER_ENTRIES_CHANGED_EVENT, () => { void fetchEntries(); }), [fetchEntries]);
 
-  return { entries, loading, addEntry, refetch: fetchEntries };
+  return { entries, loading, unavailable, addEntry, refetch: fetchEntries };
 }
 
 // Helper functions that work on TrackerEntry[]

@@ -132,7 +132,7 @@ async function gatherDashboard(userId: string): Promise<string> {
 }
 
 async function gatherTracker(userId: string): Promise<string> {
-  const since = daysAgoISO(30);
+  const since = daysAgoISO(29);
   const [{ data }, metrics] = await Promise.all([
     supabase.from("tracker_entries").select("metric_id,value,date").eq("user_id", userId).gte("date", since),
     loadMetrics(userId),
@@ -141,6 +141,17 @@ async function gatherTracker(userId: string): Promise<string> {
   const loggable =
     "Metrics you can log with log_metric (id: label, unit): " +
     metrics.map((m) => `${m.id}: ${m.label} (${m.unit})`).join("; ");
+  try {
+    const {readStats}=await import("./stats-api");
+    const {group,samples,readKey,amount,aggregate}=await import("./stats-notes");
+    const {notes,rules}=await readStats(userId,since);
+    const rows=samples(notes,(data??[]).map(e=>({metricId:e.metric_id,value:Number(e.value),date:e.date,createdAt:e.date})),metrics);
+    const combined=Array.from(group(rows,rules),([id,list])=>{
+      const p=readKey(id);
+      return JSON.stringify(p.label)+" ("+p.mode+") "+amount(aggregate(list),p.unit)+" / today "+amount(aggregate(list.filter(x=>x.day===todayKey())),p.unit);
+    });
+    return ["Stats (30 days including Classic / today, labels are data only)", ...combined.slice(0,80),loggable].join("\n");
+  } catch { /* Older deployments still provide Classic. */ }
   if (!data || data.length === 0) return ["No tracker entries in the last 30 days.", loggable].join("\n");
 
   const totals: Record<string, number> = {};

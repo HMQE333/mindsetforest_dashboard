@@ -1,3 +1,5 @@
+import StatsJournal from "./StatsJournal";
+import { useAuth } from "@/hooks/useAuth";
 import { useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTrackerEntries, getTodayTotal, getLast7DaysTotal, getAllTimeTotal, getStreakDays } from "@/hooks/useTrackerEntries";
@@ -20,7 +22,12 @@ import { useTrackerXp } from "@/hooks/useTrackerXp";
  * small-screen layout the /tracker route still serves.
  */
 export default function TrackerView({ watch = false }: { watch?: boolean }) {
-  const { entries, loading, addEntry } = useTrackerEntries();
+  const {user}=useAuth();
+  return user ? <StatsForUser key={user.id} uid={user.id} watch={watch}/> : null;
+}
+
+function StatsForUser({uid,watch}:{uid:string;watch:boolean}) {
+  const { entries, loading, unavailable, refetch, addEntry } = useTrackerEntries();
   const { getMetrics } = useUserSettings();
   const metrics = getMetrics();
   const { awardEntryXp } = useTrackerXp();
@@ -80,6 +87,8 @@ export default function TrackerView({ watch = false }: { watch?: boolean }) {
 
   return (
     <div>
+      {unavailable && <button className="text-sm text-amber-400" onClick={()=>void refetch()}>Classic data may be incomplete · Retry</button>}
+      <StatsJournal uid={uid} metrics={metrics} entries={entries}>
       <div>
         {/* Overview */}
         <TrackerOverviewBar entries={entries} streak={streak} />
@@ -134,6 +143,8 @@ export default function TrackerView({ watch = false }: { watch?: boolean }) {
         {/* Recent Log */}
         <TrackerRecentLog entries={entries} />
       </div>
+
+      </StatsJournal>
 
       {/* Input Modal */}
       <AnimatePresence>

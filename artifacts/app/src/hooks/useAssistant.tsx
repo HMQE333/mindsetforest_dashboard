@@ -471,7 +471,10 @@ function useAssistantValue() {
           // sections in play. Navigation runs right away; the rest wait for a click
           // (or a spoken yes in voice mode).
           const { text: parsedText, actions: parsed, dropped, broken } = parseActions(replaceDashes(acc), scopesForSend);
-          const { actions, refused } = await resolvePlanningActions(user.id, parsed);
+          const safeActions=parsed.filter(a=>a.type!=="log_stats_note" || trimmed.length<=4000);
+          for (const a of safeActions) if(a.type==="log_stats_note") a.body=trimmed;
+          const { actions, refused } = await resolvePlanningActions(user.id, safeActions);
+          if(safeActions.length!==parsed.length) refused.push("Stats accepts messages up to 4000 characters.");
           // A block that was cut off or malformed is never shown as raw JSON;
           // a planning close that was refused says why, in the reply itself.
           const notes = [
@@ -661,6 +664,13 @@ function useAssistantValue() {
             const r = await saveCurrentAsPreset(user.id, { name: action.name, emoji: action.emoji }, dashboardRef.current.customMissions);
             if (r.ok) { ok++; toast.success(r.updated ? `Updated preset “${r.name}”` : `Saved preset “${r.name}”`); }
             else { failed++; toast.error(r.error); }
+          } else if (action.type === "log_stats_note") {
+            try {
+              const {saveNote}=await import("@/lib/stats-api");
+              await saveNote(user.id,action);
+              ok++;
+              toast.success("Saved to Stats");
+            } catch(e) { failed++; toast.error(e instanceof Error?e.message:"Stats save failed"); }
           } else if (action.type === "log_metric") {
             // The same reply also ticks a mission linked to this metric: the tick gives the XP, the entry is the measure.
             const tickedLinked = batchRef.current.some((x) => x.type === "complete_mission" && Object.values(dashboardRef.current.customMissions ?? {}).flat()
