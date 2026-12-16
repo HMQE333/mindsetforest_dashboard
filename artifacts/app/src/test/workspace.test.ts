@@ -59,7 +59,7 @@ describe("widget layout over rows", () => {
 describe("widget spec validator", () => {
   const list = (items: unknown[]) => ({ title: "Places", type: "list", source: { kind: "static", items } });
   it("accepts a static list with links and thumbnails, and defaults the size", () => {
-    const r = validateWidgetSpec(list([{ label: "Cafe", detail: "Bread", link: "https://example.com/x", thumb: "https://img.example.com/a.jpg" }]));
+    const r = validateWidgetSpec(list([{ label: "Cafe", detail: "Bread", link: "https://example.com/x", thumb: "https://www.hmqe.org/demo/course-1.svg" }]));
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.value.size).toBe("medium");
   });

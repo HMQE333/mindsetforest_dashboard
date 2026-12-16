@@ -952,7 +952,7 @@ const TOOLS: Tool[] = [
   // ------------------------------------------------------------ workspace widgets
   {
     name: "create_widget",
-    description: "Add a widget to the user's Workspace. A widget is declarative: a type and a source, never markup or code. type: list (rows, with optional thumb and link), checklist, table, text (one static item; its detail is the body), counter or progress (today's total of one of the user's metrics), tasks, sessions, reminders, feed, next_actions, smart_notes. source.kind: static (items you write, at most 30; each item has label, optional detail, done, link, thumb), notes (tags: 1-10 Archive tags), smart_notes, tasks (status, assignee), sessions, reminders, feed (status), next_actions (project), metric (metric_id from list_metrics, goal). Every source has limit 1-50 except static and metric. Links and thumbs are https only. Text is plain: no < or >. Undo with undo_action while nobody has changed the widget.",
+    description: "Add a widget to the user's Workspace. A widget is declarative: a type and a source, never markup or code. type: list (rows, with optional thumb and link), checklist, table, text (one static item; its detail is the body), counter or progress (today's total of one of the user's metrics), tasks, sessions, reminders, feed, next_actions, smart_notes. source.kind: static (items you write, at most 30; each item has label, optional detail, done, link, thumb; optional layout: rows (default) or cards), notes (tags: 1-10 Archive tags), smart_notes, tasks (status, assignee), sessions, reminders, feed (status), next_actions (project), metric (metric_id from list_metrics, goal). layout cards draws a responsive grid of cards, each with its thumb on top at 16:9, then label and detail; use it for type list only (for example a list of courses or videos). Every source has limit 1-50 except static and metric. Links are any https URL. Thumbs must be https images from one of these hosts: hmqe.org, www.hmqe.org, ozmephoezqjlblamwrnk.supabase.co, i.ytimg.com, img.youtube.com, img-c.udemycdn.com; any other thumb host is refused. Text is plain: no < or >. Undo with undo_action while nobody has changed the widget.",
     scope: "widgets",
     inputSchema: {
       type: "object",
@@ -987,7 +987,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "update_widget",
-    description: "Change a widget this agent created: title, source (must still fit its type), size, position (0-10000) or hidden. Only the fields you send change. Logged with the widget before and after, so the change can be undone.",
+    description: "Change a widget this agent created: title, source (must still fit its type; layout cards needs type list; thumbs must come from the allowed hosts listed in create_widget), size, position (0-10000) or hidden. Only the fields you send change. Logged with the widget before and after, so the change can be undone.",
     scope: "widgets",
     inputSchema: {
       type: "object",

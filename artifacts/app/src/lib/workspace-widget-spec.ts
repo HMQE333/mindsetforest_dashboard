@@ -21,6 +21,19 @@ export const SOURCE_KINDS = [
 ] as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
+/** How a static source is drawn: rows (the default list) or cards (a grid, for type list only). */
+export const STATIC_LAYOUTS = ["rows", "cards"] as const;
+export type StaticLayout = (typeof STATIC_LAYOUTS)[number];
+
+/**
+ * Hosts an item thumbnail may load from. Reason: a thumbnail URL loads by itself when the page opens,
+ * so it could carry data to a server in its query string. Only known image hosts are allowed here.
+ * Links are not limited this way; they load only when the user clicks them.
+ */
+export const THUMB_HOSTS: readonly string[] = [
+  "hmqe.org", "www.hmqe.org", "ozmephoezqjlblamwrnk.supabase.co", "i.ytimg.com", "img.youtube.com", "img-c.udemycdn.com",
+];
+
 export const TASK_STATUSES = ["queued", "running", "waiting", "done", "failed", "cancelled"] as const;
 export const FEED_STATUSES = ["new", "saved", "dismissed"] as const;
 
@@ -46,7 +59,7 @@ const MAX_URL = 2000;
 export interface StaticItem { label: string; detail?: string; done?: boolean; link?: string; thumb?: string }
 
 export type WidgetSource =
-  | { kind: "static"; items: StaticItem[] }
+  | { kind: "static"; items: StaticItem[]; layout?: StaticLayout }
   | { kind: "notes"; tags: string[]; limit: number }
   | { kind: "smart_notes"; limit: number }
   | { kind: "tasks"; status?: (typeof TASK_STATUSES)[number]; assignee?: string; limit: number }
@@ -105,6 +118,21 @@ function httpsField(v: unknown, where: string): R<string | undefined> {
   return u ? { ok: true, value: u } : bad(`${where} must be an https link (max ${MAX_URL} characters, no credentials)`);
 }
 
+/** True when a thumbnail is an https link on one of THUMB_HOSTS (hostname compared exactly, lowercase). */
+export function thumbHostOk(url: string): boolean {
+  const s = safeHttpsUrl(url);
+  if (!s) return false;
+  return THUMB_HOSTS.includes(new URL(s).hostname);
+}
+
+function thumbField(v: unknown, where: string): R<string | undefined> {
+  if (v === undefined) return { ok: true, value: undefined };
+  const u = safeHttpsUrl(v);
+  if (!u) return bad(`${where} must be an https link (max ${MAX_URL} characters, no credentials)`);
+  if (!thumbHostOk(u)) return bad(`${where} must be an image from one of these hosts: ${THUMB_HOSTS.join(", ")}`);
+  return { ok: true, value: u };
+}
+
 function intIn(v: unknown, where: string, min: number, max: number): R<number> {
   if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) return bad(`${where} must be a whole number from ${min} to ${max}`);
   return { ok: true, value: v };
@@ -137,7 +165,7 @@ function staticItems(raw: unknown): R<StaticItem[]> {
     if (it.done !== undefined && typeof it.done !== "boolean") return bad(`${where} done must be true or false`);
     const link = httpsField(it.link, `${where} link`);
     if (!link.ok) return link;
-    const thumb = httpsField(it.thumb, `${where} thumb`);
+    const thumb = thumbField(it.thumb, `${where} thumb`);
     if (!thumb.ok) return thumb;
     const item: StaticItem = { label: label.value! };
     if (detail.value) item.detail = detail.value;
@@ -150,7 +178,7 @@ function staticItems(raw: unknown): R<StaticItem[]> {
 }
 
 const SOURCE_FIELDS: Record<SourceKind, readonly string[]> = {
-  static: ["kind", "items"],
+  static: ["kind", "items", "layout"],
   notes: ["kind", "tags", "limit"],
   smart_notes: ["kind", "limit"],
   tasks: ["kind", "status", "assignee", "limit"],
@@ -175,7 +203,12 @@ export function validateSource(raw: unknown): R<WidgetSource> {
   switch (k) {
     case "static": {
       const items = staticItems(raw.items);
-      return items.ok ? { ok: true, value: { kind: "static", items: items.value } } : items;
+      if (!items.ok) return items;
+      const layout = oneOf(raw.layout, STATIC_LAYOUTS, "layout", false);
+      if (!layout.ok) return layout;
+      const value: WidgetSource = { kind: "static", items: items.value };
+      if (layout.value) value.layout = layout.value;
+      return { ok: true, value };
     }
     case "notes": {
       if (!Array.isArray(raw.tags) || raw.tags.length < 1 || raw.tags.length > 10) return bad("tags must be a list of 1 to 10 tags");
@@ -264,6 +297,9 @@ export function validateWidgetSpec(input: unknown): SpecResult {
     return bad(native
       ? `type ${type.value} shows a ${type.value} source, not ${kind}`
       : `a ${kind} source cannot be shown as ${type.value} (use ${allowed.join(", ")})`);
+  }
+  if (source.value.kind === "static" && source.value.layout === "cards" && type.value !== "list") {
+    return bad("layout cards can only be used with type list");
   }
   if (type.value === "text") {
     if (source.value.kind !== "static" || source.value.items.length !== 1) return bad("text needs a static source with exactly one item");

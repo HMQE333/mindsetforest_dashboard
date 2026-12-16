@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { validateWidgetSpec as appValidate } from "./workspace-widget-spec";
+import { validateWidgetSpec as appValidate, thumbHostOk as appThumbHostOk } from "./workspace-widget-spec";
 // The edge copy has no imports, so vitest can load it directly. Its parity with the app copy is what this file checks.
-import { validateWidgetSpec as edgeValidate } from "../../../../supabase/functions/mcp/widget-spec";
+import { validateWidgetSpec as edgeValidate, thumbHostOk as edgeThumbHostOk } from "../../../../supabase/functions/mcp/widget-spec";
 
 const UUID = "3f2a9c1e-7b4d-4e8a-9f10-2c5d6e7f8a9b";
 const LINK = "https://example.com/a?b=1";
@@ -9,7 +9,7 @@ const long = (n: number, ch = "a") => ch.repeat(n);
 
 /** One case table, run through both validators. expect: "ok" or a fragment of the error. */
 const CASES: { name: string; input: unknown; expect: "ok" | string }[] = [
-  { name: "static list with link and thumb", input: { title: "Places", type: "list", source: { kind: "static", items: [{ label: "Cafe", detail: "Warsaw", link: LINK, thumb: "https://img.example.com/x.jpg" }] } }, expect: "ok" },
+  { name: "static list with link and thumb", input: { title: "Places", type: "list", source: { kind: "static", items: [{ label: "Cafe", detail: "Warsaw", link: LINK, thumb: "https://www.hmqe.org/demo/course-1.svg" }] } }, expect: "ok" },
   { name: "checklist with done flags", input: { title: "Packing", type: "checklist", source: { kind: "static", items: [{ label: "Passport", done: true }, { label: "Charger" }] } }, expect: "ok" },
   { name: "empty static list is refused", input: { title: "Empty", type: "list", source: { kind: "static", items: [] } }, expect: "items cannot be empty" },
   { name: "text with one item", input: { title: "Note", type: "text", source: { kind: "static", items: [{ label: "Hello", detail: "Body text" }] } }, expect: "ok" },
@@ -61,7 +61,41 @@ const CASES: { name: string; input: unknown; expect: "ok" | string }[] = [
   { name: "metric cannot be a list", input: { title: "x", type: "list", source: { kind: "metric", metric_id: UUID } }, expect: "cannot show a metric" },
   { name: "source must be an object", input: { title: "x", type: "list", source: "notes" }, expect: "source must be an object" },
   { name: "widget must be an object", input: ["x"], expect: "must be an object" },
+  // Cards layout (static, list only).
+  { name: "cards layout accepted for list", input: { title: "Courses", type: "list", source: { kind: "static", layout: "cards", items: [{ label: "Course", detail: "Progress 40%", link: LINK, thumb: "https://www.hmqe.org/demo/course-1.svg" }] } }, expect: "ok" },
+  { name: "cards layout without thumb accepted", input: { title: "Courses", type: "list", source: { kind: "static", layout: "cards", items: [{ label: "Course" }] } }, expect: "ok" },
+  { name: "cards layout refused for checklist", input: { title: "x", type: "checklist", source: { kind: "static", layout: "cards", items: [{ label: "a" }] } }, expect: "only be used with type list" },
+  { name: "cards layout refused for text", input: { title: "x", type: "text", source: { kind: "static", layout: "cards", items: [{ label: "a" }] } }, expect: "only be used with type list" },
+  { name: "rows layout accepted for checklist", input: { title: "x", type: "checklist", source: { kind: "static", layout: "rows", items: [{ label: "a", done: true }] } }, expect: "ok" },
+  { name: "layout refused for notes source", input: { title: "x", type: "list", source: { kind: "notes", tags: ["a"], limit: 5, layout: "cards" } }, expect: 'unknown field "layout"' },
+  { name: "unknown layout value refused", input: { title: "x", type: "list", source: { kind: "static", layout: "grid", items: [{ label: "a" }] } }, expect: "layout must be one of: rows, cards" },
+  { name: "cards layout with 30 items accepted", input: { title: "x", type: "list", source: { kind: "static", layout: "cards", items: Array.from({ length: 30 }, (_, i) => ({ label: `c${i}` })) } }, expect: "ok" },
+  // Thumbnail host allowlist (applies to user and agent widgets alike).
+  { name: "thumb from allowed host accepted", input: { title: "x", type: "list", source: { kind: "static", items: [{ label: "a", thumb: "https://i.ytimg.com/vi/abc/hqdefault.jpg" }] } }, expect: "ok" },
+  { name: "thumb from allowed host, uppercase, accepted", input: { title: "x", type: "list", source: { kind: "static", items: [{ label: "a", thumb: "HTTPS://WWW.HMQE.ORG/demo/course-2.svg" }] } }, expect: "ok" },
+  { name: "thumb from udemy cdn accepted", input: { title: "x", type: "list", source: { kind: "static", items: [{ label: "a", thumb: "https://img-c.udemycdn.com/course/480x270/1.jpg" }] } }, expect: "ok" },
+  { name: "thumb from other host refused", input: { title: "x", type: "list", source: { kind: "static", items: [{ label: "a", thumb: "https://tracker.example.com/p.png" }] } }, expect: "must be an image from one of these hosts" },
+  { name: "thumb from look-alike host refused", input: { title: "x", type: "list", source: { kind: "static", items: [{ label: "a", thumb: "https://hmqe.org.example.com/p.png" }] } }, expect: "must be an image from one of these hosts" },
+  { name: "thumb http refused", input: { title: "x", type: "list", source: { kind: "static", items: [{ label: "a", thumb: "http://www.hmqe.org/demo/course-1.svg" }] } }, expect: "must be an https link" },
+  { name: "agent-style static list with other-host thumb refused", input: { title: "Agent list", type: "list", size: "large", source: { kind: "static", layout: "cards", items: [{ label: "a", thumb: "https://cdn.example.net/x.png" }] } }, expect: "must be an image from one of these hosts" },
 ];
+
+describe("thumbnail host rule", () => {
+  it("thumbHostOk agrees in both copies", () => {
+    for (const u of [
+      "https://www.hmqe.org/demo/course-1.svg",
+      "https://ozmephoezqjlblamwrnk.supabase.co/storage/v1/object/public/x.png",
+      "https://evil.example.com/x.png",
+      "http://www.hmqe.org/x.png",
+      "data:image/png;base64,AAAA",
+    ]) {
+      expect(edgeThumbHostOk(u)).toBe(appThumbHostOk(u));
+    }
+    expect(appThumbHostOk("https://www.hmqe.org/demo/course-1.svg")).toBe(true);
+    expect(appThumbHostOk("https://evil.example.com/x.png")).toBe(false);
+    expect(appThumbHostOk("http://www.hmqe.org/x.png")).toBe(false);
+  });
+});
 
 describe("widget spec validator (app and edge copies agree)", () => {
   for (const c of CASES) {
