@@ -98,14 +98,17 @@ def build_screenshot_block(url: str, source: str, user_id: str, at: float | None
             "tags": [TAG, SCREENSHOT_TAG], "pillars": []}
 
 
-def upload_image(archive: ArchiveClient, supabase_url: str, data: bytes, content_type: str, ext: str) -> str:
+def upload_image(archive: ArchiveClient, supabase_url: str, data: bytes, content_type: str, ext: str, *, private: bool = False) -> str:
     """Upload to ``archive-images`` with the user's login; returns the public URL.
 
     Raises like ``ArchiveClient.save``: SyncError (network, 5xx), SyncRejected
     (4xx, e.g. the bucket refused the path), AuthRequired (token refused twice).
     """
     path = storage_path(archive.auth.user_id, ext)
-    url = f"{supabase_url.rstrip('/')}/storage/v1/object/{BUCKET}/{path}"
+    bucket = "archive-library-private" if private else BUCKET
+    if private:
+        path = path.replace("/", "/shot-", 1)
+    url = f"{supabase_url.rstrip('/')}/storage/v1/object/{bucket}/{path}"
     for attempt in (1, 2):
         headers = {**archive.auth.headers(), "Content-Type": content_type, "x-upsert": "false"}
         try:
@@ -113,7 +116,7 @@ def upload_image(archive: ArchiveClient, supabase_url: str, data: bytes, content
         except requests.RequestException as exc:
             raise SyncError(f"network error: {exc}") from exc
         if resp.status_code in (200, 201):
-            return public_url(supabase_url, path)
+            return path.split("/", 1)[1] if private else public_url(supabase_url, path)
         # Storage answers an expired token with 400/403 "jwt expired" as well as 401.
         expired = resp.status_code == 401 or (resp.status_code in (400, 403) and "jwt" in (resp.text or "").lower())
         if expired and attempt == 1:
@@ -197,6 +200,8 @@ def select_region() -> Rect | None:  # pragma: no cover - Windows only (needs a 
     root.configure(background="black", cursor="crosshair")
     canvas = tk.Canvas(root, background="black", highlightthickness=0, cursor="crosshair")
     canvas.pack(fill="both", expand=True)
+    canvas.create_text(32-left, 44-top, anchor="w", fill="white", font=("Segoe UI", 15, "bold"),
+                       text="Przeciągnij, aby wyciąć   ·   Kliknij, aby wybrać monitor   ·   Esc, aby anulować")
     state: dict[str, Any] = {"start": None, "rect": None, "result": None}
 
     def press(event: Any) -> None:

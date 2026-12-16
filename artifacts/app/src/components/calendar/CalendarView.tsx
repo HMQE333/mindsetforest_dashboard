@@ -1,3 +1,5 @@
+import TimeGrid from "./TimeGrid";
+import { clock } from "@/lib/time-blocks";
 import { useState, useMemo, useCallback } from "react";
 import { motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Plus, Search, X } from "lucide-react";
@@ -9,7 +11,10 @@ import type { CalendarEvent } from "@/hooks/useCalendarEvents";
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export default function CalendarView() {
-  const { events, loading, currentMonth, nextMonth, prevMonth, addEvent, updateEvent, deleteEvent } = useCalendarEvents();
+  const { events, loading, currentMonth, setCurrentMonth, nextMonth, prevMonth, addEvent, updateEvent, deleteEvent } = useCalendarEvents();
+  const [week, setWeek] = useState(false);
+  const [slot, setSlot] = useState<[number,number] | null>(null);
+  const monday = startOfWeek(currentMonth, { weekStartsOn: 1 });
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editEvent, setEditEvent] = useState<CalendarEvent | null>(null);
@@ -52,9 +57,12 @@ export default function CalendarView() {
 
   const handleDayClick = (date: Date) => {
     setSelectedDate(format(date, "yyyy-MM-dd"));
+    setCurrentMonth(date);
   };
 
   const handleAddNew = () => {
+    setSlot(null);
+    if (week) setSelectedDate(format(currentMonth,"yyyy-MM-dd"));
     setEditEvent(null);
     setModalOpen(true);
   };
@@ -136,19 +144,28 @@ export default function CalendarView() {
         )}
       </div>
 
-      {/* Month navigation */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex rounded-xl border border-white/10 p-1">
+          {["Month","Week"].map((label,i) => <button key={label} aria-pressed={week === !!i} className="rounded-lg px-4 py-2 text-sm aria-pressed:bg-purple-500/20 aria-pressed:text-purple-300" onClick={() => setWeek(!!i)}>{label}</button>)}
+        </div>
+        <button className="rounded-lg border border-white/10 px-4 py-2 text-sm" onClick={() => { setCurrentMonth(new Date()); setSelectedDate(format(new Date(), "yyyy-MM-dd")); }}>Today</button>
+      </div>
       <div className="flex items-center justify-center gap-4">
-        <button onClick={prevMonth} className="p-2 rounded-xl hover:bg-muted/30 text-muted-foreground hover:text-foreground transition-all">
+        <button aria-label="Previous" onClick={week ? () => setCurrentMonth(addDays(currentMonth,-7)) : prevMonth} className="p-2 rounded-xl hover:bg-muted/30 text-muted-foreground hover:text-foreground transition-all">
           <ChevronLeft className="w-5 h-5" />
         </button>
         <h3 className="text-lg font-bold text-foreground min-w-[160px] text-center">
-          {format(currentMonth, "MMMM yyyy")}
+          {week ? format(monday,"d MMM") + " – " + format(addDays(monday,6),"d MMM yyyy") : format(currentMonth, "MMMM yyyy")}
         </h3>
-        <button onClick={nextMonth} className="p-2 rounded-xl hover:bg-muted/30 text-muted-foreground hover:text-foreground transition-all">
+        <button aria-label="Next" onClick={week ? () => setCurrentMonth(addDays(currentMonth,7)) : nextMonth} className="p-2 rounded-xl hover:bg-muted/30 text-muted-foreground hover:text-foreground transition-all">
           <ChevronRight className="w-5 h-5" />
         </button>
       </div>
 
+      {loading && <div role="status" className="text-xs text-muted-foreground">Updating calendar…</div>}
+      {week ? <TimeGrid anchor={currentMonth} events={filteredEvents} edit={handleEventClick}
+        create={(date, start, end) => { setSelectedDate(date); setSlot([start,end]); setEditEvent(null); setModalOpen(true); }}
+        move={(id,date,start,end) => void updateEvent(id,{ date, start_minute:start, end_minute:end })} /> : <>
       {/* Calendar grid */}
       <div className="rounded-2xl glass-card border border-border overflow-hidden">
         <div className="grid grid-cols-7 border-b border-border">
@@ -208,7 +225,7 @@ export default function CalendarView() {
                       className="text-[10px] leading-tight truncate px-1 py-0.5 rounded cursor-grab active:cursor-grabbing hover:opacity-80 select-none"
                       style={{ backgroundColor: evt.color + "22", color: evt.color }}
                     >
-                      {evt.title}
+                      {evt.start_minute != null && clock(evt.start_minute) + " "}{evt.title}
                     </div>
                   ))}
                 </div>
@@ -251,7 +268,7 @@ export default function CalendarView() {
                 >
                   <span className="w-3 h-3 rounded-full shrink-0 mt-0.5" style={{ backgroundColor: evt.color }} />
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm font-semibold text-foreground">{evt.title}</div>
+                    <div className="text-sm font-semibold text-foreground">{evt.start_minute != null && clock(evt.start_minute) + " · "}{evt.title}</div>
                     {evt.tag && <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted/40 text-muted-foreground">{evt.tag}</span>}
                     {evt.notes && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{evt.notes}</p>}
                   </div>
@@ -262,16 +279,12 @@ export default function CalendarView() {
         </motion.div>
       )}
 
+      </>}
       <CalendarEventModal
+        slot={editEvent ? null : slot}
         open={modalOpen}
         onClose={() => { setModalOpen(false); setEditEvent(null); }}
-        onSave={(data) => {
-          if (editEvent) {
-            updateEvent(editEvent.id, data);
-          } else {
-            addEvent(data);
-          }
-        }}
+        onSave={data => editEvent ? updateEvent(editEvent.id, data) : addEvent(data)}
         onDelete={editEvent ? () => deleteEvent(editEvent.id) : undefined}
         initialDate={selectedDate || format(new Date(), "yyyy-MM-dd")}
         editEvent={editEvent}

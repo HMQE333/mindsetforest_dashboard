@@ -20,7 +20,7 @@ import { AI_ACTIONS, aiTooLong } from "@/lib/archive-ai";
 import { invokeFunction } from "@/lib/function-error";
 import { isPinUrl, socialNoteContent, socialVideoUrl } from "@/lib/social-video";
 import { fetchSocialNote } from "@/lib/social-video-fetch";
-import { takeSharedText } from "@/lib/share-target";
+import { savePendingShares } from "@/lib/share-target";
 import { CREDENTIAL_MESSAGE, looksLikeCredential } from "@/lib/credential-check";
 import { formatHotkey, matchesHotkey } from "@/lib/hotkeys";
 import { useHotkeys } from "@/hooks/useHotkeys";
@@ -99,6 +99,16 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
   // Saved from here this session, newest first: "already saved" works before the list has caught up.
   const savedHere = useRef<Pick<ArchiveBlock, "content" | "created_at">[]>([]);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const focus = () => {
+      if (!document.documentElement.dataset.focusInbox || !textareaRef.current) return;
+      delete document.documentElement.dataset.focusInbox;
+      textareaRef.current.focus();
+    };
+    focus();
+    window.addEventListener("mf:open-inbox", focus);
+    return () => window.removeEventListener("mf:open-inbox", focus);
+  }, []);
 
   const processing = busy !== null;
   const items = useMemo(() => splitInboxItems(text), [text]);
@@ -229,18 +239,22 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
    */
   const saveVideo = async (source: string, url: string, fromDraft: boolean) => {
     setBusy("video");
+    let inserting = false;
     const pin = isPinUrl(url);
     const id = toast.loading(pin ? "Saving the pin…" : "Transcribing the video…");
     const comment = source.replace(url, "").trim();
     try {
       const n = await fetchSocialNote(url);
+      inserting = true;
       await addBlocks([{ title: n.title, content: socialNoteContent(n, comment), source_url: n.url, pillars: [], directions: [], tags: mergeTags([], parseInlineTags(comment)) }]);
       toast.success(pin ? "Pin saved with its picture" : n.transcript ? "Saved with transcript" : "Saved (the video has no speech)", { id, description: n.title });
       if (fromDraft) clearDraft();
     } catch (e) {
+      if (inserting && !fromDraft) { toast.dismiss(id); throw e; }
       const reason = e instanceof Error ? e.message : undefined;
       if (fromDraft) toast.error(pin ? "Couldn't save the pin" : "Couldn't transcribe the video", { id, description: reason });
       else {
+        toast.dismiss(id);
         await addBlocks([{ title: autoTitle(source), content: source, source_url: url, pillars: [], directions: [], tags: mergeTags([], parseInlineTags(source)) }]);
         toast.warning(pin ? "Saved the link without the picture" : "Saved the link without a transcript", { id, description: reason });
       }
@@ -249,22 +263,25 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
     }
   };
 
-  // Shared from another app ("Share → MindsetForest", lib/share-target.ts): saved at once, the draft untouched.
-  useEffect(() => {
-    const shared = takeSharedText();
-    if (!shared) return;
-    const url = socialVideoUrl(shared);
-    if (url) {
-      void saveVideo(shared, url, false);
-      return;
-    }
-    void (async () => {
-      await addBlocks([{ title: autoTitle(shared), content: shared, pillars: [], directions: [], tags: mergeTags([], parseInlineTags(shared)) }]);
-      toast.success("Saved from share", { description: autoTitle(shared) });
-    })();
-    // Once, when the Inbox opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const [shareFailed, setShareFailed] = useState(false);
+  const retryShare = () => {
+    setShareFailed(false);
+    void savePendingShares(async shared => {
+      const url = socialVideoUrl(shared);
+      if (url) return saveVideo(shared, url, false);
+      setBusy("save");
+      const id = toast.loading("Saving to Archive…");
+      try {
+        await addBlocks([{ title: autoTitle(shared), content: shared, pillars: [], directions: [],
+          tags: mergeTags([], parseInlineTags(shared)) }]);
+        toast.success("Saved to Archive", { id, description: autoTitle(shared) });
+      } catch (error) {
+        toast.dismiss(id);
+        throw error;
+      } finally { setBusy(null); }
+    }).catch(() => setShareFailed(true));
+  };
+  useEffect(() => { retryShare(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Save ----
 
@@ -460,9 +477,16 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], recent = [] }: Props) => {
 
   return (
     <div className="space-y-4">
+      {shareFailed && <div role="alert" className="rounded-xl border border-amber-400/30 p-4 text-sm">
+        Save unconfirmed. Your share is still in this tab. Check Library before retrying.
+        <button disabled={!!busy} className="ml-3 font-semibold text-primary" onClick={retryShare}>Retry</button>
+      </div>}
       <div className="glass-card p-4 sm:p-6 space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-lg font-bold">📥 Paste your knowledge</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-lg font-bold">Inbox</h3>
+            {hotkeys.openInbox && <kbd className="rounded-md border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-muted-foreground">{formatHotkey(hotkeys.openInbox)}</kbd>}
+          </div>
           <div className="flex items-center gap-2">
             {uploading && <span className="text-xs text-muted-foreground animate-pulse">⏳ Uploading...</span>}
             {items.length > 1 && (

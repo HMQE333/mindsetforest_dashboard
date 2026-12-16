@@ -1,3 +1,4 @@
+import LibraryFiles from "./LibraryFiles";
 import { useState, useMemo, useCallback, useEffect, useRef, useTransition, Suspense } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useArchiveState } from "@/hooks/useArchiveState";
@@ -34,18 +35,16 @@ const ArchiveLinksView = lazyModule(() => import("./ArchiveLinksView"));
 const ArchiveImagesView = lazyModule(() => import("./ArchiveImagesView"));
 const ArchiveDigestView = lazyModule(() => import("./ArchiveDigestView"));
 const ArchiveForestView = lazyModule(() => import("./ArchiveForestView"));
-const ArchiveBookmarksView = lazyModule(() => import("./ArchiveBookmarksView"));
-const FileShareView = lazyModule(() => import("./FileShareView"));
 const PlantSeedModal = lazyModule(() => import("./PlantSeedModal"));
 // The selection bar (with its folder picker and the suggestion list) shows only once a note is
 // selected: fetched on idle while the Library is open, so the first selection still feels instant.
 const ArchiveSelectionBar = lazyModule(() => import("./ArchiveSelectionBar"));
 
-type SubView = "inbox" | "library" | "lectures" | "recordings" | "links" | "images" | "digest" | "forest" | "bookmarks" | "fileshare";
+type SubView = "inbox" | "library" | "lectures" | "recordings" | "links" | "images" | "digest" | "forest";
 
 const NAMES: Record<SubView, string> = {
   inbox: "Inbox", library: "Library", lectures: "Lectures", recordings: "Recordings", links: "Links",
-  images: "Images", digest: "Digest", forest: "Forest", bookmarks: "Bookmarks", fileshare: "File Share",
+  images: "Images", digest: "Digest", forest: "Forest",
 };
 
 const PRELOAD: Partial<Record<SubView, () => Promise<void>>> = {
@@ -55,11 +54,9 @@ const PRELOAD: Partial<Record<SubView, () => Promise<void>>> = {
   images: ArchiveImagesView.preload,
   digest: ArchiveDigestView.preload,
   forest: ArchiveForestView.preload,
-  bookmarks: ArchiveBookmarksView.preload,
-  fileshare: FileShareView.preload,
 };
 /** Fetched on idle once the Archive is up, most used first. */
-const IDLE_ORDER: SubView[] = ["links", "lectures", "recordings", "images", "bookmarks", "fileshare", "digest", "forest"];
+const IDLE_ORDER: SubView[] = ["links", "lectures", "recordings", "images", "digest", "forest"];
 
 /** While a sub-tab's code downloads: the same quiet line the views show while their data loads, after a beat. */
 function TabFallback() {
@@ -81,13 +78,19 @@ const ArchiveViewBody = () => {
   // `selected` lights the tab at once; `subView` (what renders) follows as a
   // transition, so a heavy tab never holds up the press feedback, and a tab
   // whose code is still downloading keeps the old one on screen until it is in.
-  const [selected, setSelected] = useRemembered<SubView>("archive.subView", "inbox");
+  const [savedTab, setSelected] = useRemembered<SubView>("archive.subView", "inbox");
+  const selected: SubView = Object.prototype.hasOwnProperty.call(NAMES, savedTab) ? savedTab : "library";
   const [subView, setShown] = useState<SubView>(selected);
   const [switching, startTransition] = useTransition();
   const setSubView = useCallback((v: SubView) => {
     setSelected(v);
     startTransition(() => setShown(v));
   }, [setSelected]);
+  useEffect(() => {
+    const open = () => { setSelectedIds(new Set()); setSubView("inbox"); };
+    window.addEventListener("mf:open-inbox", open);
+    return () => window.removeEventListener("mf:open-inbox", open);
+  }, [setSubView]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [plantOpen, setPlantOpen] = useState(false);
   const [singlePlantBlock, setSinglePlantBlock] = useState<ArchiveBlock | null>(null);
@@ -105,9 +108,8 @@ const ArchiveViewBody = () => {
   const aiRef = useRef(ai);
   aiRef.current = ai;
   const runNoteAI = useCallback((b: ArchiveBlock, action: NoteAIAction) => aiRef.current?.run([b], action), []);
-  // One store for both views, so a link bookmarked in Links is in Bookmarks at once;
-  // it loads the first time either opens.
-  const bookmarksWanted = subView === "links" || subView === "bookmarks";
+  // Links keeps its star controls. The collection now lives in Workspace.
+  const bookmarksWanted = subView === "links";
   const [bookmarksStuck, setBookmarksStuck] = useState(false);
   useEffect(() => {
     if (bookmarksWanted) setBookmarksStuck(true);
@@ -209,8 +211,6 @@ const ArchiveViewBody = () => {
     { id: "images", label: "Images", icon: "🖼️", count: imageCount },
     { id: "digest", label: "Digest", icon: "🔁" },
     { id: "forest", label: "Forest", icon: "🌳" },
-    { id: "bookmarks", label: "Bookmarks", icon: "⭐" },
-    { id: "fileshare", label: "File Share", icon: "📁" },
   ];
 
   // One identity for the whole life of the view: the Library's memoised cards take it.
@@ -281,6 +281,8 @@ const ArchiveViewBody = () => {
           <ArchiveInbox addBlock={archive.addBlock} addBlocks={archive.addBlocks} existingTags={existingTags} recent={archive.blocks} />
         )}
         {subView === "library" && (
+          <>
+          <LibraryFiles />
           <ArchiveLibrary
             blocks={archive.blocks}
             loading={archive.loading}
@@ -297,6 +299,7 @@ const ArchiveViewBody = () => {
             embedAll={archive.embedAll}
             onPlant={plantOne}
           />
+          </>
         )}
         {/* Offline, a tab whose code is not in yet says so; Inbox, Library and the other tabs keep working. */}
         <ChunkErrorBoundary resetKey={subView} fallback={<ChunkRetry what={NAMES[subView]} />} pending={<TabFallback />} onChunkError={forgetFailedTab}>
@@ -333,10 +336,7 @@ const ArchiveViewBody = () => {
           )}
           {subView === "digest" && <ArchiveDigestView blocks={liveBlocks} />}
           {subView === "forest" && <ArchiveForestView />}
-          {subView === "bookmarks" && (
-            <ArchiveBookmarksView bookmarks={bookmarks} blocks={liveBlocks} updateBlock={archive.updateBlock} deleteBlock={archive.deleteBlock} />
-          )}
-          {subView === "fileshare" && <FileShareView blocks={archive.blocks} addBlock={archive.addBlock} />}
+
         </Suspense>
         </ChunkErrorBoundary>
       </div>

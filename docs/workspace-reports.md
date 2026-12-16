@@ -1,0 +1,19 @@
+# Workspace reports — deployment and smoke test
+
+Base: main 99afddd. Apply the patch from the repository root with git apply MindsetForest.patch OR use the updated source archive. Do not apply both.
+Run pnpm install --frozen-lockfile, pnpm typecheck, pnpm test and pnpm build. Use the existing Vite environment. No private key belongs in Vite.
+Confirm 20261210130000_agent_work.sql is already applied. Workspace itself needs no new migration. Before deploying Calendar and Library apply supabase/migrations/20261216110000_library_timeblocks.sql using the existing secure database workflow. Check the project upload limit and storage quota. Deploy the updated mcp Edge Function using the project's existing auth configuration, then publish the frontend through the normal workflow.
+In Settings → Agents (MCP), use a distinct agent name and Sessions permission. Refresh its MCP tool list. The client must support this MCP endpoint and its authentication. Configure schedule and source access separately in the agent.
+Call publish_widget with these arguments:
+
+    {
+      "key": "udemy-recent",
+      "title": "Recently studied",
+      "template": "courses",
+      "text": "Resume the last lesson.",
+      "items": [{"label": "TypeScript", "detail": "Lesson 5", "progress": 40, "url": "https://www.udemy.com/"}]
+    }
+
+Change progress to 55 and repeat. Check one updated card in Workspace and no extra entry in Agents. Confirm another user cannot see it. Test report and tasks templates with optional item detail, HTTPS url and top-level screenshot (HTTPS URL, fetched only on click; no upload). Use authorized, access-controlled links. Avoid secrets in URLs. History may be retained by the existing MCP action log.
+Cards use agent_sessions with reserved external_id prefix widget: and the existing user + agent name + external id uniqueness constraint. Check for pre-existing IDs with this prefix before rollout. Keep agent names distinct. Latest 24 displayed, separate from the 20 conversations. Up to 12 items, 4000 encoded characters total. Refresh via Realtime, on focus and every minute while visible.
+Test Home on a throttled connection with slow daily_completions. Check missions appear first, completion during loading, streak reconciliation, rollover, reduced motion and offline retry.

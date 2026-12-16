@@ -1,6 +1,6 @@
 import MissionTimerButton from "./MissionTimerButton";
 import { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { CATEGORIES, Category } from "@/lib/dashboard-data";
 import { Mission } from "@/lib/dashboard-data";
 import PillarIcon from "@/components/shared/PillarIcon";
@@ -23,6 +23,7 @@ interface CategoryGridProps {
 
 export default function CategoryGrid({ getMissions, getCompletedCount, onSelectCategory, projectCount = 0, categories, showCompletionBadge = true, view = "grid", isDone, shownMission, onComplete }: CategoryGridProps) {
   const cats = categories || CATEGORIES;
+  const reduced = useReducedMotion();
   const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (id: string) => setOpen((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const expandable = !!(onComplete && isDone);
@@ -140,9 +141,9 @@ export default function CategoryGrid({ getMissions, getCompletedCount, onSelectC
         return (
           <motion.div
             key={cat.id}
-            initial={{ opacity: 0, scale: 0.8 }}
+            initial={reduced ? false : { opacity: 0.6, scale: 0.97 }}
             animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: 0.05 * i, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ delay: 0.01 * i, duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             onClick={() => onSelectCategory(cat.id)}
             className="glass-card-hover p-8 cursor-pointer relative overflow-hidden group"
             style={{ "--card-color": cat.color } as React.CSSProperties}
@@ -197,9 +198,9 @@ export default function CategoryGrid({ getMissions, getCompletedCount, onSelectC
       {/* Projects Folder */}
       {projectCount > 0 && (
         <motion.div
-          initial={{ opacity: 0, scale: 0.8 }}
+          initial={reduced ? false : { opacity: 0.6, scale: 0.97 }}
           animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: 0.05 * cats.length, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+          transition={{ delay: 0.01 * cats.length, duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
           onClick={() => onSelectCategory("__projects__")}
           className="glass-card-hover p-8 cursor-pointer relative overflow-hidden group"
         >

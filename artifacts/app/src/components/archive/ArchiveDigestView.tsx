@@ -17,7 +17,7 @@ const ratingConfig = {
 
 const ArchiveDigestView = ({ blocks }: Props) => {
   const { dueBlocks, loading, saveRating, sessionStats, resetSession, totalDueCount } = useDigestState(blocks);
-  const [index, setIndex] = useState(0);
+  const [saving, setSaving] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [flashColor, setFlashColor] = useState<string | null>(null);
 
@@ -25,13 +25,14 @@ const ArchiveDigestView = ({ blocks }: Props) => {
   const card = dueBlocks[0]; // Always show first due card (they get removed after rating)
 
   const handleRate = useCallback(async (rating: 1 | 2 | 3) => {
-    if (!card) return;
+    if (!card || saving) return;
+    setSaving(true);
     const cfg = ratingConfig[rating];
     setFlashColor(cfg.flash);
     setTimeout(() => setFlashColor(null), 400);
-    await saveRating(card.id, rating);
-    setRevealed(false);
-  }, [card, saveRating]);
+    try { await saveRating(card.id, rating); setRevealed(false); }
+    finally { setSaving(false); }
+  }, [card, saveRating, saving]);
 
   // Space reveals, 1/2/3 rate. The view is mounted only while its tab is open,
   // and a key typed into a field, with a modifier, or under an open dialog is
@@ -55,7 +56,7 @@ const ArchiveDigestView = ({ blocks }: Props) => {
 
   if (loading) {
     return (
-      <div className="text-center py-20">
+      <div className="mx-auto max-w-xl rounded-3xl border border-white/10 bg-card/60 text-center py-20">
         <span className="text-2xl animate-pulse">⏳</span>
         <p className="text-muted-foreground text-sm mt-2">Loading digest…</p>
       </div>
@@ -68,7 +69,7 @@ const ArchiveDigestView = ({ blocks }: Props) => {
       <motion.div
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
-        className="text-center py-16 space-y-6"
+        className="mx-auto max-w-xl rounded-3xl border border-primary/20 bg-primary/5 p-8 text-center space-y-6"
       >
         <span className="text-5xl block">🎉</span>
         <h2 className="text-xl font-bold text-foreground">Session Complete!</h2>
@@ -96,7 +97,7 @@ const ArchiveDigestView = ({ blocks }: Props) => {
   // No blocks due
   if (!card) {
     return (
-      <div className="text-center py-20">
+      <div className="mx-auto max-w-xl rounded-3xl border border-white/10 bg-card/60 text-center py-20">
         <span className="text-4xl mb-4 block">🧘</span>
         <p className="text-muted-foreground font-semibold">Nothing to review today</p>
       </div>
@@ -105,10 +106,10 @@ const ArchiveDigestView = ({ blocks }: Props) => {
 
   const blockType = card.source_url ? "🔗" : "📝";
   const reviewed = sessionStats.total;
-  const total = totalDueCount;
+  const total = Math.max(totalDueCount, reviewed + dueBlocks.length);
 
   return (
-    <div className="flex flex-col items-center gap-6 py-8 relative">
+    <div className="relative mx-auto flex w-full max-w-2xl flex-col items-center gap-5 py-5 sm:py-9">
       {/* Flash overlay */}
       <AnimatePresence>
         {flashColor && (
@@ -117,17 +118,18 @@ const ArchiveDigestView = ({ blocks }: Props) => {
             animate={{ opacity: 0 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.4 }}
-            className={`fixed inset-0 z-40 pointer-events-none ${flashColor}`}
+            className={`absolute inset-0 rounded-3xl z-40 pointer-events-none ${flashColor}`}
           />
         )}
       </AnimatePresence>
 
+      <div className="flex w-full items-center justify-between"><h2 className="text-xl font-semibold tracking-tight">Daily review</h2><span className="text-xs text-muted-foreground">{reviewed} reviewed · {dueBlocks.length} left</span></div>
       {/* Progress */}
-      <div className="flex items-center gap-3">
+      <div className="flex w-full items-center gap-3">
         <span className="text-xs text-muted-foreground font-semibold">
           {reviewed + 1} of {total}
         </span>
-        <div className="w-40 h-1.5 rounded-full bg-muted/30 overflow-hidden">
+        <div className="flex-1 h-1.5 rounded-full bg-muted/30 overflow-hidden">
           <motion.div
             className="h-full rounded-full gradient-purple"
             animate={{ width: `${((reviewed + 1) / total) * 100}%` }}
@@ -145,9 +147,9 @@ const ArchiveDigestView = ({ blocks }: Props) => {
           exit={{ opacity: 0, x: -40, scale: 0.96 }}
           transition={{ duration: 0.25 }}
           onClick={() => setRevealed(!revealed)}
-          className="w-full max-w-lg cursor-pointer"
+          className="w-full cursor-pointer"
         >
-          <div className="glass-card border border-white/10 p-6 rounded-2xl min-h-[250px] flex flex-col justify-between hover:border-primary/30 transition-all">
+          <div className="border border-primary/20 bg-gradient-to-br from-primary/10 via-card to-card p-5 sm:p-8 rounded-3xl min-h-[320px] shadow-xl flex flex-col justify-between hover:border-primary/30 transition-all">
             <div>
               {/* Meta row */}
               <div className="flex items-center justify-between mb-3">
@@ -164,20 +166,18 @@ const ArchiveDigestView = ({ blocks }: Props) => {
 
               {!revealed ? (
                 <div className="flex flex-col items-center justify-center py-10 gap-3">
-                  <span className="text-3xl">🃏</span>
-                  <p className="text-sm font-bold text-foreground text-center">
+                  <span className="text-[11px] uppercase tracking-[0.2em] text-primary">Recall</span>
+                  <p className="text-xl leading-snug font-semibold tracking-tight text-foreground [overflow-wrap:anywhere] text-center">
                     {card.title || "Untitled"}
                   </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    Tap or press Space to reveal
-                  </p>
+                  <button type="button" className="mt-4 rounded-xl gradient-purple px-6 py-3 text-sm font-semibold text-white">Reveal note</button>
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <p className="text-sm font-bold text-foreground">
+                  <p className="text-xl leading-snug font-semibold tracking-tight text-foreground [overflow-wrap:anywhere]">
                     {card.title || "Untitled"}
                   </p>
-                  <p className="text-xs text-muted-foreground whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
+                  <p className="mt-5 text-base text-foreground/85 whitespace-pre-wrap leading-7 [overflow-wrap:anywhere] max-h-[45vh] overflow-y-auto">
                     {card.content}
                   </p>
                   {card.source_url && (
@@ -217,18 +217,19 @@ const ArchiveDigestView = ({ blocks }: Props) => {
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="flex items-center gap-3"
+          className="grid w-full grid-cols-3 gap-2"
         >
           {([1, 2, 3] as const).map((r) => {
             const cfg = ratingConfig[r];
             return (
               <button
+                disabled={saving}
                 key={r}
                 onClick={(e) => { e.stopPropagation(); handleRate(r); }}
-                className={`px-5 py-2.5 rounded-xl text-sm font-bold border transition-all hover:scale-105 active:scale-95 ${cfg.color}`}
+                className={`px-1 py-3 rounded-xl text-sm font-semibold border transition-all hover:scale-105 active:scale-95 ${cfg.color}`}
               >
-                {cfg.emoji} {cfg.label}
-                <span className="ml-1.5 text-[10px] opacity-60">({cfg.key})</span>
+                {cfg.label}
+                <span className="ml-1.5 hidden text-xs opacity-70 sm:inline">({cfg.key})</span>
               </button>
             );
           })}

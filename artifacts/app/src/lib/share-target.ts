@@ -1,49 +1,48 @@
-/**
- * "Share → MindsetForest" on a phone (manifest.webmanifest share_target):
- * the app opens at /?share_url=…&share_text=…. What was shared is kept for
- * the Archive Inbox, which saves it at once (a reel's link with its
- * transcript), the Archive opens on the Inbox, and the address is cleaned.
- * The Inbox draft he was typing is left alone.
- */
-const SHARED_KEY = "mf.sharedToInbox";
-const OPEN_KEY = "mf.openArchiveInbox";
-
-export function takeSharedIntoInbox(): void {
-  try {
-    const q = new URLSearchParams(window.location.search);
-    const url = q.get("share_url") ?? "";
-    const text = q.get("share_text") ?? "";
-    const title = q.get("share_title") ?? "";
-    if (!url && !text && !title) return;
-    // Apps put the link in text, url or both: each piece once.
-    const pieces = [title, text, url].map((s) => s.trim()).filter(Boolean);
-    const shared = pieces.filter((p, i) => !pieces.some((o, j) => j !== i && o.length > p.length && o.includes(p))).join("\n");
-    localStorage.setItem(SHARED_KEY, shared);
-    sessionStorage.setItem(OPEN_KEY, "1");
-    window.history.replaceState(null, "", window.location.pathname + window.location.hash);
-  } catch {
-    /* storage blocked: nothing to carry over */
-  }
+// Keep unacknowledged shares scoped to this tab, never replace an Inbox draft.
+const KEY = "mf.inbox.pending.v2";
+const OPEN = "mf.openArchiveInbox";
+export function sharedContent(parts: string[]) {
+  const unique = Array.from(new Set(parts.map(p => p.trim()).filter(Boolean)));
+  return unique.filter(p => !unique.some(o => o.length > p.length && o.includes(p))).join("\n");
 }
-
-/** Once, after a share: open the Archive on its Inbox. */
+function pending(): string[] {
+  try {
+    const rows = JSON.parse(sessionStorage.getItem(KEY) ?? "[]");
+    return Array.isArray(rows) ? rows.filter(x => typeof x === "string" && x.trim()) : [];
+  } catch { return []; }
+}
+export function takeSharedIntoInbox() {
+  const q = new URLSearchParams(location.search);
+  const text = sharedContent(["share_title", "share_text", "share_url"].map(k => q.get(k) || ""));
+  try {
+    if (text) {
+      sessionStorage.setItem(KEY, JSON.stringify([...pending(),text]));
+      for (const k of ["share_title","share_text","share_url"]) q.delete(k);
+      history.replaceState(history.state, "", location.pathname + (q.size ? "?" + q : "") + location.hash);
+    }
+    if (pending().length) sessionStorage.setItem(OPEN,"1");
+  } catch { /* Leave the shared URL intact when storage is disabled. */ }
+}
 export function sharedOpenArchive(): boolean {
   try {
-    if (sessionStorage.getItem(OPEN_KEY) !== "1") return false;
-    sessionStorage.removeItem(OPEN_KEY);
+    if (sessionStorage.getItem(OPEN) !== "1") return false;
+    sessionStorage.removeItem(OPEN);
     return true;
-  } catch {
-    return false;
-  }
+  } catch { return false; }
 }
 
-/** What was shared and not saved yet (taken once). */
-export function takeSharedText(): string | null {
-  try {
-    const t = localStorage.getItem(SHARED_KEY);
-    if (t) localStorage.removeItem(SHARED_KEY);
-    return t?.trim() || null;
-  } catch {
-    return null;
-  }
+let running: Promise<void> | null = null;
+export function savePendingShares(save: (text: string) => Promise<void>): Promise<void> {
+  if (running) return running;
+  running = (async () => {
+    while (true) {
+      const first = pending()[0];
+      if (!first) return;
+      await save(first);
+      const rows = pending();
+      if (rows[0] !== first) return;
+      sessionStorage.setItem(KEY, JSON.stringify(rows.slice(1)));
+    }
+  })().finally(() => { running = null; });
+  return running;
 }

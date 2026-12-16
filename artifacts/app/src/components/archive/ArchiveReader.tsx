@@ -9,6 +9,7 @@ import { copyText } from "@/lib/hand-off";
 import { safeUrl } from "@/lib/safe-url";
 import { isShortcutKey } from "./keyboard";
 import { neighbourAfterRemoval, noteHeading, readingLabel, swipeStep } from "./reader-model";
+import PrivateShot, { shotPattern } from "./PrivateShot";
 import { CARD, NoteText, useNoteText } from "./NoteText";
 import { DeleteConfirmButton, useArmedDelete } from "./DeleteConfirm";
 import FolderPicker from "./FolderPicker";
@@ -466,7 +467,8 @@ function NoteView({
   const heading = useMemo(() => noteHeading(block.title, block.content), [block.title, block.content]);
   // A first-line heading that became the title is left out of the body.
   const content = useMemo(() => (heading.skip ? block.content.slice(heading.skip) : block.content), [block.content, heading.skip]);
-  const text = useNoteText(content);
+  const shot = shotPattern.exec(content)?.[1];
+  const text = useNoteText(shot ? content.replace(shotPattern, "").trim() : content);
   const tags = noteTags(block).shown;
   const showPillars = useArchivePillarsOn();
   const source = safeUrl(block.source_url);
@@ -528,6 +530,7 @@ function NoteView({
         )}
       </header>
 
+      {shot && <PrivateShot key={shot} name={shot} />}
       <NoteText model={text} />
     </article>
   );

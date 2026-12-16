@@ -24,15 +24,24 @@ class CaptureActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_capture)
+        // A rotation must not submit the same intent twice.
+        if (savedInstanceState != null) { finish(); return }
         findViewById<View>(R.id.captureRoot).setOnClickListener { finish() }
 
         val text = when (intent?.action) {
             Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
-            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_SEND -> intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+                ?.takeIf { it.isNotBlank() } ?: intent.clipData?.let { clip ->
+                    (0 until clip.itemCount).mapNotNull { i ->
+                        val item = clip.getItemAt(i)
+                        item.text?.toString() ?: item.uri?.takeIf { it.scheme in listOf("https", "http") }?.toString()
+                    }.distinct().joinToString("\n")
+                }
             else -> null
         }.orEmpty()
         if (text.isBlank()) { finish(); return }
-        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty().trim().takeUnless { text.contains(it) }.orEmpty()
+        findViewById<TextView>(R.id.capturePreview).text = subject.ifBlank { text.trim().take(140) }
         val capture = PendingCapture(text, sourceApp(), subject, System.currentTimeMillis())
 
         val status = findViewById<TextView>(R.id.captureStatus)
@@ -41,6 +50,7 @@ class CaptureActivity : Activity() {
         io.execute {
             val outcome = Sync.capture(applicationContext, capture)
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 when (outcome) {
                     Sync.CaptureOutcome.SAVED -> { status.text = getString(R.string.capture_saved); closeIn(1200) }
                     Sync.CaptureOutcome.QUEUED -> {

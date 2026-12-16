@@ -1,0 +1,79 @@
+import { useState } from "react";
+import type { ReportRow } from "@/hooks/useWorkspaceData";
+import { openAgentSettings } from "./shared";
+
+type Item = { label: string; detail?: string; url?: string; progress?: number };
+type Report = { template: "courses" | "tasks" | "report"; text: string; screenshot?: string; items: Item[] };
+
+function safeUrl(s: unknown): string | undefined {
+  if (typeof s !== "string") return;
+  try {
+    const u = new URL(s);
+    if (u.protocol === "https:" && !u.username && !u.password) return u.href;
+  } catch { return; }
+}
+
+function parse(raw: string): Report | null {
+  try {
+    const r = JSON.parse(raw);
+    if (!["courses", "tasks", "report"].includes(r.template) || typeof r.text !== "string" || !Array.isArray(r.items)) return null;
+    return {
+      template: r.template, text: r.text, screenshot: safeUrl(r.screenshot),
+      items: r.items.slice(0, 12).filter((i: Item) => i && typeof i.label === "string")
+        .map((i: Item) => ({
+          label: i.label, url: safeUrl(i.url), detail: typeof i.detail === "string" ? i.detail : undefined,
+          progress: typeof i.progress === "number" && Number.isInteger(i.progress) && i.progress >= 0 && i.progress <= 100 ? i.progress : undefined,
+        })),
+    };
+  } catch { return null; }
+}
+
+function Screenshot({ src }: { src: string }) {
+  const [state, set] = useState<"closed" | "open" | "failed">("closed");
+  return <div className="mt-4 text-xs text-purple-300">
+    <button type="button" onClick={() => set(state === "open" ? "closed" : "open")}>
+      {state === "closed" ? "View screenshot" : state === "failed" ? "Image unavailable · Retry" : "Hide screenshot"}
+    </button>
+    {state === "open" && <a href={src} target="_blank" rel="noopener noreferrer">
+      <img src={src} referrerPolicy="no-referrer" alt="Report screenshot" className="mt-2 max-h-80 w-full rounded-lg object-contain" onError={() => set("failed")} />
+    </a>}
+  </div>;
+}
+
+function Card({ row }: { row: ReportRow }) {
+  const report = parse(row.summary);
+  return <article className="glass-card min-w-0 rounded-2xl p-5 text-left [overflow-wrap:anywhere]">
+    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+      <span className="font-semibold capitalize text-purple-300">{report?.template ?? "Report"} · {row.agent_name}</span>
+      <time dateTime={row.updated_at}>{new Date(row.updated_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>
+    </div>
+    <h3 className="mt-3 text-lg font-bold">{row.title}</h3>
+    <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{report?.text ?? "This report could not be displayed. Ask the agent to republish it."}</p>
+    <ul className="mt-3 divide-y divide-white/10">
+      {report?.items.map((item, index) => <li key={index} className="py-3 text-sm">
+        {report.template === "tasks" && <span aria-hidden className="mr-2 text-purple-300">◆</span>}
+        {item.url ? <a href={item.url} className="font-medium text-purple-300 hover:underline" target="_blank" rel="noopener noreferrer">{item.label} ↗</a> : <strong>{item.label}</strong>}
+        {item.detail && <div className="mt-1 text-xs text-muted-foreground">{item.detail}</div>}
+        {item.progress !== undefined && <div className="mt-2 flex items-center gap-3 text-xs">
+          <progress aria-label={item.label} className="h-1.5 flex-1 accent-purple-500" max={100} value={item.progress} />{item.progress}%
+        </div>}
+      </li>)}
+    </ul>
+    {report?.screenshot && <Screenshot key={report.screenshot} src={report.screenshot} />}
+  </article>;
+}
+
+export default function ReportBoard({ rows, loading }: { rows: ReportRow[]; loading: boolean }) {
+  return <section aria-label="Agent reports" className="mt-6 text-left">
+    <details className="mb-3 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3 text-xs">
+      <summary className="cursor-pointer font-semibold">{rows.length ? "Agent reports · Add another" : "Set up agent reports · University, courses and tasks"}</summary>
+      <p className="my-3 leading-relaxed">Connect an MCP agent with Sessions permission. Give it access to the source and schedule updates there. For example, ask it to</p>
+      <blockquote className="select-all rounded-lg bg-black/20 p-3">Every morning, review my university announcements and homework. Call publish_widget with key university, template tasks, a short summary in text and one item per deadline. Include source links. Reuse this key each day.</blockquote>
+      <button onClick={openAgentSettings} className="mt-3 font-semibold text-purple-300">Open agent settings ↗</button>
+    </details>
+    {loading && !rows.length && <p className="text-xs text-muted-foreground">Loading reports…</p>}
+    <div className={rows.length === 1 ? "" : "grid items-start gap-4 md:grid-cols-2"}>
+      {rows.map(row => <Card key={row.id} row={row} />)}
+    </div>
+  </section>;
+}

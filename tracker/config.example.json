@@ -9,6 +9,7 @@
   "min_session_seconds": 2,
   "ignored_apps": [],
   "private_keywords": [],
+  "inbox_hotkey": "alt+shift+n",
   "capture_hotkey": "alt+shift+s",
   "browser_domains": true
 }

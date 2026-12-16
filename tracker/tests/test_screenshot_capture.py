@@ -130,11 +130,11 @@ def test_save_screenshot_messages(tmp_path):
     ok = app.save_screenshot(image, "Page - Google Chrome")
     assert ok.ok and ok.title == "Zrzut ekranu – Page"
     upload, insert = app.archive.http.calls
-    assert "/storage/v1/object/archive-images/user-1/" in upload[0]
+    assert "/storage/v1/object/archive-library-private/user-1/shot-" in upload[0]
     row = insert[2]
     assert insert[0].startswith(f"{URL}/rest/v1/archive_blocks")
     assert row["tags"] == ["quick-capture", "screenshot"] and row["user_id"] == "user-1"
-    assert row["content"].startswith(f"[image] {URL}/storage/v1/object/public/archive-images/user-1/")
+    assert row["content"].startswith("[private-screenshot] shot-")
     assert row["content"].endswith("\n\nSource: Page")
     assert app.last_archive[0] == "Zrzut ekranu – Page"
 

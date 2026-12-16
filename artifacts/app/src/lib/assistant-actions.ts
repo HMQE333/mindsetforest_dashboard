@@ -146,6 +146,7 @@ export type AssistantAction =
       drops?: number;
     }
   | { type: "add_event"; title: string; date: string; time?: string; notes?: string; tag?: string }
+  | { type: "add_recipe"; title: string; ingredients: string; instructions: string; servings: number; cookTime: string }
   | { type: "add_book"; books: BookDraft[] }
   | {
       /** Pages read in a book on the shelf: a reading-log entry, and the bookmark moves to `toPage` (never back). */
@@ -243,6 +244,7 @@ export const ACTION_SCOPE: Record<ActionType, ScopeId | null> = {
   add_event: "calendar",
   add_transaction: "finance",
   // Adding a book needs no Library context: duplicates are skipped when it runs.
+  add_recipe: null,
   add_book: null,
   log_reading: "library",
   // Reminders are not tied to a section: always offered.
@@ -363,6 +365,7 @@ export function buildActionInstructions(scopes: ScopeId[]): string {
     );
   }
   specs.push(
+    '- add_recipe: only when asked to save a recipe in Cooking. Include title, ingredients (one string with quantities separated by newlines), instructions (one string with ordered steps), servings (integer), cookTime (string). Ask for missing ingredients or instructions instead of inventing them.',
     '- add_book: put one or more books on the Library shelf. Field: books (array, max 20) of { title (required, the real title), ' +
       'author (the actual author; fill it in when you know it), status (optional "to-read" | "reading" | "finished", default "to-read"), ' +
       "totalPages (optional, only if the user gave it), tags (optional, short lowercase), notes (optional, e.g. why the user wants it) }. " +
@@ -758,6 +761,14 @@ function coerceAction(raw: unknown): AssistantAction | null {
     };
   }
 
+  if (type === "add_recipe") {
+    const field = (x: unknown) => typeof x === "string" ? x.trim() : "";
+    const title = field(o.title), ingredients = field(o.ingredients), instructions = field(o.instructions);
+    if (!title || title.length > 200 || !ingredients || !instructions || ingredients.length > 12000 || instructions.length > 20000) return null;
+    const servings = o.servings ?? 4;
+    if (typeof servings !== "number" || !Number.isInteger(servings) || servings < 1 || servings > 500) return null;
+    return { type, title, ingredients, instructions, servings, cookTime: field(o.cookTime).slice(0, 60) };
+  }
   if (type === "add_book") {
     // Accept a single book at the top level as well as a books array.
     const list = Array.isArray(o.books) ? o.books : typeof o.title === "string" ? [o] : [];
@@ -1056,6 +1067,7 @@ export function describeAction(action: AssistantAction, names: ActionNames = {})
     if (action.nodeId) return `Tick step "${action.title}"${under}`;
     return action.outcome ? `Settle "${action.title}" = "${action.outcome}"` : `Mark done in Planning: "${action.title}"`;
   }
+  if (action.type === "add_recipe") return "Save to Cooking · " + action.title + " (" + action.servings + " servings)";
   if (action.type === "add_book") {
     const one = (b: BookDraft) => `"${b.title}"${b.author ? ` (${b.author})` : ""}`;
     if (action.books.length === 1) {

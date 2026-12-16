@@ -4,7 +4,7 @@ The tray is the tracker's everyday UI: a status line ("Śledzę od 9:12"),
 what is in front, the last save to Archive, Pause/Resume, "Don't
 track <app>", "Ustawienia..." (the setup window, as its own process),
 "Aktualizuj automatycznie" (a checkbox, config auto_update), "Open
-dashboard", "Sign in..." (only when no session is saved), a line naming the
+dashboard", "Zaloguj się…" (only when no session is saved), a line naming the
 save-to-Archive hotkey and Quit. Everything it does goes through
 ``TrayController`` so the tray has no state of its own. pystray/tkinter are
 optional imports so tests run on Linux.
@@ -45,6 +45,9 @@ class TrayController(Protocol):
     def ignore_current_app(self) -> None: ...
     def needs_login(self) -> bool: ...
     def sign_in(self, email: str, password: str) -> str | None: ...
+    inbox_key: str
+    def open_palette(self) -> None: ...
+    def capture_screenshot(self) -> None: ...
     def capture_hint(self) -> str | None: ...
     def open_settings(self) -> None: ...
     def auto_update_enabled(self) -> bool: ...
@@ -153,6 +156,10 @@ def build_icon(controller: TrayController) -> Any:
         icon.icon = make_icon_image(paused=controller.is_paused())
 
     menu = pystray.Menu(
+        pystray.MenuItem(lambda _i: "Archive  /  Inbox    " + controller.inbox_key.title(), lambda _i, _it: controller.open_palette(), default=True),
+        pystray.MenuItem("Zrób zrzut ekranu", lambda _i, _it: controller.capture_screenshot()),
+        pystray.MenuItem(lambda _i: controller.capture_hint() or "Skróty wyłączone", None, enabled=False),
+        pystray.Menu.SEPARATOR,
         pystray.MenuItem(lambda _i: controller.status_line(), None, enabled=False),
         pystray.MenuItem(lambda _i: controller.activity_line() or "", None, enabled=False,
                          visible=lambda _i: bool(controller.activity_line())),
@@ -160,21 +167,19 @@ def build_icon(controller: TrayController) -> Any:
                          visible=lambda _i: bool(controller.archive_line())),
         pystray.MenuItem(lambda _i: controller.sync_line(), None, enabled=False),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem(lambda _i: "Resume tracking" if controller.is_paused() else "Pause tracking", on_pause),
+        pystray.MenuItem(lambda _i: "Wznów śledzenie" if controller.is_paused() else "Wstrzymaj śledzenie", on_pause),
         pystray.MenuItem(ignore_label, lambda _i, _it: controller.ignore_current_app(),
                          enabled=lambda _i: controller.current_app_name() is not None),
         pystray.MenuItem("Ustawienia...", lambda _i, _it: controller.open_settings()),
         pystray.MenuItem("Aktualizuj automatycznie", lambda _i, _it: controller.toggle_auto_update(),
                          checked=lambda _i: controller.auto_update_enabled()),
-        pystray.MenuItem("Open dashboard", lambda _i, _it: webbrowser.open(controller.dashboard_url),
+        pystray.MenuItem("Otwórz dashboard", lambda _i, _it: webbrowser.open(controller.dashboard_url),
                          enabled=lambda _i: bool(controller.dashboard_url)),
-        pystray.MenuItem("Sign in...", on_sign_in, visible=lambda _i: controller.needs_login()),
-        pystray.MenuItem(lambda _i: controller.capture_hint() or "", None, enabled=False,
-                         visible=lambda _i: bool(controller.capture_hint())),
+        pystray.MenuItem("Zaloguj się…", on_sign_in, visible=lambda _i: controller.needs_login()),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Quit", on_quit),
+        pystray.MenuItem("Zakończ", on_quit),
     )
-    return pystray.Icon("MindsetForest", make_icon_image(), "MindsetForest Tracker", menu)
+    return pystray.Icon("MindsetForest", make_icon_image(), (controller.capture_hint() or "MindsetForest Tracker")[:120], menu)
 
 
 def notify(icon: Any, message: str, title: str = "MindsetForest Tracker") -> bool:

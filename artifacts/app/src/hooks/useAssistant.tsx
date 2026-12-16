@@ -334,6 +334,7 @@ function useAssistantValue() {
       const patchAssistant = (updater: (m: AssistantMessage) => AssistantMessage) =>
         setMessages((prev) => prev.map((m) => (m.id === assistantId ? updater(m) : m)));
 
+      let paint: number | null = null;
       let final: AssistantMessage | null = null;
       const controller = new AbortController();
       abortRef.current = controller;
@@ -442,8 +443,13 @@ function useAssistantValue() {
               const delta = json.choices?.[0]?.delta?.content;
               if (delta) {
                 acc += delta;
-                const shown = replaceDashes(visibleReplyText(acc));
-                patchAssistant((m) => ({ ...m, content: shown }));
+                // Many deltas can arrive together. Parse and render once per frame.
+                paint ??= requestAnimationFrame(() => {
+                  paint = null;
+                  if (controller.signal.aborted) return;
+                  const shown = replaceDashes(visibleReplyText(acc));
+                  patchAssistant(m => m.content === shown ? m : { ...m, content: shown });
+                });
               }
             } catch {
               /* ignore malformed chunk */
@@ -451,6 +457,8 @@ function useAssistantValue() {
           }
         }
 
+        if (paint !== null) cancelAnimationFrame(paint);
+        paint = null;
         if (!acc.trim()) {
           final = {
             id: assistantId,
@@ -506,6 +514,7 @@ function useAssistantValue() {
         final = { id: assistantId, role: "assistant", content: msg, error: true };
         patchAssistant((m) => ({ ...m, content: msg, error: true }));
       } finally {
+        if (paint !== null) cancelAnimationFrame(paint);
         setIsStreaming(false);
         setRouting(false);
         abortRef.current = null;
@@ -680,6 +689,18 @@ function useAssistantValue() {
             const r = await addCalendarEvent(user.id, { title: action.title, date: action.date, time: action.time, notes: action.notes, tag: action.tag });
             if (r.ok) { ok++; toast.success(`Added to calendar: ${action.date} ${action.title}`); }
             else { failed++; toast.error(r.error); }
+          } else if (action.type === "add_recipe") {
+            const { error } = await supabase.from("cooking_recipes").insert({
+              user_id: user.id, title: action.title, ingredients: action.ingredients,
+              instructions: action.instructions, servings: action.servings, cook_time: action.cookTime,
+              status: "want-to-try", difficulty: "medium", tags: [], description: "", notes: "",
+            });
+            if (error) { failed++; toast.error("Could not save recipe to Cooking"); }
+            else {
+              ok++;
+              window.dispatchEvent(new Event("mf:recipes-changed"));
+              toast.success("Saved to Cooking · " + action.title);
+            }
           } else if (action.type === "add_book") {
             const r = await addBooks(user.id, action.books);
             if (r.ok) {

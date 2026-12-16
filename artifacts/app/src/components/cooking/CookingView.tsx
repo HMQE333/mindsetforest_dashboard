@@ -1,18 +1,10 @@
 import { useState } from "react";
-import { motion } from "framer-motion";
 import { useCookingState } from "@/hooks/useCookingState";
 import RecipeJournal from "./RecipeJournal";
 import AIRecipeProcessor from "./AIRecipeProcessor";
 import MealPlanner from "./MealPlanner";
-import { Skeleton } from "@/components/ui/skeleton";
 
 type CookingTab = "journal" | "ai" | "planner";
-
-const TABS: { id: CookingTab; label: string; icon: string }[] = [
-  { id: "journal", label: "Recipe Journal", icon: "📖" },
-  { id: "ai", label: "AI Processor", icon: "✨" },
-  { id: "planner", label: "Meal Planner", icon: "📅" },
-];
 
 export default function CookingView() {
   const [activeTab, setActiveTab] = useState<CookingTab>("journal");
@@ -20,49 +12,20 @@ export default function CookingView() {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="text-center">
-        <h2 className="text-2xl font-bold text-foreground mb-1">🍳 Cooking Studio</h2>
-        <p className="text-sm text-muted-foreground">Your recipes, AI-powered tools, and weekly meal planner</p>
-      </motion.div>
-
-      {/* Stats strip */}
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="grid grid-cols-3 gap-3">
-        {cooking.loading ? (
-          Array.from({ length: 3 }).map((_, i) => (
-            <Skeleton key={i} className="rounded-xl h-[72px]" />
-          ))
-        ) : [
-          { label: "Recipes", value: cooking.recipes.length, icon: "🍽" },
-          { label: "Favourites", value: cooking.recipes.filter(r => r.status === "favourite").length, icon: "⭐" },
-          { label: "Planned meals", value: cooking.planEntries.length, icon: "📅" },
-        ].map((s, i) => (
-          <div key={i} className="glass-card rounded-xl p-3 text-center border border-white/8">
-            <div className="text-xl mb-0.5">{s.icon}</div>
-            <div className="text-xl font-bold text-foreground">{s.value}</div>
-            <div className="text-xs text-muted-foreground">{s.label}</div>
-          </div>
-        ))}
-      </motion.div>
-
-      {/* Tab nav */}
-      <div className="flex gap-1 p-1 rounded-2xl bg-muted/30 border border-white/8">
-        {TABS.map(tab => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-              activeTab === tab.id
-                ? "gradient-purple text-primary-foreground glow-sm"
-                : "text-muted-foreground hover:text-foreground hover:bg-white/5"
-            }`}
-          >
-            <span className="text-base">{tab.icon}</span>
-            <span>{tab.label}</span>
-          </button>
-        ))}
-      </div>
-
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl font-bold tracking-tight">Cooking</h2>
+        <div className="flex rounded-xl border border-white/10 bg-white/[0.03] p-1">
+          {(["journal", "planner"] as const).map(id => <button key={id} onClick={() => setActiveTab(id)}
+            aria-pressed={activeTab === id} className="rounded-lg px-3 py-2 text-sm font-medium aria-pressed:bg-purple-500/20 aria-pressed:text-purple-300">
+            {id === "journal" ? "Recipes" : "Meal plan"}
+          </button>)}
+          <details className="relative">
+            <summary className="cursor-pointer rounded-lg px-3 py-2 text-sm">{activeTab === "ai" ? "Recipe tools" : "More"}</summary>
+            <button className="absolute right-0 z-30 mt-2 w-44 rounded-xl border border-white/10 bg-card p-3 text-left text-sm shadow-lg"
+              onClick={e => { e.currentTarget.closest("details")?.removeAttribute("open"); setActiveTab("ai"); }}>AI recipe tools</button>
+          </details>
+        </div>
+      </header>
       {/* Tab content. All panels stay mounted to preserve state */}
       <div className={activeTab === "journal" ? "" : "hidden"}>
         <RecipeJournal

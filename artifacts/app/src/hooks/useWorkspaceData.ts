@@ -10,18 +10,21 @@ import {
 // The agent tables are not in the generated types yet.
 const db = supabase as unknown as { from: (t: string) => any };
 
-type Table = "agent_tasks" | "agent_questions" | "agent_sessions" | "feed_items" | "next_actions" | "smart";
-const LIVE: Exclude<Table, "smart">[] = ["agent_tasks", "agent_questions", "agent_sessions", "feed_items", "next_actions"];
+export type ReportRow = { id: string; agent_name: string; title: string; summary: string; updated_at: string };
+const REPORT_PREFIX = "widget:%";
+type Table = "reports" | "agent_tasks" | "agent_questions" | "agent_sessions" | "feed_items" | "next_actions";
+const LIVE: Exclude<Table, "reports">[] = ["agent_tasks", "agent_questions", "agent_sessions", "feed_items", "next_actions"];
 
 export interface WorkspaceData {
   tasks: AgentTask[];
   questions: AgentQuestion[];
   sessions: AgentSession[];
+  reports: ReportRow[];
   feed: FeedItem[];
   actions: NextAction[];
   smart: SmartNote[];
 }
-const EMPTY: WorkspaceData = { tasks: [], questions: [], sessions: [], feed: [], actions: [], smart: [] };
+const EMPTY: WorkspaceData = { reports: [], tasks: [], questions: [], sessions: [], feed: [], actions: [], smart: [] };
 
 type Result = { ok: true } | { ok: false; error: string };
 const fail = (error: string): Result => ({ ok: false, error });
@@ -55,9 +58,15 @@ export function useWorkspaceData() {
           .select("id,task_id,agent_name,kind,question,detail,options,status,created_at,task:agent_tasks(title)")
           .eq("user_id", userId).eq("status", "open").order("created_at", { ascending: true }).limit(30);
         break;
+      case "reports":
+        res = await db.from("agent_sessions")
+          .select("id,agent_name,title,summary,updated_at")
+          .eq("user_id", userId).like("external_id", REPORT_PREFIX)
+          .order("updated_at", { ascending: false }).limit(24);
+        break;
       case "agent_sessions":
         res = await db.from("agent_sessions")
-          .select("id,agent_name,project,title,summary,status,pending,url,updated_at")
+          .select("id,agent_name,project,title,summary,status,pending,url,updated_at").not("external_id", "like", REPORT_PREFIX)
           .eq("user_id", userId).order("updated_at", { ascending: false }).limit(20);
         break;
       case "feed_items":
@@ -70,11 +79,6 @@ export function useWorkspaceData() {
           .select("id,agent_name,project,text,why,source,ref,status,created_at")
           .eq("user_id", userId).eq("status", "open").order("created_at", { ascending: true }).limit(60);
         break;
-      case "smart":
-        res = await db.from("archive_blocks")
-          .select("id,title,smart,updated_at")
-          .eq("user_id", userId).not("smart", "is", null).order("updated_at", { ascending: false }).limit(20);
-        break;
     }
     if (n !== seq.current[table]) return;
     if (res.error) {
@@ -83,17 +87,18 @@ export function useWorkspaceData() {
       return;
     }
     const rows = (res.data ?? []) as never[];
-    const key = ({ agent_tasks: "tasks", agent_questions: "questions", agent_sessions: "sessions", feed_items: "feed", next_actions: "actions", smart: "smart" } as const)[table];
+    const key = ({ reports: "reports", agent_tasks: "tasks", agent_questions: "questions", agent_sessions: "sessions", feed_items: "feed", next_actions: "actions" } as const)[table];
     setData((d) => ({ ...d, [key]: rows }));
   }, [userId]);
 
   const loadAll = useCallback(async () => {
     if (!userId) { setData(EMPTY); setLoading(false); return; }
-    await Promise.all([...LIVE, "smart" as const].map((t) => fetchTable(t)));
+    await Promise.all((["agent_questions", "feed_items", "next_actions", "reports"] as const).map(fetchTable));
     setLoading(false);
   }, [userId, fetchTable]);
 
   useEffect(() => {
+    for (const t of Object.keys(seq.current)) seq.current[t]++;
     setData(EMPTY);
     setMissing(false);
     setLoading(true);
@@ -114,17 +119,20 @@ export function useWorkspaceData() {
     let ch = supabase.channel(topic);
     for (const t of LIVE) {
       ch = ch.on("postgres_changes", { event: "*", schema: "public", table: t, filter: `user_id=eq.${userId}` }, () => {
-        soon(t);
+        if (t !== "agent_sessions" && t !== "agent_tasks") soon(t);
+        if (t === "agent_sessions") soon("reports");
         // A task's title shows on its questions.
         if (t === "agent_tasks") soon("agent_questions");
       });
     }
-    ch.subscribe();
-    const onArchive = () => soon("smart");
-    window.addEventListener(ARCHIVE_BLOCKS_CHANGED_EVENT, onArchive);
+    ch.subscribe(status => { if (status === "SUBSCRIBED") soon("reports"); });
+    const refresh = () => { if (!document.hidden) soon("reports"); };
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
     return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
       timers.forEach((id) => window.clearTimeout(id));
-      window.removeEventListener(ARCHIVE_BLOCKS_CHANGED_EVENT, onArchive);
       void supabase.removeChannel(ch);
     };
   }, [userId, fetchTable]);

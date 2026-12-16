@@ -1,3 +1,4 @@
+import { HomeSkeleton } from "@/components/ModuleSkeleton";
 import { useState, useRef, useCallback, useMemo, useEffect, Suspense } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useDashboardState } from "@/hooks/useDashboardState";
@@ -317,13 +318,7 @@ export default function DashboardView() {
     }
   }, [undoToday, undoExternal, todaySteps]);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <div className="text-muted-foreground animate-pulse">Loading dashboard...</div>
-      </div>
-    );
-  }
+  if (loading) return <HomeSkeleton />;
 
   // Never show default missions in place of the real ones that could not load.
   if (loadFailed) return <OfflineNotice onRetry={retryLoad} what="your missions" />;
@@ -405,7 +400,7 @@ export default function DashboardView() {
         ) : (
           <motion.div
             key="grid"
-            initial={{ opacity: 0 }}
+            initial={false}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
           >

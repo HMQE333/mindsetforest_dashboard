@@ -1,43 +1,42 @@
+import { lazy, Suspense } from "react";
+import ReportBoard from "./ReportBoard";
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { Check, Plus, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useWorkspaceData, type WorkspaceApi } from "@/hooks/useWorkspaceData";
 import { useWorkspaceLayout } from "@/hooks/useWorkspaceLayout";
 import { WIDGETS, hiddenWidgets, visibleWidgets, type WidgetId, type WidgetSlot } from "@/lib/workspace-layout";
-import WorkspaceChat from "./WorkspaceChat";
 import WidgetCard from "./WidgetCard";
 import WaitingWidget from "./WaitingWidget";
-import AgentsWidget from "./AgentsWidget";
 import NextActionsWidget from "./NextActionsWidget";
 import FeedWidget from "./FeedWidget";
 import RememberWidget from "./RememberWidget";
-import SmartNotesWidget from "./SmartNotesWidget";
-import { openAgentSettings } from "./shared";
+
+
+const Bookmarks = lazy(() => import("./WorkspaceBookmarks"));
 
 function renderWidget(slot: WidgetSlot, ws: WorkspaceApi) {
   const compact = slot.size === "medium";
   switch (slot.id) {
     case "waiting": return <WaitingWidget ws={ws} compact={compact} />;
-    case "agents": return <AgentsWidget ws={ws} compact={compact} />;
+    case "agents": return null;
     case "next": return <NextActionsWidget ws={ws} compact={compact} />;
     case "feed": return <FeedWidget ws={ws} compact={compact} />;
     case "remember": return <RememberWidget compact={compact} />;
-    case "smart": return <SmartNotesWidget ws={ws} compact={compact} />;
+    case "smart": return null;
   }
 }
 
-/**
- * Workspace: where the user meets his agents. A chat bar on top, then a calm
- * grid of widgets with live data; Edit wobbles them so they can be
- * reordered, resized, hidden or reset. Home stays as it is.
- */
+
 export default function WorkspaceView() {
   const ws = useWorkspaceData();
   // Not editable before the settings have loaded: a save then would start from the defaults.
   const { layout, editing, loading: settingsLoading, startEditing, cancel, done, dispatch } = useWorkspaceLayout();
   const [dragId, setDragId] = useState<WidgetId | null>(null);
-  const shown = visibleWidgets(layout);
-  const hidden = hiddenWidgets(layout);
+  const [tab, setTab] = useState<"Overview" | "Bookmarks">("Overview");
+  const available = { ...layout, widgets: layout.widgets.filter(x => x.id !== "smart" && x.id !== "agents") };
+  const shown = visibleWidgets(available);
+  const hidden = hiddenWidgets(available);
   const date = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
   const badges: Partial<Record<WidgetId, number>> = { waiting: ws.questions.length, feed: ws.feed.length };
 
@@ -60,16 +59,20 @@ export default function WorkspaceView() {
             </button>
           </div>
         ) : (
-          <button onClick={startEditing} title="Edit Workspace" disabled={settingsLoading}
+          <button hidden={tab === "Bookmarks"} onClick={startEditing} title="Edit Workspace" disabled={settingsLoading || tab === "Bookmarks"}
             className="inline-flex items-center gap-1.5 rounded-xl glass-card px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50">
             <SlidersHorizontal className="h-3.5 w-3.5" /> Edit
           </button>
         )}
       </div>
 
-      <section className="mx-auto w-full max-w-[720px]">
-        <WorkspaceChat ws={ws} />
-      </section>
+      <nav className="flex gap-1 border-b border-white/10 pb-2" aria-label="Workspace sections">
+        {(["Overview", "Bookmarks"] as const).map(name => <button key={name} disabled={editing} aria-pressed={tab === name} onClick={() => setTab(name)}
+          className={tab === name ? "rounded-lg bg-purple-500/15 px-4 py-2 text-sm font-bold text-purple-300" : "px-4 py-2 text-sm text-muted-foreground"}>{name}</button>)}
+      </nav>
+      {tab === "Bookmarks" ? <Suspense fallback={<WidgetSkeleton />}><Bookmarks /></Suspense> : <>
+
+      {!ws.missing && <ReportBoard rows={ws.reports} loading={ws.loading} />}
 
       {ws.missing && (
         <div className="mx-auto mt-6 max-w-[720px] rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-xs leading-relaxed text-amber-200">
@@ -79,7 +82,7 @@ export default function WorkspaceView() {
         </div>
       )}
 
-      <section className="mt-10">
+      <section className="mt-5">
         {editing && (
           <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-xs text-muted-foreground">
             <span>Drag to reorder, or use the arrows · resize or remove from each card.</span>
@@ -114,12 +117,8 @@ export default function WorkspaceView() {
         )}
       </section>
 
-      {!ws.loading && !ws.missing && !ws.tasks.length && !ws.sessions.length && !ws.questions.length && (
-        <p className="mt-8 text-center text-xs text-muted-foreground">
-          Agents reach MindsetForest through one MCP server.{" "}
-          <button onClick={openAgentSettings} className="font-semibold text-primary hover:underline">Create a key in Settings → Agents (MCP)</button>
-        </p>
-      )}
+
+      </>}
     </motion.div>
   );
 }

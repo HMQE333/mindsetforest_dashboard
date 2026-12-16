@@ -1,3 +1,4 @@
+import { clock } from "@/lib/time-blocks";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X } from "lucide-react";
@@ -10,20 +11,28 @@ const PRESET_COLORS = [
 interface Props {
   open: boolean;
   onClose: () => void;
-  onSave: (evt: CalendarEventInsert) => void;
+  onSave: (evt: CalendarEventInsert) => Promise<boolean | undefined>;
+  slot?: [number, number] | null;
   onDelete?: () => void;
   initialDate: string;
   editEvent?: CalendarEvent | null;
 }
 
-export default function CalendarEventModal({ open, onClose, onSave, onDelete, initialDate, editEvent }: Props) {
+export default function CalendarEventModal({ open, onClose, onSave, onDelete, initialDate, editEvent, slot }: Props) {
   const [title, setTitle] = useState("");
   const [date, setDate] = useState(initialDate);
   const [color, setColor] = useState(PRESET_COLORS[0]);
   const [tag, setTag] = useState("");
   const [notes, setNotes] = useState("");
 
+  const [timed, setTimed] = useState(false);
+  const [start, setStart] = useState(540);
+  const [end, setEnd] = useState(600);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
+    setTimed(editEvent?.start_minute != null || !!slot);
+    setStart(editEvent?.start_minute ?? slot?.[0] ?? 540);
+    setEnd(editEvent?.end_minute ?? slot?.[1] ?? 600);
     if (editEvent) {
       setTitle(editEvent.title);
       setDate(editEvent.date);
@@ -37,13 +46,17 @@ export default function CalendarEventModal({ open, onClose, onSave, onDelete, in
       setTag("");
       setNotes("");
     }
-  }, [editEvent, initialDate, open]);
+  }, [editEvent, initialDate, open, slot]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-    onSave({ title: title.trim(), date, color, tag: tag.trim(), notes: notes.trim() });
-    onClose();
+    if (saving || (timed && end < start + 15)) return;
+    setSaving(true);
+    try {
+      if (await onSave({ title: title.trim(), date, color, tag: tag.trim(), notes: notes.trim(),
+        ...(timed ? { start_minute: start, end_minute: end } : editEvent?.start_minute != null ? {start_minute:null, end_minute:null} : {}) })) onClose();
+    } finally { setSaving(false); }
   };
 
   return (
@@ -61,7 +74,7 @@ export default function CalendarEventModal({ open, onClose, onSave, onDelete, in
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl glass-card border border-border p-6 space-y-4"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl glass-card border border-border p-6 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-foreground">{editEvent ? "Edit Event" : "New Event"}</h3>
@@ -88,6 +101,19 @@ export default function CalendarEventModal({ open, onClose, onSave, onDelete, in
               />
 
               <div className="space-y-1">
+                <label className="mb-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={timed} onChange={e => setTimed(e.target.checked)} /> Time block</label>
+                {timed && <div className="mb-3 grid grid-cols-2 gap-3 text-xs">
+                  {["Start", "End"].map((label,i) => <label key={label}>{label}
+                    <select className="mt-1 block w-full rounded-xl border border-white/10 bg-card p-2 text-sm" value={i ? end : start}
+                      onChange={e => {
+                        const m = Number(e.target.value);
+                        if (i) setEnd(m);
+                        else { setStart(m); setEnd(Math.min(1440, m + end - start)); }
+                      }}>
+                      {Array.from({length:97},(_,n) => n*15).filter(n => i ? n >= start + 15 : n < 1440).map(n => <option key={n} value={n}>{clock(n)}</option>)}
+                    </select>
+                  </label>)}
+                </div>}
                 <label className="text-xs text-muted-foreground font-medium">Color</label>
                 <div className="flex gap-2 flex-wrap">
                   {PRESET_COLORS.map((c) => (
@@ -120,7 +146,7 @@ export default function CalendarEventModal({ open, onClose, onSave, onDelete, in
 
               <div className="flex gap-2">
                 <button
-                  type="submit"
+                  type="submit" disabled={saving}
                   className="flex-1 py-2.5 rounded-xl gradient-purple text-primary-foreground font-bold text-sm glow-sm hover:opacity-90 transition-all"
                 >
                   {editEvent ? "Save" : "Add Event"}

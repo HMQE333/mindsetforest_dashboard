@@ -576,6 +576,17 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
     },
     [onOpen],
   );
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("note");
+    if (!id || loading) return;
+    const block = byId.get(id);
+    if (!block) return;
+    url.searchParams.delete("note");
+    window.history.replaceState(window.history.state, "", url);
+    openFull(block);
+  }, [loading, byId, openFull]);
+
   const closeReader = useCallback((lastId?: string) => {
     setReading(null);
     // Back from the reader opened over the peek: the peek shows the note the reader ended on.

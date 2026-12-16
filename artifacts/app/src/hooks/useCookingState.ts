@@ -103,7 +103,12 @@ export function useCookingState() {
     setLoading(false);
   }, [user]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+    const refresh = () => { void load(); };
+    window.addEventListener("mf:recipes-changed", refresh);
+    return () => window.removeEventListener("mf:recipes-changed", refresh);
+  }, [load]);
 
   const saveRecipe = useCallback(async (recipe: Partial<CookingRecipe> & { id?: string }): Promise<CookingRecipe | null> => {
     if (!user) return null;

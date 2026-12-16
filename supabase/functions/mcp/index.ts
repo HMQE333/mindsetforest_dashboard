@@ -655,6 +655,59 @@ const TOOLS: Tool[] = [
 
   // ------------------------------------------------------------ sessions
   {
+    name: "publish_widget",
+    scope: "sessions",
+    description: "Create or refresh a visible Workspace card. Reuse key for recurring updates. Use report for university or mail, courses for Udemy, tasks for homework. Only include authorized information. Screenshot must be an HTTPS image accessible to the user. Total encoded content <=4000 characters.",
+    inputSchema: {
+      type: "object", required: ["key", "title", "template", "text"],
+      properties: {
+        key: { type: "string", pattern: "^[a-z0-9-]{1,80}$" },
+        title: { type: "string", maxLength: 200 },
+        template: { type: "string", enum: ["report", "courses", "tasks"] },
+        text: { type: "string", maxLength: 3200 },
+        screenshot: { type: "string", description: "Optional HTTPS screenshot URL" },
+        items: { type: "array", maxItems: 12, items: {
+          type: "object", required: ["label"], properties: {
+            label: { type: "string" }, detail: { type: "string" }, url: { type: "string" },
+            progress: { type: "integer", minimum: 0, maximum: 100 },
+          },
+        } },
+      },
+    },
+    run: async (ctx, a) => {
+      const key = str(a.key, "key", 80)!;
+      if (!/^[a-z0-9-]+$/.test(key)) throw new ToolError("Invalid widget key");
+      const external_id = "widget:" + key;
+      const title = str(a.title, "title", 200)!;
+      const template = oneOf(a.template, "template", ["report", "courses", "tasks"] as const);
+      const text = str(a.text, "text", 3200)!;
+      if (!title || !text) throw new ToolError("Title and text cannot be blank");
+      const screenshot = link(a.screenshot, "screenshot", false, true);
+      const list = a.items ?? [];
+      if (!Array.isArray(list) || list.length > 12) throw new ToolError("Expected up to 12 items");
+      const items = list.map((item: unknown) => {
+        if (!item || typeof item !== "object" || Array.isArray(item)) throw new ToolError("Invalid item");
+        const { label, detail, url, progress } = item as Json;
+        if (progress !== undefined && (typeof progress !== "number" || !Number.isInteger(progress) || progress < 0 || progress > 100)) throw new ToolError("Progress must be 0-100");
+        const name = str(label, "label", 180);
+        if (!name) throw new ToolError("Blank label");
+        return { label: name, detail: str(detail, "detail", 320, false), url: link(url, "url", false, true), progress };
+      });
+      const summary = JSON.stringify({ template, text, screenshot, items });
+      if (summary.length > 4000) throw new ToolError("Shorten widget content to 4000 characters");
+      const { data: before, error: readError } = await ctx.db.from("agent_sessions").select("*")
+        .eq("user_id", ctx.agent.userId).eq("agent_name", ctx.agent.name).eq("external_id", external_id).maybeSingle();
+      if (readError) throw new ToolError("Couldn't read widget");
+      const { data: after, error } = await ctx.db.from("agent_sessions").upsert({
+        user_id: ctx.agent.userId, agent_name: ctx.agent.name, agent_key_id: ctx.agent.keyId,
+        external_id, title, summary, status: "done", updated_at: now(),
+      }, { onConflict: "user_id,agent_name,external_id" }).select().single();
+      if (error || !after) throw new ToolError("Couldn't publish widget");
+      const action = await log(ctx, "publish_widget", "Widget: " + title, "agent_sessions", after.id, before ?? null, after);
+      return { id: after.id, created: !before, action_id: action };
+    },
+  },
+  {
     name: "report_session",
     description: "Tell the user what an AI conversation or work session of yours is doing. Call it again with the same external_id to update it (fields you leave out stay as they were). `pending` lists what waits on the user, one short line each; send [] when nothing does. Set status done when the session ends.",
     scope: "sessions",
@@ -673,6 +726,7 @@ const TOOLS: Tool[] = [
     },
     run: async (ctx, a) => {
       const external_id = str(a.external_id, "external_id", 200)!;
+      if (external_id.startsWith("widget:")) throw new ToolError("Use publish_widget for widget ids");
       const patch: Json = { title: str(a.title, "title", 200)! };
       const project = str(a.project, "project", 100, false);
       if (project !== undefined) patch.project = project;

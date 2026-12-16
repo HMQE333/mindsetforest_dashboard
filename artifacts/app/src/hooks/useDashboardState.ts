@@ -117,6 +117,7 @@ function useDashboardStateValue() {
   const [reloadNonce, setReloadNonce] = useState(0);
   // Days with a mission or XP logged (from daily_completions), plus today once a
   // completion happens. The streak is computed over this set, never incremented.
+  const historyReady = useRef(false);
   const activeDaysRef = useRef<Set<string>>(new Set());
   // True only once the current user's row has been loaded from the DB. Because
   // this provider now mounts at the app root (before login), we must not persist
@@ -169,16 +170,11 @@ function useDashboardStateValue() {
     setLoading(true);
     let cancelled = false;
     const load = async () => {
-      const [{ data, error }, activeDays] = await Promise.all([
-        supabase
-          .from("dashboard_state")
-          .select("*")
-          .eq("user_id", userId)
-          .maybeSingle(),
-        activeDayKeys(userId),
-      ]);
+      // History is independent of the missions. Keep completions made while it loads.
+      const history = activeDayKeys(userId).catch(() => null);
+      const { data, error } = await supabase.from("dashboard_state")
+        .select("*").eq("user_id", userId).maybeSingle();
       if (cancelled) return;
-      if (activeDays) activeDaysRef.current = activeDays;
 
       if (error) {
         // Transient load failure. Do NOT mark loaded . keeping loadedRef false
@@ -209,7 +205,7 @@ function useDashboardStateValue() {
           currentLevel: data.current_level,
           // Recomputed from history so a run of missed days drops the streak
           // before the next completion. Kept as stored if the history read failed.
-          streakDays: activeDays ? computeStreak(activeDays, today) : data.streak_days,
+          streakDays: data.streak_days,
           lastCompletionDate: data.last_completion_date,
           dayKey: data.day_key,
           missionsCompleted: data.missions_completed,
@@ -226,6 +222,15 @@ function useDashboardStateValue() {
         // prior in-memory state.
         setState({ ...defaultState, dayKey: todayKey() });
       }
+      activeDaysRef.current = new Set();
+      historyReady.current = false;
+      void history.then(days => {
+        if (cancelled || !days) return;
+        for (const day of activeDaysRef.current) days.add(day);
+        activeDaysRef.current = days;
+        historyReady.current = true;
+        setState(prev => ({ ...prev, streakDays: computeStreak(days, todayKey()) }));
+      });
       loadedRef.current = true;
       setLoadFailed(false);
       setLoading(false);
@@ -268,7 +273,7 @@ function useDashboardStateValue() {
       if (base.completedMissions.has(missionId)) return prev;
 
       activeDaysRef.current.add(today);
-      const streakDays = computeStreak(activeDaysRef.current, today);
+      const streakDays = historyReady.current ? computeStreak(activeDaysRef.current, today) : Math.max(1, base.streakDays);
 
       const newXP = base.currentXP + xp;
       const newLevel = Math.floor(newXP / 100) + 1;
@@ -570,7 +575,7 @@ function useDashboardStateValue() {
       const base = rolloverIfNeeded(prev, today);
 
       activeDaysRef.current.add(today);
-      const streakDays = computeStreak(activeDaysRef.current, today);
+      const streakDays = historyReady.current ? computeStreak(activeDaysRef.current, today) : Math.max(1, base.streakDays);
 
       const newXP = base.currentXP + xp;
       const newCategories = new Set(base.categoriesEngaged);

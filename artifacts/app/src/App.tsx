@@ -47,7 +47,7 @@ function DeferredAssistantPanel() {
   useEffect(() => {
     if (!user || ready) return;
     if (wanted) { setReady(true); return; }
-    return whenIdle(() => setReady(true), 4000);
+    return whenIdle(() => setReady(true), 900);
   }, [user, ready, wanted]);
   if (!user || !(ready || wanted)) return null;
   // Offline, its chunk may not arrive: then nothing is shown, and opening the

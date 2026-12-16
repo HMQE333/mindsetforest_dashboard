@@ -10,6 +10,7 @@
  */
 
 export type HotkeyId =
+  | "openInbox"
   | "quickCapture"
   | "toggleAssistant"
   | "goHome"
@@ -34,6 +35,7 @@ export interface HotkeyAction {
 }
 
 export const HOTKEY_ACTIONS: HotkeyAction[] = [
+  { id: "openInbox", label: "Archive · Open Inbox", scope: "app" },
   { id: "quickCapture", label: "Quick Capture", scope: "app" },
   { id: "toggleAssistant", label: "Open / close the assistant", scope: "app" },
   { id: "goHome", label: "Go to Home", scope: "app" },
@@ -48,6 +50,7 @@ export const HOTKEY_ACTIONS: HotkeyAction[] = [
 ];
 
 export const DEFAULT_HOTKEYS: HotkeyMap = {
+  openInbox: "alt+shift+n",
   quickCapture: "ctrl+shift+k",
   toggleAssistant: "",
   goHome: "",

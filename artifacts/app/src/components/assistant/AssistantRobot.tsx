@@ -109,7 +109,10 @@ export default function AssistantRobot({
   // Load once, build the player for this box.
   useEffect(() => {
     let cancelled = false;
-    void loadAssets().then(([lottie, data]) => {
+    // Keep the static orb during the slide. Avoid two SVG players on small screens.
+    const mobile = window.matchMedia("(max-width: 639px)").matches;
+    if (mobile && greet) return;
+    const mount = () => { void loadAssets().then(([lottie, data]) => {
       if (cancelled || !boxRef.current) return;
       still.current = !!reducedMotion();
       const a = lottie.loadAnimation({
@@ -133,7 +136,10 @@ export default function AssistantRobot({
         if (greet) react("jump"); else resume();
       });
     }).catch(() => { /* the static orb stays */ });
+    };
+    const timer = window.setTimeout(mount, mobile && !allowJump ? 185 : 0);
     return () => {
+      window.clearTimeout(timer);
       cancelled = true;
       clearBlink();
       anim.current?.destroy();

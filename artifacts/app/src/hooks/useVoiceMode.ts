@@ -358,11 +358,18 @@ export function useVoiceMode({ onUtterance, onEnd, maxSilentRounds = 3 }: UseVoi
     serverSttRef.current = true;
     generationRef.current += 1;
     setActive(true);
-    // Warm the voice lists (Chrome loads the browser one lazily).
-    try { window.speechSynthesis.getVoices(); } catch { /* ignore */ }
-    void refreshVoices();
+    // Start recognition in the activation gesture. The voice list already loads on mount.
     listen();
-  }, [supported, listen, refreshVoices]);
+  }, [supported, listen]);
+
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setTimeout(() => {
+      try { window.speechSynthesis?.getVoices(); } catch { /* optional */ }
+      void refreshVoices();
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [active, refreshVoices]);
 
   const stop = useCallback(() => finish("manual"), [finish]);
 

@@ -31,11 +31,12 @@ from typing import Any
 
 import psutil
 
+from .quick_panel import Palette, archive_url
 from . import __version__, notify, screenshot_capture, tray, updater
 from .imports import ImportState, ImportWatcher
 from .recordings import IntakeState, IntakeWorker, KosClient, VaultMirror, write_study_prompts
 from .archive_capture import (
-    ArchiveClient, HotkeyListener, clean_source, foreground_title, parse_hotkey, read_clipboard, read_selection,
+    ArchiveClient, HotkeyListener, clean_source, foreground_title, parse_hotkey, read_selection,
     social_video_url,
 )
 from .auth import AuthError, AuthUnavailable, SupabaseAuth
@@ -181,6 +182,7 @@ class CaptureResult:
     ok: bool = False
     title: str | None = None
     transcript: bool = False  # a reel link was handed to social-transcript
+    open_url: str = ""
 
 
 class TrackerApp:
@@ -205,6 +207,7 @@ class TrackerApp:
         # The zip version's placeholder domain belongs to nobody: never open it.
         self.dashboard_url = DEFAULT_DASHBOARD_URL if not url or url in LEGACY_DASHBOARD_URLS else url
         self.login_marker = login_marker
+        self.palette = Palette(self)
         self.icon = None
         self._lock = threading.Lock()
         self._paused = False
@@ -224,6 +227,9 @@ class TrackerApp:
         self._hotkey_spec: str | None = None
         self._hotkey_lock = threading.Lock()
         # The screenshot hotkey: config.json only (not synced with the dashboard).
+        self.unavailable_keys: set[str] = set()
+        self._inbox_listener: Any = None
+        self.inbox_key = ""
         self._screenshot_listener: Any = None
         self._screenshot_spec: str | None = None
         self.intake: Any = None
@@ -267,6 +273,7 @@ class TrackerApp:
         self._save_kv(KV_PAUSED, "0")
         self.apply_capture_hotkey(self.config.capture_hotkey)
         self.apply_screenshot_hotkey(getattr(self.config, "screenshot_hotkey", ""))
+        self._register_inbox()
         if self.updater is not None:
             self.updater.start()
         log.info("Tracking started (device %s, %s)", self.device_id, self.config.device_name)
@@ -353,6 +360,8 @@ class TrackerApp:
         if icon is None:
             return
         try:
+            icon.title = (f"Inbox  {self.inbox_key.title()}   ·   Tekst  {(self._hotkey_spec or '—').title()}"
+                          f"   ·   Zrzut  {(self._screenshot_spec or '—').title()}")[:120]
             icon.update_menu()
         except Exception:
             log.debug("update_menu failed", exc_info=True)
@@ -381,6 +390,9 @@ class TrackerApp:
             with self._lock:
                 for session in self.tracker.close_current(self.clock()):
                     self.store.upsert_session(session, self.device_id)
+            if self._inbox_listener is not None:
+                self._inbox_listener.stop()
+                self._inbox_listener = None
             self.apply_capture_hotkey("")
             self.apply_screenshot_hotkey("")
             if self.intake is not None:
@@ -585,6 +597,11 @@ class TrackerApp:
             except OSError as exc:
                 log.error("Could not save config: %s", exc)
 
+    def _key_failed(self, key: str, message: str) -> None:
+        self.unavailable_keys.add(key)
+        tray.notify(self.icon, message)
+        self._refresh_menu()
+
     def apply_capture_hotkey(self, spec: str) -> None:
         """Switch the global hotkey to ``spec`` ("" turns it off); no-op when unchanged."""
         spec = (spec or "").strip().lower()
@@ -596,8 +613,9 @@ class TrackerApp:
                 self._hotkey_listener = None
             self._hotkey_spec = spec
             if spec and self.archive is not None and self._hotkey_factory is not None:
+                self.unavailable_keys.discard(spec)
                 listener = self._hotkey_factory(spec, self.capture_selection,
-                                                on_fail=lambda msg: tray.notify(self.icon, msg))
+                                                on_fail=lambda msg: self._key_failed(spec, msg))
                 listener.start()
                 self._hotkey_listener = listener
         log.info("Save-to-Archive hotkey: %s", spec or "off")
@@ -614,8 +632,9 @@ class TrackerApp:
                 self._screenshot_listener = None
             self._screenshot_spec = None
             if spec and self.archive is not None and self._hotkey_factory is not None:
+                self.unavailable_keys.discard(spec)
                 listener = self._hotkey_factory(spec, self.capture_screenshot,
-                                                on_fail=lambda msg: tray.notify(self.icon, msg),
+                                                on_fail=lambda msg: self._key_failed(spec, msg),
                                                 setting="screenshot_hotkey")
                 listener.start()
                 self._screenshot_listener = listener
@@ -673,6 +692,9 @@ class TrackerApp:
             return CaptureResult("Sign in from the tray menu to save to Archive")
         if not text or not text.strip():
             return CaptureResult("Nothing selected: select some text, then press the hotkey")
+        from .archive_capture import MAX_CHARS
+        if len(text.strip()) > MAX_CHARS:
+            return CaptureResult(f"Za długa notatka. Podziel na fragmenty do {MAX_CHARS} znaków.")
         source = "" if is_private(window_title, keywords=self._private_keywords) else clean_source(window_title)
         try:
             saved = self.archive.save(text, source)
@@ -697,7 +719,8 @@ class TrackerApp:
         self._save_kv(KV_LAST_ARCHIVE, json.dumps({"title": title, "at": self.last_archive[1]}))
         self._refresh_menu()
         message = "Zapisano — transkrypt w drodze" if link and block_id else f"Saved to Archive: {title}"
-        return CaptureResult(message, ok=True, title=title, transcript=bool(link and block_id))
+        return CaptureResult(message, ok=True, title=title, transcript=bool(link and block_id),
+                             open_url=archive_url(self.dashboard_url, block_id or ""))
 
     def save_screenshot(self, image: Any, window_title: str) -> CaptureResult:
         """Upload a grabbed image and save it as an Archive note (allowed while paused: an explicit action)."""
@@ -716,10 +739,19 @@ class TrackerApp:
             return CaptureResult("Zaloguj się z menu w zasobniku, żeby zapisywać do Archive")
         source = "" if is_private(window_title, keywords=self._private_keywords) else clean_source(window_title)
         try:
-            data, ext, content_type = screenshot_capture.encode_image(image)
-            url = screenshot_capture.upload_image(self.archive, self.config.supabase_url, data, content_type, ext)
-            saved = self.archive.insert(screenshot_capture.build_screenshot_block(
-                url, source, self.auth.user_id, self.clock()))
+            uid = self.auth.user_id
+            cached = getattr(image, "_mf_upload", None)
+            if not cached or cached[0] != uid:
+                data, ext, content_type = screenshot_capture.encode_image(image)
+                name = screenshot_capture.upload_image(self.archive, self.config.supabase_url, data,
+                                                       content_type, ext, private=True)
+                cached = (uid, name, len(data), ext)
+                image._mf_upload = cached
+            _, name, size, ext = cached
+            row = screenshot_capture.build_screenshot_block("", source, uid, self.clock())
+            row["content"] = f"[private-screenshot] {name}" + (f"\n\nSource: {source}" if source else "")
+            saved = self.archive.insert(row)
+            del image._mf_upload
         except AuthUnavailable as exc:
             log.warning("Screenshot save failed: %s", exc)
             return CaptureResult("Brak połączenia z serwerem. Spróbuj ponownie później.")
@@ -735,29 +767,48 @@ class TrackerApp:
         if block_id:
             threading.Thread(target=self.archive.embed, args=(block_id,), name="mf-embed", daemon=True).start()
         title = (saved or {}).get("title") or "Zrzut ekranu"
-        log.info("Saved screenshot to Archive (%d bytes %s)", len(data), ext)
+        log.info("Saved screenshot to Archive (%d bytes %s)", size, ext)
         self.last_archive = (title, self.clock())
         self._save_kv(KV_LAST_ARCHIVE, json.dumps({"title": title, "at": self.last_archive[1]}))
         self._refresh_menu()
-        return CaptureResult(f"Saved to Archive: {title}", ok=True, title=title)
+        return CaptureResult(f"Saved to Archive: {title}", ok=True, title=title,
+                             open_url=archive_url(self.dashboard_url, block_id or ""))
 
-    def capture_screenshot(self) -> None:  # pragma: no cover - Windows only (hotkey thread, overlay)
-        title = foreground_title()  # before the overlay takes the foreground
-        bbox = screenshot_capture.select_region()
-        if bbox is None:
-            return  # Esc: nothing to say
-        image = screenshot_capture.grab(bbox)
-        result = self.save_screenshot(image, title)
-        if not result.ok and screenshot_capture.copy_image(image):
-            result.message += " Zrzut jest w schowku."
-        self.confirm_screenshot(result)
+    def _register_inbox(self) -> None:
+        key = getattr(self.config, "inbox_hotkey", "")
+        if not key or not self._hotkey_factory:
+            return
+
+        def failed(message):
+            self.inbox_key = ""
+            self._refresh_menu()
+            tray.notify(self.icon, message)
+
+        self.inbox_key = key
+        self._inbox_listener = self._hotkey_factory(key, self.open_palette, on_fail=failed, setting="inbox_hotkey")
+        self._inbox_listener.start()
+        self._refresh_menu()
+
+    def open_palette(self) -> None:
+        self.palette.post("show")
+
+    def capture_screenshot(self) -> None:
+        self.palette.post("region", foreground_title())
+
+    def _receipt(self, result: CaptureResult) -> None:
+        if sys.platform == "win32" and self.icon is not None:
+            if result.ok:
+                self.palette.post("receipt", "✓   Zapisano w Archive", "#70e3bf", result.open_url)
+            else:
+                self.palette.post("receipt", "Nie zapisano w Archive", "#ff9d98")
 
     def confirm_screenshot(self, result: CaptureResult) -> None:
         """The text capture's feedback: sound, tray flash, then the toast (or the balloon)."""
+        self._receipt(result)
         notify.beep(result.ok)
         if result.ok:
             tray.flash(self.icon, self.is_paused)
-            if notify.toast("Zapisano zrzut w Archive", result.title or "", open_url=self.dashboard_url):
+            if notify.toast("Zapisano zrzut w Archive", result.title or "", open_url=result.open_url or self.dashboard_url):
                 return
         elif notify.toast("Nie zapisano zrzutu", result.message):
             return
@@ -765,19 +816,33 @@ class TrackerApp:
 
     def capture_selection(self) -> None:  # pragma: no cover - Windows only (hotkey thread)
         title = foreground_title()
-        # Nothing selected (or an app that ignores Ctrl+C): a link copied a moment ago still counts.
+        if self.palette.selection_lock.locked():
+            return
+        if self.palette.active:
+            self.palette.post("show", "W panelu zapisz przez Ctrl + Enter.")
+            return
         text = read_selection()
         if not text or not text.strip():
-            text = read_clipboard()
-        self.confirm_capture(self.save_capture(text, title))
+            self.palette.post("show", "Brak zaznaczenia. Wklej ze schowka i sprawdź treść.")
+            return
+        self.palette.post("receipt", "Zapisuję w Archive…", "#c5acff")
+        try:
+            result = self.save_capture(text, title)
+        except Exception:
+            log.exception("Selection save failed")
+            result = CaptureResult("Nie udało się potwierdzić zapisu.")
+        if not result.ok:
+            self.palette.post("recover", text, title)
+        self.confirm_capture(result)
 
     def confirm_capture(self, result: CaptureResult) -> None:
         """Sound and a tray flash at once (muted toasts included), then the toast or the balloon."""
+        self._receipt(result)
         notify.beep(result.ok)
         if result.ok:
             tray.flash(self.icon, self.is_paused)
             heading = result.message if result.transcript else "Zapisano w Archive"
-            if notify.toast(heading, result.title or "", open_url=self.dashboard_url):
+            if notify.toast(heading, result.title or "", open_url=result.open_url or self.dashboard_url):
                 return
         elif notify.toast("Nie zapisano w Archive", result.message):
             return

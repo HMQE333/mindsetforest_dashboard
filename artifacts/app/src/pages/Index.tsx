@@ -180,6 +180,10 @@ const Index = () => {
       setRemembered("archive.subView", "inbox");
       return "archive";
     }
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("note")) {
+      setRemembered("archive.subView", "library");
+      return "archive";
+    }
     if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("open") === "archive") {
       window.history.replaceState(null, "", window.location.pathname + window.location.hash);
       setRemembered("archive.subView", "library");
@@ -250,6 +254,13 @@ const Index = () => {
       [hotkeys.goHome, "dashboard"], [hotkeys.goPaths, "paths"], [hotkeys.goArchive, "archive"], [hotkeys.goLibrary, "library"],
     ];
     const handler = (e: KeyboardEvent) => {
+      if (matchesHotkey(e, hotkeys.openInbox)) {
+        e.preventDefault();
+        if (e.repeat || document.querySelector('[role="dialog"]')) return;
+        if (assistant.open) assistant.setOpen(false);
+        window.dispatchEvent(new CustomEvent("lov:navigate-module", { detail: { module: "archive", inbox: true } }));
+        return;
+      }
       if (matchesHotkey(e, hotkeys.toggleAssistant)) {
         e.preventDefault();
         if (assistant.open) assistant.setOpen(false);
@@ -282,6 +293,11 @@ const Index = () => {
       if (module !== "dashboard" && !preferences.enabledModules.includes(module)) {
         toast(`Moduł ${ALL_TAB_LABELS[module as Tab]} jest wyłączony w ustawieniach`);
         return;
+      }
+      if (module === "archive" && detail.inbox === true) {
+        setRemembered("archive.subView", "inbox");
+        document.documentElement.dataset.focusInbox = "1";
+        window.dispatchEvent(new Event("mf:open-inbox"));
       }
       setActiveTab(module as Tab);
       setMenuOpen(false);

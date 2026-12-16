@@ -1,5 +1,5 @@
-import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { memo, useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { X, Send, Plus, Trash2, Square, Search, Mic, MicOff, Headphones, PhoneOff, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
@@ -55,10 +55,11 @@ function ScopeMenu({ isWatch }: { isWatch: boolean }) {
 
   return (
     <PopoverContent
+      onOpenAutoFocus={event => { if (window.matchMedia("(pointer: coarse)").matches) event.preventDefault(); }}
       align="start"
       sideOffset={8}
       collisionPadding={8}
-      className={`${isWatch ? "w-[min(88vw,224px)] p-2" : "w-72 p-3"} rounded-2xl bg-card/95 backdrop-blur-xl border border-white/10 shadow-xl max-h-[70vh] overflow-y-auto z-[9999]`}
+      className={`${isWatch ? "w-[min(88vw,224px)] p-2" : "w-72 p-3"} rounded-2xl bg-card sm:bg-card/95 sm:backdrop-blur-xl !duration-75 motion-reduce:!animate-none border border-white/10 shadow-xl max-h-[70vh] overflow-y-auto z-[9999]`}
     >
       <button
         type="button"
@@ -287,6 +288,45 @@ const SUGGESTIONS = [
   { icon: "🧭", label: "Open stats" },
 ];
 
+const MessageBubble = memo(function MessageBubble({ m, isWatch, isStreaming }: {
+  m: AssistantMessage; isWatch: boolean; isStreaming: boolean;
+}) {
+  return (
+  <div key={m.id} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
+    <div className={m.role === "user" ? "max-w-[88%]" : "max-w-[96%] w-full"}>
+      <div
+        className={`rounded-2xl whitespace-pre-wrap leading-relaxed ${isWatch ? "px-2.5 py-2 text-[11px]" : "px-3.5 py-2.5 text-sm"} ${
+          m.role === "user"
+            ? "gradient-purple text-primary-foreground rounded-br-md"
+            : m.error
+              ? "bg-destructive/10 border border-destructive/30 text-foreground rounded-bl-md"
+              : "bg-muted/40 border border-white/10 text-foreground rounded-bl-md"
+        }`}
+      >
+        {m.content || (isStreaming ? <span className="animate-pulse text-muted-foreground">Thinking…</span> : "")}
+      </div>
+      {m.role === "assistant" && m.citations && m.citations.length > 0 && !isWatch && (
+        <div className="flex flex-wrap gap-1.5 mt-1.5">
+          <span className="text-[9px] text-muted-foreground self-center">Sources:</span>
+          {m.citations.map((c) => (
+            <span
+              key={c.key}
+              className="text-[9px] px-1.5 py-0.5 rounded-md bg-primary/10 border border-primary/20 text-foreground/70 flex items-center gap-1"
+            >
+              <span>{c.icon}</span>
+              <span className="truncate max-w-[100px]">{c.label}</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {m.role === "assistant" && <ActionConfirm message={m} />}
+    </div>
+  </div>
+  );
+});
+
+const ContextMenu = memo(ScopeMenu);
+
 export default function AssistantPanel() {
   const { user } = useAuth();
   const {
@@ -322,6 +362,7 @@ export default function AssistantPanel() {
   const lastChunkRef = useRef("");
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const isWatch = useIsWatch();
+  const reduced = useReducedMotion();
 
   // Hands-free conversation: the reply is read out; proposed actions are
   // confirmed with a spoken yes/no; "koniec" / "bye" ends it.
@@ -431,8 +472,13 @@ export default function AssistantPanel() {
   useEffect(() => {
     // An empty chat stays at the top, where the robot and the welcome are.
     if (listRef.current && messages.length > 0) {
-      listRef.current.scrollTop = listRef.current.scrollHeight;
+      const frame = requestAnimationFrame(() => {
+        const list = listRef.current;
+        if (list) list.scrollTop = list.scrollHeight;
+      });
+      return () => cancelAnimationFrame(frame);
     }
+    return undefined;
   }, [messages, open]);
 
   // Keep inputRef in sync for voice formatting (needs current value synchronously).
@@ -560,11 +606,12 @@ export default function AssistantPanel() {
       <AnimatePresence>
         {!open && (
           <motion.button
-            initial={{ opacity: 0, scale: 0.8 }}
+            initial={false}
+            transition={{ duration: reduced ? 0 : 0.08 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.8 }}
             onClick={openPanel}
-            className={`fixed z-[9998] rounded-full drop-shadow-[0_6px_18px_rgba(139,92,246,0.55)] hover:drop-shadow-[0_8px_24px_rgba(139,92,246,0.75)] transition-[filter] ${isWatch ? "bottom-2 right-2" : "bottom-5 right-5"}`}
+            className={`fixed z-[9998] touch-manipulation rounded-full sm:drop-shadow-[0_6px_18px_rgba(139,92,246,0.55)] hover:drop-shadow-[0_8px_24px_rgba(139,92,246,0.75)] transition-[filter] ${isWatch ? "bottom-2 right-2" : "bottom-5 right-5"}`}
             title="Ask the assistant"
             aria-label="Open the assistant"
           >
@@ -583,17 +630,17 @@ export default function AssistantPanel() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setOpen(false)}
-              className="fixed inset-0 z-[9998] bg-black/40 backdrop-blur-sm sm:hidden"
+              className="fixed inset-0 z-[9998] bg-black/40 sm:hidden"
             />
             <motion.aside
-              initial={{ x: "100%" }}
+              initial={reduced ? false : { x: "100%" }}
               animate={{ x: 0 }}
               exit={{ x: "100%" }}
-              transition={{ type: "spring", damping: 30, stiffness: 300 }}
-              className={`fixed top-0 right-0 bottom-0 z-[9999] w-full ${isWatch ? "" : "sm:w-[380px]"} flex flex-col bg-card/95 backdrop-blur-2xl border-l border-white/10 shadow-2xl`}
+              transition={{ type: "tween", duration: reduced ? 0 : 0.16, ease: [0.2, 0.8, 0.2, 1] }}
+              className={`fixed top-0 right-0 bottom-0 z-[9999] w-full ${isWatch ? "" : "sm:w-[380px]"} flex flex-col touch-manipulation bg-card sm:bg-card/95 sm:backdrop-blur-2xl border-l border-white/10 shadow-2xl`}
             >
               {tapToTalk && (
-                <div className="absolute inset-0 z-20 flex flex-col bg-card/95 backdrop-blur-2xl">
+                <div className="absolute inset-0 z-20 flex flex-col bg-card sm:bg-card/95 sm:backdrop-blur-2xl">
                   <button
                     onClick={() => { setTapToTalk(false); startVoice(); }}
                     className="flex-1 flex flex-col items-center justify-center gap-4 text-foreground"
@@ -678,7 +725,7 @@ export default function AssistantPanel() {
                       {!isWatch && "Context"}
                     </button>
                   </PopoverTrigger>
-                  <ScopeMenu isWatch={isWatch} />
+                  <ContextMenu isWatch={isWatch} />
                 </Popover>
                 {!isWatch &&
                   selectedScopes.map((s: ScopeId) => (
@@ -798,7 +845,7 @@ export default function AssistantPanel() {
               )}
 
               {/* Messages */}
-              <div ref={listRef} className={`flex-1 overflow-y-auto space-y-3 ${isWatch ? "px-2 py-2" : "px-4 py-4 space-y-4"}`}>
+              <div ref={listRef} className={`flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-3 ${isWatch ? "px-2 py-2" : "px-4 py-4 space-y-4"}`}>
                 {messages.length === 0 && (
                   <div className={isWatch ? "text-center py-4" : "text-center py-10"}>
                     <AssistantRobot
@@ -832,38 +879,7 @@ export default function AssistantPanel() {
                   </div>
                 )}
 
-                {messages.map((m) => (
-                  <div key={m.id} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
-                    <div className={m.role === "user" ? "max-w-[88%]" : "max-w-[96%] w-full"}>
-                      <div
-                        className={`rounded-2xl whitespace-pre-wrap leading-relaxed ${isWatch ? "px-2.5 py-2 text-[11px]" : "px-3.5 py-2.5 text-sm"} ${
-                          m.role === "user"
-                            ? "gradient-purple text-primary-foreground rounded-br-md"
-                            : m.error
-                              ? "bg-destructive/10 border border-destructive/30 text-foreground rounded-bl-md"
-                              : "bg-muted/40 border border-white/10 text-foreground rounded-bl-md"
-                        }`}
-                      >
-                        {m.content || (isStreaming ? <span className="animate-pulse text-muted-foreground">Thinking…</span> : "")}
-                      </div>
-                      {m.role === "assistant" && m.citations && m.citations.length > 0 && !isWatch && (
-                        <div className="flex flex-wrap gap-1.5 mt-1.5">
-                          <span className="text-[9px] text-muted-foreground self-center">Sources:</span>
-                          {m.citations.map((c) => (
-                            <span
-                              key={c.key}
-                              className="text-[9px] px-1.5 py-0.5 rounded-md bg-primary/10 border border-primary/20 text-foreground/70 flex items-center gap-1"
-                            >
-                              <span>{c.icon}</span>
-                              <span className="truncate max-w-[100px]">{c.label}</span>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      {m.role === "assistant" && <ActionConfirm message={m} />}
-                    </div>
-                  </div>
-                ))}
+                {messages.map(m => <MessageBubble key={m.id} m={m} isWatch={isWatch} isStreaming={!m.content && isStreaming} />)}
               </div>
 
               {/* Input */}
