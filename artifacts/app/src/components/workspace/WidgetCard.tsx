@@ -97,13 +97,13 @@ export default function WidgetCard({ row, editing, dragId, setDragId, onDropFrom
                   <Minus className="h-3.5 w-3.5" />
                 </button>
                 <button type="button" aria-label={`Resize ${title} by dragging its corner`} title="Drag to make it bigger or smaller (desktop)"
-                  onPointerDown={onHandleDown} onPointerMove={onHandleMove} onPointerUp={onHandleUp} onPointerCancel={onHandleUp}
+                  onMouseDown={(e) => e.preventDefault() /* keeps the browser from starting a reorder drag */} onPointerDown={onHandleDown} onPointerMove={onHandleMove} onPointerUp={onHandleUp} onPointerCancel={onHandleUp}
                   className="absolute bottom-1 right-1 hidden h-5 w-5 cursor-nwse-resize touch-none place-items-center rounded-md text-muted-foreground hover:text-foreground xl:grid">
                   <svg viewBox="0 0 10 10" className="h-2.5 w-2.5" aria-hidden><path d="M9 1 1 9M9 5 5 9" stroke="currentColor" strokeWidth="1.4" fill="none" /></svg>
                 </button>
                 {preview && <span className="absolute right-3 top-2 rounded-full bg-background/90 px-2 py-0.5 text-[11px] text-foreground shadow">{SIZE_LABEL[preview]}</span>}
-                <div className="absolute inset-x-0 bottom-3 flex justify-center">
-                  <div className="flex items-center gap-0.5 rounded-full border border-white/10 bg-background/90 p-1 shadow-lg backdrop-blur">
+                <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+                  <div className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-white/10 bg-background/90 p-1 shadow-lg backdrop-blur">
                     <span className="grid h-7 w-7 place-items-center text-muted-foreground" title="Drag to reorder"><GripVertical className="h-3.5 w-3.5" /></span>
                     <ToolButton label="Move earlier" onClick={() => onShift(-1)}><ArrowLeft className="h-3.5 w-3.5" /></ToolButton>
                     <ToolButton label="Move later" onClick={() => onShift(1)}><ArrowRight className="h-3.5 w-3.5" /></ToolButton>
