@@ -137,35 +137,90 @@ const BROWSER_KEEPS = new Set([
 /** Shortcuts every app uses; taking one would break copy, paste, save and the like. */
 const EVERYWHERE = new Set(["a", "c", "v", "x", "z", "y", "s", "f", "p", "o"].map((k) => `ctrl+${k}`));
 
+/** Modifiers the desktop tracker reads (win is only on the PC side). */
+const TRACKER_MODIFIERS = new Set(["alt", "ctrl", "shift", "win"]);
+/** Mouse buttons the tracker may capture: back, forward and wheel click. */
+const TRACKER_MOUSE = new Set(["mouse4", "mouse5", "mousemiddle"]);
+/** F13-F24 are not on normal keyboards, so they may be used bare. */
+const TRACKER_HIGH_FKEY = /^f(1[3-9]|2[0-4])$/;
+
+/**
+ * The desktop tracker's rules for a capture combo: exactly one key or mouse
+ * button, each modifier once, and nothing else. Null when the combo is fine.
+ */
+function trackerProblem(combo: string): string | null {
+  const seen = new Set<string>();
+  let keys = 0;
+  for (const tok of combo.split("+")) {
+    if (TRACKER_MODIFIERS.has(tok)) {
+      if (seen.has(tok)) return "Each modifier can appear once.";
+      seen.add(tok);
+      continue;
+    }
+    if (tok === "mouseleft" || tok === "mouseright") {
+      return `${tok} would block normal clicking. Use mouse4, mouse5 or mousemiddle.`;
+    }
+    if (tok.startsWith("mouse")) {
+      if (!TRACKER_MOUSE.has(tok)) return `Unknown mouse button "${tok}". Use mouse4, mouse5 or mousemiddle.`;
+    } else if (!/^[a-z0-9]$/.test(tok) && !/^f([1-9]|1\d|2[0-4])$/.test(tok)) {
+      return `Unknown key "${tok}". The desktop tracker takes a letter, a digit, F1-F24, mouse4, mouse5 or mousemiddle.`;
+    }
+    keys++;
+  }
+  if (keys === 0) return "Add a key or a mouse button, not only modifiers.";
+  if (keys > 1) return "Use one key or mouse button, plus modifiers.";
+  return null;
+}
+
+const MODIFIER_ORDER = ["ctrl", "alt", "shift", "win"];
+
+/**
+ * The combo with its modifiers in one fixed order and its key last, so "a+shift"
+ * and "shift+a" are the same combo. A combo without exactly one key is returned as is.
+ */
+function canonicalCombo(combo: string): string {
+  const parts = combo.split("+").filter(Boolean);
+  const keys = parts.filter((p) => !MODIFIER_ORDER.includes(p));
+  if (keys.length !== 1) return combo;
+  const mods = MODIFIER_ORDER.filter((m) => parts.includes(m));
+  return [...mods, keys[0]].join("+");
+}
+
 /**
  * Why a combo cannot be used for this action, or null when it can. "" (not
  * set) is always fine.
  */
-export function hotkeyProblem(id: HotkeyId, combo: string, map: HotkeyMap): string | null {
-  if (!combo) return null;
+export function hotkeyProblem(id: HotkeyId, rawCombo: string, map: HotkeyMap): string | null {
+  if (!rawCombo) return null;
+  const scope = HOTKEY_ACTIONS.find((a) => a.id === id)?.scope ?? "app";
+  // Duplicates and bad tokens are checked in whatever order they were typed.
+  if (scope === "tracker") {
+    const problem = trackerProblem(rawCombo);
+    if (problem) return problem;
+  }
+  const combo = canonicalCombo(rawCombo);
   const parts = combo.split("+");
   const key = parts[parts.length - 1];
   const mods = new Set(parts.slice(0, -1));
-  const scope = HOTKEY_ACTIONS.find((a) => a.id === id)?.scope ?? "app";
   const isFKey = /^f\d+$/.test(key);
+  const tracker = scope === "tracker";
 
-  if (mods.has("ctrl") && mods.has("alt")) {
+  // A mouse button types nothing, so Ctrl+Alt and Shift are harmless with it.
+  const isMouse = tracker && TRACKER_MOUSE.has(key);
+  const bareOk = tracker ? isMouse || TRACKER_HIGH_FKEY.test(key) : isFKey && scope === "app";
+
+  if (mods.has("ctrl") && mods.has("alt") && !isMouse) {
     return "Ctrl+Alt is AltGr on a Polish keyboard (ą, ę, ś, ż...). Pick another combination.";
   }
-  // F13-F24 need no modifier; the desktop tracker accepts them bare too (tracker/archive_capture.py).
-  const bareFKey = isFKey && (scope === "app" || /^f(1[3-9]|2[0-4])$/.test(key));
-  if (mods.size === 0 && !bareFKey) {
+  if (mods.size === 0 && !bareOk) {
     return "Add Ctrl, Alt or Shift, or it would fire while you type.";
   }
-  if (mods.size === 1 && mods.has("shift") && !isFKey) {
+  if (mods.size === 1 && mods.has("shift") && !isFKey && !isMouse) {
     return "Shift alone types capitals. Add Ctrl or Alt.";
-  }
-  if (scope === "tracker" && !/^([a-z0-9]|f\d+)$/.test(key)) {
-    return "The desktop tracker takes a letter, a digit or F1-F24.";
   }
   if (BROWSER_KEEPS.has(combo)) return "The browser keeps this one for itself.";
   if (EVERYWHERE.has(combo)) return "Every app uses this one (copy, paste, save...).";
-  const other = HOTKEY_ACTIONS.find((a) => a.id !== id && map[a.id] === combo);
+  const other = HOTKEY_ACTIONS.find((a) => a.id !== id && !!map[a.id] && canonicalCombo(map[a.id]) === combo);
   if (other) return `Already used by "${other.label}".`;
   return null;
 }
