@@ -86,9 +86,9 @@ describe("hotkeyProblem", () => {
     expect(hotkeyProblem("trackerCapture", "ctrl+f25", map)).toMatch(/"f25"/);
   });
 
-  it("accepts mouse4, mouse5 and mousemiddle bare or with modifiers", () => {
+  it("accepts mouse4, mouse5 and mousemiddle only with a modifier", () => {
     for (const b of ["mouse4", "mouse5", "mousemiddle"]) {
-      expect(hotkeyProblem("trackerCapture", b, map)).toBeNull();
+      expect(hotkeyProblem("trackerCapture", b, map)).toMatch(/Mouse buttons need/);
       expect(hotkeyProblem("trackerCapture", `ctrl+${b}`, map)).toBeNull();
       expect(hotkeyProblem("trackerCapture", `shift+${b}`, map)).toBeNull();
       expect(hotkeyProblem("trackerCapture", `win+${b}`, map)).toBeNull();

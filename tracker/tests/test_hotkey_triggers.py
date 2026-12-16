@@ -28,11 +28,12 @@ def test_f1_to_f12_still_need_a_modifier():
             parse_hotkey(bad)
 
 
-def test_mouse_buttons_with_and_without_modifiers():
-    t = parse_trigger("mouse4")
-    assert t == Trigger("mouse4", (), mouse="mouse4") and t.vk is None
-    assert parse_trigger("Mouse5").mouse == "mouse5"
-    assert parse_trigger("mousemiddle").mouse == "mousemiddle"
+def test_mouse_buttons_need_a_modifier():
+    for bare in ("mouse4", "Mouse5", "mousemiddle"):
+        with pytest.raises(ValueError, match="needs a modifier"):
+            parse_trigger(bare)
+    assert parse_trigger("ctrl+mouse4").mouse == "mouse4"
+    assert parse_trigger("shift+Mouse5").mouse == "mouse5"
     t = parse_trigger("Ctrl+Mouse5")
     assert t.spec == "ctrl+mouse5" and t.modifiers == ("ctrl",) and t.mouse == "mouse5"
     assert parse_trigger("alt+shift+mousemiddle").spec == "alt+shift+mousemiddle"

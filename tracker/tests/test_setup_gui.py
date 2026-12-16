@@ -124,8 +124,9 @@ def test_mouse_buttons_map_to_tracker_tokens():
 def test_mouse_hotkeys_label_and_check():
     assert hotkey_label("ctrl+mouse4") == "Ctrl + mouse4"
     assert hotkey_label("mousemiddle") == "mousemiddle"
-    for spec in ("mouse4", "shift+mouse5", "ctrl+alt+mousemiddle", "f13"):
+    for spec in ("shift+mouse5", "ctrl+alt+mousemiddle", "f13"):
         assert hotkey_problem(spec) is None, spec  # a mouse button types nothing: no AltGr or capitals warning
+    assert hotkey_problem("mouse4") is not None  # a bare side button would swallow Back everywhere
     assert "przycisk myszy" in hotkey_problem("mouseleft")
     assert "przycisk myszy" in hotkey_problem("ctrl+mouseright")
     assert hotkey_problem("mouse3")  # any other mouse name is refused

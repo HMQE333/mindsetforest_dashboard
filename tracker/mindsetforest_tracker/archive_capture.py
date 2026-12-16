@@ -96,8 +96,7 @@ def parse_trigger(spec: str) -> Trigger:
     """``"alt+shift+s"``, ``"f13"``, ``"ctrl+mouse4"`` -> a Trigger; ValueError with the reason otherwise.
 
     One non-modifier token: a letter, a digit, F1-F24 or a mouse button (mouse4, mouse5,
-    mousemiddle). A letter, digit or F1-F12 needs a modifier; F13-F24 and mouse buttons
-    do not. mouseleft and mouseright are refused: a hotkey there would block clicking.
+    mousemiddle). A letter, digit, F1-F12 or mouse button needs a modifier; F13-F24 do not. mouseleft and mouseright are refused: a hotkey there would block clicking.
     """
     tokens = [p.strip().lower() for p in (spec or "").split("+") if p.strip()]
     if not tokens:
@@ -121,6 +120,8 @@ def parse_trigger(spec: str) -> Trigger:
     if key is None:
         raise ValueError(f"{spec!r} needs a key or mouse button as well as modifiers, e.g. alt+shift+s")
     if key in MOUSE_BUTTONS:
+        if not mods:
+            raise ValueError(f"{spec!r} needs a modifier with the mouse button, e.g. ctrl+mouse4, so Back and Forward keep working")
         return Trigger(_join(mods, key), tuple(mods), mouse=key)
     if len(key) == 1 and key.isascii() and key.isalnum():
         if not mods:

@@ -212,6 +212,9 @@ export function hotkeyProblem(id: HotkeyId, rawCombo: string, map: HotkeyMap): s
   if (mods.has("ctrl") && mods.has("alt") && !isMouse) {
     return "Ctrl+Alt is AltGr on a Polish keyboard (ą, ę, ś, ż...). Pick another combination.";
   }
+  if (tracker && isMouse && mods.size === 0) {
+    return "Mouse buttons need Ctrl, Alt, Shift or Win, so Back, Forward and normal clicks keep working.";
+  }
   if (mods.size === 0 && !bareOk) {
     return "Add Ctrl, Alt or Shift, or it would fire while you type.";
   }
