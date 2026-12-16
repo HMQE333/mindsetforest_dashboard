@@ -106,7 +106,7 @@ function Link({ href, className, children }: { href: string | undefined; classNa
  * rendered at all; the caller then shows its placeholder.
  */
 function ThumbImg({ src, className, size }: { src: string | undefined; className: string; size?: number }) {
-  const safe = thumbHostOk(src) ? safeHttpsUrl(src) : null;
+  const safe = src && thumbHostOk(src) ? safeHttpsUrl(src) : null;
   if (!safe) return null;
   return (
     <img
