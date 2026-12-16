@@ -38,6 +38,21 @@ export const KIND_TYPES: Record<SourceKind, readonly WidgetType[]> = {
 };
 
 export const MAX_STATIC_ITEMS = 30;
+
+/**
+ * A thumbnail loads by itself when the page opens, so its URL could carry data to a server.
+ * Only these known image hosts are allowed, for every widget (user made and agent made).
+ * Links are not limited this way; they open only when clicked.
+ */
+export const THUMB_HOSTS = [
+  "hmqe.org", "www.hmqe.org", "ozmephoezqjlblamwrnk.supabase.co", "i.ytimg.com", "img.youtube.com", "img-c.udemycdn.com",
+] as const;
+
+/** True when v is an https link whose hostname is one of THUMB_HOSTS. */
+export function thumbHostOk(v: unknown): boolean {
+  const u = safeHttpsUrl(v);
+  return u !== null && (THUMB_HOSTS as readonly string[]).includes(new URL(u).hostname.toLowerCase());
+}
 const MAX_TITLE = 60;
 const MAX_LABEL = 200;
 const MAX_DETAIL = 500;
@@ -46,7 +61,7 @@ const MAX_URL = 2000;
 export interface StaticItem { label: string; detail?: string; done?: boolean; link?: string; thumb?: string }
 
 export type WidgetSource =
-  | { kind: "static"; items: StaticItem[] }
+  | { kind: "static"; items: StaticItem[]; layout?: "rows" | "cards" }
   | { kind: "notes"; tags: string[]; limit: number }
   | { kind: "smart_notes"; limit: number }
   | { kind: "tasks"; status?: (typeof TASK_STATUSES)[number]; assignee?: string; limit: number }

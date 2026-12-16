@@ -6,10 +6,10 @@ import {
 import {
   answerFor, answerPatch, canCancel, feedNote, fleetTask, groupNextActions, groupSessions, metricToday, preview,
   questionOptions, safeHref, sessionPending, smartPurpose, sortTasks, staticRows, taskMatches, taskRows, taskViewRows,
-  nextActionViewRows, feedViewRows, reminderViewRows,
+  nextActionViewRows, feedViewRows, reminderViewRows, showsCards,
   type AgentSession, type AgentTask, type NextAction,
 } from "../lib/workspace-data";
-import { validateWidgetSpec, safeHttpsUrl } from "../lib/workspace-widget-spec";
+import { validateWidgetSpec, safeHttpsUrl, thumbHostOk } from "../lib/workspace-widget-spec";
 import { completeModuleOrder, introduceModules, offeredModules } from "../lib/workspace-module";
 import widgetSpecCases from "./widget-spec-cases.json";
 
@@ -279,5 +279,26 @@ describe("introducing the Workspace module", () => {
     expect(completeModuleOrder(["tracker", "dashboard", "paths"], defaults)).toEqual(["tracker", "dashboard", "workspace", "paths"]);
     expect(completeModuleOrder(undefined, defaults)).toEqual([...defaults]);
     expect(completeModuleOrder(["paths", "gone", "paths"], defaults)).toEqual(["dashboard", "workspace", "tracker", "paths"]);
+  });
+});
+
+describe("widget thumbnails and cards", () => {
+  it("allows thumbs only on the known image hosts, over https", () => {
+    expect(thumbHostOk("https://www.hmqe.org/demo/course-1.svg")).toBe(true);
+    expect(thumbHostOk("https://i.ytimg.com/vi/abc/hqdefault.jpg")).toBe(true);
+    expect(thumbHostOk("https://IMG-C.UDEMYCDN.COM/x.jpg")).toBe(true);
+    expect(thumbHostOk("https://evil.example.com/a.jpg")).toBe(false);
+    expect(thumbHostOk("https://hmqe.org.evil.example/a.jpg")).toBe(false);
+    expect(thumbHostOk("http://www.hmqe.org/demo/course-1.svg")).toBe(false);
+    expect(thumbHostOk("data:image/png;base64,AAAA")).toBe(false);
+    expect(thumbHostOk(undefined)).toBe(false);
+  });
+  it("shows the card grid only for a static list with layout cards", () => {
+    expect(showsCards("list", { kind: "static", layout: "cards" })).toBe(true);
+    expect(showsCards("list", { kind: "static" })).toBe(false);
+    expect(showsCards("list", { kind: "static", layout: "rows" })).toBe(false);
+    expect(showsCards("checklist", { kind: "static", layout: "cards" })).toBe(false);
+    expect(showsCards("table", { kind: "static", layout: "cards" })).toBe(false);
+    expect(showsCards("list", { kind: "notes", layout: "cards" })).toBe(false);
   });
 });
