@@ -135,6 +135,15 @@ describe("hotkeyProblem", () => {
     expect(hotkeyProblem("toggleAssistant", "ctrl+alt+mouse4", map)).toMatch(/AltGr/);
   });
 
+  it("judges a combo the same whatever order its tokens were typed in", () => {
+    expect(hotkeyProblem("trackerCapture", "a+shift", map)).toMatch(/capitals/);
+    expect(hotkeyProblem("trackerCapture", "shift+a", map)).toMatch(/capitals/);
+    expect(hotkeyProblem("trackerCapture", "s+ctrl+alt", map)).toMatch(/AltGr/);
+    expect(hotkeyProblem("trackerCapture", "ctrl+alt+s", map)).toMatch(/AltGr/);
+    expect(hotkeyProblem("trackerCapture", "f13+alt", map)).toBeNull();
+    expect(hotkeyProblem("trackerCapture", "mouse4+ctrl", map)).toBeNull();
+  });
+
   it("refuses a combo another action already has", () => {
     expect(hotkeyProblem("toggleAssistant", "ctrl+shift+k", map)).toBe('Already used by "Quick Capture".');
     expect(hotkeyProblem("quickCapture", "ctrl+shift+k", map)).toBeNull();

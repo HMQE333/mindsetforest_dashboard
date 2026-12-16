@@ -172,23 +172,39 @@ function trackerProblem(combo: string): string | null {
   return null;
 }
 
+const MODIFIER_ORDER = ["ctrl", "alt", "shift", "win"];
+
+/**
+ * The combo with its modifiers in one fixed order and its key last, so "a+shift"
+ * and "shift+a" are the same combo. A combo without exactly one key is returned as is.
+ */
+function canonicalCombo(combo: string): string {
+  const parts = combo.split("+").filter(Boolean);
+  const keys = parts.filter((p) => !MODIFIER_ORDER.includes(p));
+  if (keys.length !== 1) return combo;
+  const mods = MODIFIER_ORDER.filter((m) => parts.includes(m));
+  return [...mods, keys[0]].join("+");
+}
+
 /**
  * Why a combo cannot be used for this action, or null when it can. "" (not
  * set) is always fine.
  */
-export function hotkeyProblem(id: HotkeyId, combo: string, map: HotkeyMap): string | null {
-  if (!combo) return null;
+export function hotkeyProblem(id: HotkeyId, rawCombo: string, map: HotkeyMap): string | null {
+  if (!rawCombo) return null;
+  const scope = HOTKEY_ACTIONS.find((a) => a.id === id)?.scope ?? "app";
+  // Duplicates and bad tokens are checked in whatever order they were typed.
+  if (scope === "tracker") {
+    const problem = trackerProblem(rawCombo);
+    if (problem) return problem;
+  }
+  const combo = canonicalCombo(rawCombo);
   const parts = combo.split("+");
   const key = parts[parts.length - 1];
   const mods = new Set(parts.slice(0, -1));
-  const scope = HOTKEY_ACTIONS.find((a) => a.id === id)?.scope ?? "app";
   const isFKey = /^f\d+$/.test(key);
   const tracker = scope === "tracker";
 
-  if (tracker) {
-    const problem = trackerProblem(combo);
-    if (problem) return problem;
-  }
   // A mouse button types nothing, so Ctrl+Alt and Shift are harmless with it.
   const isMouse = tracker && TRACKER_MOUSE.has(key);
   const bareOk = tracker ? isMouse || TRACKER_HIGH_FKEY.test(key) : isFKey && scope === "app";
@@ -204,7 +220,7 @@ export function hotkeyProblem(id: HotkeyId, combo: string, map: HotkeyMap): stri
   }
   if (BROWSER_KEEPS.has(combo)) return "The browser keeps this one for itself.";
   if (EVERYWHERE.has(combo)) return "Every app uses this one (copy, paste, save...).";
-  const other = HOTKEY_ACTIONS.find((a) => a.id !== id && map[a.id] === combo);
+  const other = HOTKEY_ACTIONS.find((a) => a.id !== id && !!map[a.id] && canonicalCombo(map[a.id]) === combo);
   if (other) return `Already used by "${other.label}".`;
   return null;
 }
