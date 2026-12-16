@@ -1,12 +1,6 @@
 /**
-/**
- * Workspace widget spec (server copy). Identical body to artifacts/app/src/lib/workspace-widget-spec.ts;
- * the parity test keeps them together. Change both.
- * the mcp edge function) and the assistant both send one of these: only
- * enumerated types, sources and plain fields, never markup, CSS or code.
- *
- * supabase/functions/mcp/widget-spec.ts is the same validator for the server.
- * The two must behave the same; keep them in step (both are tested on the same cases).
+ * Workspace widget spec (server copy). Identical body to
+ * artifacts/app/src/lib/workspace-widget-spec.ts; the parity test keeps them together. Change both.
  */
 
 export const WIDGET_TYPES = [
@@ -79,7 +73,7 @@ function plainText(v: unknown, where: string, max: number, required: boolean): R
   if (typeof v !== "string") return bad(`${where} must be text`);
   const t = v.trim();
   if (required && !t) return bad(`${where} cannot be empty`);
-  if (t.length > max) return bad(`${where} is longer than ${max} characters`);
+  if ([...t].length > max) return bad(`${where} is longer than ${max} characters`);
   if (/[<>]/.test(t)) return bad(`${where} cannot contain < or >`);
   return { ok: true, value: t };
 }

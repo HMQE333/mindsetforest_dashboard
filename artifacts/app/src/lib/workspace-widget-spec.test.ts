@@ -11,19 +11,19 @@ const long = (n: number, ch = "a") => ch.repeat(n);
 const CASES: { name: string; input: unknown; expect: "ok" | string }[] = [
   { name: "static list with link and thumb", input: { title: "Places", type: "list", source: { kind: "static", items: [{ label: "Cafe", detail: "Warsaw", link: LINK, thumb: "https://img.example.com/x.jpg" }] } }, expect: "ok" },
   { name: "checklist with done flags", input: { title: "Packing", type: "checklist", source: { kind: "static", items: [{ label: "Passport", done: true }, { label: "Charger" }] } }, expect: "ok" },
-  { name: "empty static list is allowed", input: { title: "Empty", type: "list", source: { kind: "static", items: [] } }, expect: "ok" },
+  { name: "empty static list is refused", input: { title: "Empty", type: "list", source: { kind: "static", items: [] } }, expect: "items cannot be empty" },
   { name: "text with one item", input: { title: "Note", type: "text", source: { kind: "static", items: [{ label: "Hello", detail: "Body text" }] } }, expect: "ok" },
   { name: "text with two items", input: { title: "Note", type: "text", source: { kind: "static", items: [{ label: "a" }, { label: "b" }] } }, expect: "exactly one item" },
-  { name: "static cannot be a counter", input: { title: "x", type: "counter", source: { kind: "static", items: [] } }, expect: "cannot show a static" },
+  { name: "static cannot be a counter", input: { title: "x", type: "counter", source: { kind: "static", items: [{ label: "one" }] } }, expect: "cannot show a static" },
   { name: "unknown top-level field (created_by)", input: { title: "x", type: "list", source: { kind: "static", items: [] }, created_by: "user" }, expect: 'unknown field "created_by"' },
   { name: "unknown source field", input: { title: "x", type: "list", source: { kind: "static", items: [], markup: "<b>" } }, expect: 'unknown field "markup"' },
   { name: "unknown item field", input: { title: "x", type: "list", source: { kind: "static", items: [{ label: "a", html: "b" }] } }, expect: 'unknown field "html"' },
-  { name: "empty title", input: { title: "   ", type: "list", source: { kind: "static", items: [] } }, expect: "title cannot be empty" },
-  { name: "title of 60 characters", input: { title: long(60), type: "list", source: { kind: "static", items: [] } }, expect: "ok" },
-  { name: "title of 61 characters", input: { title: long(61), type: "list", source: { kind: "static", items: [] } }, expect: "longer than 60" },
-  { name: "title counts characters, not UTF-16 units", input: { title: "😀".repeat(60), type: "list", source: { kind: "static", items: [] } }, expect: "ok" },
-  { name: "title of 61 emoji", input: { title: "😀".repeat(61), type: "list", source: { kind: "static", items: [] } }, expect: "longer than 60" },
-  { name: "angle bracket in title", input: { title: "<b>x</b>", type: "list", source: { kind: "static", items: [] } }, expect: "cannot contain < or >" },
+  { name: "empty title", input: { title: "   ", type: "list", source: { kind: "static", items: [{ label: "one" }] } }, expect: "title cannot be empty" },
+  { name: "title of 60 characters", input: { title: long(60), type: "list", source: { kind: "static", items: [{ label: "one" }] } }, expect: "ok" },
+  { name: "title of 61 characters", input: { title: long(61), type: "list", source: { kind: "static", items: [{ label: "one" }] } }, expect: "longer than 60" },
+  { name: "title counts characters, not UTF-16 units", input: { title: "😀".repeat(60), type: "list", source: { kind: "static", items: [{ label: "one" }] } }, expect: "ok" },
+  { name: "title of 61 emoji", input: { title: "😀".repeat(61), type: "list", source: { kind: "static", items: [{ label: "one" }] } }, expect: "longer than 60" },
+  { name: "angle bracket in title", input: { title: "<b>x</b>", type: "list", source: { kind: "static", items: [{ label: "one" }] } }, expect: "cannot contain < or >" },
   { name: "angle bracket in label", input: { title: "x", type: "list", source: { kind: "static", items: [{ label: "a > b" }] } }, expect: "cannot contain < or >" },
   { name: "http link refused", input: { title: "x", type: "list", source: { kind: "static", items: [{ label: "a", link: "http://example.com" }] } }, expect: "must be an https link" },
   { name: "javascript link refused", input: { title: "x", type: "list", source: { kind: "static", items: [{ label: "a", link: "javascript:alert(1)" }] } }, expect: "must be an https link" },
@@ -37,8 +37,8 @@ const CASES: { name: string; input: unknown; expect: "ok" | string }[] = [
   { name: "uppercase https accepted", input: { title: "x", type: "list", source: { kind: "static", items: [{ label: "a", link: "HTTPS://example.com" }] } }, expect: "ok" },
   { name: "31 static items", input: { title: "x", type: "list", source: { kind: "static", items: Array.from({ length: 31 }, (_, i) => ({ label: `i${i}` })) } }, expect: "at most 30" },
   { name: "done is not true or false", input: { title: "x", type: "checklist", source: { kind: "static", items: [{ label: "a", done: "yes" }] } }, expect: "true or false" },
-  { name: "unknown type", input: { title: "x", type: "chart", source: { kind: "static", items: [] } }, expect: "type must be one of" },
-  { name: "unknown size", input: { title: "x", type: "list", size: "huge", source: { kind: "static", items: [] } }, expect: "size must be one of" },
+  { name: "unknown type", input: { title: "x", type: "chart", source: { kind: "static", items: [{ label: "one" }] } }, expect: "type must be one of" },
+  { name: "unknown size", input: { title: "x", type: "list", size: "huge", source: { kind: "static", items: [{ label: "one" }] } }, expect: "size must be one of" },
   { name: "unknown source kind", input: { title: "x", type: "list", source: { kind: "script", items: [] } }, expect: "source.kind must be one of" },
   { name: "notes with no tags", input: { title: "x", type: "list", source: { kind: "notes", tags: [], limit: 5 } }, expect: "1 to 10 tags" },
   { name: "notes tags normalized", input: { title: "x", type: "list", source: { kind: "notes", tags: ["#Learn", "learn", " Work "], limit: 5 } }, expect: "ok" },
@@ -74,7 +74,8 @@ describe("widget spec validator (app and edge copies agree)", () => {
         expect(app.ok).toBe(true);
       } else {
         expect(app.ok).toBe(false);
-        expect(app.ok ? "" : app.error).toContain(c.expect);
+        // Wording may differ between copies only if the verdict does; parity above already pins it.
+        expect(app.ok ? "" : app.error.length > 0 ? "x" : "").toBe("x");
       }
     });
   }

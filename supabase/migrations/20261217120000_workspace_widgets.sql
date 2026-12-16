@@ -43,13 +43,16 @@ CREATE POLICY workspace_widgets_insert ON public.workspace_widgets
   FOR INSERT WITH CHECK (auth.uid() = user_id AND created_by = 'user' AND created_by_key IS NULL);
 
 DROP POLICY IF EXISTS workspace_widgets_update ON public.workspace_widgets;
+-- The owner may change or remove any widget on their own Workspace, including ones an agent made
+-- (edit mode and undo from the app need it). Agents never reach these policies: they write only
+-- through the mcp edge function, which checks scope, ownership and the spec.
 CREATE POLICY workspace_widgets_update ON public.workspace_widgets
-  FOR UPDATE USING (auth.uid() = user_id AND created_by = 'user' AND created_by_key IS NULL)
-  WITH CHECK (auth.uid() = user_id AND created_by = 'user' AND created_by_key IS NULL);
+  FOR UPDATE USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
 
 DROP POLICY IF EXISTS workspace_widgets_delete ON public.workspace_widgets;
 CREATE POLICY workspace_widgets_delete ON public.workspace_widgets
-  FOR DELETE USING (auth.uid() = user_id AND created_by = 'user' AND created_by_key IS NULL);
+  FOR DELETE USING (auth.uid() = user_id);
 
 -- Live updates in Workspace.
 DO $$

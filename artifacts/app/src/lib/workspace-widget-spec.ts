@@ -77,7 +77,7 @@ function plainText(v: unknown, where: string, max: number, required: boolean): R
   if (typeof v !== "string") return bad(`${where} must be text`);
   const t = v.trim();
   if (required && !t) return bad(`${where} cannot be empty`);
-  if (t.length > max) return bad(`${where} is longer than ${max} characters`);
+  if ([...t].length > max) return bad(`${where} is longer than ${max} characters`);
   if (/[<>]/.test(t)) return bad(`${where} cannot contain < or >`);
   return { ok: true, value: t };
 }
