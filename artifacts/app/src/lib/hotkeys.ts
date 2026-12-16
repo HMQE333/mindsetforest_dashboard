@@ -152,7 +152,9 @@ export function hotkeyProblem(id: HotkeyId, combo: string, map: HotkeyMap): stri
   if (mods.has("ctrl") && mods.has("alt")) {
     return "Ctrl+Alt is AltGr on a Polish keyboard (ą, ę, ś, ż...). Pick another combination.";
   }
-  if (mods.size === 0 && !(isFKey && scope === "app")) {
+  // F13-F24 need no modifier; the desktop tracker accepts them bare too (tracker/archive_capture.py).
+  const bareFKey = isFKey && (scope === "app" || /^f(1[3-9]|2[0-4])$/.test(key));
+  if (mods.size === 0 && !bareFKey) {
     return "Add Ctrl, Alt or Shift, or it would fire while you type.";
   }
   if (mods.size === 1 && mods.has("shift") && !isFKey) {

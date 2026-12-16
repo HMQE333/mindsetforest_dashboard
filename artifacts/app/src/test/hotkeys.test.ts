@@ -68,6 +68,12 @@ describe("hotkeyProblem", () => {
     expect(hotkeyProblem("trackerCapture", "alt+shift+enter", map)).toMatch(/letter/);
   });
 
+  it("lets the tracker take bare F13-F24 but not bare F1-F12", () => {
+    expect(hotkeyProblem("trackerCapture", "f13", map)).toBeNull();
+    expect(hotkeyProblem("trackerCapture", "f24", map)).toBeNull();
+    expect(hotkeyProblem("trackerCapture", "f5", map)).toMatch(/Add Ctrl/);
+  });
+
   it("refuses a combo another action already has", () => {
     expect(hotkeyProblem("toggleAssistant", "ctrl+shift+k", map)).toBe('Already used by "Quick Capture".');
     expect(hotkeyProblem("quickCapture", "ctrl+shift+k", map)).toBeNull();
