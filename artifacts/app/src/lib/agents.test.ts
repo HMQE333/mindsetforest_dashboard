@@ -70,3 +70,15 @@ describe("smart notes stay the user's", () => {
     expect(server).toContain("created_by: `agent:${ctx.agent.name}`");
   });
 });
+
+describe("widget undo", () => {
+  it("runs through the owner-checked RPC that the migration defines and grants", () => {
+    const app = readFileSync(repo("artifacts/app/src/lib/agents.ts"), "utf8");
+    expect(app).toContain('rpc("undo_widget_action"');
+    expect(migration).toMatch(/CREATE OR REPLACE FUNCTION public\.undo_widget_action\(p_action_id uuid\)/);
+    expect(migration).toMatch(/GRANT EXECUTE ON FUNCTION public\.undo_widget_action\(uuid\) TO authenticated/);
+  });
+  it("keeps app-made widget writes away from agent-made rows", () => {
+    expect(migration).toMatch(/created_by = 'user' AND created_by_key IS NULL/);
+  });
+});

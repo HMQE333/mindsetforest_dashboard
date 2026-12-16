@@ -82,7 +82,18 @@ export async function undoAgentAction(a: AgentAction): Promise<{ ok: true } | { 
   if (a.status !== "done") return { ok: false, error: "Już cofnięte" };
   if (!canUndo(a) || !a.target_table || !a.target_id) return { ok: false, error: "Tej zmiany nie da się cofnąć" };
   const { supabase } = await import("@/integrations/supabase/client");
-  const db = supabase as unknown as { from: (t: string) => any };
+  const db = supabase as unknown as { from: (t: string) => any; rpc: (fn: string, args: Record<string, unknown>) => any };
+  if (a.target_table === "workspace_widgets") {
+    // Agent-made widgets are not writable under RLS by the owner, so the undo runs in
+    // undo_widget_action (owner-checked, SECURITY DEFINER). It also marks the action undone.
+    const res = await db.rpc("undo_widget_action", { p_action_id: a.id });
+    if (res.error) {
+      const msg = String(res.error.message ?? "");
+      if (/changed|no longer exists/.test(msg)) return { ok: false, error: "Widget zmienił się od dodania albo już go nie ma, zostaje jak jest" };
+      return { ok: false, error: "Nie udało się cofnąć" };
+    }
+    return { ok: true };
+  }
   const guard = UNDO_CREATE_ONLY[a.target_table];
   if (guard) {
     const res = await db.from(a.target_table).delete().eq("id", a.target_id).eq(guard[0], guard[1]).select("id");
@@ -90,25 +101,15 @@ export async function undoAgentAction(a: AgentAction): Promise<{ ok: true } | { 
     if (!res.data?.length) return { ok: false, error: "To już się zmieniło (przejęte, zapisane lub załatwione), zostaje jak jest" };
   } else {
     const isNote = a.target_table === "archive_blocks";
-    const isWidget = a.target_table === "workspace_widgets";
     if (a.before === null) {
       // A note made smart since keeps its setup: undoing the agent's creation must not delete it.
       let del = db.from(a.target_table).delete().eq("id", a.target_id);
       if (isNote) del = del.is("smart", null);
-      if (isWidget) {
-        // A widget is removed only while nothing has changed since it was made: the updated_at logged with the creation.
-        const stamp = a.after?.updated_at;
-        if (typeof stamp !== "string") return { ok: false, error: "Tej zmiany nie da się cofnąć" };
-        del = del.eq("updated_at", stamp);
-      }
       const res = await del.select("id");
       if (res.error) return { ok: false, error: "Nie udało się cofnąć" };
       if (isNote && !res.data?.length) {
         const still = await db.from(a.target_table).select("id").eq("id", a.target_id).maybeSingle();
         if (still.data) return { ok: false, error: "To jest teraz smart notatka, zostaje jak jest" };
-      }
-      if (isWidget && !res.data?.length) {
-        return { ok: false, error: "Widget zmienił się od dodania albo już go nie ma, zostaje jak jest" };
       }
     } else {
       // Write back only the fields the action changed, and only if nobody changed them since.

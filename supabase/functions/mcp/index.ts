@@ -1015,7 +1015,10 @@ const TOOLS: Tool[] = [
       if (Object.keys(patch).length) {
         // The merged widget must pass the same validator as a new one (type and source must still fit).
         const merged = checkWidget({ title: before.title, type: before.type, size: before.size, source: before.source, ...patch });
-        Object.assign(patch, { title: merged.title, source: merged.source, size: merged.size });
+        // Only the fields the agent sent take the validated value, so `changed` lists what really changed.
+        if (a.title !== undefined) patch.title = merged.title;
+        if (a.source !== undefined) patch.source = merged.source;
+        if (a.size !== undefined) patch.size = merged.size;
       }
       if (a.position !== undefined) {
         const n = num(a.position, "position");
