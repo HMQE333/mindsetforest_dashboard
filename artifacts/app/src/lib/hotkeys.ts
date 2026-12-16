@@ -141,6 +141,8 @@ const EVERYWHERE = new Set(["a", "c", "v", "x", "z", "y", "s", "f", "p", "o"].ma
 const TRACKER_MODIFIERS = new Set(["alt", "ctrl", "shift", "win"]);
 /** Mouse buttons the tracker may capture: back, forward and wheel click. */
 const TRACKER_MOUSE = new Set(["mouse4", "mouse5", "mousemiddle"]);
+/** Numpad keys (num0-num9 and the operators): a numpad digit types, so they need a modifier. */
+const TRACKER_NUMPAD = /^(num[0-9]|numadd|numsub|nummul|numdiv|numdot)$/;
 /** F13-F24 are not on normal keyboards, so they may be used bare. */
 const TRACKER_HIGH_FKEY = /^f(1[3-9]|2[0-4])$/;
 
@@ -162,8 +164,8 @@ function trackerProblem(combo: string): string | null {
     }
     if (tok.startsWith("mouse")) {
       if (!TRACKER_MOUSE.has(tok)) return `Unknown mouse button "${tok}". Use mouse4, mouse5 or mousemiddle.`;
-    } else if (!/^[a-z0-9]$/.test(tok) && !/^f([1-9]|1\d|2[0-4])$/.test(tok)) {
-      return `Unknown key "${tok}". The desktop tracker takes a letter, a digit, F1-F24, mouse4, mouse5 or mousemiddle.`;
+    } else if (!/^[a-z0-9]$/.test(tok) && !/^f([1-9]|1\d|2[0-4])$/.test(tok) && !TRACKER_NUMPAD.test(tok)) {
+      return `Unknown key "${tok}". The desktop tracker takes a letter, a digit, F1-F24, numpad keys, mouse4, mouse5 or mousemiddle.`;
     }
     keys++;
   }

@@ -74,6 +74,12 @@ def social_video_url(text: str) -> str | None:
 
 MOUSE_BUTTONS = ("mouse4", "mouse5", "mousemiddle")  # side back, side forward, wheel click
 REFUSED_MOUSE = ("mouseleft", "mouseright")  # a hotkey there would block normal clicking
+# Numpad keys: separate from the top-row digits and operators. They type characters, so they need a
+# modifier. With NumLock off the same keys send Home/End/arrows; the hotkey then does not fire.
+NUMPAD_KEYS: dict[str, int] = {
+    **{f"num{d}": 0x60 + d for d in range(10)},   # VK_NUMPAD0..VK_NUMPAD9
+    "nummul": 0x6A, "numadd": 0x6B, "numsub": 0x6D, "numdot": 0x6E, "numdiv": 0x6F,
+}
 _BARE_KEY = re.compile(r"f(1[3-9]|2[0-4])")  # F13-F24 are not on normal keyboards: no modifier needed
 
 
@@ -119,6 +125,10 @@ def parse_trigger(spec: str) -> Trigger:
             raise ValueError(f"more than one key in {spec!r}")
     if key is None:
         raise ValueError(f"{spec!r} needs a key or mouse button as well as modifiers, e.g. alt+shift+s")
+    if key in NUMPAD_KEYS:
+        if not mods:
+            raise ValueError(f"{spec!r} needs a modifier with the numpad key, e.g. ctrl+num1 (NumLock must be on)")
+        return Trigger(_join(mods, key), tuple(mods), vk=NUMPAD_KEYS[key])
     if key in MOUSE_BUTTONS:
         if not mods:
             raise ValueError(f"{spec!r} needs a modifier with the mouse button, e.g. ctrl+mouse4, so Back and Forward keep working")
@@ -132,7 +142,7 @@ def parse_trigger(spec: str) -> Trigger:
         if not mods and not _BARE_KEY.fullmatch(key):
             raise ValueError(f"{spec!r} needs a modifier and a key, e.g. ctrl+f5 (F13-F24 work alone)")
         return Trigger(_join(mods, key), tuple(mods), vk=0x70 + int(m.group(1)) - 1)
-    raise ValueError(f"unknown key {key!r} in {spec!r}")
+    raise ValueError(f"unknown key {key!r} in {spec!r}; use a letter, digit, F1-F24, num0-num9, numadd, numsub, nummul, numdiv, numdot or a mouse button")
 
 
 def _join(mods: list[str], key: str) -> str:

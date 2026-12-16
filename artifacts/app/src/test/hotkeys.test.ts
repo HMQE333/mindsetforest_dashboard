@@ -97,6 +97,13 @@ describe("hotkeyProblem", () => {
     expect(hotkeyProblem("trackerCapture", "alt+shift+mouse5", map)).toBeNull();
   });
 
+  it("accepts numpad keys for the tracker only with a modifier", () => {
+    expect(hotkeyProblem("trackerCapture", "ctrl+num1", map)).toBeNull();
+    expect(hotkeyProblem("trackerCapture", "alt+shift+numadd", map)).toBeNull();
+    expect(hotkeyProblem("trackerCapture", "num1", map)).toMatch(/Add Ctrl/);
+    expect(hotkeyProblem("trackerCapture", "ctrl+num10", map)).toMatch(/"num10"/);
+  });
+
   it("refuses mouseleft and mouseright with or without modifiers", () => {
     expect(hotkeyProblem("trackerCapture", "mouseleft", map)).toMatch(/normal clicking/);
     expect(hotkeyProblem("trackerCapture", "mouseright", map)).toMatch(/normal clicking/);

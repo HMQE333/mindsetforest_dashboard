@@ -40,7 +40,7 @@ from typing import Any
 from urllib.parse import quote, urlparse
 
 from . import winsetup
-from .archive_capture import REFUSED_MOUSE, parse_trigger
+from .archive_capture import NUMPAD_KEYS, REFUSED_MOUSE, parse_trigger
 from .auth import AuthError, AuthUnavailable, SupabaseAuth
 from .config import Config
 from .recordings import count_recordings
@@ -131,15 +131,26 @@ def held_modifiers(state: int, *, win: bool = False, platform: str = sys.platfor
     return [m for m in _MOD_ORDER if held[m]]
 
 
+_NUMPAD_BY_KEYSYM = {
+    **{f"KP_{d}": f"num{d}" for d in range(10)},
+    "KP_Multiply": "nummul", "KP_Add": "numadd", "KP_Subtract": "numsub", "KP_Decimal": "numdot", "KP_Divide": "numdiv",
+}
+
+
 def _key_name(keysym: str, keycode: int | None, platform: str) -> str | None:
     if platform == "win32" and keycode is not None:
         # The virtual-key code names the physical key, which is what RegisterHotKey wants:
-        # Shift+1 arrives as keysym "exclam" and AltGr letters as "sacute", numpad digits differ.
+        # Shift+1 arrives as keysym "exclam" and AltGr letters as "sacute". Numpad keys have their own codes.
         if 0x30 <= keycode <= 0x39 or 0x41 <= keycode <= 0x5A:
             return chr(keycode).lower()
         if 0x70 <= keycode <= 0x87:
             return f"f{keycode - 0x6F}"
+        numpad = {code: name for name, code in NUMPAD_KEYS.items()}
+        if keycode in numpad:
+            return numpad[keycode]
         return None
+    if keysym in _NUMPAD_BY_KEYSYM:
+        return _NUMPAD_BY_KEYSYM[keysym]
     if len(keysym) == 1 and keysym.isascii() and keysym.isalnum():
         return keysym.lower()
     m = _FKEY.fullmatch(keysym)

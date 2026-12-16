@@ -91,14 +91,14 @@ def test_windows_uses_the_physical_key():
     # Shift+1 is "exclam" and AltGr+S is "sacute"; the virtual-key code still says 1 and S.
     assert hotkey_from_event("exclam", CONTROL_MASK | SHIFT_MASK, keycode=0x31, platform=WIN) == "ctrl+shift+1"
     assert hotkey_from_event("sacute", CONTROL_MASK | ALT_MASK_WINDOWS, keycode=0x53, platform=WIN) == "ctrl+alt+s"
-    # Numpad 1 is a different key (VK_NUMPAD1) that RegisterHotKey('1') would not catch.
-    assert hotkey_from_event("1", CONTROL_MASK, keycode=0x61, platform=WIN) is None
+    # Numpad 1 is a different key (VK_NUMPAD1) from the top-row 1: it gets its own name.
+    assert hotkey_from_event("1", CONTROL_MASK, keycode=0x61, platform=WIN) == "ctrl+num1"
 
 
 def test_rejects_unsupported_keys_and_missing_modifiers():
     assert hotkey_from_event("s", 0, platform=X11) is None
     assert hotkey_from_event("F5", 0, platform=X11) is None
-    for keysym in ("space", "Return", "Escape", "Tab", "KP_1", "sacute", "exclam", "Left", "minus"):
+    for keysym in ("space", "Return", "Escape", "Tab", "KP_Left", "sacute", "exclam", "Left", "minus"):
         assert hotkey_from_event(keysym, CONTROL_MASK, platform=X11) is None
     assert hotkey_from_event("space", CONTROL_MASK, keycode=0x20, platform=WIN) is None
     assert hotkey_from_event("Win_L", 0, keycode=0x5B, platform=WIN) is None
@@ -1033,3 +1033,12 @@ def test_screenshot_hotkey_in_the_form(tmp_path):
     assert fresh["screenshot_hotkey"] == "alt+shift+a"
     saved = initial_form(Config(screenshot_hotkey="win+shift+z"), detected=tmp_path, default_vault=tmp_path, autostart=True)
     assert saved["screenshot_hotkey"] == "win+shift+z"
+
+
+def test_numpad_keys_are_named_apart_from_the_top_row():
+    from mindsetforest_tracker.setup_gui import hotkey_from_event
+    assert hotkey_from_event("KP_1", CONTROL_MASK, keycode=0x61, platform=WIN) == "ctrl+num1"
+    assert hotkey_from_event("1", CONTROL_MASK, keycode=0x31, platform=WIN) == "ctrl+1"
+    assert hotkey_from_event("KP_Add", CONTROL_MASK | SHIFT_MASK, keycode=0x6B, platform=WIN) == "ctrl+shift+numadd"
+    assert hotkey_from_event("KP_1", 0, keycode=0x61, platform=WIN) is None  # a numpad digit types, so no bare use
+    assert hotkey_from_event("KP_1", CONTROL_MASK, platform=X11) == "ctrl+num1"

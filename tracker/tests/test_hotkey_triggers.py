@@ -90,3 +90,15 @@ def test_unknown_keys_and_bare_letters_are_refused():
         parse_trigger("s")
     with pytest.raises(ValueError, match="unknown key"):
         parse_trigger("f25")
+
+
+def test_numpad_keys_need_a_modifier_and_have_their_own_codes():
+    assert parse_trigger("ctrl+num1").vk == 0x61          # VK_NUMPAD1, not the top-row '1' (0x31)
+    assert parse_trigger("alt+shift+numadd").vk == 0x6B
+    assert parse_trigger("ctrl+numdot").vk == 0x6E
+    assert parse_trigger("ctrl+1").vk == 0x31
+    for bare in ("num1", "numadd"):
+        with pytest.raises(ValueError, match="needs a modifier"):
+            parse_trigger(bare)
+    with pytest.raises(ValueError, match="unknown key"):
+        parse_trigger("ctrl+num10")
