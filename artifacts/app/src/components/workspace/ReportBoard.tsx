@@ -10,7 +10,8 @@ function safeUrl(s: unknown): string | undefined {
   try {
     const u = new URL(s);
     if (u.protocol === "https:" && !u.username && !u.password) return u.href;
-  } catch { return; }
+  } catch { /* not a URL */ }
+  return undefined;
 }
 
 function parse(raw: string): Report | null {
