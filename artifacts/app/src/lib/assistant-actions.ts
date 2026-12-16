@@ -1,3 +1,4 @@
+import { validateWidgetSpec, type WidgetSpec } from "./workspace-widget-spec";
 import type { RepeatRule } from "@/lib/reminders";
 import { describeRepeat } from "@/lib/reminders";
 import { CATEGORIES } from "@/lib/dashboard-data";
@@ -86,6 +87,14 @@ export type AssistantAction =
       at: string;
       /** Repeats: every day, chosen weekdays (0 = Sunday) or a day of the month, at a time. */
       repeat?: RepeatRule;
+    }
+  | {
+      /**
+       * Add a Workspace widget made from a declarative spec: a type, a source
+       * and plain fields (lib/workspace-widget-spec.ts). Never markup or code.
+       */
+      type: "create_workspace_widget";
+      widget: WidgetSpec;
     }
   | {
       /** Open a section of the app. Harmless and instant, so it needs no confirm step. */
@@ -249,6 +258,8 @@ export const ACTION_SCOPE: Record<ActionType, ScopeId | null> = {
   log_reading: "library",
   // Reminders are not tied to a section: always offered.
   add_reminder: null,
+  // A Workspace widget is not tied to a section either.
+  create_workspace_widget: null,
   complete_mission: "dashboard",
   add_task: "planning",
   add_mission: "dashboard",
@@ -259,6 +270,27 @@ export const ACTION_SCOPE: Record<ActionType, ScopeId | null> = {
   extend_mindmap: "planning",
   revise_path: "paths",
 };
+
+const WORKSPACE_WIDGET_INSTRUCTIONS =
+  "- create_workspace_widget: add a widget to the user's Workspace tab. Fields: widget = {title (max 60 characters), " +
+  'type, source, size (optional: "small" | "medium" | "large" | "wide", default "medium")}. ' +
+  "Types: list (rows with optional thumbnail and link), checklist (rows with a done box), table (label and detail columns), " +
+  "counter (one number), progress (a bar toward goal, metric source only), text (one body of text), " +
+  "and the native feed, next_actions, tasks, sessions, reminders, smart_notes (each only with the source of the same name). " +
+  "Sources (kind is required): " +
+  '{"kind":"static","items":[{"label","detail?","done?","link?","thumb?"}]} (max 30 items; type list, checklist, table or text), ' +
+  '{"kind":"notes","tags":[...],"limit"} (Archive notes with those tags; list or table), ' +
+  '{"kind":"smart_notes","limit"} (list or table), ' +
+  '{"kind":"tasks","status?","assignee?","limit"} (list, table or counter), ' +
+  '{"kind":"sessions","limit"} (list), {"kind":"reminders","limit"} (list or table), ' +
+  '{"kind":"feed","status?":"new"|"saved"|"dismissed","limit"} (list), ' +
+  '{"kind":"next_actions","project?","limit"} (list or table), ' +
+  '{"kind":"metric","metric_id":"<uuid from the Stats list>","goal?"} (counter or progress, today\'s total). ' +
+  "limit is a whole number from 1 to 50 and is always required for dynamic sources. " +
+  "Links and thumbnails are https URLs only, max 2000 characters, no credentials. Text fields cannot contain < or >. " +
+  "Never send HTML, CSS or code. Use it when the user asks for a list, counter, checklist, table or view of their data " +
+  '("show my open tasks", "make a counter for push-ups", "list my notes tagged #learn", "a list of places with photos and links"). ' +
+  "Describe the new widget in one line in your reply.";
 
 export const ACTIONS_SENTINEL = "[[ACTIONS_ENABLED]]";
 
@@ -355,6 +387,7 @@ export function buildActionInstructions(scopes: ScopeId[]): string {
       'For something that comes back ("co piątek o 18 zakupy w Auchan", "every morning", "1st of each month") add repeat: ' +
       '{"freq": "daily"|"weekly"|"monthly", "days": [0-6, 0 = Sunday] (weekly), "monthDay": 1-31 (monthly), "time": "HH:mm"}; then at may be "".',
   );
+  specs.push(WORKSPACE_WIDGET_INSTRUCTIONS);
   if (scopes.includes("library")) {
     specs.push(
       '- log_reading: record pages read in a book already on the shelf ("read pages 77 to 100 of Influence"). ' +
@@ -822,6 +855,13 @@ function coerceAction(raw: unknown): AssistantAction | null {
     return { type: "add_reminder", message: message.slice(0, 2000), at: at.slice(0, 25) };
   }
 
+  if (type === "create_workspace_widget") {
+    // The widget is a declarative spec; anything outside it is refused here and again at the write.
+    const checked = validateWidgetSpec(o.widget);
+    if (!checked.ok) return null;
+    return { type: "create_workspace_widget", widget: checked.value };
+  }
+
   if (type === "apply_preset") {
     const presetName = typeof o.presetName === "string" ? o.presetName.trim() : "";
     if (!presetName) return null;
@@ -1091,6 +1131,10 @@ export function describeAction(action: AssistantAction, names: ActionNames = {})
   if (action.type === "add_reminder") {
     const when = new Date(action.at).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
     return `Reminder for ${when}: "${action.message}"`;
+  }
+  if (action.type === "create_workspace_widget") {
+    const src = action.widget.source.kind === "static" ? `${action.widget.source.items.length} items` : action.widget.source.kind;
+    return `New Workspace widget "${action.widget.title}" (${action.widget.type}, ${src})`;
   }
   if (action.type === "reset_day") {
     return "Reset today: untick today's missions and clear today's counters (XP stays)";

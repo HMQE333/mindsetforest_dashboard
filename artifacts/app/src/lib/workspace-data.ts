@@ -1,3 +1,6 @@
+import { formatWhen, type Reminder } from "./reminders";
+import { safeHttpsUrl, type StaticItem, type WidgetSource } from "./workspace-widget-spec";
+
 /**
  * Workspace data: the rows agents write (supabase/migrations/20261210130000_agent_work.sql)
  * and the pure rules the widgets apply to them. Text in these rows comes from
@@ -194,3 +197,82 @@ export function smartPurpose(smart: unknown): string {
   const p = (smart as { purpose?: unknown }).purpose;
   return typeof p === "string" ? p.trim() : "";
 }
+
+// ---------------------------------------------------------------- declarative widgets
+
+
+/**
+ * One row a widget shows. Every field is plain text or an https link that has
+ * already passed the validator; nothing here is ever rendered as markup.
+ */
+export interface ViewRow {
+  key: string;
+  label: string;
+  detail?: string;
+  link?: string;
+  thumb?: string;
+  done?: boolean;
+}
+
+export interface ArchiveNoteRow { id: string; title: string; content: string; source_url: string | null }
+
+export const staticRows = (items: readonly StaticItem[]): ViewRow[] =>
+  items.map((it, i) => ({ key: `s${i}`, label: it.label, detail: it.detail, link: it.link, thumb: it.thumb, done: it.done }));
+
+const byLimit = <T>(list: readonly T[], limit: number) => list.slice(0, limit);
+
+export function taskRows(tasks: readonly AgentTask[], src: { status?: TaskStatus; assignee?: string; limit: number }): AgentTask[] {
+  const rows = sortTasks(tasks).filter((t) => (!src.status || t.status === src.status) && (!src.assignee || t.assignee === src.assignee));
+  return byLimit(rows, src.limit);
+}
+
+export const taskViewRows = (tasks: readonly AgentTask[]): ViewRow[] =>
+  tasks.map((t) => ({
+    key: t.id,
+    label: t.title,
+    detail: [TASK_STATUS_LABEL[t.status], preview(t.progress || t.result || t.error, 120)].filter(Boolean).join(" · "),
+  }));
+
+export const sessionViewRows = (sessions: readonly AgentSession[], limit: number): ViewRow[] =>
+  byLimit(sessions, limit).map((s) => ({ key: s.id, label: s.title, detail: preview(s.summary, 160) || s.agent_name, link: safeHttpsUrl(s.url) ?? undefined }));
+
+export const feedViewRows = (feed: readonly FeedItem[], limit: number): ViewRow[] =>
+  byLimit(feed, limit).map((f) => ({
+    key: f.id,
+    label: f.title,
+    detail: [f.source, f.reason].filter(Boolean).join(" · ") || FEED_KIND_LABEL[f.kind],
+    link: safeHttpsUrl(f.url) ?? undefined,
+    thumb: safeHttpsUrl(f.thumbnail_url) ?? undefined,
+  }));
+
+export const nextActionViewRows = (actions: readonly NextAction[], project: string | undefined, limit: number): ViewRow[] =>
+  byLimit(actions.filter((a) => a.status === "open" && (!project || a.project === project)), limit).map((a) => ({
+    key: a.id,
+    label: a.text,
+    detail: [a.project, a.why].filter(Boolean).join(" · ") || undefined,
+    link: safeHttpsUrl(a.ref) ?? undefined,
+  }));
+
+export const smartNoteViewRows = (notes: readonly SmartNote[], limit: number): ViewRow[] =>
+  byLimit(notes, limit).map((n) => ({ key: n.id, label: n.title || "Untitled", detail: smartPurpose(n.smart) || undefined }));
+
+export const reminderViewRows = (reminders: readonly Reminder[], limit: number): ViewRow[] =>
+  byLimit(reminders, limit).map((r) => ({ key: r.id, label: r.message, detail: formatWhen(r.deliverAt) }));
+
+export const noteViewRows = (notes: readonly ArchiveNoteRow[], limit: number): ViewRow[] =>
+  byLimit(notes, limit).map((n) => ({
+    key: n.id,
+    label: n.title || n.content.split("\n")[0].slice(0, 120) || "Untitled",
+    detail: preview(n.content, 160) || undefined,
+    link: safeHttpsUrl(n.source_url) ?? undefined,
+  }));
+
+/** Today's total for a metric (tracker_entries summed for the date), and the share of the goal reached (0..1, or null without one). */
+export function metricToday(entries: readonly { value: number; date: string }[], today: string, goal?: number) {
+  const total = entries.filter((e) => e.date === today).reduce((sum, e) => sum + Number(e.value || 0), 0);
+  return { total, share: goal && goal > 0 ? Math.min(1, total / goal) : null };
+}
+
+/** The sources a widget can ask the app for beyond what the workspace already holds. */
+export type ExternalSource = Extract<WidgetSource, { kind: "notes" | "metric" }>;
+export const needsFetch = (s: WidgetSource): s is ExternalSource => s.kind === "notes" || s.kind === "metric";

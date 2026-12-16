@@ -1,71 +1,133 @@
 import { describe, it, expect } from "vitest";
 import {
-  DEFAULT_LAYOUT, layoutReducer, normalizeLayout, visibleWidgets, hiddenWidgets, sameLayout, WIDGETS,
-  type WorkspaceLayout,
+  applyChanges, hiddenWidgets, hideChange, nextPosition, nextSize, orderWidgets, reorderChanges, resizeChange,
+  shiftChanges, showChange, visibleWidgets, type LayoutRow,
 } from "../lib/workspace-layout";
 import {
-  answerFor, answerPatch, canCancel, feedNote, fleetTask, groupNextActions, groupSessions, preview,
-  questionOptions, safeHref, sessionPending, smartPurpose, sortTasks,
+  answerFor, answerPatch, canCancel, feedNote, fleetTask, groupNextActions, groupSessions, metricToday, preview,
+  questionOptions, safeHref, sessionPending, smartPurpose, sortTasks, staticRows, taskRows, taskViewRows,
+  nextActionViewRows, feedViewRows, reminderViewRows,
   type AgentSession, type AgentTask, type NextAction,
 } from "../lib/workspace-data";
+import { validateWidgetSpec, safeHttpsUrl } from "../lib/workspace-widget-spec";
 import { completeModuleOrder, introduceModules, offeredModules } from "../lib/workspace-module";
 
-const ids = (l: WorkspaceLayout) => l.widgets.map((w) => w.id);
+const row = (id: string, position: number, extra: Partial<LayoutRow> = {}): LayoutRow => ({ id, position, size: "medium", hidden: false, ...extra });
+const ids = (rows: LayoutRow[]) => orderWidgets(rows).map((w) => w.id);
+const apply = (rows: LayoutRow[], changes: ReturnType<typeof reorderChanges>) => applyChanges(rows, changes);
 
-describe("normalizeLayout", () => {
-  it("gives the default for nothing or garbage", () => {
-    expect(normalizeLayout(undefined)).toEqual(DEFAULT_LAYOUT);
-    expect(normalizeLayout("x")).toEqual(DEFAULT_LAYOUT);
-    expect(normalizeLayout({ widgets: "no" })).toEqual(DEFAULT_LAYOUT);
+describe("widget layout over rows", () => {
+  const rows = [row("a", 0), row("b", 1), row("c", 2, { hidden: true }), row("d", 3)];
+  it("orders by position and separates the hidden ones", () => {
+    expect(ids([row("z", 5), row("y", 1)])).toEqual(["y", "z"]);
+    expect(visibleWidgets(rows).map((w) => w.id)).toEqual(["a", "b", "d"]);
+    expect(hiddenWidgets(rows).map((w) => w.id)).toEqual(["c"]);
   });
-  it("keeps the stored order, drops unknown and repeated widgets, appends missing ones", () => {
-    const l = normalizeLayout({ widgets: [{ id: "smart", size: "wide", hidden: true }, { id: "bogus" }, { id: "smart" }, { id: "feed", size: "large" }] });
-    expect(ids(l).slice(0, 2)).toEqual(["smart", "feed"]);
-    expect(l.widgets[0]).toEqual({ id: "smart", size: "wide", hidden: true });
-    expect(new Set(ids(l))).toEqual(new Set(Object.keys(WIDGETS)));
-    expect(l.widgets.length).toBe(Object.keys(WIDGETS).length);
+  it("drag puts the widget in the other's place and renumbers", () => {
+    const next = apply(rows, reorderChanges(rows, "d", "a"));
+    expect(ids(next)).toEqual(["d", "a", "b", "c"]);
+    expect(reorderChanges(rows, "a", "a")).toEqual([]);
+    expect(reorderChanges(rows, "a", "nope")).toEqual([]);
   });
-  it("falls back to the default size when the stored one is not allowed", () => {
-    const l = normalizeLayout({ widgets: [{ id: "feed", size: "medium" }] });
-    expect(l.widgets[0].size).toBe("wide");
+  it("arrows swap with the neighbour on screen, skipping hidden widgets", () => {
+    const next = apply(rows, shiftChanges(rows, "b", 1));
+    expect(ids(next)).toEqual(["a", "c", "d", "b"]);
+    expect(visibleWidgets(next).map((w) => w.id)).toEqual(["a", "d", "b"]);
+    expect(shiftChanges(rows, "a", -1)).toEqual([]);
+    expect(shiftChanges(rows, "d", 1)).toEqual([]);
+  });
+  it("cycles sizes and hides or shows", () => {
+    expect(nextSize("small")).toBe("medium");
+    expect(nextSize("wide")).toBe("small");
+    expect(resizeChange(row("a", 0, { size: "large" }))).toEqual({ id: "a", size: "wide" });
+    expect(applyChanges(rows, [hideChange("a")]).find((w) => w.id === "a")!.hidden).toBe(true);
+    expect(applyChanges(rows, [showChange("c")]).find((w) => w.id === "c")!.hidden).toBe(false);
+  });
+  it("never mutates the rows it was given", () => {
+    const before = JSON.stringify(rows);
+    apply(rows, reorderChanges(rows, "d", "a"));
+    applyChanges(rows, [hideChange("a")]);
+    expect(JSON.stringify(rows)).toBe(before);
+  });
+  it("adds a new widget at the end", () => {
+    expect(nextPosition([])).toBe(0);
+    expect(nextPosition(rows)).toBe(4);
   });
 });
 
-describe("layoutReducer", () => {
-  const base = normalizeLayout(undefined);
-  it("moves a widget to another's place", () => {
-    const l = layoutReducer(base, { type: "move", from: "smart", to: "waiting" });
-    expect(ids(l)[0]).toBe("smart");
-    expect(ids(l)[1]).toBe("waiting");
-    expect(layoutReducer(base, { type: "move", from: "smart", to: "smart" })).toBe(base);
+describe("widget spec validator", () => {
+  const list = (items: unknown[]) => ({ title: "Places", type: "list", source: { kind: "static", items } });
+  it("accepts a static list with links and thumbnails, and defaults the size", () => {
+    const r = validateWidgetSpec(list([{ label: "Cafe", detail: "Bread", link: "https://example.com/x", thumb: "https://img.example.com/a.jpg" }]));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.value.size).toBe("medium");
   });
-  it("shifts among visible widgets, skipping hidden ones, and stops at the ends", () => {
-    const hidden = layoutReducer(base, { type: "hide", id: "agents" });
-    const l = layoutReducer(hidden, { type: "shift", id: "waiting", by: 1 });
-    expect(visibleWidgets(l).map((w) => w.id).slice(0, 2)).toEqual(["feed", "waiting"]);
-    expect(layoutReducer(base, { type: "shift", id: "waiting", by: -1 })).toBe(base);
-    expect(layoutReducer(base, { type: "shift", id: "smart", by: 1 })).toBe(base);
+  it("accepts the dynamic sources with their limits", () => {
+    expect(validateWidgetSpec({ title: "Open", type: "table", source: { kind: "tasks", status: "queued", limit: 10 } }).ok).toBe(true);
+    expect(validateWidgetSpec({ title: "Learn", type: "list", source: { kind: "notes", tags: ["learn"], limit: 5 } }).ok).toBe(true);
+    expect(validateWidgetSpec({ title: "Pushups", type: "counter", source: { kind: "metric", metric_id: "3f2a1b4c-1234-4abc-8def-0123456789ab", goal: 50 } }).ok).toBe(true);
+    expect(validateWidgetSpec({ title: "Feed", type: "feed", source: { kind: "feed", limit: 3 } }).ok).toBe(true);
   });
-  it("cycles through the widget's own sizes", () => {
-    let l = base;
-    const seen: string[] = [];
-    for (let i = 0; i < 3; i++) { l = layoutReducer(l, { type: "resize", id: "next" }); seen.push(l.widgets.find((w) => w.id === "next")!.size); }
-    expect(seen).toEqual(["wide", "medium", "large"]);
-    const feed = layoutReducer(base, { type: "resize", id: "feed" });
-    expect(feed.widgets.find((w) => w.id === "feed")!.size).toBe("large");
+  it("refuses unknown fields, wrong kinds and types, and pairs a native type only with its source", () => {
+    expect(validateWidgetSpec({ ...list([{ label: "a" }]), html: "<b>x</b>" }).ok).toBe(false);
+    expect(validateWidgetSpec({ title: "x", type: "script", source: { kind: "static", items: [{ label: "a" }] } }).ok).toBe(false);
+    expect(validateWidgetSpec({ title: "x", type: "list", source: { kind: "nope" } }).ok).toBe(false);
+    expect(validateWidgetSpec({ title: "x", type: "list", source: { kind: "static", items: [{ label: "a", onclick: "x" }] } }).ok).toBe(false);
+    expect(validateWidgetSpec({ title: "x", type: "feed", source: { kind: "tasks", limit: 3 } }).ok).toBe(false);
+    expect(validateWidgetSpec({ title: "x", type: "counter", source: { kind: "notes", tags: [], limit: 3 } }).ok).toBe(false);
+    expect(validateWidgetSpec({ title: "x", type: "list", source: { kind: "static", items: [{ label: "a" }] }, size: "huge" }).ok).toBe(false);
   });
-  it("hides, restores and resets", () => {
-    const h = layoutReducer(base, { type: "hide", id: "feed" });
-    expect(hiddenWidgets(h).map((w) => w.id)).toEqual(["feed"]);
-    const s = layoutReducer(h, { type: "show", id: "feed" });
-    expect(hiddenWidgets(s)).toEqual([]);
-    expect(sameLayout(layoutReducer(h, { type: "reset" }), DEFAULT_LAYOUT)).toBe(true);
+  it("limits sizes of text, items, tags and numbers", () => {
+    expect(validateWidgetSpec({ title: "", type: "list", source: { kind: "static", items: [{ label: "a" }] } }).ok).toBe(false);
+    expect(validateWidgetSpec({ title: "t".repeat(61), type: "list", source: { kind: "static", items: [{ label: "a" }] } }).ok).toBe(false);
+    expect(validateWidgetSpec(list(Array.from({ length: 31 }, (_, i) => ({ label: String(i) })))).ok).toBe(false);
+    expect(validateWidgetSpec({ title: "x", type: "list", source: { kind: "notes", tags: ["a"], limit: 0 } }).ok).toBe(false);
+    expect(validateWidgetSpec({ title: "x", type: "list", source: { kind: "notes", tags: ["a"], limit: 51 } }).ok).toBe(false);
+    expect(validateWidgetSpec({ title: "x", type: "list", source: { kind: "notes", tags: ["a"], limit: 2.5 } }).ok).toBe(false);
+    expect(validateWidgetSpec({ title: "x", type: "counter", source: { kind: "metric", metric_id: "3f2a1b4c-1234-4abc-8def-0123456789ab", goal: 0 } }).ok).toBe(false);
   });
-  it("never mutates the state it was given", () => {
-    const before = JSON.stringify(base);
-    layoutReducer(base, { type: "move", from: "feed", to: "waiting" });
-    layoutReducer(base, { type: "hide", id: "feed" });
-    expect(JSON.stringify(base)).toBe(before);
+  it("refuses angle brackets in any text field", () => {
+    expect(validateWidgetSpec({ title: "<img>", type: "list", source: { kind: "static", items: [{ label: "a" }] } }).ok).toBe(false);
+    expect(validateWidgetSpec(list([{ label: "a", detail: "x > y" }])).ok).toBe(false);
+    expect(validateWidgetSpec({ title: "x", type: "list", source: { kind: "notes", tags: ["<b>"], limit: 3 } }).ok).toBe(false);
+  });
+  it("accepts https links only, without credentials", () => {
+    for (const bad of ["http://a.example", "javascript:alert(1)", "data:text/html,x", "blob:https://a", "https://user:pw@a.example", "not a url", "https://" + "a".repeat(2000)]) {
+      expect(validateWidgetSpec(list([{ label: "a", link: bad }])).ok).toBe(false);
+      expect(safeHttpsUrl(bad)).toBeNull();
+    }
+    expect(safeHttpsUrl("https://a.example/path?q=1")).toBe("https://a.example/path?q=1");
+  });
+  it("checks the text widget and the item count", () => {
+    expect(validateWidgetSpec({ title: "Note", type: "text", source: { kind: "static", items: [{ label: "Hi", detail: "body" }] } }).ok).toBe(true);
+    expect(validateWidgetSpec({ title: "Note", type: "text", source: { kind: "static", items: [{ label: "a" }, { label: "b" }] } }).ok).toBe(false);
+  });
+});
+
+describe("widget rows", () => {
+  it("maps static items and keeps only https links", () => {
+    const r = staticRows([{ label: "A", link: "https://a.example", thumb: "https://img.example/a.png", done: true }]);
+    expect(r[0]).toMatchObject({ label: "A", link: "https://a.example", done: true });
+  });
+  it("filters tasks by status and assignee, then limits", () => {
+    const t = (id: string, status: AgentTask["status"], assignee: string) => ({ id, status, assignee, title: id, progress: "", result: null, error: null, updated_at: "2026-12-01" } as AgentTask);
+    const list = [t("a", "queued", "fleet"), t("b", "done", "fleet"), t("c", "queued", "claude")];
+    expect(taskRows(list, { status: "queued", limit: 10 }).map((x) => x.id)).toEqual(["a", "c"]);
+    expect(taskRows(list, { assignee: "fleet", limit: 1 }).map((x) => x.id)).toEqual(["a"]);
+    expect(taskViewRows(taskRows(list, { status: "done", limit: 5 }))[0].label).toBe("b");
+  });
+  it("maps next actions, feed items and reminders with https links only", () => {
+    const na = { id: "1", project: "app", text: "Ship", why: "Due", ref: "https://github.com/x/y/pull/1", status: "open", created_at: "1" } as NextAction;
+    expect(nextActionViewRows([na], "app", 5)[0].link).toBe("https://github.com/x/y/pull/1");
+    expect(nextActionViewRows([na], "blog", 5)).toEqual([]);
+    const feed = [{ id: "f", title: "V", url: "http://x.example", source: "YT", reason: "why", kind: "video", thumbnail_url: "https://t.example/a.jpg" } as never];
+    expect(feedViewRows(feed, 5)[0]).toMatchObject({ label: "V", link: undefined, thumb: "https://t.example/a.jpg" });
+    expect(reminderViewRows([{ id: "r", message: "Call", deliverAt: "2026-12-20T10:00:00.000Z" } as never], 3)[0].label).toBe("Call");
+  });
+  it("totals a metric for today against its goal", () => {
+    const m = metricToday([{ value: 20, date: "2026-12-16" }, { value: 10, date: "2026-12-16" }, { value: 99, date: "2026-12-15" }], "2026-12-16", 20);
+    expect(m).toEqual({ total: 30, share: 1 });
+    expect(metricToday([{ value: 5, date: "2026-12-16" }], "2026-12-16").share).toBeNull();
   });
 });
 
