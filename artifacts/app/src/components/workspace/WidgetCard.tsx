@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, ArrowRight, GripVertical, Maximize2, Minus } from "lucide-react";
-import { SIZE_LABEL, SIZE_SPAN } from "@/lib/workspace-layout";
+import { SIZE_LABEL, SIZE_SPAN, snapSize } from "@/lib/workspace-layout";
 import type { WidgetRow } from "@/hooks/useWorkspaceWidgets";
+import type { WidgetSize } from "@/lib/workspace-widget-spec";
 
 interface Props {
   row: WidgetRow;
@@ -13,21 +14,49 @@ interface Props {
   onDropFrom: (fromId: string) => void;
   onShift: (by: -1 | 1) => void;
   onResize: () => void;
+  /** Set the size directly (drag handle). */
+  onResizeTo: (size: WidgetSize) => void;
   onHide: () => void;
   badge?: number;
   children: ReactNode;
 }
 
 /** One widget on the grid; in edit mode it wobbles and can be dragged, moved, resized or hidden. */
-export default function WidgetCard({ row, editing, dragId, setDragId, onDropFrom, onShift, onResize, onHide, badge, children }: Props) {
+export default function WidgetCard({ row, editing, dragId, setDragId, onDropFrom, onShift, onResize, onResizeTo, onHide, badge, children }: Props) {
   const [over, setOver] = useState(false);
+  const [preview, setPreview] = useState<WidgetSize | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; width: number; grid: number } | null>(null);
+  // Dragging the corner: the card follows the pointer, and on release it snaps to the nearest preset.
+  // Desktop only (12 columns); on smaller screens the size button still cycles.
+  const onHandleDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const card = wrapRef.current;
+    const grid = card?.parentElement?.clientWidth ?? 0;
+    if (!card || !grid) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, width: card.getBoundingClientRect().width, grid };
+    setPreview(row.size);
+  };
+  const onHandleMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const cols = Math.max(3, Math.min(12, ((d.width + e.clientX - d.x) / d.grid) * 12));
+    setPreview(snapSize(cols));
+  };
+  const onHandleUp = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (d && preview && preview !== row.size) onResizeTo(preview);
+    setPreview(null);
+  };
   const reduce = useReducedMotion();
   const wobble = editing && !reduce && dragId !== row.id;
   const title = row.title;
 
   return (
-    <motion.div layout transition={{ type: "spring", stiffness: 420, damping: 38 }}
-      className={`${SIZE_SPAN[row.size]} ${dragId === row.id ? "opacity-40" : ""}`}>
+    <motion.div layout transition={{ type: "spring", stiffness: 420, damping: 38 }} ref={wrapRef}
+      className={`${SIZE_SPAN[preview ?? row.size]} ${dragId === row.id ? "opacity-40" : ""}`}>
       <motion.div
         animate={wobble ? { rotate: [-0.35, 0.35, -0.35] } : { rotate: 0 }}
         transition={wobble ? { duration: 0.5, repeat: Infinity, ease: "easeInOut" } : { duration: 0.15 }}
@@ -67,6 +96,12 @@ export default function WidgetCard({ row, editing, dragId, setDragId, onDropFrom
                   className="absolute -left-2 -top-2 grid h-6 w-6 place-items-center rounded-full border border-white/15 bg-card text-foreground shadow-lg transition-colors hover:bg-red-500 hover:text-white">
                   <Minus className="h-3.5 w-3.5" />
                 </button>
+                <button type="button" aria-label={`Resize ${title} by dragging its corner`} title="Drag to make it bigger or smaller (desktop)"
+                  onPointerDown={onHandleDown} onPointerMove={onHandleMove} onPointerUp={onHandleUp} onPointerCancel={onHandleUp}
+                  className="absolute bottom-1 right-1 hidden h-5 w-5 cursor-nwse-resize touch-none place-items-center rounded-md text-muted-foreground hover:text-foreground xl:grid">
+                  <svg viewBox="0 0 10 10" className="h-2.5 w-2.5" aria-hidden><path d="M9 1 1 9M9 5 5 9" stroke="currentColor" strokeWidth="1.4" fill="none" /></svg>
+                </button>
+                {preview && <span className="absolute right-3 top-2 rounded-full bg-background/90 px-2 py-0.5 text-[11px] text-foreground shadow">{SIZE_LABEL[preview]}</span>}
                 <div className="absolute inset-x-0 bottom-3 flex justify-center">
                   <div className="flex items-center gap-0.5 rounded-full border border-white/10 bg-background/90 p-1 shadow-lg backdrop-blur">
                     <span className="grid h-7 w-7 place-items-center text-muted-foreground" title="Drag to reorder"><GripVertical className="h-3.5 w-3.5" /></span>

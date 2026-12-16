@@ -302,3 +302,19 @@ describe("widget thumbnails and cards", () => {
     expect(showsCards("list", { kind: "notes", layout: "cards" })).toBe(false);
   });
 });
+
+describe("drag to resize snaps to a preset", () => {
+  it("snaps a dragged width to the nearest preset column count", async () => {
+    const { snapSize, sizeChange } = await import("@/lib/workspace-layout");
+    expect(snapSize(3)).toBe("small");
+    expect(snapSize(3.4)).toBe("small");
+    expect(snapSize(4.6)).toBe("medium");
+    expect(snapSize(4.9)).toBe("medium");
+    expect(snapSize(5.4)).toBe("large");
+    expect(snapSize(7)).toBe("large");
+    expect(snapSize(11)).toBe("wide");
+    expect(snapSize(12)).toBe("wide");
+    expect(sizeChange({ id: "a", size: "small" } as never, "small")).toEqual([]);
+    expect(sizeChange({ id: "a", size: "small" } as never, "large")).toEqual([{ id: "a", size: "large" }]);
+  });
+});

@@ -68,6 +68,22 @@ export function nextSize(size: WidgetSize): WidgetSize {
 }
 
 export const resizeChange = (w: LayoutRow): LayoutChange => ({ id: w.id, size: nextSize(w.size) });
+
+/** Desktop column counts of the presets (12-column grid): the drag handle snaps to the nearest one. */
+export const SIZE_COLUMNS: Record<WidgetSize, number> = { small: 3, medium: 4, large: 6, wide: 12 };
+
+/** The preset whose column count is nearest to a dragged width (in grid columns, may be fractional). */
+export function snapSize(columns: number): WidgetSize {
+  let best: WidgetSize = "small";
+  for (const size of WIDGET_SIZES) {
+    if (Math.abs(SIZE_COLUMNS[size] - columns) < Math.abs(SIZE_COLUMNS[best] - columns)) best = size;
+  }
+  return best;
+}
+
+/** A change that sets a size directly (the drag handle), or no change when it is already that size. */
+export const sizeChange = (w: LayoutRow, size: WidgetSize): LayoutChange[] =>
+  size === w.size ? [] : [{ id: w.id, size }];
 export const hideChange = (id: string): LayoutChange => ({ id, hidden: true });
 export const showChange = (id: string): LayoutChange => ({ id, hidden: false });
 

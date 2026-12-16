@@ -6,7 +6,7 @@ import ReportBoard from "./ReportBoard";
 import { useWorkspaceData } from "@/hooks/useWorkspaceData";
 import { useWorkspaceWidgets, type WidgetRow } from "@/hooks/useWorkspaceWidgets";
 import { useAssistant } from "@/hooks/useAssistant";
-import { hideChange, hiddenWidgets, reorderChanges, resizeChange, showChange, shiftChanges, visibleWidgets } from "@/lib/workspace-layout";
+import { hideChange, hiddenWidgets, reorderChanges, resizeChange, showChange, shiftChanges, sizeChange, visibleWidgets } from "@/lib/workspace-layout";
 import WidgetCard from "./WidgetCard";
 import WidgetBody from "./WidgetBody";
 import WaitingWidget from "./WaitingWidget";
@@ -121,6 +121,7 @@ export default function WorkspaceView() {
                 onDropFrom={(from) => move(from, row.id)}
                 onShift={(by) => void wd.applyLayout(shiftChanges(wd.widgets, row.id, by))}
                 onResize={() => void wd.applyLayout([resizeChange(row)])}
+                onResizeTo={(size) => void wd.applyLayout(sizeChange(row, size))}
                 onHide={() => void wd.applyLayout([hideChange(row.id)])}
                 >
                 <WidgetBody w={row} ws={ws} compact={row.size === "small" || row.size === "medium"} />
