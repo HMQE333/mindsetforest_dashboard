@@ -44,6 +44,13 @@ function checkWidget(v: unknown): WidgetSpec {
   return r.value;
 }
 
+/** A stored static source with its thumbs removed (used only to re-check a widget whose source is not being changed). */
+function withoutThumbs(source: unknown): unknown {
+  const s = source as { kind?: unknown; items?: unknown } | null;
+  if (!s || s.kind !== "static" || !Array.isArray(s.items)) return source;
+  return { ...s, items: s.items.map((it) => (it && typeof it === "object" ? Object.fromEntries(Object.entries(it).filter(([k]) => k !== "thumb")) : it)) };
+}
+
 async function loadWidget(ctx: Ctx, id: string): Promise<Json> {
   const { data } = await ctx.db.from("workspace_widgets").select("*").eq("user_id", ctx.agent.userId).eq("id", id).maybeSingle();
   if (!data) throw new ToolError("Widget not found");
@@ -1014,7 +1021,10 @@ const TOOLS: Tool[] = [
       if (a.size !== undefined) patch.size = a.size;
       if (Object.keys(patch).length) {
         // The merged widget must pass the same validator as a new one (type and source must still fit).
-        const merged = checkWidget({ title: before.title, type: before.type, size: before.size, source: before.source, ...patch });
+        // A widget stored before the thumb allowlist may hold a thumb on another host. When the source is not
+        // being sent again, check it without its thumbs so title and size edits still work; the source is not written.
+        const sourceToCheck = a.source !== undefined ? before.source : withoutThumbs(before.source);
+        const merged = checkWidget({ title: before.title, type: before.type, size: before.size, source: sourceToCheck, ...patch });
         // Only the fields the agent sent take the validated value, so `changed` lists what really changed.
         if (a.title !== undefined) patch.title = merged.title;
         if (a.source !== undefined) patch.source = merged.source;

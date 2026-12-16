@@ -281,7 +281,9 @@ const WORKSPACE_WIDGET_INSTRUCTIONS =
   "counter (one number), progress (a bar toward goal, metric source only), text (one body of text), " +
   "and the native feed, next_actions, tasks, sessions, reminders, smart_notes (each only with the source of the same name). " +
   "Sources (kind is required): " +
-  '{"kind":"static","items":[{"label","detail?","done?","link?","thumb?"}]} (max 30 items; type list, checklist, table or text), ' +
+  '{"kind":"static","items":[{"label","detail?","done?","link?","thumb?"}],"layout?":"rows"|"cards"} ' +
+  "(max 30 items; type list, checklist, table or text; layout cards draws a grid of cards with the thumbnail on top, for type list only, " +
+  "good for courses or videos), " +
   '{"kind":"notes","tags":[...],"limit"} (Archive notes with those tags; list or table), ' +
   '{"kind":"smart_notes","limit"} (list or table), ' +
   '{"kind":"tasks","status?","assignee?","limit"} (list, table or counter), ' +
@@ -290,7 +292,9 @@ const WORKSPACE_WIDGET_INSTRUCTIONS =
   '{"kind":"next_actions","project?","limit"} (list or table), ' +
   '{"kind":"metric","metric_id":"<uuid from the Stats list>","goal?"} (counter or progress, today\'s total). ' +
   "limit is a whole number from 1 to 50 and is always required for dynamic sources. " +
-  "Links and thumbnails are https URLs only, max 2000 characters, no credentials. Text fields cannot contain < or >. " +
+  "Links are https URLs only, max 2000 characters, no credentials. Thumbnails are https images from only these hosts: " +
+  "hmqe.org, www.hmqe.org, ozmephoezqjlblamwrnk.supabase.co, i.ytimg.com, img.youtube.com, img-c.udemycdn.com; any other thumb host is refused. " +
+  "Text fields cannot contain < or >. " +
   "Never send HTML, CSS or code. Use it when the user asks for a list, counter, checklist, table or view of their data " +
   '("show my open tasks", "make a counter for push-ups", "list my notes tagged #learn", "a list of places with photos and links"). ' +
   "Describe the new widget in one line in your reply.";
