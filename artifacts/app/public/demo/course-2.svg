@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#06b6d4"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="720" fill="url(#g)"/>
+  <text x="80" y="300" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="700" fill="#ffffff">Python dla początkujących</text>
+  <text x="80" y="380" font-family="Arial, Helvetica, sans-serif" font-size="36" fill="#ffffff" fill-opacity="0.9">Pierwsze programy krok po kroku</text>
+  <text x="80" y="620" font-family="Arial, Helvetica, sans-serif" font-size="28" fill="#ffffff" fill-opacity="0.8">Kurs · przykład</text>
+</svg>

@@ -4,10 +4,10 @@ import type { WorkspaceApi } from "@/hooks/useWorkspaceData";
 import type { WidgetRow } from "@/hooks/useWorkspaceWidgets";
 import { useFetchedSource } from "@/hooks/useWidgetSource";
 import {
-  feedViewRows, nextActionViewRows, reminderViewRows, sessionViewRows, smartNoteViewRows, staticRows,
+  feedViewRows, nextActionViewRows, reminderViewRows, sessionViewRows, showsCards, smartNoteViewRows, staticRows,
   taskMatches, taskRows, taskViewRows, type ViewRow,
 } from "@/lib/workspace-data";
-import { safeHttpsUrl } from "@/lib/workspace-widget-spec";
+import { safeHttpsUrl, thumbHostOk } from "@/lib/workspace-widget-spec";
 import FeedWidget from "./FeedWidget";
 import NextActionsWidget from "./NextActionsWidget";
 import AgentsWidget from "./AgentsWidget";
@@ -53,18 +53,15 @@ export default function WidgetBody({ w, ws, compact }: { w: WidgetRow; ws: Works
   }
 
   if (s.kind === "reminders") return <ReminderRows type={w.type} limit={Math.min(s.limit, compact ? 8 : 30)} />;
-  const rows = rowsFor(s, ws, fetched.rows, fetched.loading, w.created_by === "user");
+  const rows = rowsFor(s, ws, fetched.rows, fetched.loading);
   if (rows === null) return <Loading />;
+  if (s.kind === "static" && showsCards(w.type, s)) return <CardsBody rows={rows.slice(0, compact ? 8 : 30)} />;
   return <RowsBody type={w.type} rows={rows.slice(0, compact ? 8 : 30)} />;
 }
 
-/**
- * Thumbnails load by themselves when the page opens, so an agent-written thumb could
- * carry data in its URL. Only widgets the user made show thumbnails; agent ones are text.
- */
-function rowsFor(s: WidgetSourceLike, ws: WorkspaceApi, fetched: ViewRow[], loading: boolean, userMade: boolean): ViewRow[] | null {
+function rowsFor(s: WidgetSourceLike, ws: WorkspaceApi, fetched: ViewRow[], loading: boolean): ViewRow[] | null {
   switch (s.kind) {
-    case "static": return staticRows(userMade ? s.items : s.items.map(({ thumb: _thumb, ...rest }) => rest));
+    case "static": return staticRows(s.items);
     case "notes": return loading ? null : fetched;
     case "smart_notes": return smartNoteViewRows(ws.smart, s.limit);
     case "tasks": return taskViewRows(taskRows(ws.tasks, s));
@@ -104,21 +101,56 @@ function Link({ href, className, children }: { href: string | undefined; classNa
   return <a href={safe} target="_blank" rel="noopener noreferrer" className={`${className} hover:bg-white/[0.04]`}>{children}</a>;
 }
 
-function Thumb({ src }: { src: string | undefined }) {
-  const safe = safeHttpsUrl(src);
+/**
+ * A thumbnail, only when it passes the host allowlist (thumbHostOk). A thumb that fails is not
+ * rendered at all; the caller then shows its placeholder.
+ */
+function ThumbImg({ src, className, size }: { src: string | undefined; className: string; size?: number }) {
+  const safe = thumbHostOk(src) ? safeHttpsUrl(src) : null;
   if (!safe) return null;
   return (
     <img
       src={safe}
       alt=""
-      width={56}
-      height={56}
+      width={size}
+      height={size}
       loading="lazy"
       referrerPolicy="no-referrer"
       onError={(e) => { e.currentTarget.style.display = "none"; }}
-      className="h-14 w-14 shrink-0 rounded-xl bg-white/5 object-cover"
+      className={className}
     />
   );
+}
+
+/** List and checklist thumbnail: a small square on the left. */
+function Thumb({ src }: { src: string | undefined }) {
+  return <ThumbImg src={src} size={56} className="h-14 w-14 shrink-0 rounded-xl bg-white/5 object-cover" />;
+}
+
+/** Card grid: a 2-column grid on phones, 3 columns from md up. Each card is one link when it has one. */
+function CardsBody({ rows }: { rows: ViewRow[] }) {
+  if (!rows.length) return <Empty />;
+  return (
+    <ul className="grid grid-cols-2 gap-3 md:grid-cols-3">
+      {rows.map((r) => <li key={r.key} className="min-w-0"><CardItem r={r} /></li>)}
+    </ul>
+  );
+}
+
+function CardItem({ r }: { r: ViewRow }) {
+  // The 16:9 block is always there: a neutral placeholder when there is no usable thumb.
+  const body = (
+    <>
+      <div className="aspect-video w-full overflow-hidden rounded-xl bg-white/5">
+        <ThumbImg src={r.thumb} className="h-full w-full object-cover" />
+      </div>
+      <span className="mt-2 line-clamp-2 block break-words text-sm font-bold leading-snug">{r.label}</span>
+      {r.detail && <span className="mt-0.5 line-clamp-2 block break-words text-[11px] text-muted-foreground">{r.detail}</span>}
+    </>
+  );
+  const safe = safeHttpsUrl(r.link);
+  if (!safe) return <div className="block rounded-xl p-1.5">{body}</div>;
+  return <a href={safe} target="_blank" rel="noopener noreferrer" className="block rounded-xl p-1.5 hover:bg-white/[0.04]">{body}</a>;
 }
 
 /** List: a thumbnail on the left when there is one, the text on the right. */

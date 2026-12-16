@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ReportRow } from "@/hooks/useWorkspaceData";
+import { thumbHostOk } from "@/lib/workspace-widget-spec";
 import { openAgentSettings } from "./shared";
 
 type Item = { label: string; detail?: string; url?: string; progress?: number };
@@ -30,13 +31,14 @@ function parse(raw: string): Report | null {
 }
 
 function Screenshot({ src }: { src: string }) {
-  const [state, set] = useState<"closed" | "open" | "failed">("closed");
+  // Open by default: the screenshot is the report's main evidence. The toggle still hides it.
+  const [state, set] = useState<"closed" | "open" | "failed">("open");
   return <div className="mt-4 text-xs text-purple-300">
     <button type="button" onClick={() => set(state === "open" ? "closed" : "open")}>
       {state === "closed" ? "View screenshot" : state === "failed" ? "Image unavailable · Retry" : "Hide screenshot"}
     </button>
     {state === "open" && <a href={src} target="_blank" rel="noopener noreferrer">
-      <img src={src} referrerPolicy="no-referrer" alt="Report screenshot" className="mt-2 max-h-80 w-full rounded-lg object-contain" onError={() => set("failed")} />
+      <img src={src} referrerPolicy="no-referrer" alt="Report screenshot" className="mt-2 max-h-[320px] w-full rounded-lg object-contain" onError={() => set("failed")} />
     </a>}
   </div>;
 }
@@ -60,7 +62,8 @@ function Card({ row }: { row: ReportRow }) {
         </div>}
       </li>)}
     </ul>
-    {report?.screenshot && <Screenshot key={report.screenshot} src={report.screenshot} />}
+    {/* The screenshot loads when the card opens, so it follows the same host allowlist as thumbnails. */}
+    {report?.screenshot && thumbHostOk(report.screenshot) && <Screenshot key={report.screenshot} src={report.screenshot} />}
   </article>;
 }
 

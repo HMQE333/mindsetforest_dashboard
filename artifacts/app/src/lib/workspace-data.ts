@@ -219,6 +219,10 @@ export interface ArchiveNoteRow { id: string; title: string; content: string; so
 export const staticRows = (items: readonly StaticItem[]): ViewRow[] =>
   items.map((it, i) => ({ key: `s${i}`, label: it.label, detail: it.detail, link: it.link, thumb: it.thumb, done: it.done }));
 
+/** A static list shown as a card grid. Only a list can be cards; every other type keeps its view. */
+export const showsCards = (type: string, source: { kind: string; layout?: string }): boolean =>
+  type === "list" && source.kind === "static" && source.layout === "cards";
+
 const byLimit = <T>(list: readonly T[], limit: number) => list.slice(0, limit);
 
 /** Every task the source matches, before the limit (a counter counts these). */
