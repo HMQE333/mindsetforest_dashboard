@@ -13,7 +13,6 @@ import type { HotkeyMap } from "@/lib/hotkeys";
 import type { InboxSettings } from "@/lib/inbox";
 import { setHotkeysCache } from "@/hooks/useHotkeys";
 import { introduceModules, offeredModules } from "@/lib/workspace-module";
-import type { WorkspaceLayout } from "@/lib/workspace-layout";
 
 export interface CustomCategory {
   id: string;
@@ -78,8 +77,6 @@ export interface UserPreferences {
   archiveNotSensitive?: Record<string, string>;
   /** Modules already switched on once for this account when they were new (lib/workspace-module.ts). */
   introducedModules?: string[];
-  /** Workspace widgets: order, size, hidden (lib/workspace-layout.ts; read through normalizeLayout). */
-  workspace?: WorkspaceLayout;
 }
 
 const DEFAULT_MODULES = ["dashboard", "workspace", "tracker", "paths", "oracle", "archive", "projects", "library", "monthly-focus", "finance", "breathing", "health"];
@@ -509,21 +506,6 @@ export function useUserSettings() {
     }
   }, [user, loading, preferences, customCategories, persistOnboarding, setPreferences]);
 
-  /** The Workspace layout (edit mode's Done): shows at once, saved quietly; a failure puts it back and says so. */
-  const saveWorkspaceLayout = useCallback(async (layout: WorkspaceLayout) => {
-    if (!user || loading) return false;
-    const prev = preferences;
-    const next = { ...preferences, workspace: layout };
-    setPreferences(next);
-    const { error } = await persistOnboarding(customCategories, next);
-    if (error) {
-      if (store.state.preferences === next) setPreferences(prev);
-      toast.error("Couldn't save the Workspace layout");
-      return false;
-    }
-    return true;
-  }, [user, loading, preferences, customCategories, persistOnboarding, setPreferences]);
-
   const saveEnabledModules = useCallback(async (modules: string[], order?: string[]) => {
     const newPrefs = { ...preferences, enabledModules: modules, introducedModules: offeredModules(preferences.introducedModules) };
     if (order) newPrefs.moduleOrder = order;
@@ -574,7 +556,6 @@ export function useUserSettings() {
     saveArchiveFolders,
     saveArchivePillars,
     saveNotSensitive,
-    saveWorkspaceLayout,
     resetMetricsToDefaults,
     resetRewardsToDefaults,
   };

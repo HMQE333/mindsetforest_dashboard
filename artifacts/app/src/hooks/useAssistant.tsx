@@ -9,6 +9,7 @@ import {
   createElement,
   type ReactNode,
 } from "react";
+import { validateWidgetSpec } from "@/lib/workspace-widget-spec";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -747,6 +748,29 @@ function useAssistantValue() {
                 .eq("id", book.id);
               if (error || !entry) failed++;
               else { ok++; window.dispatchEvent(new CustomEvent("library-changed")); }
+            }
+          } else if (action.type === "create_workspace_widget") {
+            // A declarative widget (type, source, size), checked again here; created_by 'user'.
+            const checked = validateWidgetSpec(action.widget);
+            if (!checked.ok) {
+              failed++;
+              toast.error(checked.error);
+            } else {
+              const widgets = supabase as unknown as { from: (t: string) => any };
+              const { data: last } = await widgets.from("workspace_widgets")
+                .select("position").eq("user_id", user.id).order("position", { ascending: false }).limit(1);
+              const position = ((last?.[0]?.position as number | undefined) ?? -1) + 1;
+              const { error } = await widgets.from("workspace_widgets").insert({
+                user_id: user.id,
+                created_by: "user",
+                title: checked.value.title,
+                type: checked.value.type,
+                source: checked.value.source,
+                size: checked.value.size,
+                position,
+              });
+              if (error) failed++;
+              else { ok++; toast.success(`Added to Workspace: “${checked.value.title}”`); }
             }
           } else if (action.type === "add_reminder" && action.repeat) {
             const rule = action.repeat;

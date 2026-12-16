@@ -1,44 +1,49 @@
-import { lazy, Suspense } from "react";
-import ReportBoard from "./ReportBoard";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { motion } from "framer-motion";
-import { Check, Plus, RotateCcw, SlidersHorizontal } from "lucide-react";
-import { useWorkspaceData, type WorkspaceApi } from "@/hooks/useWorkspaceData";
-import { useWorkspaceLayout } from "@/hooks/useWorkspaceLayout";
-import { WIDGETS, hiddenWidgets, visibleWidgets, type WidgetId, type WidgetSlot } from "@/lib/workspace-layout";
+import { Check, Plus, Sparkles, SlidersHorizontal, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import ReportBoard from "./ReportBoard";
+import { useWorkspaceData } from "@/hooks/useWorkspaceData";
+import { useWorkspaceWidgets, type WidgetRow } from "@/hooks/useWorkspaceWidgets";
+import { useAssistant } from "@/hooks/useAssistant";
+import { hideChange, hiddenWidgets, reorderChanges, resizeChange, showChange, shiftChanges, visibleWidgets } from "@/lib/workspace-layout";
 import WidgetCard from "./WidgetCard";
+import WidgetBody from "./WidgetBody";
 import WaitingWidget from "./WaitingWidget";
-import NextActionsWidget from "./NextActionsWidget";
-import FeedWidget from "./FeedWidget";
-import RememberWidget from "./RememberWidget";
-
 
 const Bookmarks = lazy(() => import("./WorkspaceBookmarks"));
 
-function renderWidget(slot: WidgetSlot, ws: WorkspaceApi) {
-  const compact = slot.size === "medium";
-  switch (slot.id) {
-    case "waiting": return <WaitingWidget ws={ws} compact={compact} />;
-    case "agents": return null;
-    case "next": return <NextActionsWidget ws={ws} compact={compact} />;
-    case "feed": return <FeedWidget ws={ws} compact={compact} />;
-    case "remember": return <RememberWidget compact={compact} />;
-    case "smart": return null;
-  }
-}
-
+/** Asked of the assistant from the empty Workspace: each one makes a widget. */
+export const EXAMPLE_REQUESTS = [
+  "Show my open tasks",
+  "Make a counter for push-ups",
+  "List my notes tagged #learn",
+  "Make a list of places with photos and links",
+];
 
 export default function WorkspaceView() {
   const ws = useWorkspaceData();
-  // Not editable before the settings have loaded: a save then would start from the defaults.
-  const { layout, editing, loading: settingsLoading, startEditing, cancel, done, dispatch } = useWorkspaceLayout();
-  const [dragId, setDragId] = useState<WidgetId | null>(null);
+  const wd = useWorkspaceWidgets();
+  const assistant = useAssistant();
+  const [editing, setEditing] = useState(false);
+  const [dragId, setDragId] = useState<string | null>(null);
   const [tab, setTab] = useState<"Overview" | "Bookmarks">("Overview");
-  const available = { ...layout, widgets: layout.widgets.filter(x => x.id !== "smart" && x.id !== "agents") };
-  const shown = visibleWidgets(available);
-  const hidden = hiddenWidgets(available);
+  const shown = visibleWidgets(wd.widgets);
+  const hidden = hiddenWidgets(wd.widgets);
   const date = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
-  const badges: Partial<Record<WidgetId, number>> = { waiting: ws.questions.length, feed: ws.feed.length };
+
+  const ask = (text: string) => {
+    if (assistant.isStreaming) { toast("The assistant is still answering. Try again in a moment."); return; }
+    assistant.openPanel();
+    void assistant.sendMessage(text);
+  };
+
+  const removeWidget = async (w: WidgetRow) => {
+    const res = await wd.remove(w);
+    if (!res.ok) toast.error(res.error);
+  };
+
+  const move = (fromId: string, toId: string) => void wd.applyLayout(reorderChanges(wd.widgets, fromId, toId));
 
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mx-auto w-full pb-24">
@@ -48,18 +53,11 @@ export default function WorkspaceView() {
           <p className="text-xs text-muted-foreground">{date}</p>
         </div>
         {editing ? (
-          <div className="flex items-center gap-1.5">
-            <button onClick={() => dispatch({ type: "reset" })} title="Restore the default layout"
-              className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground">
-              <RotateCcw className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Default</span>
-            </button>
-            <button onClick={cancel} className="rounded-xl px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground">Cancel</button>
-            <button onClick={() => void done()} className="inline-flex items-center gap-1.5 rounded-xl gradient-purple px-3.5 py-2 text-xs font-bold text-primary-foreground glow-sm">
-              <Check className="h-3.5 w-3.5" /> Done
-            </button>
-          </div>
+          <button onClick={() => setEditing(false)} className="inline-flex items-center gap-1.5 rounded-xl gradient-purple px-3.5 py-2 text-xs font-bold text-primary-foreground glow-sm">
+            <Check className="h-3.5 w-3.5" /> Done
+          </button>
         ) : (
-          <button hidden={tab === "Bookmarks"} onClick={startEditing} title="Edit Workspace" disabled={settingsLoading || tab === "Bookmarks"}
+          <button hidden={tab === "Bookmarks"} onClick={() => setEditing(true)} title="Edit Workspace" disabled={wd.loading || tab === "Bookmarks"}
             className="inline-flex items-center gap-1.5 rounded-xl glass-card px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50">
             <SlidersHorizontal className="h-3.5 w-3.5" /> Edit
           </button>
@@ -74,52 +72,96 @@ export default function WorkspaceView() {
 
       {!ws.missing && <ReportBoard rows={ws.reports} loading={ws.loading} />}
 
-      {ws.missing && (
+      {(ws.missing || wd.missing) && (
         <div className="mx-auto mt-6 max-w-[720px] rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-xs leading-relaxed text-amber-200">
-          Agent tables are not set up in this database yet. Apply the migration
+          Workspace tables are not set up in this database yet. Apply the migrations
           <code className="mx-1 rounded bg-black/30 px-1">20261210130000_agent_work.sql</code>
-          and the widgets fill in live.
+          and <code className="mx-1 rounded bg-black/30 px-1">20261217120000_workspace_widgets.sql</code>.
         </div>
+      )}
+
+      {ws.questions.length > 0 && (
+        <aside aria-label="Waiting on you" className="mt-5 rounded-2xl border border-amber-400/30 bg-amber-400/[0.06] p-3.5">
+          <p className="mb-2.5 text-xs font-bold text-amber-200">Waiting on you · {ws.questions.length}</p>
+          <WaitingWidget ws={ws} compact />
+        </aside>
       )}
 
       <section className="mt-5">
         {editing && (
           <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-xs text-muted-foreground">
-            <span>Drag to reorder, or use the arrows · resize or remove from each card.</span>
+            <span>Drag to reorder, or use the arrows · resize or hide each card.</span>
             {hidden.length > 0 && (
               <span className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
                 {hidden.map((w) => (
-                  <button key={w.id} onClick={() => dispatch({ type: "show", id: w.id })}
-                    className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 font-semibold text-primary hover:bg-primary/25">
-                    <Plus className="h-3 w-3" /> {WIDGETS[w.id].title}
-                  </button>
+                  <span key={w.id} className="inline-flex items-center gap-0.5">
+                    <button onClick={() => void wd.applyLayout([showChange(w.id)])}
+                      className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 font-semibold text-primary hover:bg-primary/25">
+                      <Plus className="h-3 w-3" /> {w.title}
+                    </button>
+                    {w.created_by === "user" && (
+                      <button onClick={() => void removeWidget(w)} aria-label={`Delete ${w.title}`} title="Delete"
+                        className="grid h-6 w-6 place-items-center rounded-full text-muted-foreground hover:bg-red-500/20 hover:text-red-300">
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </span>
                 ))}
               </span>
             )}
           </div>
         )}
 
-        {shown.length ? (
+        {wd.loading ? (
+          <WidgetSkeleton />
+        ) : shown.length ? (
           <div className="grid grid-flow-row-dense grid-cols-1 gap-4 md:grid-cols-6 xl:grid-cols-12 xl:gap-5">
-            {shown.map((slot) => (
-              <WidgetCard key={slot.id} slot={slot} editing={editing} dragId={dragId} setDragId={setDragId} dispatch={dispatch} badge={editing ? undefined : badges[slot.id]}>
-                {ws.loading ? <WidgetSkeleton /> : renderWidget(slot, ws)}
+            {shown.map((row) => (
+              <WidgetCard key={row.id} row={row} editing={editing} dragId={dragId} setDragId={setDragId}
+                onDropFrom={(from) => move(from, row.id)}
+                onShift={(by) => void wd.applyLayout(shiftChanges(wd.widgets, row.id, by))}
+                onResize={() => void wd.applyLayout([resizeChange(row)])}
+                onHide={() => void wd.applyLayout([hideChange(row.id)])}
+                >
+                <WidgetBody w={row} ws={ws} compact={row.size === "small" || row.size === "medium"} />
               </WidgetCard>
             ))}
           </div>
+        ) : hidden.length === 0 ? (
+          <EmptyWorkspace onAsk={ask} />
         ) : (
           <div className="glass-card mx-auto max-w-md p-8 text-center">
             <p className="text-sm font-semibold">Every widget is hidden</p>
             <p className="mt-1 text-xs text-muted-foreground">
-              {editing ? "Bring one back from the bar above, or restore the default layout." : "Press Edit to bring widgets back."}
+              {editing ? "Bring one back from the bar above." : "Press Edit to bring widgets back."}
             </p>
           </div>
         )}
       </section>
 
-
       </>}
     </motion.div>
+  );
+}
+
+/** Nothing made yet: a short line and four requests to the assistant that would make one. */
+function EmptyWorkspace({ onAsk }: { onAsk: (text: string) => void }) {
+  return (
+    <div className="glass-card mx-auto max-w-xl p-6 text-center md:p-8">
+      <Sparkles className="mx-auto h-6 w-6 text-primary" />
+      <p className="mt-3 text-sm font-semibold">Your Workspace starts empty</p>
+      <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+        Ask the assistant for a widget: a list, a checklist, a counter, a table of your notes or your open tasks. Widgets can link out.
+      </p>
+      <div className="mt-5 flex flex-col gap-2">
+        {EXAMPLE_REQUESTS.map((text) => (
+          <button key={text} onClick={() => onAsk(text)}
+            className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-left text-sm transition-colors hover:border-primary/40 hover:bg-primary/10">
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

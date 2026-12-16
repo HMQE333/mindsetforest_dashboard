@@ -1,0 +1,16 @@
+[
+  { "name": "static list with link", "input": { "title": "Places", "type": "list", "source": { "kind": "static", "items": [{ "label": "Cafe", "link": "https://example.com/x" }] } }, "ok": true },
+  { "name": "note tags normalised", "input": { "title": "Learn", "type": "list", "source": { "kind": "notes", "tags": ["#Learn", "learn"], "limit": 5 } }, "ok": true },
+  { "name": "empty note tag refused", "input": { "title": "Learn", "type": "list", "source": { "kind": "notes", "tags": ["#"], "limit": 5 } }, "ok": false },
+  { "name": "eleven note tags refused", "input": { "title": "Learn", "type": "list", "source": { "kind": "notes", "tags": ["a","b","c","d","e","f","g","h","i","j","k"], "limit": 5 } }, "ok": false },
+  { "name": "http link refused", "input": { "title": "x", "type": "list", "source": { "kind": "static", "items": [{ "label": "a", "link": "http://a.example" }] } }, "ok": false },
+  { "name": "link with quote refused", "input": { "title": "x", "type": "list", "source": { "kind": "static", "items": [{ "label": "a", "link": "https://a.example/\"x" }] } }, "ok": false },
+  { "name": "link with credentials refused", "input": { "title": "x", "type": "list", "source": { "kind": "static", "items": [{ "label": "a", "link": "https://u:p@a.example" }] } }, "ok": false },
+  { "name": "null size refused", "input": { "title": "x", "type": "list", "source": { "kind": "static", "items": [{ "label": "a" }] }, "size": null }, "ok": false },
+  { "name": "null link refused", "input": { "title": "x", "type": "list", "source": { "kind": "static", "items": [{ "label": "a", "link": null }] } }, "ok": false },
+  { "name": "unknown field refused", "input": { "title": "x", "type": "list", "source": { "kind": "static", "items": [{ "label": "a" }] }, "html": "<b>" }, "ok": false },
+  { "name": "angle brackets in title refused", "input": { "title": "<img>", "type": "list", "source": { "kind": "static", "items": [{ "label": "a" }] } }, "ok": false },
+  { "name": "metric goal above bound refused", "input": { "title": "x", "type": "counter", "source": { "kind": "metric", "metric_id": "3f2a1b4c-1234-4abc-8def-0123456789ab", "goal": 2000000000 } }, "ok": false },
+  { "name": "text needs one item", "input": { "title": "x", "type": "text", "source": { "kind": "static", "items": [{ "label": "a" }, { "label": "b" }] } }, "ok": false },
+  { "name": "assignee lowercased", "input": { "title": "x", "type": "table", "source": { "kind": "tasks", "assignee": "Fleet", "limit": 3 } }, "ok": true }
+]

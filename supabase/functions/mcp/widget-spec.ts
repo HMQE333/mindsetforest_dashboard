@@ -1,50 +1,51 @@
 /**
- * Workspace widget specs: the one validator for what an agent (MCP) may put in a
- * widget. Declarative only: enumerated types and sources, plain text, https links.
- * Nothing here is markup, CSS or code, and nothing is rendered by this file.
+/**
+ * Workspace widget spec (server copy). Identical body to artifacts/app/src/lib/workspace-widget-spec.ts;
+ * the parity test keeps them together. Change both.
+ * the mcp edge function) and the assistant both send one of these: only
+ * enumerated types, sources and plain fields, never markup, CSS or code.
  *
- * The app keeps an identical copy at artifacts/app/src/lib/workspace-widget-spec.ts;
- * its parity test runs one case table through both. Change them together.
- * This file has no imports, so it runs unchanged in Deno (edge) and in the app.
+ * supabase/functions/mcp/widget-spec.ts is the same validator for the server.
+ * The two must behave the same; keep them in step (both are tested on the same cases).
  */
 
 export const WIDGET_TYPES = [
-  "list", "checklist", "table", "counter", "progress", "text", "feed",
-  "next_actions", "tasks", "sessions", "reminders", "smart_notes",
+  "list", "checklist", "table", "counter", "progress", "text",
+  "feed", "next_actions", "tasks", "sessions", "reminders", "smart_notes",
 ] as const;
 export type WidgetType = (typeof WIDGET_TYPES)[number];
 
 export const WIDGET_SIZES = ["small", "medium", "large", "wide"] as const;
 export type WidgetSize = (typeof WIDGET_SIZES)[number];
 
-export const WIDGET_SOURCE_KINDS = [
+export const SOURCE_KINDS = [
   "static", "notes", "smart_notes", "tasks", "sessions", "reminders", "feed", "next_actions", "metric",
 ] as const;
-export type WidgetSourceKind = (typeof WIDGET_SOURCE_KINDS)[number];
+export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 export const TASK_STATUSES = ["queued", "running", "waiting", "done", "failed", "cancelled"] as const;
 export const FEED_STATUSES = ["new", "saved", "dismissed"] as const;
 
-/** Which widget types can show which source. */
-export const TYPES_BY_KIND: Record<WidgetSourceKind, readonly WidgetType[]> = {
+/** Which plain types each source can be shown as. The native types (feed, tasks, ...) pair only with their own source. */
+export const KIND_TYPES: Record<SourceKind, readonly WidgetType[]> = {
   static: ["list", "checklist", "table", "text"],
   notes: ["list", "table"],
-  smart_notes: ["list", "table"],
-  tasks: ["list", "table", "counter"],
-  sessions: ["list"],
-  reminders: ["list", "table"],
-  feed: ["list"],
-  next_actions: ["list", "table"],
+  smart_notes: ["list", "table", "smart_notes"],
+  tasks: ["list", "table", "counter", "tasks"],
+  sessions: ["list", "sessions"],
+  reminders: ["list", "table", "reminders"],
+  feed: ["list", "feed"],
+  next_actions: ["list", "table", "next_actions"],
   metric: ["counter", "progress"],
 };
 
-export interface StaticItem {
-  label: string;
-  detail?: string;
-  done?: boolean;
-  link?: string;
-  thumb?: string;
-}
+export const MAX_STATIC_ITEMS = 30;
+const MAX_TITLE = 60;
+const MAX_LABEL = 200;
+const MAX_DETAIL = 500;
+const MAX_URL = 2000;
+
+export interface StaticItem { label: string; detail?: string; done?: boolean; link?: string; thumb?: string }
 
 export type WidgetSource =
   | { kind: "static"; items: StaticItem[] }
@@ -57,185 +58,223 @@ export type WidgetSource =
   | { kind: "next_actions"; project?: string; limit: number }
   | { kind: "metric"; metric_id: string; goal?: number };
 
-export interface WidgetSpec {
-  title: string;
-  type: WidgetType;
-  size: WidgetSize;
-  source: WidgetSource;
+export interface WidgetSpec { title: string; type: WidgetType; source: WidgetSource; size: WidgetSize }
+
+export type SpecResult = { ok: true; value: WidgetSpec } | { ok: false; error: string };
+type R<T> = { ok: true; value: T } | { ok: false; error: string };
+
+const bad = (error: string) => ({ ok: false as const, error });
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+function keysOnly(o: Record<string, unknown>, allowed: readonly string[], where: string): string | null {
+  // Fields left undefined count as absent (same as the server copy).
+  for (const k of Object.keys(o)) if (o[k] !== undefined && !allowed.includes(k)) return `${where} has an unknown field "${k}"`;
+  return null;
 }
 
-export type WidgetResult = { ok: true; value: WidgetSpec } | { ok: false; error: string };
-
-class SpecError extends Error {}
-
-function fail(message: string): never {
-  throw new SpecError(message);
-}
-
-function isObject(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
-
-/** Unknown fields are refused, not ignored. Fields left undefined count as absent. */
-function onlyKeys(o: Record<string, unknown>, where: string, allowed: readonly string[]) {
-  for (const k of Object.keys(o)) {
-    if (o[k] !== undefined && !allowed.includes(k)) fail(`${where} has an unknown field "${k}"`);
-  }
-}
-
-/** Plain text: trimmed, counted in characters, no < or >. Optional empty text counts as absent. */
-function text(v: unknown, where: string, max: number, required: boolean): string | undefined {
-  if (v === undefined) {
-    if (required) fail(`${where} is required`);
-    return undefined;
-  }
-  if (typeof v !== "string") fail(`${where} must be text`);
-  const s = v.trim();
-  if (s === "") {
-    if (required) fail(`${where} cannot be empty`);
-    return undefined;
-  }
-  if ([...s].length > max) fail(`${where} is longer than ${max} characters`);
-  if (/[<>]/.test(s)) fail(`${where} cannot contain < or >`);
-  return s;
-}
-
-/** An https link only: no spaces, control characters, < > or quotes, no user name or password. */
-function httpsLink(v: unknown, where: string): string | undefined {
-  if (v === undefined) return undefined;
-  if (typeof v !== "string") fail(`${where} must be an https link`);
-  const s = v.trim();
-  if ([...s].length > 2000) fail(`${where} is longer than 2000 characters`);
-  if (!/^https:\/\/[^\s<>"\x00-\x1f\x7f]+$/i.test(s)) fail(`${where} must be an https link without spaces, < or >`);
-  let url: URL;
-  try {
-    url = new URL(s);
-  } catch {
-    fail(`${where} is not a valid link`);
-  }
-  if (url.protocol !== "https:" || url.username !== "" || url.password !== "" || !url.hostname) {
-    fail(`${where} must be a plain https link (no user name or password)`);
-  }
-  return s;
-}
-
-function whole(v: unknown, where: string, min: number, max: number): number {
-  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) {
-    fail(`${where} must be a whole number from ${min} to ${max}`);
-  }
-  return v;
-}
-
-function oneOf<T extends string>(v: unknown, where: string, allowed: readonly T[]): T {
-  if (typeof v !== "string" || !(allowed as readonly string[]).includes(v)) {
-    fail(`${where} must be one of: ${allowed.join(", ")}`);
-  }
-  return v as T;
-}
-
-function staticItem(it: unknown, where: string): StaticItem {
-  if (!isObject(it)) fail(`${where} must be an object`);
-  onlyKeys(it, where, ["label", "detail", "done", "link", "thumb"]);
-  const out: StaticItem = { label: text(it.label, `${where}.label`, 200, true) as string };
-  const detail = text(it.detail, `${where}.detail`, 500, false);
-  if (detail !== undefined) out.detail = detail;
-  if (it.done !== undefined) {
-    if (typeof it.done !== "boolean") fail(`${where}.done must be true or false`);
-    out.done = it.done;
-  }
-  const link = httpsLink(it.link, `${where}.link`);
-  if (link !== undefined) out.link = link;
-  const thumb = httpsLink(it.thumb, `${where}.thumb`);
-  if (thumb !== undefined) out.thumb = thumb;
-  return out;
-}
-
-function source(s: Record<string, unknown>): WidgetSource {
-  const kind = oneOf(s.kind, "source.kind", WIDGET_SOURCE_KINDS);
-  const limit = () => whole(s.limit, "source.limit", 1, 50);
-  switch (kind) {
-    case "static": {
-      onlyKeys(s, "source", ["kind", "items"]);
-      const items = s.items;
-      if (!Array.isArray(items)) fail("source.items must be a list");
-      if (items.length > 30) fail("source.items can have at most 30 items");
-      return { kind, items: items.map((it, i) => staticItem(it, `source.items[${i}]`)) };
-    }
-    case "notes": {
-      onlyKeys(s, "source", ["kind", "tags", "limit"]);
-      const tagsIn = s.tags;
-      if (!Array.isArray(tagsIn) || tagsIn.length < 1 || tagsIn.length > 10) fail("source.tags must be a list of 1 to 10 tags");
-      const tags = [...new Set(tagsIn.map((t, i) => {
-        const v = (text(t, `source.tags[${i}]`, 60, true) as string).replace(/^#+/, "").trim().toLowerCase();
-        if (v === "") fail(`source.tags[${i}] cannot be empty`);
-        return v;
-      }))];
-      return { kind, tags, limit: limit() };
-    }
-    case "smart_notes": {
-      onlyKeys(s, "source", ["kind", "limit"]);
-      return { kind, limit: limit() };
-    }
-    case "tasks": {
-      onlyKeys(s, "source", ["kind", "status", "assignee", "limit"]);
-      const status = s.status === undefined ? undefined : oneOf(s.status, "source.status", TASK_STATUSES);
-      const assignee = text(s.assignee, "source.assignee", 60, false)?.toLowerCase();
-      return { kind, ...(status !== undefined ? { status } : {}), ...(assignee !== undefined ? { assignee } : {}), limit: limit() };
-    }
-    case "sessions": {
-      onlyKeys(s, "source", ["kind", "limit"]);
-      return { kind, limit: limit() };
-    }
-    case "reminders": {
-      onlyKeys(s, "source", ["kind", "limit"]);
-      return { kind, limit: limit() };
-    }
-    case "feed": {
-      onlyKeys(s, "source", ["kind", "status", "limit"]);
-      const status = s.status === undefined ? undefined : oneOf(s.status, "source.status", FEED_STATUSES);
-      return { kind, ...(status !== undefined ? { status } : {}), limit: limit() };
-    }
-    case "next_actions": {
-      onlyKeys(s, "source", ["kind", "project", "limit"]);
-      const project = text(s.project, "source.project", 100, false);
-      return { kind, ...(project !== undefined ? { project } : {}), limit: limit() };
-    }
-    case "metric": {
-      onlyKeys(s, "source", ["kind", "metric_id", "goal"]);
-      const id = s.metric_id;
-      if (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
-        fail("source.metric_id must be the id of one of your metrics");
-      }
-      if (s.goal !== undefined && (typeof s.goal !== "number" || !Number.isFinite(s.goal) || s.goal <= 0 || s.goal > 1e9)) {
-        fail("source.goal must be a number above 0");
-      }
-      return { kind, metric_id: id.toLowerCase(), ...(s.goal !== undefined ? { goal: s.goal as number } : {}) };
-    }
-  }
+/** A plain text field: a string, trimmed, within the limit, with no angle brackets. */
+function plainText(v: unknown, where: string, max: number, required: boolean): R<string | undefined> {
+  // Only an absent field (undefined) is skipped; null is not text (same as the server copy).
+  if (v === undefined) return required ? bad(`${where} is required`) : { ok: true, value: undefined };
+  if (typeof v !== "string") return bad(`${where} must be text`);
+  const t = v.trim();
+  if (required && !t) return bad(`${where} cannot be empty`);
+  if (t.length > max) return bad(`${where} is longer than ${max} characters`);
+  if (/[<>]/.test(t)) return bad(`${where} cannot contain < or >`);
+  return { ok: true, value: t };
 }
 
 /**
- * Check a whole widget (title, type, source, size). Returns the normalized spec or
- * the first problem in plain words. Used on create, and on update with the merged result.
+ * An https link: no other scheme, no spaces, control characters, < > or quotes,
+ * no user:pass@ credentials, at most 2000 characters. Same rule as the server copy.
  */
-export function validateWidgetSpec(input: unknown): WidgetResult {
+export function safeHttpsUrl(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (!s || [...s].length > MAX_URL || !/^https:\/\/[^\s<>"\x00-\x1f\x7f]+$/i.test(s)) return null;
   try {
-    if (!isObject(input)) fail("The widget must be an object");
-    onlyKeys(input, "widget", ["title", "type", "source", "size"]);
-    const title = text(input.title, "title", 60, true) as string;
-    const type = oneOf(input.type, "type", WIDGET_TYPES);
-    const size: WidgetSize = input.size === undefined ? "medium" : oneOf(input.size, "size", WIDGET_SIZES);
-    if (!isObject(input.source)) fail("source must be an object with a kind");
-    const src = source(input.source);
-    if (!TYPES_BY_KIND[src.kind].includes(type)) {
-      fail(`type "${type}" cannot show a ${src.kind} source (allowed types: ${TYPES_BY_KIND[src.kind].join(", ")})`);
-    }
-    if (type === "text" && (src.kind !== "static" || src.items.length !== 1)) {
-      fail('type "text" needs a static source with exactly one item (its detail is the body)');
-    }
-    return { ok: true, value: { title, type, size, source: src } };
-  } catch (e) {
-    if (e instanceof SpecError) return { ok: false, error: e.message };
-    throw e;
+    const u = new URL(s);
+    if (u.protocol !== "https:" || u.username || u.password || !u.hostname) return null;
+    return s;
+  } catch {
+    return null;
   }
 }
+
+function httpsField(v: unknown, where: string): R<string | undefined> {
+  if (v === undefined) return { ok: true, value: undefined };
+  const u = safeHttpsUrl(v);
+  return u ? { ok: true, value: u } : bad(`${where} must be an https link (max ${MAX_URL} characters, no credentials)`);
+}
+
+function intIn(v: unknown, where: string, min: number, max: number): R<number> {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) return bad(`${where} must be a whole number from ${min} to ${max}`);
+  return { ok: true, value: v };
+}
+
+function limitField(v: unknown): R<number> {
+  return intIn(v, "limit", 1, 50);
+}
+
+function oneOf<T extends string>(v: unknown, list: readonly T[], where: string, required: boolean): R<T | undefined> {
+  if (v === undefined) return required ? bad(`${where} is required`) : { ok: true, value: undefined };
+  return (list as readonly string[]).includes(v as string) ? { ok: true, value: v as T } : bad(`${where} must be one of: ${list.join(", ")}`);
+}
+
+function staticItems(raw: unknown): R<StaticItem[]> {
+  if (!Array.isArray(raw)) return bad("items must be a list");
+  if (raw.length === 0) return bad("items cannot be empty");
+  if (raw.length > MAX_STATIC_ITEMS) return bad(`items can hold at most ${MAX_STATIC_ITEMS}`);
+  const out: StaticItem[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const where = `item ${i + 1}`;
+    const it = raw[i];
+    if (!isObj(it)) return bad(`${where} must be an object`);
+    const extra = keysOnly(it, ["label", "detail", "done", "link", "thumb"], where);
+    if (extra) return bad(extra);
+    const label = plainText(it.label, `${where} label`, MAX_LABEL, true);
+    if (!label.ok) return label;
+    const detail = plainText(it.detail, `${where} detail`, MAX_DETAIL, false);
+    if (!detail.ok) return detail;
+    if (it.done !== undefined && typeof it.done !== "boolean") return bad(`${where} done must be true or false`);
+    const link = httpsField(it.link, `${where} link`);
+    if (!link.ok) return link;
+    const thumb = httpsField(it.thumb, `${where} thumb`);
+    if (!thumb.ok) return thumb;
+    const item: StaticItem = { label: label.value! };
+    if (detail.value) item.detail = detail.value;
+    if (it.done !== undefined) item.done = it.done as boolean;
+    if (link.value) item.link = link.value;
+    if (thumb.value) item.thumb = thumb.value;
+    out.push(item);
+  }
+  return { ok: true, value: out };
+}
+
+const SOURCE_FIELDS: Record<SourceKind, readonly string[]> = {
+  static: ["kind", "items"],
+  notes: ["kind", "tags", "limit"],
+  smart_notes: ["kind", "limit"],
+  tasks: ["kind", "status", "assignee", "limit"],
+  sessions: ["kind", "limit"],
+  reminders: ["kind", "limit"],
+  feed: ["kind", "status", "limit"],
+  next_actions: ["kind", "project", "limit"],
+  metric: ["kind", "metric_id", "goal"],
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The source, checked and cleaned. */
+export function validateSource(raw: unknown): R<WidgetSource> {
+  if (!isObj(raw)) return bad("source must be an object");
+  const kind = oneOf(raw.kind, SOURCE_KINDS, "source kind", true);
+  if (!kind.ok) return kind;
+  const k = kind.value!;
+  const extra = keysOnly(raw, SOURCE_FIELDS[k], `source ${k}`);
+  if (extra) return bad(extra);
+
+  switch (k) {
+    case "static": {
+      const items = staticItems(raw.items);
+      return items.ok ? { ok: true, value: { kind: "static", items: items.value } } : items;
+    }
+    case "notes": {
+      if (!Array.isArray(raw.tags) || raw.tags.length < 1 || raw.tags.length > 10) return bad("tags must be a list of 1 to 10 tags");
+      const tags: string[] = [];
+      for (let i = 0; i < raw.tags.length; i++) {
+        const c = plainText(raw.tags[i], `tag ${i + 1}`, 60, true);
+        if (!c.ok) return c;
+        // Archive tags are stored normalised: no leading #, lowercase.
+        const v = c.value!.replace(/^#+/, "").trim().toLowerCase();
+        if (!v) return bad(`tag ${i + 1} cannot be empty`);
+        if (!tags.includes(v)) tags.push(v);
+      }
+      const limit = limitField(raw.limit);
+      return limit.ok ? { ok: true, value: { kind: "notes", tags, limit: limit.value } } : limit;
+    }
+    case "smart_notes": {
+      const limit = limitField(raw.limit);
+      return limit.ok ? { ok: true, value: { kind: "smart_notes", limit: limit.value } } : limit;
+    }
+    case "tasks": {
+      const status = oneOf(raw.status, TASK_STATUSES, "status", false);
+      if (!status.ok) return status;
+      const assignee = plainText(raw.assignee, "assignee", 60, false);
+      if (!assignee.ok) return assignee;
+      if (assignee.value) assignee.value = assignee.value.toLowerCase();
+      const limit = limitField(raw.limit);
+      if (!limit.ok) return limit;
+      const value: WidgetSource = { kind: "tasks", limit: limit.value };
+      if (status.value) value.status = status.value;
+      if (assignee.value) value.assignee = assignee.value;
+      return { ok: true, value };
+    }
+    case "sessions":
+    case "reminders": {
+      const limit = limitField(raw.limit);
+      return limit.ok ? { ok: true, value: { kind: k, limit: limit.value } } : limit;
+    }
+    case "feed": {
+      const status = oneOf(raw.status, FEED_STATUSES, "status", false);
+      if (!status.ok) return status;
+      const limit = limitField(raw.limit);
+      if (!limit.ok) return limit;
+      const value: WidgetSource = { kind: "feed", limit: limit.value };
+      if (status.value) value.status = status.value;
+      return { ok: true, value };
+    }
+    case "next_actions": {
+      const project = plainText(raw.project, "project", 100, false);
+      if (!project.ok) return project;
+      const limit = limitField(raw.limit);
+      if (!limit.ok) return limit;
+      const value: WidgetSource = { kind: "next_actions", limit: limit.value };
+      if (project.value) value.project = project.value;
+      return { ok: true, value };
+    }
+    case "metric": {
+      if (typeof raw.metric_id !== "string" || !UUID.test(raw.metric_id)) return bad("metric_id must be a metric id (uuid)");
+      if (raw.goal !== undefined && (typeof raw.goal !== "number" || !Number.isFinite(raw.goal) || raw.goal <= 0 || raw.goal > 1e9)) {
+        return bad("goal must be a number above 0 and at most 1000000000");
+      }
+      const value: WidgetSource = { kind: "metric", metric_id: raw.metric_id.toLowerCase() };
+      if (raw.goal !== undefined) value.goal = raw.goal as number;
+      return { ok: true, value };
+    }
+  }
+}
+
+/** A whole widget spec: { title, type, source, size? }. Unknown fields are refused. */
+export function validateWidgetSpec(input: unknown): SpecResult {
+  if (!isObj(input)) return bad("The widget must be an object");
+  const extra = keysOnly(input, ["title", "type", "source", "size"], "The widget");
+  if (extra) return bad(extra);
+  const title = plainText(input.title, "title", MAX_TITLE, true);
+  if (!title.ok) return title;
+  const type = oneOf(input.type, WIDGET_TYPES, "type", true);
+  if (!type.ok) return type;
+  const size = oneOf(input.size === undefined ? "medium" : input.size, WIDGET_SIZES, "size", false);
+  if (!size.ok) return size;
+  const source = validateSource(input.source);
+  if (!source.ok) return source;
+
+  const kind = source.value.kind;
+  const native = (["feed", "next_actions", "tasks", "sessions", "reminders", "smart_notes"] as const).includes(type.value as never);
+  const allowed = KIND_TYPES[kind];
+  if (!allowed.includes(type.value!)) {
+    return bad(native
+      ? `type ${type.value} shows a ${type.value} source, not ${kind}`
+      : `a ${kind} source cannot be shown as ${type.value} (use ${allowed.join(", ")})`);
+  }
+  if (type.value === "text") {
+    if (source.value.kind !== "static" || source.value.items.length !== 1) return bad("text needs a static source with exactly one item");
+  }
+  return {
+    ok: true,
+    value: { title: title.value!, type: type.value!, source: source.value, size: (size.value as WidgetSize | undefined) ?? "medium" },
+  };
+}
+
+/** The label for a size, for the edit bar. */
+export const SIZE_LABEL_OF: Record<WidgetSize, string> = { small: "Small", medium: "Medium", large: "Large", wide: "Wide" };
