@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
 import { ARCHIVE_BLOCKS_CHANGED_EVENT } from "@/lib/archive-data";
+import type { Geometry } from "@/lib/card-geometry";
 import {
   answerFor, answerPatch, feedNote, fleetTask,
   type AgentQuestion, type AgentSession, type AgentTask, type FeedItem, type NextAction, type QuestionReply, type SmartNote,
@@ -10,7 +11,7 @@ import {
 // The agent tables are not in the generated types yet.
 const db = supabase as unknown as { from: (t: string) => any };
 
-export type ReportRow = { id: string; agent_name: string; title: string; summary: string; updated_at: string };
+export type ReportRow = { id: string; agent_name: string; title: string; summary: string; updated_at: string; geometry: Partial<Geometry> | null };
 const REPORT_PREFIX = "widget:%";
 type Table = "reports" | "agent_tasks" | "agent_questions" | "agent_sessions" | "feed_items" | "next_actions";
 const LIVE: Exclude<Table, "reports">[] = ["agent_tasks", "agent_questions", "agent_sessions", "feed_items", "next_actions"];
@@ -60,7 +61,7 @@ export function useWorkspaceData() {
         break;
       case "reports":
         res = await db.from("agent_sessions")
-          .select("id,agent_name,title,summary,updated_at")
+          .select("id,agent_name,title,summary,updated_at,geometry")
           .eq("user_id", userId).like("external_id", REPORT_PREFIX)
           .order("updated_at", { ascending: false }).limit(24);
         break;

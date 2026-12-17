@@ -6,7 +6,8 @@ import ReportBoard from "./ReportBoard";
 import { useWorkspaceData } from "@/hooks/useWorkspaceData";
 import { useWorkspaceWidgets, type WidgetRow } from "@/hooks/useWorkspaceWidgets";
 import { useAssistant } from "@/hooks/useAssistant";
-import { hideChange, hiddenWidgets, reorderChanges, resizeChange, showChange, shiftChanges, sizeChange, visibleWidgets } from "@/lib/workspace-layout";
+import { hideChange, hiddenWidgets, nextSize, reorderChanges, showChange, shiftChanges, visibleWidgets } from "@/lib/workspace-layout";
+import { presetGeometry, widgetGeometry } from "@/lib/card-geometry";
 import WidgetCard from "./WidgetCard";
 import WidgetBody from "./WidgetBody";
 import WaitingWidget from "./WaitingWidget";
@@ -117,13 +118,18 @@ export default function WorkspaceView() {
         {wd.loading ? (
           <WidgetSkeleton />
         ) : shown.length ? (
-          <div className="grid grid-flow-row-dense grid-cols-1 gap-4 md:grid-cols-6 xl:grid-cols-12 xl:gap-5">
+          <div data-free-grid className="grid grid-flow-row-dense grid-cols-1 gap-4 md:grid-cols-12 xl:gap-5">
             {shown.map((row) => (
               <WidgetCard key={row.id} row={row} editing={editing} dragId={dragId} setDragId={setDragId}
                 onDropFrom={(from) => move(from, row.id)}
                 onShift={(by) => void wd.applyLayout(shiftChanges(wd.widgets, row.id, by))}
-                onResize={() => void wd.applyLayout([resizeChange(row)])}
-                onResizeTo={(size) => void wd.applyLayout(sizeChange(row, size))}
+                onResize={() => {
+                  // The preset button moves size and width together; the height the owner set stays.
+                  const next = nextSize(row.size);
+                  void wd.applyLayout([{ id: row.id, size: next }]);
+                  void wd.saveGeometry(row, presetGeometry(next, widgetGeometry(row.geometry, row.size).h));
+                }}
+                onGeometry={(g) => void wd.saveGeometry(row, g)}
                 onHide={() => void wd.applyLayout([hideChange(row.id)])}
                 >
                 <WidgetBody w={row} ws={ws} compact={row.size === "small" || row.size === "medium"} />

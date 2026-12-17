@@ -3,6 +3,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
 import { validateWidgetSpec, type WidgetSize, type WidgetSource, type WidgetType } from "@/lib/workspace-widget-spec";
 import { applyChanges, nextPosition, orderWidgets, type LayoutChange } from "@/lib/workspace-layout";
+import type { Geometry } from "@/lib/card-geometry";
+import { toast } from "sonner";
 
 // The workspace tables are not in the generated types yet.
 const db = supabase as unknown as { from: (t: string) => any };
@@ -19,6 +21,8 @@ export interface WidgetRow {
   size: WidgetSize;
   position: number;
   hidden: boolean;
+  /** Free size; null means the preset in `size`. */
+  geometry: Geometry | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -27,7 +31,7 @@ export interface WidgetRow {
 type Result = { ok: true; id?: string } | { ok: false; error: string };
 const fail = (error: string): Result => ({ ok: false, error });
 
-const COLUMNS = "id,title,type,source,size,position,hidden,created_by,created_at,updated_at";
+const COLUMNS = "id,title,type,source,size,position,hidden,geometry,created_by,created_at,updated_at";
 
 /**
  * The user's Workspace widgets, live. Widgets exist only because someone asked
@@ -121,6 +125,22 @@ export function useWorkspaceWidgets() {
     return { ok: true, id: data.id as string };
   }, [userId, rows, load]);
 
+  /**
+   * Free size (width and height), shown at once and written on release. A failed write reloads
+   * the saved size, so the card goes back to what is stored.
+   */
+  const saveGeometry = useCallback(async (w: WidgetRow, geometry: Geometry): Promise<Result> => {
+    if (!userId) return fail("Sign in first");
+    setRows((r) => r.map((x) => (x.id === w.id ? { ...x, geometry } : x)));
+    const { error } = await db.from("workspace_widgets").update({ geometry }).eq("id", w.id).eq("user_id", userId);
+    if (error) {
+      void load();
+      toast.error("Couldn't save the size");
+      return fail("Couldn't save the size");
+    }
+    return { ok: true };
+  }, [userId, load]);
+
   /** Delete is for widgets the user made (RLS allows nothing else). */
   const remove = useCallback(async (w: WidgetRow): Promise<Result> => {
     if (!userId) return fail("Sign in first");
@@ -131,7 +151,7 @@ export function useWorkspaceWidgets() {
     return { ok: true };
   }, [userId, load]);
 
-  return { widgets: ordered, loading, missing, applyLayout, create, remove, refresh: load };
+  return { widgets: ordered, loading, missing, applyLayout, saveGeometry, create, remove, refresh: load };
 }
 
 export type WorkspaceWidgetsApi = ReturnType<typeof useWorkspaceWidgets>;

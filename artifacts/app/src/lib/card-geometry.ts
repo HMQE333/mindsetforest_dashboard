@@ -37,3 +37,42 @@ export function colsFromWidth(widthPx: number, colPx: number): number {
 export function presetGeometry(size: Preset, defaultH = 260): Geometry {
   return { cols: PRESET_COLS[size], h: defaultH };
 }
+
+/** A width and height as the resize handles edit them. h null means the content decides (reports only). */
+export type Dim = { cols: number; h: number | null };
+
+/** Two dimensions are the same (a null b is never the same). */
+export function sameDim(a: Dim, b: Dim | null | undefined): boolean {
+  return !!b && a.cols === b.cols && a.h === b.h;
+}
+
+/** Pixel pitch of one column: the column plus its gap, so a card spanning n columns is n * pitch - gap wide. */
+export function columnPitch(gridWidthPx: number, gapPx: number): number {
+  if (!(gridWidthPx > 0)) return 0;
+  return (gridWidthPx + Math.max(0, gapPx)) / MAX_COLS;
+}
+
+/** Columns for a card dragged from startWidthPx by dxPx. */
+export function colsForDrag(startWidthPx: number, dxPx: number, pitchPx: number): number {
+  return colsFromWidth(startWidthPx + dxPx, pitchPx);
+}
+
+/** Height in px for a card dragged from startH by dyPx, inside the allowed range. */
+export function heightForDrag(startH: number, dyPx: number): number {
+  return clampGeometry({ h: startH + dyPx }, { cols: MIN_COLS, h: startH }).h;
+}
+
+/** A widget's effective geometry: its saved one, or its old preset when nothing was saved. */
+export function widgetGeometry(stored: Partial<Geometry> | null | undefined, size: Preset): Geometry {
+  return clampGeometry(stored, presetGeometry(size));
+}
+
+/**
+ * A report's effective geometry. Width defaults to defaultCols (12 alone, 6 among several);
+ * height stays null (auto) until the owner drags the bottom edge.
+ */
+export function reportGeometry(stored: Partial<Geometry> | null | undefined, defaultCols: number): Dim {
+  const cols = clampInt(stored?.cols, MIN_COLS, MAX_COLS, defaultCols);
+  const h = typeof stored?.h === "number" ? clampGeometry({ h: stored.h }, { cols, h: MIN_H }).h : null;
+  return { cols, h };
+}

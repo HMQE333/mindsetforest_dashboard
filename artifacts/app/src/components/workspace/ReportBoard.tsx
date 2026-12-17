@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { ReportRow } from "@/hooks/useWorkspaceData";
 import { thumbHostOk } from "@/lib/workspace-widget-spec";
+import { reportGeometry, type Geometry } from "@/lib/card-geometry";
 import { openAgentSettings } from "./shared";
+import FreeResize, { MD_COL_SPAN, type Dim } from "./FreeResize";
 
 type Item = { label: string; detail?: string; url?: string; progress?: number };
 type Report = { template: "courses" | "tasks" | "report"; text: string; screenshot?: string; items: Item[] };
@@ -45,10 +47,26 @@ function Screenshot({ src }: { src: string }) {
   </div>;
 }
 
-function Card({ row }: { row: ReportRow }) {
+function Card({ row, defaultCols }: { row: ReportRow; defaultCols: number }) {
   const report = parse(row.summary);
   const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<Dim | null>(null);
+  const [saved, setSaved] = useState<Dim | null>(null);
+  // A fresh row from the server replaces the size shown after a save.
+  const stored = JSON.stringify(row.geometry ?? null);
+  useEffect(() => { setSaved(null); }, [stored]);
+  const base = reportGeometry(row.geometry, defaultCols);
+  const geo = preview ?? saved ?? base;
+  // Saved on release; a failed write puts the size back.
+  const commit = async (g: Dim) => {
+    const before = saved ?? base;
+    setSaved(g);
+    const db = supabase as unknown as { from: (t: string) => any };
+    const value: Geometry | { cols: number } = g.h == null ? { cols: g.cols } : { cols: g.cols, h: g.h };
+    const { error } = await db.from("agent_sessions").update({ geometry: value }).eq("id", row.id);
+    if (error) { setSaved(before); toast.error("Couldn't save the size"); }
+  };
   // The owner can remove a report; the row is the agent's session record, so nothing else changes.
   const remove = async () => {
     if (!window.confirm(`Usunąć raport „${row.title}”?`)) return;
@@ -60,7 +78,9 @@ function Card({ row }: { row: ReportRow }) {
     setGone(true);
   };
   if (gone) return null;
-  return <article className="glass-card min-w-0 rounded-2xl p-5 text-left [overflow-wrap:anywhere]">
+  return <div className={`col-span-1 min-w-0 ${MD_COL_SPAN[geo.cols]}`}>
+  <FreeResize cols={geo.cols} h={geo.h} enabled label={row.title} onPreview={setPreview} onCommit={(g) => void commit(g)}>
+  <article className="glass-card h-full min-w-0 rounded-2xl p-5 text-left [overflow-wrap:anywhere]">
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
       <span className="font-semibold capitalize text-purple-300">{report?.template ?? "Report"} · {row.agent_name}</span>
       <span className="flex items-center gap-3">
@@ -82,7 +102,9 @@ function Card({ row }: { row: ReportRow }) {
     </ul>
     {/* The screenshot loads when the card opens, so it follows the same host allowlist as thumbnails. */}
     {report?.screenshot && thumbHostOk(report.screenshot) && <Screenshot key={report.screenshot} src={report.screenshot} />}
-  </article>;
+  </article>
+  </FreeResize>
+  </div>;
 }
 
 export default function ReportBoard({ rows, loading }: { rows: ReportRow[]; loading: boolean }) {
@@ -94,8 +116,8 @@ export default function ReportBoard({ rows, loading }: { rows: ReportRow[]; load
       <button onClick={openAgentSettings} className="mt-3 font-semibold text-purple-300">Open agent settings ↗</button>
     </details>
     {loading && !rows.length && <p className="text-xs text-muted-foreground">Loading reports…</p>}
-    <div className={rows.length === 1 ? "" : "grid items-start gap-4 md:grid-cols-2"}>
-      {rows.map(row => <Card key={row.id} row={row} />)}
+    <div data-free-grid className="grid grid-cols-1 items-start gap-4 md:grid-cols-12">
+      {rows.map(row => <Card key={row.id} row={row} defaultCols={rows.length === 1 ? 12 : 6} />)}
     </div>
   </section>;
 }
