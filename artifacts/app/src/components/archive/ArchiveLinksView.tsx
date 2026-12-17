@@ -1,3 +1,4 @@
+import YoutubeThumb from "./YoutubeThumb";
 import { useState, useMemo, useCallback, useEffect, useRef, useDeferredValue, memo } from "react";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -144,7 +145,7 @@ const ListItem = memo(function ListItem({ link, onContextMenu, summary, onOpenSu
       >
         {ytId && (
           <div className="mb-3 rounded-lg overflow-hidden aspect-video bg-muted">
-            <img src={`https://img.youtube.com/vi/${ytId}/mqdefault.jpg`} alt="Video thumbnail" className="w-full h-full object-cover" loading="lazy" />
+            <YoutubeThumb videoId={ytId} />
           </div>
         )}
         {link.type === "image" && (
@@ -192,7 +193,7 @@ const GridCard = memo(function GridCard({ link, onContextMenu, summary, onOpenSu
       >
         {ytId ? (
           <div className="aspect-video bg-muted">
-            <img src={`https://img.youtube.com/vi/${ytId}/mqdefault.jpg`} alt="Video thumbnail" className="w-full h-full object-cover" loading="lazy" />
+            <YoutubeThumb videoId={ytId} />
           </div>
         ) : link.type === "image" ? (
           <div className="aspect-square bg-muted">
