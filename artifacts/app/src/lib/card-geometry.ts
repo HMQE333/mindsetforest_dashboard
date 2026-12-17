@@ -1,9 +1,9 @@
 /**
  * Free size for every Workspace card: a width in grid columns (1–12, on screens md and up)
- * and a height in pixels. A null geometry falls back to the card's old preset size, so
- * nothing changes for cards that were never resized.
+ * and a height in pixels. h is absent until the owner drags the height, so the content decides
+ * (same as before free size). A null geometry falls back to the card's old preset width.
  */
-export type Geometry = { cols: number; h: number };
+export type Geometry = { cols: number; h?: number };
 
 export const MIN_COLS = 1;
 export const MAX_COLS = 12;
@@ -20,7 +20,7 @@ const clampInt = (v: unknown, min: number, max: number, fallback: number): numbe
 };
 
 /** Any stored or dragged value, forced into the allowed range. */
-export function clampGeometry(g: Partial<Geometry> | null | undefined, fallback: Geometry): Geometry {
+export function clampGeometry(g: Partial<Geometry> | null | undefined, fallback: Required<Geometry>): Required<Geometry> {
   return {
     cols: clampInt(g?.cols, MIN_COLS, MAX_COLS, fallback.cols),
     h: clampInt(g?.h, MIN_H, MAX_H, fallback.h),
@@ -34,7 +34,7 @@ export function colsFromWidth(widthPx: number, colPx: number): number {
 }
 
 /** The geometry a card has when nothing was saved: its old preset, with a height that fits its size. */
-export function presetGeometry(size: Preset, defaultH = 260): Geometry {
+export function presetGeometry(size: Preset, defaultH = 260): Required<Geometry> {
   return { cols: PRESET_COLS[size], h: defaultH };
 }
 
@@ -63,8 +63,18 @@ export function heightForDrag(startH: number, dyPx: number): number {
 }
 
 /** A widget's effective geometry: its saved one, or its old preset when nothing was saved. */
-export function widgetGeometry(stored: Partial<Geometry> | null | undefined, size: Preset): Geometry {
+export function widgetGeometry(stored: Partial<Geometry> | null | undefined, size: Preset): Required<Geometry> {
   return clampGeometry(stored, presetGeometry(size));
+}
+
+/**
+ * A widget's width and height as the resize handles edit them. The width falls back to the old
+ * preset; the height stays null (content decides) until the owner drags it.
+ */
+export function widgetDim(stored: Partial<Geometry> | null | undefined, size: Preset): Dim {
+  const cols = clampInt(stored?.cols, MIN_COLS, MAX_COLS, PRESET_COLS[size]);
+  const h = typeof stored?.h === "number" ? clampGeometry({ h: stored.h }, { cols, h: MIN_H }).h : null;
+  return { cols, h };
 }
 
 /**

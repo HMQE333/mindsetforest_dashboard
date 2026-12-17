@@ -7,7 +7,7 @@ import { useWorkspaceData } from "@/hooks/useWorkspaceData";
 import { useWorkspaceWidgets, type WidgetRow } from "@/hooks/useWorkspaceWidgets";
 import { useAssistant } from "@/hooks/useAssistant";
 import { hideChange, hiddenWidgets, nextSize, reorderChanges, showChange, shiftChanges, visibleWidgets } from "@/lib/workspace-layout";
-import { presetGeometry, widgetGeometry } from "@/lib/card-geometry";
+import { PRESET_COLS, widgetDim } from "@/lib/card-geometry";
 import WidgetCard from "./WidgetCard";
 import WidgetBody from "./WidgetBody";
 import WaitingWidget from "./WaitingWidget";
@@ -127,7 +127,8 @@ export default function WorkspaceView() {
                   // The preset button moves size and width together; the height the owner set stays.
                   const next = nextSize(row.size);
                   void wd.applyLayout([{ id: row.id, size: next }]);
-                  void wd.saveGeometry(row, presetGeometry(next, widgetGeometry(row.geometry, row.size).h));
+                  const h = widgetDim(row.geometry, row.size).h;
+                  void wd.saveGeometry(row, h == null ? { cols: PRESET_COLS[next] } : { cols: PRESET_COLS[next], h });
                 }}
                 onGeometry={(g) => void wd.saveGeometry(row, g)}
                 onHide={() => void wd.applyLayout([hideChange(row.id)])}

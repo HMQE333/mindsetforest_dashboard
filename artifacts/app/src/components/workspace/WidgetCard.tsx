@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, GripVertical, Maximize2, Minus } from "lucide-re
 import { SIZE_LABEL } from "@/lib/workspace-layout";
 import type { WidgetRow } from "@/hooks/useWorkspaceWidgets";
 import type { WidgetSize } from "@/lib/workspace-widget-spec";
-import { widgetGeometry, type Geometry } from "@/lib/card-geometry";
+import { widgetDim, type Geometry } from "@/lib/card-geometry";
 import FreeResize, { MD_COL_SPAN, type Dim } from "./FreeResize";
 
 interface Props {
@@ -28,7 +28,7 @@ interface Props {
 export default function WidgetCard({ row, editing, dragId, setDragId, onDropFrom, onShift, onResize, onGeometry, onHide, badge, children }: Props) {
   const [over, setOver] = useState(false);
   const [preview, setPreview] = useState<Dim | null>(null);
-  const saved = widgetGeometry(row.geometry, row.size);
+  const saved = widgetDim(row.geometry, row.size);
   const geo: Dim = preview ?? saved;
   const reduce = useReducedMotion();
   const wobble = editing && !reduce && dragId !== row.id;
@@ -57,7 +57,7 @@ export default function WidgetCard({ row, editing, dragId, setDragId, onDropFrom
           className={`h-full ${editing ? "cursor-grab active:cursor-grabbing" : ""}`}
         >
           <FreeResize cols={geo.cols} h={geo.h} enabled={editing} label={title} onPreview={setPreview}
-            onCommit={(g) => onGeometry({ cols: g.cols, h: g.h ?? saved.h })}>
+            onCommit={(g) => onGeometry(g.h == null ? { cols: g.cols } : { cols: g.cols, h: g.h })}>
             <section aria-label={title}
               className={`glass-card relative h-full min-h-[120px] p-4 md:p-5 ${over ? "ring-2 ring-primary/60" : ""} ${editing ? "pb-14" : ""}`}>
               <header className="mb-3.5 flex items-center gap-2">

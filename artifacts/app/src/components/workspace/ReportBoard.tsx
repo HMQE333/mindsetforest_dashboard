@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/useAuth";
 import type { ReportRow } from "@/hooks/useWorkspaceData";
 import { thumbHostOk } from "@/lib/workspace-widget-spec";
 import { reportGeometry, type Geometry } from "@/lib/card-geometry";
@@ -51,6 +52,7 @@ function Card({ row, defaultCols }: { row: ReportRow; defaultCols: number }) {
   const report = parse(row.summary);
   const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState(false);
+  const { user } = useAuth();
   const [preview, setPreview] = useState<Dim | null>(null);
   const [saved, setSaved] = useState<Dim | null>(null);
   // A fresh row from the server replaces the size shown after a save.
@@ -60,11 +62,12 @@ function Card({ row, defaultCols }: { row: ReportRow; defaultCols: number }) {
   const geo = preview ?? saved ?? base;
   // Saved on release; a failed write puts the size back.
   const commit = async (g: Dim) => {
+    if (!user) { toast.error("Couldn't save the size"); return; }
     const before = saved ?? base;
     setSaved(g);
     const db = supabase as unknown as { from: (t: string) => any };
-    const value: Geometry | { cols: number } = g.h == null ? { cols: g.cols } : { cols: g.cols, h: g.h };
-    const { error } = await db.from("agent_sessions").update({ geometry: value }).eq("id", row.id);
+    const value: Geometry = g.h == null ? { cols: g.cols } : { cols: g.cols, h: g.h };
+    const { error } = await db.from("agent_sessions").update({ geometry: value }).eq("id", row.id).eq("user_id", user.id);
     if (error) { setSaved(before); toast.error("Couldn't save the size"); }
   };
   // The owner can remove a report; the row is the agent's session record, so nothing else changes.

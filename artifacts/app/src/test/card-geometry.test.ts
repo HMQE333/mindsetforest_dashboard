@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   clampGeometry, colsFromWidth, colsForDrag, columnPitch, heightForDrag, presetGeometry, reportGeometry,
-  sameDim, widgetGeometry, MIN_H, MAX_H, PRESET_COLS,
+  sameDim, widgetDim, widgetGeometry, MIN_H, MAX_H, PRESET_COLS,
 } from "../lib/card-geometry";
 
 const fallback = { cols: 4, h: 260 };
@@ -87,5 +87,17 @@ describe("drag helpers", () => {
     expect(sameDim({ cols: 4, h: 260 }, { cols: 4, h: 260 })).toBe(true);
     expect(sameDim({ cols: 4, h: 260 }, { cols: 4, h: null })).toBe(false);
     expect(sameDim({ cols: 4, h: 260 }, null)).toBe(false);
+  });
+});
+
+describe("widgetDim", () => {
+  it("keeps the height null until the owner drags it", () => {
+    expect(widgetDim(null, "large")).toEqual({ cols: 6, h: null });
+    expect(widgetDim({ cols: 9 }, "small")).toEqual({ cols: 9, h: null });
+  });
+
+  it("reads a saved height and clamps it", () => {
+    expect(widgetDim({ cols: 4, h: 500 }, "small")).toEqual({ cols: 4, h: 500 });
+    expect(widgetDim({ cols: 4, h: 99999 }, "small")).toEqual({ cols: 4, h: MAX_H });
   });
 });
