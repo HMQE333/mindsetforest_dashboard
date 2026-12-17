@@ -50,7 +50,8 @@ export function mountGrid(root:HTMLElement,uid:string) {
   const status=root.querySelector<HTMLElement>("[data-status]")!;
   let width=0,min=0,unit=0,key="",frame=0;
   let layout:Layout={},draft:Layout={};
-  let drag:{id:string;pointer:number;resize:boolean;startX:number;startY:number;clientX:number;clientY:number;handle:HTMLElement}|undefined;
+  type Mode="move"|"corner"|"e"|"s"|"n"|"w";
+  let drag:{id:string;pointer:number;mode:Mode;startX:number;startY:number;clientX:number;clientY:number;handle:HTMLElement}|undefined;
   function paint(value:Layout) {
     let end=0;
     for(const el of elements) {
@@ -95,19 +96,30 @@ export function mountGrid(root:HTMLElement,uid:string) {
     paint(layout);
     if(ids.length) save();
   }
-  function change(id:string,resize:boolean,dx:number,dy:number) {
+  // Each grip changes only the sides it touches: corner (width and height), right/left edges (width, left edge
+  // moves the card), bottom/top edges (height, top edge moves the card), and the header moves the whole card.
+  function change(id:string,mode:Mode,dx:number,dy:number) {
     const p=layout[id];
-    const next=resize?{...p,w:clamp(p.w+dx,min,cols-p.x),h:p.h+dy}:{...p,x:p.x+dx,y:p.y+dy};
+    let next:Rect;
+    if(mode==="move") next={...p,x:p.x+dx,y:p.y+dy};
+    else if(mode==="corner") next={...p,w:clamp(p.w+dx,min,cols-p.x),h:p.h+dy};
+    else if(mode==="e") next={...p,w:clamp(p.w+dx,min,cols-p.x)};
+    else if(mode==="s") next={...p,h:p.h+dy};
+    else if(mode==="w") {const w=clamp(p.w-dx,min,p.x+p.w); next={...p,x:p.x+p.w-w,w};}
+    else {next={...p,y:p.y+dy,h:p.h-dy};}
     next.y=Math.min(next.y,Math.max(...Object.values(layout).map(r=>r.y+r.h))+4);
-    draft=arrange(ids,layout,min,id,next,!resize);
+    draft=arrange(ids,layout,min,id,next,mode==="move");
     paint(draft);
   }
   function handle(target:EventTarget|null) {
     const el=target instanceof Element?target.closest<HTMLElement>("[data-grip]"):null;
     const card=el?.closest<HTMLElement>("[data-card]");
     if(el && root.contains(el) && card && card.dataset.card && layout[card.dataset.card])
-      return {el,card,id:card.dataset.card,resize:el.dataset.grip==="resize"};
+      return {el,card,id:card.dataset.card,mode:gripMode(el.dataset.grip)};
     return null;
+  }
+  function gripMode(grip:string|undefined):Mode {
+    return grip==="resize"?"corner":grip==="resize-e"?"e":grip==="resize-s"?"s":grip==="resize-w"?"w":grip==="resize-n"?"n":"move";
   }
   function down(e:PointerEvent) {
     const grip=handle(e.target);
@@ -116,7 +128,7 @@ export function mountGrid(root:HTMLElement,uid:string) {
     grip.el.focus({preventScroll:true});
     grip.el.setPointerCapture(e.pointerId);
     const rect=root.getBoundingClientRect();
-    drag={id:grip.id,pointer:e.pointerId,resize:grip.resize,handle:grip.el,startX:e.clientX-rect.left,startY:e.clientY-rect.top,clientX:e.clientX,clientY:e.clientY};
+    drag={id:grip.id,pointer:e.pointerId,mode:grip.mode,handle:grip.el,startX:e.clientX-rect.left,startY:e.clientY-rect.top,clientX:e.clientX,clientY:e.clientY};
     draft=layout;
     root.dataset.drag="true";grip.card.dataset.moving="true";
   }
@@ -126,7 +138,7 @@ export function mountGrid(root:HTMLElement,uid:string) {
     const d=drag, rect=root.getBoundingClientRect();
     const dx=Math.round((d.clientX-rect.left-d.startX)/unit);
     const dy=Math.round((d.clientY-rect.top-d.startY)/row);
-    change(d.id,d.resize,dx,dy);
+    change(d.id,d.mode,dx,dy);
     if(scroll) {
       const speed=d.clientY<45?-10:d.clientY>window.innerHeight-45?10:0;
       if(speed && window.scrollY+speed>=0 && d.clientY-rect.top<ids.length*125*row) {
@@ -155,7 +167,7 @@ export function mountGrid(root:HTMLElement,uid:string) {
     if(!g || drag || !e.key.startsWith("Arrow")) return;
     e.preventDefault();
     const step=e.shiftKey?4:1;
-    change(g.id,g.resize,step*(Number(e.key==="ArrowRight")-Number(e.key==="ArrowLeft")),step*(Number(e.key==="ArrowDown")-Number(e.key==="ArrowUp")));
+    change(g.id,g.mode,step*(Number(e.key==="ArrowRight")-Number(e.key==="ArrowLeft")),step*(Number(e.key==="ArrowDown")-Number(e.key==="ArrowUp")));
     layout=draft;save();
   }
   const cancel=()=>finish(false);

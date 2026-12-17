@@ -118,6 +118,10 @@ function Board({uid}:{uid:string}) {
         </div>}
         <Embed key={card.updated_at} card={card} uid={uid}/>
         <time dateTime={card.updated_at}>{new Date(card.updated_at).toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"})}</time>
+        <button type="button" data-grip="resize-n" tabIndex={-1} aria-label={"Resize "+card.title+" from the top edge · arrow keys"} title="Drag this edge to resize" className="mf-edge mf-edge-n"/>
+        <button type="button" data-grip="resize-s" tabIndex={-1} aria-label={"Resize "+card.title+" from the bottom edge · arrow keys"} title="Drag this edge to resize" className="mf-edge mf-edge-s"/>
+        <button type="button" data-grip="resize-e" tabIndex={-1} aria-label={"Resize "+card.title+" from the right edge · arrow keys"} title="Drag this edge to resize" className="mf-edge mf-edge-e"/>
+        <button type="button" data-grip="resize-w" tabIndex={-1} aria-label={"Resize "+card.title+" from the left edge · arrow keys"} title="Drag this edge to resize" className="mf-edge mf-edge-w"/>
         <button type="button" data-grip="resize" title="Resize · Drag or use arrow keys" aria-label={"Resize "+card.title+" · arrow keys"}>
           <svg width="17" height="17" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 16L16 2M9 16L16 9" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/></svg>
         </button>

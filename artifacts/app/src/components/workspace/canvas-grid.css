@@ -23,3 +23,11 @@
 .mf-grid .mf-confirm{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;padding-bottom:8px;align-items:center}
 .mf-grid .mf-confirm button{min-height:32px}
 .mf-grid [data-status]{position:absolute;bottom:0;left:0;z-index:6;background:#361838;color:white;font-size:12px}
+
+/* Invisible edge grips: they make the whole card resizable, not only its corner. */
+.mf-grid .mf-edge{position:absolute;background:transparent;border:0;padding:0;z-index:2;touch-action:none}
+.mf-grid .mf-edge-n{top:-4px;left:14px;right:14px;height:10px;cursor:ns-resize}
+.mf-grid .mf-edge-s{bottom:-4px;left:14px;right:56px;height:10px;cursor:ns-resize}
+.mf-grid .mf-edge-e{right:-4px;top:14px;bottom:14px;width:10px;cursor:ew-resize}
+.mf-grid .mf-edge-w{left:-4px;top:14px;bottom:14px;width:10px;cursor:ew-resize}
+.mf-grid .mf-edge:focus-visible{outline:2px solid #bc96ff;outline-offset:-2px}
