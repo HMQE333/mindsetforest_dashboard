@@ -1,0 +1,25 @@
+.mf-grid{position:relative;isolation:isolate;width:100%;margin-top:14px;overflow-anchor:none}
+.mf-grid [data-card]{box-sizing:border-box;position:absolute;inset:0 auto auto 0;display:flex;flex-direction:column;overflow:hidden;padding:0 15px 28px;border-radius:20px;min-width:0;transform-origin:top left;transition:box-shadow .15s}
+.mf-grid [data-moving]{z-index:5;box-shadow:0 0 0 2px #b58bff,0 16px 42px #0005;will-change:transform}
+.mf-grid[data-drag]{user-select:none;-webkit-user-select:none}
+.mf-grid[data-drag] iframe{pointer-events:none}
+.mf-grid [data-grip]{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;display:flex;align-items:center;color:inherit}
+.mf-grid [data-grip]:focus-visible,.mf-grid button:focus-visible{outline:2px solid #bc96ff;outline-offset:-3px}
+.mf-grid [data-grip=move]{cursor:grab;min-width:0;flex:1;gap:8px;text-align:left;min-height:60px;padding:8px 0}
+.mf-grid [data-grip=move]:active{cursor:grabbing}
+.mf-grid [data-grip=resize]{position:absolute;bottom:0;right:0;width:42px;height:42px;justify-content:flex-end;align-items:flex-end;padding:0 10px 10px 0;cursor:nwse-resize;color:#b18ce5;border-radius:10px}
+.mf-grid [data-grip]:hover,.mf-grid [data-grip]:active{color:#c39bff}
+.mf-grid .mf-head{display:flex;align-items:center;gap:6px;flex-shrink:0;border-bottom:1px solid #8882;margin-bottom:12px}
+.mf-grid .mf-name{display:block;min-width:0;flex:1}
+.mf-grid .mf-name bdi,.mf-grid .mf-name small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mf-grid .mf-name small{font-size:11px;color:#b195dd;font-weight:500}
+.mf-grid .mf-name bdi{font-size:15px;line-height:1.55;font-weight:650}
+.mf-grid .mf-trash{display:grid;place-items:center;min-height:40px;width:34px;color:#a89bb8}
+.mf-grid .mf-trash:hover{color:#fc809c}
+.mf-grid svg{flex-shrink:0}
+.mf-grid .mf-embed{flex:1;min-height:0}
+.mf-grid iframe{width:100%;height:100%;display:block;border:0}
+.mf-grid time{position:absolute;bottom:7px;left:16px;font-size:10px;opacity:.6;pointer-events:none}
+.mf-grid .mf-confirm{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;padding-bottom:8px;align-items:center}
+.mf-grid .mf-confirm button{min-height:32px}
+.mf-grid [data-status]{position:absolute;bottom:0;left:0;z-index:6;background:#361838;color:white;font-size:12px}

@@ -64,7 +64,7 @@ export default function AgentsTab() {
     <div className="space-y-5">
       <p className="text-xs text-muted-foreground">
         Agenci (Grokbot, Claude, urządzenia Fleet) łączą się przez MCP, każdy własnym kluczem i tylko z uprawnieniami, które tu dasz.
-        Każda ich zmiana trafia do dziennika poniżej i można ją cofnąć.
+        Każda ich zmiana trafia do dziennika poniżej, a widżety usuniesz w Workspace.
       </p>
 
       <div className="rounded-xl border border-border p-3 space-y-1.5">
@@ -99,9 +99,10 @@ export default function AgentsTab() {
           </select>
         </div>
         <div className="grid grid-cols-2 gap-1.5">
+          {kind==="agent" && <button type="button" className="col-span-2 rounded-lg bg-purple-500/10 p-2 text-sm text-purple-300" onClick={()=>setScopes(["widgets"])}>Tylko widżety · bez dostępu do danych</button>}
           {AGENT_SCOPES.map((s) => (
             <label key={s.id} className={`flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-secondary/60 cursor-pointer ${s.live ? "" : "opacity-60"}`}>
-              <input type="checkbox" className="mt-0.5" checked={scopes.includes(s.id)} disabled={s.id === "read"}
+              <input type="checkbox" className="mt-0.5" checked={scopes.includes(s.id)} disabled={kind === "device" && s.id === "read"}
                 onChange={(e) => setScopes((cur) => (e.target.checked ? [...cur, s.id] : cur.filter((x) => x !== s.id)))} />
               <span><span className="text-xs font-medium">{s.label}</span><span className="block text-[11px] text-muted-foreground">{s.hint}</span></span>
             </label>

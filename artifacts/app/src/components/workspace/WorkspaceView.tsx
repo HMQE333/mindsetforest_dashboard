@@ -11,6 +11,7 @@ import WidgetCard from "./WidgetCard";
 import WidgetBody from "./WidgetBody";
 import WaitingWidget from "./WaitingWidget";
 
+const CanvasBoard = lazy(() => import("./CanvasBoard"));
 const Bookmarks = lazy(() => import("./WorkspaceBookmarks"));
 
 /** Asked of the assistant from the empty Workspace: each one makes a widget. */
@@ -70,6 +71,7 @@ export default function WorkspaceView() {
       </nav>
       {tab === "Bookmarks" ? <Suspense fallback={<WidgetSkeleton />}><Bookmarks /></Suspense> : <>
 
+      <Suspense fallback={null}><CanvasBoard /></Suspense>
       {!ws.missing && <ReportBoard rows={ws.reports} loading={ws.loading} />}
 
       {(ws.missing || wd.missing) && (
