@@ -295,9 +295,36 @@ def test_confirm_capture_toasts_then_falls_back_to_the_balloon(tmp_path, monkeyp
     monkeypatch.setattr(main_mod.tray, "notify", lambda icon, msg: balloons.append(msg))
     monkeypatch.setattr(main_mod.notify, "toast", lambda t, m, open_url=None: toasts.append((t, m, open_url)) or True)
     app.confirm_capture(CaptureResult("Saved to Archive: Hi", ok=True, title="Hi"))
-    assert toasts == [("Zapisano w Archive", "Hi", app.dashboard_url)] and beeps == [True] and len(flashes) == 1
+    assert toasts == [("Zapisano w Archive", "Hi", app.dashboard_url)] and beeps == [] and len(flashes) == 1  # silent by default
     monkeypatch.setattr(main_mod.notify, "toast", lambda *a, **k: False)  # no winotify: the old balloon
     app.confirm_capture(CaptureResult("Couldn't save (no connection?). The text is still on your clipboard."))
-    assert balloons == ["Couldn't save (no connection?). The text is still on your clipboard."] and beeps[-1] is False
+    assert balloons == ["Couldn't save (no connection?). The text is still on your clipboard."] and beeps == []
     assert len(flashes) == 1  # no flash for a failure
+    app.store.close()
+
+
+def test_save_sound_is_opt_in_and_receipt_replaces_the_toast(tmp_path, monkeypatch):
+    from mindsetforest_tracker import main as main_mod
+    from mindsetforest_tracker.main import CaptureResult
+
+    app = _signed_in_app(tmp_path, monkeypatch)
+    toasts, beeps = [], []
+    monkeypatch.setattr(main_mod.notify, "beep", lambda ok=True: beeps.append(ok))
+    monkeypatch.setattr(main_mod.tray, "flash", lambda icon, paused: None)
+    monkeypatch.setattr(main_mod.tray, "notify", lambda icon, msg: None)
+    monkeypatch.setattr(main_mod.notify, "toast", lambda t, m, open_url=None: toasts.append(t) or True)
+    monkeypatch.setattr(main_mod, "save_config", lambda cfg: None)
+    assert app.save_sound_enabled() is False
+    app.toggle_save_sound()
+    assert app.save_sound_enabled() is True
+    app.confirm_capture(CaptureResult("ok", ok=True, title="Hi"))
+    assert beeps == [True]
+    # With the on-screen receipt available, a plain save shows no extra Windows notification...
+    monkeypatch.setattr(app, "_receipt_visible", lambda: True)
+    toasts.clear()
+    app.confirm_capture(CaptureResult("ok", ok=True, title="Hi"))
+    assert toasts == []
+    # ...but a failure still does.
+    app.confirm_capture(CaptureResult("Couldn't save"))
+    assert toasts == ["Nie zapisano w Archive"]
     app.store.close()

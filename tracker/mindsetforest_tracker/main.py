@@ -666,6 +666,25 @@ class TrackerApp:
         """A save to Archive is in flight (the updater waits for it)."""
         return self._captures > 0
 
+    # -- save feedback --------------------------------------------------------
+
+    def save_sound_enabled(self) -> bool:
+        return bool(getattr(self.config, "save_sound", False))
+
+    def toggle_save_sound(self) -> None:
+        """The tray checkbox "Dźwięk przy zapisie": flips config.json's save_sound."""
+        self.config.save_sound = not self.save_sound_enabled()
+        log.info("Save sound %s", "on" if self.config.save_sound else "off")
+        try:
+            save_config(self.config)
+        except OSError as exc:
+            log.warning("Could not save save_sound to config.json: %s", exc)
+        self._refresh_menu()
+
+    def _receipt_visible(self) -> bool:
+        """The small on-screen receipt (quick panel) can show a save: Windows with the tray running."""
+        return sys.platform == "win32" and self.icon is not None
+
     # -- auto-update (updater.py) -------------------------------------------
 
     def auto_update_enabled(self) -> bool:
@@ -803,11 +822,14 @@ class TrackerApp:
                 self.palette.post("receipt", "Nie zapisano w Archive", "#ff9d98")
 
     def confirm_screenshot(self, result: CaptureResult) -> None:
-        """The text capture's feedback: sound, tray flash, then the toast (or the balloon)."""
+        """The screenshot's feedback: the receipt and a tray flash; a sound only if turned on; a toast when there is no receipt or the save failed."""
         self._receipt(result)
-        notify.beep(result.ok)
+        if self.save_sound_enabled():
+            notify.beep(result.ok)
         if result.ok:
             tray.flash(self.icon, self.is_paused)
+            if self._receipt_visible():
+                return  # the receipt by the clock is enough; no extra Windows notification
             if notify.toast("Zapisano zrzut w Archive", result.title or "", open_url=result.open_url or self.dashboard_url):
                 return
         elif notify.toast("Nie zapisano zrzutu", result.message):
@@ -836,11 +858,16 @@ class TrackerApp:
         self.confirm_capture(result)
 
     def confirm_capture(self, result: CaptureResult) -> None:
-        """Sound and a tray flash at once (muted toasts included), then the toast or the balloon."""
+        """The receipt and a tray flash; a sound only if turned on; a toast for a failure, a reel, or when there is no receipt."""
         self._receipt(result)
-        notify.beep(result.ok)
+        if self.save_sound_enabled():
+            notify.beep(result.ok)
         if result.ok:
             tray.flash(self.icon, self.is_paused)
+            # A plain save is confirmed by the receipt by the clock. A reel still gets a (silent) toast,
+            # because its transcript arrives later and the toast says so.
+            if self._receipt_visible() and not result.transcript:
+                return
             heading = result.message if result.transcript else "Zapisano w Archive"
             if notify.toast(heading, result.title or "", open_url=result.open_url or self.dashboard_url):
                 return

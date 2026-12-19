@@ -124,6 +124,9 @@ class Config:
     browser_domains: bool = True
     # Install newer versions from the tracker-latest release by itself (tray: "Aktualizuj automatycznie").
     auto_update: bool = True
+    # A short Windows sound after each save to the Archive (tray: "Dźwięk przy zapisie"). Off by
+    # default: the small receipt by the clock and the tray flash already confirm a save.
+    save_sound: bool = False
     path: Path | None = field(default=None, compare=False)
 
     def is_ignored(self, app_name: str) -> bool:
