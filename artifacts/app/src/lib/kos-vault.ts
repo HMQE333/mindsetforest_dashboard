@@ -684,6 +684,8 @@ export type LinkTarget =
   | { kind: "moment"; ref: SourceRef }
   | { kind: "note"; note: KnowledgeNote }
   | { kind: "lecture"; lecture: LectureSummary }
+  /** A note in the Archive (lib/archive-links.ts), by its id. */
+  | { kind: "archive"; id: string; title: string }
   | { kind: "missing" };
 
 /** What a [[link]] in a summary points at, resolved as Obsidian does: the path first, then the name. */

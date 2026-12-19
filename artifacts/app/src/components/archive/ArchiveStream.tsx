@@ -26,6 +26,8 @@ export interface ArchiveStreamProps {
   onEdit: (b: ArchiveBlock) => void;
   onStar: (b: ArchiveBlock) => void;
   onDelete: (b: ArchiveBlock) => void;
+  /** "Odpowiedz": the composer answers this note. */
+  onReply?: (b: ArchiveBlock) => void;
   /** Bumped by the composer on each own send: the stream goes to the bottom, whatever it was showing. */
   snap: number;
   /** Shown under the message with this id (the suggested tags for what was just sent). */
@@ -53,7 +55,7 @@ function useToday(): Date {
  * phone) keeps the view at the bottom only when it was there; otherwise a
  * "↓ Nowe (n)" pill offers the way down. An own send always goes down.
  */
-function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit, onStar, onDelete, snap, afterId = null, after, onSearchLibrary }: ArchiveStreamProps) {
+function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit, onStar, onDelete, onReply, snap, afterId = null, after, onSearchLibrary }: ArchiveStreamProps) {
   const asc = useMemo(() => toAscending(blocks), [blocks]);
   // The created_at of the oldest mounted note: kept as a time, so a save or a delete does not shift the window.
   const [anchor, setAnchor] = useState<string | null>(null);
@@ -279,6 +281,13 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
     jump(i, { id });
     setRing(id);
   }, [address, loading, asc, jump]);
+  /** A reply's header or a [[link]] in a message: to that note, ringed once. */
+  const jumpToNote = useCallback((id: string) => {
+    const i = asc.findIndex((b) => b.id === id);
+    if (i < 0) return;
+    jump(i, { id });
+    setRing(id);
+  }, [asc, jump]);
   useEffect(() => {
     if (!ring) return;
     const t = window.setTimeout(() => setRing(null), RING_MS);
@@ -358,6 +367,8 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
                     onStar={onStar}
                     onDelete={onDelete}
                     onSelect={onSelect}
+                    onReply={onReply}
+                    onJump={jumpToNote}
                     after={row.block.id === afterId ? after : undefined}
                     mark={row.block.id === ring ? "ring" : row.block.id === currentHit && hitIds.has(currentHit) ? "current" : hitIds.has(row.block.id) ? "hit" : undefined}
                     find={hitIds.has(row.block.id) ? find : undefined}

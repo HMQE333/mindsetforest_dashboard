@@ -19,6 +19,8 @@ export interface LinkHandlers {
   onLecture: (path: string) => void;
   /** When set, a link to a knowledge note opens it (the Pojęcia reader) instead of a popover. */
   onNote?: (name: string) => void;
+  /** An Archive note (a link resolved to `kind: "archive"`) was asked for. */
+  onArchive?: (id: string) => void;
 }
 
 const Links = createContext<LinkHandlers | null>(null);
@@ -174,7 +176,8 @@ function WikiLinkView({ link }: { link: WikiLink }) {
   const handlers = useContext(Links);
   const block = useContext(BlockKey);
   const lang = useContext(LangCtx);
-  const label = link.alias || link.name;
+  // "[[#ab12cd34]]" without a title shows its id.
+  const label = link.alias || link.name || (link.anchor ? `#${link.anchor}` : "");
   const target: LinkTarget = handlers ? handlers.resolve(link) : { kind: "missing" };
   if (target.kind === "moment") {
     const at = momentLabel(target.ref);
@@ -188,6 +191,21 @@ function WikiLinkView({ link }: { link: WikiLink }) {
       >
         <Play className="h-2.5 w-2.5 fill-current" aria-hidden="true" />
         {link.alias && at && link.alias !== at ? link.alias : at ?? label}
+      </button>
+    );
+  }
+  if (target.kind === "archive") {
+    const open = handlers?.onArchive;
+    if (!open) return <span className="text-foreground/90">{label}</span>;
+    return (
+      <button
+        type="button"
+        onClick={() => open(target.id)}
+        className="text-primary underline decoration-primary/40 decoration-dotted underline-offset-2 hover:decoration-primary"
+        title={`Otwórz: ${target.title}`}
+        data-archive-link={target.id}
+      >
+        {label}
       </button>
     );
   }

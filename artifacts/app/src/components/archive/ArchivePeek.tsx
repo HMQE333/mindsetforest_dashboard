@@ -37,7 +37,8 @@ import { fetchNoteAI, useArchiveAI } from "./ArchiveAIProvider";
 import type { AIPreviewView } from "./ArchiveAIPreviewModal";
 import { DeleteConfirmButton, type Armed } from "./DeleteConfirm";
 import FolderPicker from "./FolderPicker";
-import { NoteText, useNoteText } from "./NoteText";
+import { NoteText, useNoteLinks, useNoteText } from "./NoteText";
+import NoteConnections from "./NoteConnections";
 import { blockImages, noteTags } from "./archive-index";
 import SmartBadge from "./SmartBadge";
 import { useNoteSuggestions } from "./note-suggestions";
@@ -86,6 +87,8 @@ export interface ArchivePeekProps {
   /** "Save as new" of an AI result the peek ran itself. */
   onSaveNew?: (note: Partial<ArchiveBlock>) => Promise<unknown>;
   onPlant?: (block: ArchiveBlock) => void;
+  /** A [[link]] or a connection to another note was pressed: the peek shows that note. */
+  onOpenNote?: (id: string) => void;
 }
 
 /**
@@ -160,8 +163,10 @@ function PeekBody({
   onAIAction,
   onSaveNew,
   onPlant,
+  onOpenNote,
   heading,
 }: ArchivePeekProps & { heading: ReturnType<typeof noteHeading> }) {
+  const links = useNoteLinks(onOpenNote);
   const showPillars = useArchivePillarsOn();
   const tags = noteTags(block);
   const text = useNoteText(heading.skip ? block.content.slice(heading.skip) : block.content, PEEK_FIRST_CHARS);
@@ -244,7 +249,9 @@ function PeekBody({
 
       <PictureInsights block={block} />
 
-      <NoteText model={text} className="p-3 sm:p-4" />
+      <NoteText model={text} className="p-3 sm:p-4" links={links} />
+
+      {onOpenNote && <NoteConnections block={block} onOpen={onOpenNote} />}
     </article>
   );
 }

@@ -10,6 +10,7 @@
  * text of a note can never inject markup. Raw HTML in a note stays text.
  */
 import { wikiLinks, type WikiLink } from "@/lib/kos-vault";
+import { idWikiLink } from "@/lib/archive-links";
 
 export type Inline =
   | { t: "text"; v: string }
@@ -443,7 +444,9 @@ export function parseInline(s: string): Inline[] {
       const end = noClose <= open ? -1 : s.indexOf("]]", open + 2);
       if (end < 0) noClose = Math.min(noClose, open);
       if (end > 0) {
-        const link = wikiLinks(s.slice(open, end + 2))[0];
+        const raw = s.slice(open, end + 2);
+        // "[[#ab12cd34|Tytuł]]": an Archive note named by its id (the vault's links need a name first).
+        const link = wikiLinks(raw)[0] ?? idWikiLink(raw);
         if (link) {
           flush();
           out.push({ t: "wiki", link, embed });

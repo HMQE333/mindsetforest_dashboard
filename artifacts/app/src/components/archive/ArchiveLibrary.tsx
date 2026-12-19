@@ -1359,6 +1359,7 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
               onAIAction={onAIAction}
               onSaveNew={saveNew}
               onPlant={onPlant}
+              onOpenNote={openPeek}
             />
           </Suspense>
         </ChunkErrorBoundary>

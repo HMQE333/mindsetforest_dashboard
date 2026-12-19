@@ -1,5 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CheckSquare, Maximize2, Paperclip, Pencil, Square, Star, Trash2 } from "lucide-react";
+import { CheckSquare, CornerUpLeft, Maximize2, Paperclip, Pencil, Reply, Square, Star, Trash2 } from "lucide-react";
+import { wikiLinks } from "@/lib/kos-vault";
+import { idWikiLink, linkLabel, resolveWikiLink, splitReplies } from "@/lib/archive-links";
+import { useArchiveLinks } from "@/hooks/useArchiveLinks";
 import type { ArchiveBlock } from "@/lib/archive-data";
 import { safeUrl } from "@/lib/safe-url";
 import { ratioFor, rememberRatio } from "@/lib/image-ratio";
@@ -34,6 +37,10 @@ export interface StreamMessageProps {
   onStar: (b: ArchiveBlock) => void;
   onDelete: (b: ArchiveBlock) => void;
   onSelect: (id: string) => void;
+  /** "Odpowiedz": the composer answers this note. */
+  onReply?: (b: ArchiveBlock) => void;
+  /** A reply's header or a [[link]] pressed: the stream goes to that note. */
+  onJump?: (id: string) => void;
   /** Shown right under the message (the tag suggestions for what was just sent). */
   after?: ReactNode;
   /** Found by the find field ("hit"; "current": the one stepped to), or named by a link ("ring", once). */
@@ -50,13 +57,41 @@ function marked(text: string, find: string | undefined, key: string): ReactNode[
   );
 }
 
-/** A URL inside text becomes a link; everything else stays text. */
-function linkify(text: string, find?: string): ReactNode[] {
+/** "[[…]]" in a message's text. */
+const WIKI_RE = /\[\[[^\]\n]+\]\]/;
+const TOKEN_RE = new RegExp(`(${WIKI_RE.source})|${LINK_REGEX.source}`, "g");
+
+/** A [[link]] in a message: the note it names, one press away; unknown, it stays as written. */
+function WikiInline({ raw, onJump }: { raw: string; onJump?: (id: string) => void }) {
+  const index = useArchiveLinks();
+  const l = wikiLinks(raw)[0] ?? idWikiLink(raw);
+  const id = index && l ? resolveWikiLink(index, l) : null;
+  const target = id ? index?.byId.get(id) : undefined;
+  if (!l || !target || !onJump) return <>{raw}</>;
+  return (
+    <button
+      type="button"
+      onClick={(e) => { e.stopPropagation(); onJump(target.id); }}
+      className="text-primary underline decoration-primary/40 decoration-dotted underline-offset-2 hover:decoration-primary [overflow-wrap:anywhere]"
+      title={`Pokaż: ${linkLabel(target)}`}
+    >
+      {l.alias || l.name || linkLabel(target)}
+    </button>
+  );
+}
+
+/** A URL inside text becomes a link, a [[link]] a jump to its note; everything else stays text. */
+function linkify(text: string, find?: string, onJump?: (id: string) => void): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
-  for (const m of text.matchAll(new RegExp(LINK_REGEX.source, "g"))) {
+  for (const m of text.matchAll(TOKEN_RE)) {
     const i = m.index ?? 0;
     if (i > last) out.push(...marked(text.slice(last, i), find, `t${last}`));
+    if (m[1]) {
+      out.push(<WikiInline key={i} raw={m[0]} onJump={onJump} />);
+      last = i + m[0].length;
+      continue;
+    }
     const href = safeUrl(m[0]);
     out.push(href ? (
       <a key={i} href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline-offset-2 hover:underline [overflow-wrap:anywhere]" onClick={(e) => e.stopPropagation()}>
@@ -70,7 +105,7 @@ function linkify(text: string, find?: string): ReactNode[] {
 }
 
 /** A text part, folded to about eight lines with "Pokaż całość" when it is longer. */
-function StreamText({ text, onOpen, find }: { text: string; onOpen: () => void; find?: string }) {
+function StreamText({ text, onOpen, find, onJump }: { text: string; onOpen: () => void; find?: string; onJump?: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const ref = useRef<HTMLParagraphElement>(null);
@@ -79,7 +114,7 @@ function StreamText({ text, onOpen, find }: { text: string; onOpen: () => void; 
     const el = ref.current;
     if (el && !open) setOverflows(el.scrollHeight > el.clientHeight + 1 || text.length > FOLDED_CHARS);
   }, [text, open]);
-  const body = useMemo(() => linkify(shown, find), [shown, find]);
+  const body = useMemo(() => linkify(shown, find, onJump), [shown, find, onJump]);
   return (
     <div>
       <p ref={ref} className={`whitespace-pre-wrap text-[14px] leading-[1.55] text-foreground/90 [overflow-wrap:anywhere] ${open ? "" : "line-clamp-[8]"}`}>
@@ -133,13 +168,50 @@ function FileChip({ name, url }: { name: string; url: string }) {
   );
 }
 
-function Part({ part, onOpen, find }: { part: MessagePart; onOpen: () => void; find?: string }) {
+function Part({ part, onOpen, find, onJump }: { part: MessagePart; onOpen: () => void; find?: string; onJump?: (id: string) => void }) {
   switch (part.t) {
-    case "text": return <StreamText text={part.text} onOpen={onOpen} find={find} />;
+    case "text": return <StreamText text={part.text} onOpen={onOpen} find={find} onJump={onJump} />;
     case "image": return <StreamImage url={part.url} />;
     case "shot": return <div className="max-w-[420px] [&_figure]:my-1 text-[12px] text-muted-foreground"><PrivateShot name={part.name} /></div>;
     case "file": return <FileChip name={part.name} url={part.url} />;
   }
+}
+
+/** A reply's "↪ [[…]]" lines, drawn as small quote headers over the message; a press goes to the note answered. */
+function ReplyHeaders({ links, onJump }: { links: string[]; onJump?: (id: string) => void }) {
+  const index = useArchiveLinks();
+  return (
+    <div className="space-y-0.5">
+      {links.map((raw, i) => {
+        const l = wikiLinks(raw)[0] ?? idWikiLink(raw);
+        const id = index && l ? resolveWikiLink(index, l) : null;
+        const target = id ? index?.byId.get(id) : undefined;
+        const label = target ? linkLabel(target) : l?.alias || l?.name || raw;
+        const cls = "flex max-w-full items-center gap-1.5 text-[12px] leading-5";
+        if (!target || !onJump) {
+          return (
+            <p key={i} className={`${cls} text-muted-foreground/60`} title="Tej notatki już nie ma">
+              <CornerUpLeft className="h-3 w-3 shrink-0" aria-hidden />
+              <span className="truncate italic">{label}</span>
+            </p>
+          );
+        }
+        return (
+          <button
+            key={i}
+            type="button"
+            onClick={(e) => { e.stopPropagation(); onJump(target.id); }}
+            className={`${cls} rounded text-muted-foreground transition-colors hover:text-foreground`}
+            title={`Pokaż: ${label}`}
+            data-reply-to={target.id}
+          >
+            <CornerUpLeft className="h-3 w-3 shrink-0" aria-hidden />
+            <span className="truncate">{label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
 }
 
 const MARK_CLASS: Record<"hit" | "current" | "ring" | "none", string> = {
@@ -157,8 +229,10 @@ const actionBtn = "inline-flex h-7 w-7 items-center justify-center rounded-md te
  * files, its origin ("Source: …" from the desktop tracker) and tags. Actions
  * on hover, or held open by a long press (context menu) on a phone.
  */
-function StreamMessage({ block, head, time, selected, actionsOpen, onActions, onOpen, onEdit, onStar, onDelete, onSelect, after, mark, find }: StreamMessageProps) {
-  const { body, source } = useMemo(() => splitSource(block.content), [block.content]);
+function StreamMessage({ block, head, time, selected, actionsOpen, onActions, onOpen, onEdit, onStar, onDelete, onSelect, onReply, onJump, after, mark, find }: StreamMessageProps) {
+  const { body: withHeaders, source } = useMemo(() => splitSource(block.content), [block.content]);
+  // A reply's "↪ [[…]]" lines become headers over the message.
+  const { replies, body } = useMemo(() => splitReplies(withHeaders), [withHeaders]);
   // A note that is mostly a link (or a YouTube video) shows its page, as the Library's mosaic does.
   const face = useMemo(() => mosaicKind(block, false), [block]);
   const parts = useMemo(() => messageParts(body), [body]);
@@ -210,12 +284,13 @@ function StreamMessage({ block, head, time, selected, actionsOpen, onActions, on
         <time dateTime={block.created_at} className={head ? "" : "opacity-0 group-hover:opacity-100"}>{time}</time>
       </div>
       <div className="min-w-0 flex-1 space-y-1.5">
+        {replies.length > 0 && <ReplyHeaders links={replies} onJump={onJump} />}
         {asFace ? (
           <div className="max-w-[360px]">
             <MosaicFace block={block} sensitive={false} onImage={() => open()} />
           </div>
         ) : parts.length ? (
-          parts.map((p, i) => <Part key={i} part={p} onOpen={open} find={find} />)
+          parts.map((p, i) => <Part key={i} part={p} onOpen={open} find={find} onJump={onJump} />)
         ) : (
           <p className="text-[13px] italic text-muted-foreground">(pusta notatka)</p>
         )}
@@ -233,6 +308,9 @@ function StreamMessage({ block, head, time, selected, actionsOpen, onActions, on
         aria-label="Akcje notatki"
         className={`absolute -top-3 right-2 z-10 items-center gap-0.5 rounded-lg border border-white/10 bg-background/95 p-0.5 shadow-lg ${actionsOpen ? "flex" : "hidden group-hover:flex group-focus-within:flex"}`}
       >
+        {onReply && (
+          <button type="button" className={actionBtn} title="Odpowiedz" aria-label="Odpowiedz" onClick={() => onReply(block)}><Reply className="h-3.5 w-3.5" /></button>
+        )}
         <button type="button" className={actionBtn} title="Otwórz" aria-label="Otwórz" onClick={open}><Maximize2 className="h-3.5 w-3.5" /></button>
         <button type="button" className={actionBtn} title="Edytuj" aria-label="Edytuj" onClick={() => onEdit(block)}><Pencil className="h-3.5 w-3.5" /></button>
         <button type="button" className={actionBtn} title={block.is_starred ? "Usuń gwiazdkę" : "Oznacz gwiazdką"} aria-label={block.is_starred ? "Usuń gwiazdkę" : "Oznacz gwiazdką"} aria-pressed={!!block.is_starred} onClick={() => onStar(block)}>

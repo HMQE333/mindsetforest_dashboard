@@ -7,7 +7,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { Upload, X, Sparkles, MessageSquare, Hash, Loader2, Copy, Clapperboard, Paperclip, Camera, SendHorizontal } from "lucide-react";
+import { Upload, X, Sparkles, MessageSquare, Hash, Loader2, Copy, Clapperboard, Paperclip, Camera, SendHorizontal, CornerDownRight } from "lucide-react";
 import {
   ArchiveSaveError,
   agoText,
@@ -35,6 +35,9 @@ import NoteReader, { readerRequest, type ReaderRequest } from "./NoteReader";
 import { deleteWithUndo } from "./pending-deletes";
 import { cardView } from "./archive-index";
 import { enterAction, isLongDraft, streamTitle, toAscending } from "./stream-model";
+import { useLinkAutocomplete } from "./LinkAutocomplete";
+import { useArchiveLinks } from "@/hooks/useArchiveLinks";
+import { linkFor, linkLabel, plainLinks, splitReplies, withReplies } from "@/lib/archive-links";
 
 // The strip after a send: fetched when the box is first used, so it is in before the first send ends.
 const TagSuggestionList = lazyModule(() => import("./TagSuggestionList"));
@@ -147,6 +150,20 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
   const [snap, setSnap] = useState(0);
   const [reading, setReading] = useState<ReaderRequest | null>(null);
   const [editBlock, setEditBlock] = useState<ArchiveBlock | null>(null);
+  // "Odpowiedz": the notes this one answers. On send each becomes a "↪ [[…]]" line at its top.
+  const links = useArchiveLinks();
+  const [replyTo, setReplyTo] = useState<string[]>([]);
+  const replyRef = useRef(replyTo);
+  replyRef.current = replyTo;
+  const linksRef = useRef(links);
+  linksRef.current = links;
+  /** The draft's notes with the reply lines in front (the notes answered that still exist). */
+  const asReply = useCallback((content: string) => {
+    const index = linksRef.current;
+    if (!index || !replyRef.current.length) return content;
+    const lines = replyRef.current.map((id) => index.byId.get(id)).filter((b): b is ArchiveBlock => !!b).map((b) => linkFor(index, b));
+    return withReplies(content, lines);
+  }, []);
   const fill = useFillHeight();
   const [touch] = useState(isTouch);
   // A phone's box is narrow: the tools go under it and a short placeholder keeps it one line high.
@@ -223,14 +240,17 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
   }, [updateText]);
 
   /** A note straight from a picture (the box was empty): saved now, no question asked. */
-  const sendNow = useCallback(async (content: string) => {
-    const saved = await addBlocks([{ title: streamTitle(content), content, pillars: [], directions: [], tags: [] }]);
+  const sendNow = useCallback(async (picture: string) => {
+    const content = asReply(picture);
+    const saved = await addBlocks([{ title: streamTitle(picture), content, pillars: [], directions: [], tags: [] }]);
     savedHere.current = [{ content, created_at: new Date().toISOString() }, ...savedHere.current].slice(0, 50);
+    setReplyTo([]);
     setSnap((n) => n + 1);
     return saved;
-  }, [addBlocks]);
+  }, [addBlocks, asReply]);
 
   const composer = useArchiveComposer({ insertLine, sendNow, isEmpty: () => !textRef.current.trim() });
+  const autocomplete = useLinkAutocomplete({ textareaRef, setText: updateText, side: "top" });
   const { setError } = composer;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -298,7 +318,8 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
     setError(null);
     const now = new Date();
     const notes: Partial<ArchiveBlock>[] = contents.map((content) => ({
-      title: streamTitle(content, now),
+      // A reply's title is its own words, not the "↪" lines.
+      title: streamTitle(plainLinks(splitReplies(content).body), now),
       content,
       pillars: [],
       directions: [],
@@ -309,13 +330,15 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
       const saved = ((await addBlocks(notes)) as ArchiveBlock[] | undefined) ?? [];
       savedHere.current = [...contents.map((content) => ({ content, created_at: now.toISOString() })), ...savedHere.current].slice(0, 50);
       clearDraft();
+      setReplyTo([]);
       setSnap((n) => n + 1);
       if (Array.isArray(saved) && saved.length) setJustSaved(saved);
     } catch (e) {
       // A failed send never loses the text: what did not make it stays in the box.
       const done = e instanceof ArchiveSaveError ? e.saved : 0;
       if (done > 0) {
-        updateText(contents.slice(done).join("\n\n---\n\n"));
+        // Without the reply lines: the chips over the box still hold them.
+        updateText(contents.slice(done).map((c) => splitReplies(c).body).join("\n\n---\n\n"));
         setSnap((n) => n + 1);
       }
       setSendFailed(done > 0 ? `Zapisano ${done} z ${contents.length}, reszta została w polu.` : "Nie zapisano.");
@@ -326,7 +349,7 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
 
   /** Send with the split decided: checks for a just-sent twin first, unless told to send anyway. */
   const saveAs = (split: boolean, force = false) => {
-    const contents = inboxNotes(textRef.current, split);
+    const contents = inboxNotes(textRef.current, split).map(asReply);
     if (!contents.length) return;
     if (!force) {
       const now = Date.now();
@@ -450,15 +473,18 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
   // Keys, scoped to the box; the AI ones are set in Settings -> Keybinds.
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     e.stopPropagation();
+    // The [[ list, while it is open, has the arrows, Enter, Tab and Esc.
+    if (autocomplete.onKeyDown(e)) return;
     const ev = e.nativeEvent;
     if (matchesHotkey(ev, hotkeys.inboxSave)) { e.preventDefault(); handleSave(); return; }
     if (matchesHotkey(ev, hotkeys.inboxTags)) { e.preventDefault(); void handleAITag(); return; }
     if (matchesHotkey(ev, hotkeys.inboxClean)) { e.preventDefault(); runOnDraft("clean"); return; }
     if (matchesHotkey(ev, hotkeys.inboxPrompt)) { e.preventDefault(); setShowPromptInput((v) => !v); return; }
     if (e.key === "Escape") {
-      // One thing at a time: the open question, then the suggestions.
+      // One thing at a time: the open question, then the suggestions, then the reply.
       if (pending) { e.preventDefault(); setPending(null); return; }
       if (justSaved) { e.preventDefault(); stripRef.current?.dismiss(); return; }
+      if (replyTo.length && !textRef.current.trim()) { e.preventDefault(); setReplyTo([]); return; }
     }
     // The box is empty right after a send: Enter takes the suggested tags (once there are some to take).
     if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && justSaved && !textRef.current.trim() && stripRef.current?.hasChips()) {
@@ -478,6 +504,10 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
   const starNote = useCallback((b: ArchiveBlock) => void updateBlock(b.id, { is_starred: !b.is_starred }), [updateBlock]);
   const deleteNote = useCallback((b: ArchiveBlock) => deleteWithUndo([b.id], deleteBlock, { label: cardView(b).title }), [deleteBlock]);
   const lastSaved = justSaved?.[justSaved.length - 1]?.id ?? null;
+  const replyNote = useCallback((b: ArchiveBlock) => {
+    setReplyTo((ids) => (ids.includes(b.id) ? ids : [...ids, b.id]));
+    textareaRef.current?.focus();
+  }, []);
 
   const actionBtn =
     "inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium border transition-all duration-200 disabled:opacity-35 disabled:pointer-events-none";
@@ -578,6 +608,7 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
         onEdit={setEditBlock}
         onStar={starNote}
         onDelete={deleteNote}
+        onReply={replyNote}
         snap={snap}
         afterId={lastSaved}
         after={justSaved ? (
@@ -697,6 +728,30 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
           </p>
         )}
 
+        {replyTo.length > 0 && links && (
+          <div className="flex flex-wrap items-center gap-1.5 px-1" aria-label="Odpowiadasz na">
+            <span className="text-[11px] text-muted-foreground">Odpowiadasz na:</span>
+            {replyTo.map((id) => {
+              const b = links.byId.get(id);
+              if (!b) return null;
+              return (
+                <span key={id} className="inline-flex max-w-[16rem] items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] py-0.5 pl-1.5 pr-0.5 text-[12px] text-foreground/85">
+                  <CornerDownRight size={11} className="shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="truncate">{linkLabel(b)}</span>
+                  <button
+                    type="button"
+                    onClick={() => setReplyTo((ids) => ids.filter((x) => x !== id))}
+                    className="rounded p-0.5 text-muted-foreground hover:bg-white/10 hover:text-foreground"
+                    aria-label={`Nie odpowiadaj na: ${linkLabel(b)}`}
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        )}
+
         {imageUrls.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {imageUrls.map((url, i) => (
@@ -735,13 +790,15 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
           onChange={(e) => { const list = Array.from(e.target.files ?? []); e.target.value = ""; if (list.length) void composer.attachFiles(list); }}
         />
 
-        <div className="flex items-end gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-1.5 py-1 transition-colors focus-within:border-primary/40">
+        <div className="relative flex items-end gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-1.5 py-1 transition-colors focus-within:border-primary/40">
+          {autocomplete.popup}
           {!narrow && attachTools}
           <textarea
             ref={textareaRef}
             value={text}
             rows={1}
-            onChange={(e) => { updateText(e.target.value); if (sendFailed) setSendFailed(null); }}
+            onChange={(e) => { updateText(e.target.value); if (sendFailed) setSendFailed(null); autocomplete.onCaret(); }}
+            onSelect={autocomplete.onCaret}
             onPaste={composer.handlePaste}
             onKeyDown={handleKeyDown}
             onFocus={() => void TagSuggestionList.preload()}

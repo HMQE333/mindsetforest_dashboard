@@ -2,6 +2,8 @@ import { memo, useEffect, useMemo, useState, useTransition } from "react";
 import { guessLanguage } from "@/lib/kos-vault";
 import { whenIdle } from "@/lib/lazy-module";
 import { safeUrl } from "@/lib/safe-url";
+import { linkLabel, resolveWikiLink, type ArchiveLinkIndex } from "@/lib/archive-links";
+import { useArchiveLinks } from "@/hooks/useArchiveLinks";
 import LectureMarkdown, { useLectureLayout, type Lang, type LinkHandlers } from "./lectures/LectureMarkdown";
 import { READER_FIRST_CHARS, READER_PIECE_CHARS, compactCount, firstPieceCount, pieceChars, readerPieces } from "./reader-model";
 
@@ -12,8 +14,28 @@ import { READER_FIRST_CHARS, READER_PIECE_CHARS, compactCount, firstPieceCount, 
  * part at a time.
  */
 
-/** A note's [[wiki links]] point at nothing in the Archive: they read as plain text. */
+/** Without the Archive's index (the tag queue, outside the Archive) a note's [[wiki links]] read as plain text. */
 export const NOTE_LINKS: LinkHandlers = { resolve: () => ({ kind: "missing" }), onMoment: () => {}, onLecture: () => {} };
+
+/** A note's [[links]] resolved against the Archive: one to a note opens it with `open`, an unknown one reads as missing. */
+export function makeNoteLinks(index: Pick<ArchiveLinkIndex, "byId" | "byIdPrefix" | "byTitle">, open: (id: string) => void): LinkHandlers {
+  return {
+    resolve: (l) => {
+      const id = resolveWikiLink(index, l);
+      const b = id ? index.byId.get(id) : undefined;
+      return b ? { kind: "archive", id: b.id, title: linkLabel(b) } : { kind: "missing" };
+    },
+    onMoment: () => {},
+    onLecture: () => {},
+    onArchive: open,
+  };
+}
+
+/** The Archive's link handlers for a note's text, opening a linked note with `open`; NOTE_LINKS outside the Archive. */
+export function useNoteLinks(open?: (id: string) => void): LinkHandlers {
+  const index = useArchiveLinks();
+  return useMemo(() => (index && open ? makeNoteLinks(index, open) : NOTE_LINKS), [index, open]);
+}
 
 /** The reader's cards: the Wykłady look, without the backdrop blur (blurring a very long note's box costs frames). */
 export const CARD = "glass-card [backdrop-filter:none]";
@@ -41,7 +63,7 @@ export function useNoteText(content: string, firstChars = READER_FIRST_CHARS): N
 }
 
 /** The text's box and, for a long note, the "Show all" line under it. */
-export function NoteText({ model, className = "p-4 sm:p-6" }: { model: NoteTextModel; className?: string }) {
+export function NoteText({ model, className = "p-4 sm:p-6", links = NOTE_LINKS }: { model: NoteTextModel; className?: string; links?: LinkHandlers }) {
   const { content, pieces, lang, whole, layout, first } = model;
   const [shown, setShown] = useState(first);
   const [all, setAll] = useState(false);
@@ -57,14 +79,14 @@ export function NoteText({ model, className = "p-4 sm:p-6" }: { model: NoteTextM
     <>
       <div className={`${CARD} ${className}`}>
         {whole !== null ? (
-          <LectureMarkdown layout={layout} lang={lang} links={NOTE_LINKS} />
+          <LectureMarkdown layout={layout} lang={lang} links={links} />
         ) : pieces.length === 0 ? (
           <p className="text-sm text-muted-foreground" lang="en">
             This note has no text.
           </p>
         ) : (
           pieces.slice(0, shown).map((p, i) =>
-            p.kind === "text" ? <TextPiece key={i} text={p.text} lang={lang} offscreen={i >= first} /> : <ImagePiece key={i} url={p.url} />,
+            p.kind === "text" ? <TextPiece key={i} text={p.text} lang={lang} offscreen={i >= first} links={links} /> : <ImagePiece key={i} url={p.url} />,
           )
         )}
       </div>
@@ -96,11 +118,11 @@ export function NoteText({ model, className = "p-4 sm:p-6" }: { model: NoteTextM
 }
 
 /** One part of a long note. Parts past the first screenful skip layout and paint until they near the screen. */
-const TextPiece = memo(function TextPiece({ text, lang, offscreen }: { text: string; lang: Lang; offscreen: boolean }) {
+const TextPiece = memo(function TextPiece({ text, lang, offscreen, links }: { text: string; lang: Lang; offscreen: boolean; links: LinkHandlers }) {
   const layout = useLectureLayout(text);
   return (
     <div className={offscreen ? "[contain-intrinsic-size:auto_3000px] [content-visibility:auto]" : undefined}>
-      <LectureMarkdown layout={layout} lang={lang} links={NOTE_LINKS} />
+      <LectureMarkdown layout={layout} lang={lang} links={links} />
     </div>
   );
 });

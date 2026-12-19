@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -12,6 +12,7 @@ import { deleteWithUndo } from "./pending-deletes";
 import { keyedPillars } from "./TagChips";
 import SmartNoteSection from "./SmartNoteSection";
 import { draftFromSmart, sameSmart, smartFromDraft, type SmartDraft } from "@/lib/smart-note";
+import { useLinkAutocomplete } from "./LinkAutocomplete";
 
 const IMAGE_TAG_REGEX = /\[image\]\s*(https?:\/\/[^\s]+)/g;
 
@@ -38,6 +39,9 @@ const ArchiveEditModal = ({ block, open, onClose, onSave, onDelete, semanticSear
   const [relatedLoading, setRelatedLoading] = useState(false);
   // Numbered as in the peek: 1-8 are his life areas (Uncategorized has no key).
   const keyed = useMemo(() => keyedPillars(allPillars), [allPillars]);
+  // "[[" in the text offers the Archive's notes to link (not this one).
+  const contentRef = useRef<HTMLTextAreaElement>(null);
+  const autocomplete = useLinkAutocomplete({ textareaRef: contentRef, setText: setContent, excludeId: block?.id ?? null, side: "bottom" });
 
   useEffect(() => {
     if (block) {
@@ -105,13 +109,31 @@ const ArchiveEditModal = ({ block, open, onClose, onSave, onDelete, semanticSear
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="glass-card border-white/10 w-[calc(100vw-1rem)] max-w-lg max-h-[85vh] overflow-y-auto">
+      <DialogContent
+        className="glass-card border-white/10 w-[calc(100vw-1rem)] max-w-lg max-h-[85vh] overflow-y-auto"
+        // Esc with the [[ list open closes the list, not the editor.
+        onEscapeKeyDown={(e) => { if (autocomplete.open) e.preventDefault(); }}
+      >
         <DialogHeader>
           <DialogTitle className="text-gradient-purple">Edit note</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" className="bg-background/50 border-white/10" onKeyDown={(e) => e.stopPropagation()} />
-          <Textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder="Content" className="min-h-[120px] bg-background/50 border-white/10" onKeyDown={(e) => e.stopPropagation()} />
+          <div className="relative">
+            <Textarea
+              ref={contentRef}
+              value={content}
+              onChange={(e) => { setContent(e.target.value); autocomplete.onCaret(); }}
+              onSelect={autocomplete.onCaret}
+              placeholder="Content"
+              className="min-h-[120px] bg-background/50 border-white/10"
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                autocomplete.onKeyDown(e);
+              }}
+            />
+            {autocomplete.popup}
+          </div>
 
           {imageUrls.length > 0 && (
             <div className="flex gap-2 flex-wrap">

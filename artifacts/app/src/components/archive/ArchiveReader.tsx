@@ -10,7 +10,8 @@ import { safeUrl } from "@/lib/safe-url";
 import { isShortcutKey } from "./keyboard";
 import { neighbourAfterRemoval, noteHeading, readingLabel, swipeStep } from "./reader-model";
 import PrivateShot, { shotPattern } from "./PrivateShot";
-import { CARD, NoteText, useNoteText } from "./NoteText";
+import { CARD, NoteText, useNoteLinks, useNoteText } from "./NoteText";
+import NoteConnections from "./NoteConnections";
 import { DeleteConfirmButton, useArmedDelete } from "./DeleteConfirm";
 import FolderPicker from "./FolderPicker";
 import { ArchiveAIMenu, useArchiveAI } from "./ArchiveAIProvider";
@@ -119,6 +120,13 @@ export default function ArchiveReader({ snapshot, initialId, blocks, from, onClo
     setDir(step);
     setCurrentId(id);
   }, []);
+  /** A [[link]] or a connection pressed: that note opens here (outside the list's order, the steps stay off). */
+  const openNote = useCallback((id: string) => {
+    if (id === currentRef.current || !resolve(id)) return;
+    scrolled.current.set(currentRef.current, scroller.current?.scrollTop ?? 0);
+    setDir(0);
+    setCurrentId(id);
+  }, [resolve]);
   const opened = useRef(false);
   useLayoutEffect(() => {
     // Not on open: the page starts at its top, and setting it would only force an early layout.
@@ -397,6 +405,7 @@ export default function ArchiveReader({ snapshot, initialId, blocks, from, onClo
                 sugg={sugg}
                 onFilterTag={onFilterTag}
                 onFilterType={onFilterType}
+                onOpenNote={openNote}
               />
             )}
 
@@ -452,6 +461,7 @@ function NoteView({
   sugg,
   onFilterTag,
   onFilterType,
+  onOpenNote,
 }: {
   block: ArchiveBlock;
   dir: -1 | 0 | 1;
@@ -463,7 +473,9 @@ function NoteView({
   sugg: ReturnType<typeof useNoteSuggestions>;
   onFilterTag?: (tag: string) => void;
   onFilterType?: (type: TypeTag) => void;
+  onOpenNote: (id: string) => void;
 }) {
+  const links = useNoteLinks(onOpenNote);
   const heading = useMemo(() => noteHeading(block.title, block.content), [block.title, block.content]);
   // A first-line heading that became the title is left out of the body.
   const content = useMemo(() => (heading.skip ? block.content.slice(heading.skip) : block.content), [block.content, heading.skip]);
@@ -531,7 +543,8 @@ function NoteView({
       </header>
 
       {shot && <PrivateShot key={shot} name={shot} />}
-      <NoteText model={text} />
+      <NoteText model={text} links={links} />
+      <NoteConnections block={block} onOpen={onOpenNote} />
     </article>
   );
 }

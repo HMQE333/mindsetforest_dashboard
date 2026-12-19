@@ -23,6 +23,7 @@ import ChunkErrorBoundary, { ChunkRetry, reloadIfOnline } from "@/components/Chu
 import { countImages, countLinks } from "./archive-index";
 import { usePendingDeletes } from "./pending-deletes";
 import { setRemembered, useRemembered } from "./remembered";
+import { ArchiveLinksProvider } from "@/hooks/useArchiveLinks";
 
 // Only the open sub-tab is mounted (Wykłady always worked that way): the others
 // used to stay mounted behind CSS, re-rendering with every change to the notes,
@@ -255,6 +256,7 @@ const ArchiveViewBody = () => {
   }, []);
 
   return (
+    <ArchiveLinksProvider blocks={liveBlocks}>
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
       {/* Sub-nav */}
       {/* Every tab on one row (scrolls sideways on a phone); counts quiet. */}
@@ -401,6 +403,7 @@ const ArchiveViewBody = () => {
       </Suspense>
       </ChunkErrorBoundary>
     </motion.div>
+    </ArchiveLinksProvider>
   );
 };
 
