@@ -4,7 +4,7 @@ import pytest
 import requests
 
 from mindsetforest_tracker.archive_capture import (
-    ArchiveClient, build_block, clean_source, parse_hotkey, social_video_url,
+    ArchiveClient, build_block, clean_source, needs_release_mask, parse_hotkey, social_video_url,
 )
 from mindsetforest_tracker.auth import AuthRequired, SupabaseAuth, Tokens
 from mindsetforest_tracker.config import load_config
@@ -328,3 +328,9 @@ def test_save_sound_is_opt_in_and_receipt_replaces_the_toast(tmp_path, monkeypat
     app.confirm_capture(CaptureResult("Couldn't save"))
     assert toasts == ["Nie zapisano w Archive"]
     app.store.close()
+
+
+def test_alt_and_win_hotkeys_get_a_release_mask():
+    assert needs_release_mask(parse_hotkey("alt+shift+s")[0])
+    assert needs_release_mask(parse_hotkey("win+shift+s")[0])
+    assert not needs_release_mask(parse_hotkey("ctrl+shift+s")[0])

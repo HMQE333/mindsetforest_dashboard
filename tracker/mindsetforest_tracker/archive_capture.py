@@ -180,6 +180,22 @@ VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VK_C = 0x10, 0x11, 0x12, 0x5B, 
 KEYEVENTF_KEYUP = 0x2
 WM_HOTKEY, WM_QUIT = 0x0312, 0x0012
 CF_UNICODETEXT = 13
+# An unassigned virtual key. Tapped while Alt or Win is still held, it makes Windows treat the
+# later release as "Alt + some key" rather than a bare Alt: no menu-bar activation in the app in
+# front (whose next keystroke, our Ctrl+C, would then "ding"), no Start menu, and no Alt+Shift
+# keyboard-layout switch. The same trick AutoHotkey calls its menu mask key.
+VK_MASK = 0xE8
+
+
+def needs_release_mask(mods: int) -> bool:
+    """True when a hotkey holds Alt or Win, whose bare release Windows would act on."""
+    return bool(mods & (MOD_ALT | MOD_WIN))
+
+
+def mask_modifier_release() -> None:  # pragma: no cover - Windows only
+    user32 = ctypes.windll.user32
+    user32.keybd_event(VK_MASK, 0, 0, 0)
+    user32.keybd_event(VK_MASK, 0, KEYEVENTF_KEYUP, 0)
 
 
 def foreground_title() -> str:  # pragma: no cover - Windows only
@@ -283,6 +299,11 @@ class HotkeyListener(threading.Thread):  # pragma: no cover - Windows only
         try:
             while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
                 if msg.message == WM_HOTKEY:
+                    if needs_release_mask(mods):
+                        try:  # at once, while the user still holds the keys
+                            mask_modifier_release()
+                        except Exception:
+                            log.debug("mask key failed", exc_info=True)
                     threading.Thread(target=self._fire, name="mf-capture-text", daemon=True).start()
         finally:
             user32.UnregisterHotKey(None, 1)
