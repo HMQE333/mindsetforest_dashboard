@@ -4,6 +4,7 @@ import type { ArchiveBlock } from "@/lib/archive-data";
 import StreamMessage from "./StreamMessage";
 import StreamJumpBar from "./StreamJumpBar";
 import { WINDOW_STEP, dayKey, growAnchor, isNearBottom, streamRows, toAscending, windowStart } from "./stream-model";
+import type { EchoCount } from "@/lib/resurface";
 import { anchorToShow, dayStartIndex, findHits, noteDays, noteParam, normalizeQuery, stepHit } from "./stream-find";
 
 /** How long a note named by ?note= stays ringed. */
@@ -37,6 +38,9 @@ export interface ArchiveStreamProps {
   below?: ReadonlyMap<string, ReactNode>;
   /** "Szukaj znaczeniowo w Bibliotece": the find field's words handed to the Library. */
   onSearchLibrary?: (q: string) => void;
+  /** The "Z archiwum" setting, offered in the bar's menu. */
+  echoCount?: EchoCount;
+  onEchoCount?: (n: EchoCount) => void;
 }
 
 /** The slot under a message: the suggested tags and the "Masz już" line, either or both. */
@@ -64,7 +68,7 @@ function useToday(): Date {
  * phone) keeps the view at the bottom only when it was there; otherwise a
  * "↓ Nowe (n)" pill offers the way down. An own send always goes down.
  */
-function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit, onStar, onDelete, onReply, snap, afterId = null, after, below, onSearchLibrary }: ArchiveStreamProps) {
+function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit, onStar, onDelete, onReply, snap, afterId = null, after, below, onSearchLibrary, echoCount, onEchoCount }: ArchiveStreamProps) {
   const asc = useMemo(() => toAscending(blocks), [blocks]);
   // The created_at of the oldest mounted note: kept as a time, so a save or a delete does not shift the window.
   const [anchor, setAnchor] = useState<string | null>(null);
@@ -330,6 +334,8 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
         onStep={step}
         onClose={closeFind}
         onLibrary={toLibrary}
+        echoCount={echoCount}
+        onEchoCount={onEchoCount}
       />
     <div className="relative min-h-0 flex-1">
       <div

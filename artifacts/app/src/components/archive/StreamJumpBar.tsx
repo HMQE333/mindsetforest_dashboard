@@ -1,9 +1,18 @@
 import { forwardRef, memo, useMemo, useState } from "react";
 import { pl } from "react-day-picker/locale";
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Search, Sparkles, X } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MoreHorizontal, Search, Sparkles, X } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { hitLabel } from "./stream-find";
+import { ECHO_COUNTS, type EchoCount } from "@/lib/resurface";
 
 export interface StreamJumpBarProps {
   /** Local days with notes (oldest first): the calendar's dots and its range. */
@@ -20,6 +29,9 @@ export interface StreamJumpBarProps {
   onClose: () => void;
   /** The query handed to the Library, which searches by meaning. */
   onLibrary?: () => void;
+  /** "Z archiwum: 0 / 1 / 3": how many old notes show over the composer. */
+  echoCount?: EchoCount;
+  onEchoCount?: (n: EchoCount) => void;
 }
 
 /**
@@ -66,7 +78,7 @@ const iconBtn = "inline-flex h-7 w-7 shrink-0 items-center justify-center rounde
  * rest. Esc returns to the newest note.
  */
 const StreamJumpBar = forwardRef<HTMLInputElement, StreamJumpBarProps>(function StreamJumpBar(
-  { days, onPickDay, query, onQuery, count, current, onStep, onClose, onLibrary },
+  { days, onPickDay, query, onQuery, count, current, onStep, onClose, onLibrary, echoCount, onEchoCount },
   inputRef,
 ) {
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -153,6 +165,26 @@ const StreamJumpBar = forwardRef<HTMLInputElement, StreamJumpBarProps>(function 
             <X className="h-3.5 w-3.5" />
           </button>
         </>
+      )}
+
+      {onEchoCount && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className={iconBtn} title="Ustawienia strumienia" aria-label="Ustawienia strumienia">
+              <MoreHorizontal className="h-4 w-4" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-[180px]">
+            <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Z archiwum nad polem wpisu</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={String(echoCount ?? 1)} onValueChange={(v) => onEchoCount(Number(v) as EchoCount)}>
+              {ECHO_COUNTS.map((n) => (
+                <DropdownMenuRadioItem key={n} value={String(n)} className="text-sm">
+                  {n === 0 ? "Wyłączone" : n === 1 ? "1 notatka" : `${n} notatki`}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
     </div>
   );

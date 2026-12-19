@@ -1,15 +1,8 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import { useAuth } from "@/hooks/useAuth";
+import { useState, useCallback, useMemo, useRef } from "react";
 import type { ArchiveBlock } from "@/lib/archive-data";
 import { worthReviewing } from "@/lib/digest-worth";
-
-interface BlockReview {
-  id: string;
-  block_id: string;
-  rating: number;
-  reviewed_at: string;
-}
+import { backlogToday, localDay } from "@/lib/resurface";
+import { useBlockReviews, type BlockReview } from "@/hooks/useBlockReviews";
 
 // Interval multipliers based on rating
 const RATING_INTERVALS: Record<number, number> = {
@@ -57,37 +50,23 @@ export interface DigestBlock extends ArchiveBlock {
 }
 
 export function useDigestState(blocks: ArchiveBlock[]) {
-  const { user } = useAuth();
-  const [reviews, setReviews] = useState<BlockReview[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { reviewsByBlock, addReview, loading } = useBlockReviews();
   const [sessionRatings, setSessionRatings] = useState<Record<string, number>>({});
+  const today = localDay(new Date());
 
-  // Fetch all reviews
-  useEffect(() => {
-    if (!user) return;
-    (async () => {
-      setLoading(true);
-      const { data, error } = await supabase
-        .from("block_reviews" as any)
-        .select("*")
-        .eq("user_id", user.id)
-        .order("reviewed_at", { ascending: false });
-      if (!error) setReviews((data as any) || []);
-      setLoading(false);
-    })();
-  }, [user]);
-
-  // Each note's reviews, newest first, grouped once rather than searched for every note.
-  const reviewsByBlock = useMemo(() => {
-    const map = new Map<string, BlockReview[]>();
-    for (const r of reviews) {
-      const list = map.get(r.block_id);
-      if (list) list.push(r);
-      else map.set(r.block_id, [r]);
-    }
-    for (const list of map.values()) list.sort((a, b) => new Date(b.reviewed_at).getTime() - new Date(a.reviewed_at).getTime());
-    return map;
-  }, [reviews]);
+  // Never-rated notes past the ladder's last rung come round in turns, at most
+  // three a day: once three months had passed, a note without a rating never
+  // came back. Counted from what was rated before today, so rating one does
+  // not pull in a fourth.
+  const backlog = useMemo(() => {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const fresh = blocks.filter((b) =>
+      worthReviewing(b.title, b.content)
+      && !(reviewsByBlock.get(b.id) ?? []).some((r) => Date.parse(r.reviewed_at) < start.getTime()));
+    return new Set(backlogToday(fresh, new Date()).map((b) => b.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blocks, reviewsByBlock, today]);
 
   // A random place in the queue per note, drawn once: the list refreshes in
   // the background (another device, a save), and reshuffling then swapped the
@@ -127,7 +106,10 @@ export function useDigestState(blocks: ArchiveBlock[]) {
         );
         if (matchedInterval) {
           isDue = true;
-          intervalLabel = `New · ${matchedInterval}d ago`;
+          intervalLabel = `Nowa · ${matchedInterval} dni temu`;
+        } else if (backlog.has(block.id)) {
+          isDue = true;
+          intervalLabel = `Nowa · ${Math.floor(ageDays)} dni temu`;
         }
       } else {
         lastRating = sorted[0].rating;
@@ -137,7 +119,7 @@ export function useDigestState(blocks: ArchiveBlock[]) {
           const daysSinceLast = Math.round(
             (now - new Date(sorted[0].reviewed_at).getTime()) / DAY_MS
           );
-          intervalLabel = `Review #${reviewCount + 1} · ${daysSinceLast}d since last`;
+          intervalLabel = `Powtórka ${reviewCount + 1} · ${daysSinceLast} dni od ostatniej`;
         }
       }
 
@@ -148,20 +130,12 @@ export function useDigestState(blocks: ArchiveBlock[]) {
 
     return result.sort((a, b) => rank(a.id) - rank(b.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocks, reviewsByBlock, sessionRatings]);
+  }, [blocks, reviewsByBlock, sessionRatings, backlog]);
 
   const saveRating = useCallback(async (blockId: string, rating: number) => {
-    if (!user) return;
     setSessionRatings((prev) => ({ ...prev, [blockId]: rating }));
-    const { data, error } = await supabase
-      .from("block_reviews" as any)
-      .insert({ user_id: user.id, block_id: blockId, rating } as any)
-      .select()
-      .single();
-    if (!error && data) {
-      setReviews((prev) => [(data as any), ...prev]);
-    }
-  }, [user]);
+    await addReview(blockId, rating);
+  }, [addReview]);
 
   const sessionStats = useMemo(() => {
     const ratings = Object.values(sessionRatings);

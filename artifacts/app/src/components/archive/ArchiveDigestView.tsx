@@ -10,13 +10,13 @@ interface Props {
 }
 
 const ratingConfig = {
-  1: { label: "Forgot", emoji: "😶", key: "1", color: "bg-destructive/20 border-destructive/40 text-destructive", flash: "bg-destructive/10" },
-  2: { label: "Vague", emoji: "🤔", key: "2", color: "bg-yellow-500/20 border-yellow-500/40 text-yellow-400", flash: "bg-yellow-500/10" },
-  3: { label: "Got it", emoji: "✅", key: "3", color: "bg-green-500/20 border-green-500/40 text-green-400", flash: "bg-green-500/10" },
+  1: { label: "Zapomniałem", emoji: "😶", key: "1", color: "bg-destructive/20 border-destructive/40 text-destructive", flash: "bg-destructive/10" },
+  2: { label: "Mgliście", emoji: "🤔", key: "2", color: "bg-yellow-500/20 border-yellow-500/40 text-yellow-400", flash: "bg-yellow-500/10" },
+  3: { label: "Pamiętam", emoji: "✅", key: "3", color: "bg-green-500/20 border-green-500/40 text-green-400", flash: "bg-green-500/10" },
 } as const;
 
 const ArchiveDigestView = ({ blocks }: Props) => {
-  const { dueBlocks, loading, saveRating, sessionStats, resetSession, totalDueCount } = useDigestState(blocks);
+  const { dueBlocks, loading, saveRating, sessionStats, totalDueCount } = useDigestState(blocks);
   const [saving, setSaving] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [flashColor, setFlashColor] = useState<string | null>(null);
@@ -57,50 +57,22 @@ const ArchiveDigestView = ({ blocks }: Props) => {
   if (loading) {
     return (
       <div className="mx-auto max-w-xl rounded-3xl border border-white/10 bg-card/60 text-center py-20">
-        <span className="text-2xl animate-pulse">⏳</span>
-        <p className="text-muted-foreground text-sm mt-2">Loading digest…</p>
+        <p className="text-muted-foreground text-sm">Wczytuję…</p>
       </div>
     );
   }
 
-  // Session complete screen
+  // Done for today: one quiet line, no celebration and no "again".
   if (isComplete) {
     return (
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        className="mx-auto max-w-xl rounded-3xl border border-primary/20 bg-primary/5 p-8 text-center space-y-6"
-      >
-        <span className="text-5xl block">🎉</span>
-        <h2 className="text-xl font-bold text-foreground">Session Complete!</h2>
-        <p className="text-sm text-muted-foreground">
-          You reviewed <span className="font-bold text-foreground">{sessionStats.total}</span> blocks
-        </p>
-        <div className="flex items-center justify-center gap-4 text-sm">
-          <span className="text-green-400 font-semibold">✅ {sessionStats.remembered} remembered</span>
-          <span className="text-yellow-400 font-semibold">🤔 {sessionStats.vague} vague</span>
-          <span className="text-destructive font-semibold">😶 {sessionStats.forgot} forgot</span>
-        </div>
-        <p className="text-xs text-muted-foreground mt-4">
-          Blocks you forgot will resurface tomorrow. Remembered blocks will wait longer.
-        </p>
-        <button
-          onClick={resetSession}
-          className="mt-4 px-5 py-2.5 rounded-xl text-sm font-bold gradient-purple text-primary-foreground glow-sm"
-        >
-          Review Again
-        </button>
-      </motion.div>
+      <p lang="pl" className="mx-auto max-w-xl py-20 text-center text-sm text-muted-foreground">Na dziś tyle.</p>
     );
   }
 
   // No blocks due
   if (!card) {
     return (
-      <div className="mx-auto max-w-xl rounded-3xl border border-white/10 bg-card/60 text-center py-20">
-        <span className="text-4xl mb-4 block">🧘</span>
-        <p className="text-muted-foreground font-semibold">Nothing to review today</p>
-      </div>
+      <p lang="pl" className="mx-auto max-w-xl py-20 text-center text-sm text-muted-foreground">Na dziś nic do powtórki.</p>
     );
   }
 
@@ -123,11 +95,11 @@ const ArchiveDigestView = ({ blocks }: Props) => {
         )}
       </AnimatePresence>
 
-      <div className="flex w-full items-center justify-between"><h2 className="text-xl font-semibold tracking-tight">Daily review</h2><span className="text-xs text-muted-foreground">{reviewed} reviewed · {dueBlocks.length} left</span></div>
+      <div className="flex w-full items-center justify-between"><h2 className="text-xl font-semibold tracking-tight">Powtórka</h2><span className="text-xs text-muted-foreground">{reviewed} za Tobą · {dueBlocks.length} zostało</span></div>
       {/* Progress */}
       <div className="flex w-full items-center gap-3">
         <span className="text-xs text-muted-foreground font-semibold">
-          {reviewed + 1} of {total}
+          {reviewed + 1} z {total}
         </span>
         <div className="flex-1 h-1.5 rounded-full bg-muted/30 overflow-hidden">
           <motion.div
@@ -160,22 +132,22 @@ const ArchiveDigestView = ({ blocks }: Props) => {
                   </span>
                 </div>
                 <span className="text-[10px] text-muted-foreground">
-                  {revealed ? "Space to hide" : "Space to reveal"}
+                  {revealed ? "Spacja: ukryj" : "Spacja: pokaż"}
                 </span>
               </div>
 
               {!revealed ? (
                 <div className="flex flex-col items-center justify-center py-10 gap-3">
-                  <span className="text-[11px] uppercase tracking-[0.2em] text-primary">Recall</span>
+                  <span className="text-[11px] uppercase tracking-[0.2em] text-primary">Przypomnij sobie</span>
                   <p className="text-xl leading-snug font-semibold tracking-tight text-foreground [overflow-wrap:anywhere] text-center">
-                    {card.title || "Untitled"}
+                    {card.title || "Bez tytułu"}
                   </p>
-                  <button type="button" className="mt-4 rounded-xl gradient-purple px-6 py-3 text-sm font-semibold text-white">Reveal note</button>
+                  <button type="button" className="mt-4 rounded-xl gradient-purple px-6 py-3 text-sm font-semibold text-white">Pokaż notatkę</button>
                 </div>
               ) : (
                 <div className="space-y-2">
                   <p className="text-xl leading-snug font-semibold tracking-tight text-foreground [overflow-wrap:anywhere]">
-                    {card.title || "Untitled"}
+                    {card.title || "Bez tytułu"}
                   </p>
                   <p className="mt-5 text-base text-foreground/85 whitespace-pre-wrap leading-7 [overflow-wrap:anywhere] max-h-[45vh] overflow-y-auto">
                     {card.content}
@@ -238,7 +210,7 @@ const ArchiveDigestView = ({ blocks }: Props) => {
 
       {!revealed && (
         <p className="text-[10px] text-muted-foreground">
-          Keys: Space reveal · 1 Forgot · 2 Vague · 3 Got it
+          Klawisze: Spacja pokaż · 1 Zapomniałem · 2 Mgliście · 3 Pamiętam
         </p>
       )}
     </div>

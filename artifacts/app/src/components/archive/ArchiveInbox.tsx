@@ -40,6 +40,7 @@ import { useArchiveLinks } from "@/hooks/useArchiveLinks";
 import { useAlreadyHave } from "@/hooks/useAlreadyHave";
 import { withRelatedLink } from "@/lib/related-notes";
 import AlreadyHaveLine from "./AlreadyHaveLine";
+import StreamEcho, { useEchoCount } from "./StreamEcho";
 import { linkFor, linkLabel, plainLinks, splitReplies, withReplies } from "@/lib/archive-links";
 
 // The strip after a send: fetched when the box is first used, so it is in before the first send ends.
@@ -528,6 +529,7 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
     }
     return m;
   }, [alreadyMap, dismissAlready, openNote, linkAlready]);
+  const [echoCount, setEchoCount] = useEchoCount();
   const replyNote = useCallback((b: ArchiveBlock) => {
     setReplyTo((ids) => (ids.includes(b.id) ? ids : [...ids, b.id]));
     textareaRef.current?.focus();
@@ -633,6 +635,8 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
         onStar={starNote}
         onDelete={deleteNote}
         onReply={replyNote}
+        echoCount={echoCount}
+        onEchoCount={setEchoCount}
         snap={snap}
         afterId={lastSaved}
         below={below}
@@ -648,6 +652,9 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
           </Suspense>
         ) : undefined}
       />
+
+      {/* "Z archiwum": one old note, just above the composer. */}
+      <StreamEcho blocks={blocks} count={echoCount} onOpen={openNote} onReply={replyNote} onDelete={deleteNote} />
 
       {/* The composer, docked at the bottom. */}
       {/* On a phone the assistant's round button sits in the bottom-right corner: the send button stays clear of it. */}
