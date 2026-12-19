@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CheckSquare, Maximize2, Paperclip, Pencil, Square, Star, Trash2 } from "lucide-react";
 import type { ArchiveBlock } from "@/lib/archive-data";
 import { safeUrl } from "@/lib/safe-url";
@@ -16,6 +16,8 @@ const EXPANDED_CHARS = 40_000;
 /** The largest a picture is drawn in the stream. */
 const IMG_MAX_H = 320;
 const IMG_MAX_W = 420;
+/** Held this long, a touch opens the message's actions. */
+const LONG_PRESS_MS = 500;
 
 export interface StreamMessageProps {
   block: ArchiveBlock;
@@ -143,16 +145,43 @@ function StreamMessage({ block, head, time, selected, actionsOpen, onActions, on
   const tags = noteTags(block);
   const asFace = face.kind === "link" || face.kind === "video";
   const open = () => onOpen(block);
+  // A long press by timer too: iOS Safari fires no contextmenu on a long press.
+  const press = useRef<{ timer: number; fired: boolean; x: number; y: number } | null>(null);
+  const cancelPress = () => {
+    if (press.current) window.clearTimeout(press.current.timer);
+  };
+  useEffect(() => cancelPress, []);
 
   return (
     <div
       data-stream-id={block.id}
       onDoubleClick={open}
+      onTouchStart={(e) => {
+        cancelPress();
+        if (e.touches.length !== 1) { press.current = null; return; }
+        const p = { timer: 0, fired: false, x: e.touches[0].clientX, y: e.touches[0].clientY };
+        p.timer = window.setTimeout(() => { p.fired = true; onActions(block.id); }, LONG_PRESS_MS);
+        press.current = p;
+      }}
+      onTouchMove={(e) => {
+        // A scroll is not a press; a finger's small wobble is.
+        const p = press.current;
+        const t = e.touches[0];
+        if (p && t && Math.hypot(t.clientX - p.x, t.clientY - p.y) > 10) cancelPress();
+      }}
+      onTouchCancel={cancelPress}
+      onTouchEnd={(e) => {
+        cancelPress();
+        // The press opened the actions: the finger lifting is not also a tap on what is under it.
+        if (press.current?.fired && e.cancelable) e.preventDefault();
+        press.current = null;
+      }}
       onContextMenu={(e) => {
         // A long press on a touch screen: the actions stay open (a mouse keeps its own menu).
+        // A tap elsewhere closes them (ArchiveStream).
         if (!window.matchMedia?.("(hover: none)").matches) return;
         e.preventDefault();
-        onActions(actionsOpen ? null : block.id);
+        onActions(block.id);
       }}
       className={`group relative flex gap-3 rounded-md px-2 ${head ? "mt-3 pt-1" : "mt-0"} pb-1 transition-colors hover:bg-white/[0.03] ${selected ? "bg-primary/10 hover:bg-primary/15" : ""} ${actionsOpen ? "bg-white/[0.04]" : ""}`}
     >

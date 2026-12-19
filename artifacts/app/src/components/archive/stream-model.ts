@@ -73,12 +73,16 @@ const timeOf = (b: Pick<ArchiveBlock, "created_at">) => {
   return Number.isFinite(t) ? t : 0;
 };
 
-/** The notes oldest first (the cache holds them newest first; a fresh save is put at its front). */
+/**
+ * The notes oldest first (the cache holds them newest first; a fresh save is put at its front).
+ * Notes with the same created_at come from one insert (a "---" split saved as N notes: the
+ * database gives the whole statement one time), and the cache holds them in the order written,
+ * so a tie keeps the cache's order: part 1 above part 2.
+ */
 export function toAscending<T extends Pick<ArchiveBlock, "created_at">>(blocks: readonly T[]): T[] {
   return blocks
     .map((b, i) => ({ b, t: timeOf(b), i }))
-    // Same moment: the cache's order reversed (it is newest first).
-    .sort((x, y) => x.t - y.t || y.i - x.i)
+    .sort((x, y) => x.t - y.t || x.i - y.i)
     .map((x) => x.b);
 }
 

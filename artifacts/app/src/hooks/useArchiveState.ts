@@ -123,7 +123,7 @@ export function useArchiveState({ live = true }: { live?: boolean } = {}) {
         .eq("user_id", userId!)
         .order("created_at", { ascending: false })
         .order("id", { ascending: true })
-        .range(from, to) as any);
+        .range(from, to) as any, undefined, (row) => row.id);
       let { data, error } = await read();
       if (missingSmartColumn(error) && BLOCK_COLUMNS !== BASE_COLUMNS) {
         BLOCK_COLUMNS = BASE_COLUMNS;

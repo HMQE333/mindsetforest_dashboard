@@ -56,10 +56,11 @@ describe("image titles", () => {
 });
 
 describe("order and grouping", () => {
-  it("puts the cache (newest first) oldest first, keeping ties in insertion order", () => {
+  it("puts the cache (newest first) oldest first, keeping one insert's notes in the order written", () => {
     const t = at(2026, 12, 19, 10);
-    const list = [note("c", at(2026, 12, 19, 11)), note("b2", t), note("b1", t), note("a", at(2026, 12, 18))];
-    expect(toAscending(list).map((n) => n.id)).toEqual(["a", "b1", "b2", "c"]);
+    // A "---" split saved as two notes: one statement, one created_at, put at the cache's front in order.
+    const list = [note("c", at(2026, 12, 19, 11)), note("part1", t), note("part2", t), note("a", at(2026, 12, 18))];
+    expect(toAscending(list).map((n) => n.id)).toEqual(["a", "part1", "part2", "c"]);
   });
 
   it("groups by local day with a month landmark where the month changes", () => {
@@ -189,6 +190,12 @@ describe("reading the whole list a page at a time", () => {
     const { data } = await readAllPages(async (from) => { n++; return { data: from === 0 ? [1, 2] : [], error: null }; }, 2);
     expect(data).toEqual([1, 2]);
     expect(n).toBe(2);
+  });
+
+  it("drops a row read twice (a note saved between two pages shifts the next page by one)", async () => {
+    const pages = [[{ id: "a" }, { id: "b" }], [{ id: "b" }, { id: "c" }], [{ id: "d" }]];
+    const { data } = await readAllPages(async (from) => ({ data: pages[from / 2], error: null }), 2, (r) => r.id);
+    expect(data.map((r) => r.id)).toEqual(["a", "b", "c", "d"]);
   });
 
   it("stops at an error and hands it back", async () => {

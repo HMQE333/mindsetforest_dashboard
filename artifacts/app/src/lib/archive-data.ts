@@ -61,17 +61,29 @@ export const ARCHIVE_PAGE_ROWS = 1000;
  * Every row of a ranged read, a page at a time until a short page: a server
  * cap on rows per response can then never cut off old history. `read(from, to)`
  * reads rows from..to inclusive; its error stops the read and is returned.
+ * With `key`, a row read twice is kept once: a note saved while the pages are
+ * read (newest first) pushes the next page down by one, so its first row
+ * repeats the last one before.
  */
 export async function readAllPages<T, E>(
   read: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: E | null }>,
   pageRows = ARCHIVE_PAGE_ROWS,
+  key?: (row: T) => string,
 ): Promise<{ data: T[]; error: E | null }> {
   const rows: T[] = [];
+  const seen = new Set<string>();
   for (let from = 0; ; from += pageRows) {
     const { data, error } = await read(from, from + pageRows - 1);
     if (error) return { data: rows, error };
     const page = data ?? [];
-    rows.push(...page);
+    for (const row of page) {
+      if (key) {
+        const k = key(row);
+        if (seen.has(k)) continue;
+        seen.add(k);
+      }
+      rows.push(row);
+    }
     if (page.length < pageRows) return { data: rows, error: null };
   }
 }

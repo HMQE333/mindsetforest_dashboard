@@ -91,7 +91,11 @@ export function useArchiveComposer({ insertLine, sendNow, isEmpty }: ComposerOpt
         const url = await uploadImage(file);
         if (!url) continue;
         if (auto && send) {
-          try { await send(`[image] ${url}`); } catch { opts.current.insertLine(`[image] ${url}`); }
+          try { await send(`[image] ${url}`); } catch {
+            // Not saved: the picture waits in the box instead, and says so.
+            opts.current.insertLine(`[image] ${url}`);
+            setError("Nie zapisano obrazu. Jest w polu, wyślij go jeszcze raz.");
+          }
         } else opts.current.insertLine(`[image] ${url}`);
         continue;
       }
