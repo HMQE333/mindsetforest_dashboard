@@ -1,7 +1,7 @@
 import { useState, useEffect, useDeferredValue, useMemo, useRef, Suspense } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Settings, LogOut, Bell } from "lucide-react";
+import { Settings, LogOut, Bell, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useAuth } from "@/hooks/useAuth";
@@ -23,11 +23,12 @@ import { lazyModule, whenIdle, canPrefetch, useOpenCount } from "@/lib/lazy-modu
 import { useFriends } from "@/hooks/useFriends";
 import { useAssistant, useAssistantCurrentScope } from "@/hooks/useAssistant";
 import { useHotkeys } from "@/hooks/useHotkeys";
-import { matchesHotkey } from "@/lib/hotkeys";
+import { matchesHotkey, formatHotkey } from "@/lib/hotkeys";
 import type { ScopeId } from "@/lib/assistant-context";
 import { sharedOpenArchive } from "@/lib/share-target";
 import { setRemembered } from "@/components/archive/remembered";
 import { completeModuleOrder } from "@/lib/workspace-module";
+import { searchWithTab, tabFromSearch } from "@/lib/tab-url";
 
 type Tab = "dashboard" | "workspace" | "tracker" | "paths" | "oracle" | "archive" | "library" | "cooking" | "finance" | "breathing" | "calendar" | "planning" | "health";
 
@@ -172,7 +173,7 @@ const Index = () => {
   const isMobile = useIsMobile();
   const { needsOnboarding, loading: onboardingLoading, failed: onboardingFailed, retry: retryOnboarding, completeOnboarding } = useOnboarding();
   const quickCapture = useQuickCapture();
-  const { preferences, savePreferences } = useUserSettings();
+  const { preferences, savePreferences, loading: settingsLoading } = useUserSettings();
   // Opened by "Share → MindsetForest": the Archive, on its Inbox (lib/share-target.ts).
   // ?open=archive (the phone's "Transkrypt gotowy" notification): the Archive Library.
   const [activeTab, setActiveTab] = useState<Tab>(() => {
@@ -189,6 +190,7 @@ const Index = () => {
       setRemembered("archive.subView", "library");
       return "archive";
     }
+    if (typeof window !== "undefined") return tabFromSearch(window.location.search, DEFAULT_TAB_ORDER, "dashboard");
     return "dashboard";
   });
   const [menuOpen, setMenuOpen] = useState(false);
@@ -214,6 +216,33 @@ const Index = () => {
   useEffect(() => {
     if (activeTab !== "dashboard") countVisit(activeTab);
   }, [activeTab]);
+
+  // The tab follows the address (?tab=): a tab change pushes a history entry, and Back or
+  // Forward (the phone's back gesture) moves between tabs instead of leaving the app.
+  const lastSearch = useRef(location.search);
+  const firstTabSync = useRef(true);
+  useEffect(() => {
+    if (location.search === lastSearch.current) return;
+    lastSearch.current = location.search;
+    const fromUrl = tabFromSearch(location.search, DEFAULT_TAB_ORDER, "dashboard");
+    setActiveTab((prev) => (prev === fromUrl ? prev : fromUrl));
+  }, [location.search]);
+  useEffect(() => {
+    const first = firstTabSync.current;
+    firstTabSync.current = false;
+    if (tabFromSearch(location.search, DEFAULT_TAB_ORDER, "dashboard") === activeTab) return;
+    const search = searchWithTab(location.search, activeTab, "dashboard");
+    lastSearch.current = search;
+    // A tab chosen at start (a share, a notification link) replaces the entry rather than adding one.
+    navigate({ pathname: location.pathname, search, hash: location.hash }, { replace: first });
+    // Only a tab change writes the address; reading it back is the effect above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+  // An address naming a module that is switched off (an old link) opens Home instead of a blank page.
+  useEffect(() => {
+    if (settingsLoading || activeTab === "dashboard") return;
+    if (!preferences.enabledModules.includes(activeTab)) setActiveTab("dashboard");
+  }, [settingsLoading, activeTab, preferences.enabledModules]);
 
   // Prefetch the likely next modules once the first screen's own chunk is in
   // and the page is idle, one at a time, so they never compete with it.
@@ -331,8 +360,8 @@ const Index = () => {
     const module = routed?.module;
     if (!module) return;
     window.dispatchEvent(new CustomEvent("lov:navigate-module", { detail: { module, tab: routed?.tab } }));
-    navigate(location.pathname, { replace: true, state: null });
-  }, [location.state, location.pathname, navigate]);
+    navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: null });
+  }, [location.state, location.pathname, location.search, navigate]);
 
   // Respect saved module order; a module newer than it goes after its default neighbour (Workspace after Home).
   const TAB_ORDER: Tab[] = completeModuleOrder(preferences.moduleOrder, DEFAULT_TAB_ORDER);
@@ -459,6 +488,16 @@ const Index = () => {
                     />
                   </Suspense>
                 </ChunkErrorBoundary>
+                <button
+                  onPointerEnter={() => void QuickCaptureModal.preload()}
+                  onFocus={() => void QuickCaptureModal.preload()}
+                  onClick={() => quickCapture.setOpen(true)}
+                  className="p-2.5 rounded-xl glass-card text-muted-foreground hover:text-foreground transition-all hover:bg-white/10"
+                  title={hotkeys.quickCapture ? `Szybki zapis (${formatHotkey(hotkeys.quickCapture)})` : "Szybki zapis"}
+                  aria-label="Szybki zapis"
+                >
+                  <Plus className="w-5 h-5" />
+                </button>
               </div>
               <div className="flex items-center gap-2">
                 <button

@@ -16,6 +16,15 @@ const AuthContext = createContext<AuthContextType>({
   signOut: async () => {},
 });
 
+// Supabase hands over a new user object on every auth event (a token refresh each hour, a
+// return to the tab). Keeping the old one while it is the same account stops every hook
+// that depends on `user` from loading its data again and the screen from flickering.
+export function sameUser(a: User | null, b: User | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.id === b.id && a.updated_at === b.updated_at && a.email === b.email;
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -25,14 +34,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (_event, session) => {
         setSession(session);
-        setUser(session?.user ?? null);
+        setUser((prev) => { const next = session?.user ?? null; return sameUser(prev, next) ? prev : next; });
         setLoading(false);
       }
     );
 
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
-      setUser(session?.user ?? null);
+      setUser((prev) => { const next = session?.user ?? null; return sameUser(prev, next) ? prev : next; });
       setLoading(false);
     });
 
