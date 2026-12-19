@@ -29,8 +29,8 @@ const blocks = [C, B, A, D1, D2];
 describe("indexArchive", () => {
   const index = indexArchive(blocks);
 
-  it("keeps the newest note for a title and counts the title's notes", () => {
-    expect(index.byTitle.get("lista")).toBe(D1.id);
+  it("keeps the oldest note for a title and counts the title's notes", () => {
+    expect(index.byTitle.get("lista")).toBe(D2.id);
     expect(index.titleCount.get("lista")).toBe(2);
     expect(index.byIdPrefix.get("eeeeeeee")).toBe(D2.id);
   });
@@ -41,6 +41,18 @@ describe("indexArchive", () => {
     expect(index.backlinks.get(A.id)).toEqual([C.id, B.id]);
     expect(index.backlinks.get(D2.id)).toEqual([C.id]);
     expect(index.outgoing.has(A.id)).toBe(false);
+  });
+
+  it("keeps a [[Tytuł]] on its note when a newer note takes the same title", () => {
+    const first = note("11111111-0000", "Dzień dobry", "", "2026-12-01T10:00:00Z");
+    const reply = note("22222222-0000", "Odp", "↪ [[Dzień dobry]]\nhej", "2026-12-02T10:00:00Z");
+    const later = note("33333333-0000", "Dzień dobry", "", "2026-12-03T10:00:00Z");
+    // In any order: the time decides.
+    for (const list of [[later, reply, first], [first, reply, later]]) {
+      const idx = indexArchive(list);
+      expect(idx.outgoing.get(reply.id)).toEqual([first.id]);
+      expect(idx.backlinks.has(later.id)).toBe(false);
+    }
   });
 
   it("does not count a note's link to itself", () => {
@@ -89,6 +101,13 @@ describe("linkFor", () => {
   });
   it("writes a shared title with the id", () => {
     expect(linkFor(index, D2)).toBe("[[#eeeeeeee|lista]]");
+  });
+  it("writes a title read as a path or a file name with the id", () => {
+    const ab = note("45678901-0000", "A/B test");
+    const md = note("56789012-0000", "notatki.md");
+    const idx = indexArchive([ab, md]);
+    expect(linkFor(idx, ab)).toBe("[[#45678901|A/B test]]");
+    expect(linkFor(idx, md)).toBe("[[#56789012|notatki.md]]");
   });
   it("writes an empty, picture or bracketed title with the id", () => {
     const pic = note("12345678-0000", "Obraz · 14 gru 21:03");

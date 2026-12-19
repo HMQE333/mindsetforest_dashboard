@@ -282,12 +282,16 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
     setRing(id);
   }, [address, loading, asc, jump]);
   /** A reply's header or a [[link]] in a message: to that note, ringed once. */
+  // Stable, so a poll or a send does not re-render every (memoised) message for a new callback.
+  const jumpLive = useRef({ asc, jump });
+  jumpLive.current = { asc, jump };
   const jumpToNote = useCallback((id: string) => {
-    const i = asc.findIndex((b) => b.id === id);
+    const { asc: list, jump: go } = jumpLive.current;
+    const i = list.findIndex((b) => b.id === id);
     if (i < 0) return;
-    jump(i, { id });
+    go(i, { id });
     setRing(id);
-  }, [asc, jump]);
+  }, []);
   useEffect(() => {
     if (!ring) return;
     const t = window.setTimeout(() => setRing(null), RING_MS);

@@ -15,7 +15,11 @@ export interface ArchiveLinkIndex<T extends LinkBlock = LinkBlock> {
   /** The notes as given (newest first, as the cache holds them). */
   blocks: readonly T[];
   byId: Map<string, T>;
-  /** Normalised title -> the newest note with it. */
+  /**
+   * Normalised title -> the oldest note with it. A `[[Tytuł]]` is only written
+   * while the title is unique (linkFor), so the oldest note is the one it meant:
+   * a later note with the same title does not take the link over.
+   */
   byTitle: Map<string, string>;
   /** Normalised title -> how many notes have it. */
   titleCount: Map<string, number>;
@@ -83,6 +87,7 @@ export function indexArchive<T extends LinkBlock>(blocks: readonly T[]): Archive
   const byTitle = new Map<string, string>();
   const titleCount = new Map<string, number>();
   const byIdPrefix = new Map<string, string>();
+  const titleAt = new Map<string, number>();
   for (const b of blocks) {
     byId.set(b.id, b);
     const p = idPrefix(b.id);
@@ -90,8 +95,13 @@ export function indexArchive<T extends LinkBlock>(blocks: readonly T[]): Archive
     const t = normTitle(b.title || "");
     if (!t) continue;
     titleCount.set(t, (titleCount.get(t) ?? 0) + 1);
-    // Newest first: the first one seen keeps the title.
-    if (!byTitle.has(t)) byTitle.set(t, b.id);
+    // The oldest keeps the title (by its time, whatever order the notes come in; ties: the first seen).
+    const at = Date.parse(b.created_at);
+    const when = Number.isNaN(at) ? Infinity : at;
+    if (!byTitle.has(t) || when < (titleAt.get(t) ?? Infinity)) {
+      byTitle.set(t, b.id);
+      titleAt.set(t, when);
+    }
   }
   const outgoing = new Map<string, string[]>();
   const backlinks = new Map<string, string[]>();
@@ -130,12 +140,13 @@ export function linkLabel(b: Pick<LinkBlock, "title">): string {
 /**
  * The link to write for a note: `[[Tytuł]]` when its title names it alone
  * (unique, not empty, not a picture's, and nothing in it the link syntax
- * reads), otherwise `[[#ab12cd34|Tytuł]]`.
+ * reads, such as a "/" or a ".md" ending), otherwise `[[#ab12cd34|Tytuł]]`.
  */
 export function linkFor(index: Pick<ArchiveLinkIndex, "titleCount">, b: LinkBlock): string {
   const title = (b.title || "").replace(/\s+/g, " ").trim();
   const t = normTitle(title);
-  const plain = !!t && !PICTURE_TITLE.test(title) && !/[[\]|#]/.test(title) && !/^\^/.test(title) && (index.titleCount.get(t) ?? 0) === 1;
+  // A "/" or a ".md" ending would be read as a folder path or a file name, and show only part of the title.
+  const plain = !!t && !PICTURE_TITLE.test(title) && !/[[\]|#/]/.test(title) && !/\.md$/i.test(title) && !/^\^/.test(title) && (index.titleCount.get(t) ?? 0) === 1;
   if (plain) return `[[${title}]]`;
   const alias = linkLabel(b).replace(/[[\]|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60).trim() || "notatka";
   return `[[#${idPrefix(b.id)}|${alias}]]`;

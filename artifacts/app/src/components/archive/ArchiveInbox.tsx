@@ -728,7 +728,7 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
           </p>
         )}
 
-        {replyTo.length > 0 && links && (
+        {links && replyTo.some((id) => links.byId.has(id)) && (
           <div className="flex flex-wrap items-center gap-1.5 px-1" aria-label="Odpowiadasz na">
             <span className="text-[11px] text-muted-foreground">Odpowiadasz na:</span>
             {replyTo.map((id) => {
