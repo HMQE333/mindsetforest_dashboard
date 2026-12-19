@@ -172,7 +172,7 @@ class SingleInstance:
 KV_TRACKING_SINCE = "tracking_since"
 KV_PAUSED = "paused"
 KV_LAST_ARCHIVE = "last_archive"  # JSON {"title", "at"}
-KV_ECHO = "echo:"  # + local date: JSON {"id", "title", "reason"}, null (none that day) or {"dismissed": true}
+KV_ECHO = "echo:"  # + local date: JSON {"uid", "item": {"id", "title", "reason"} | null, "dismissed"?}
 # "masz już" on the receipt: the closest older note must be at least this similar (cosine), and the
 # answer must come soon after the save, or the receipt would pop up again out of nowhere.
 RELATED_MIN = 0.45
@@ -841,17 +841,23 @@ class TrackerApp:
         """
         if self.archive is None or self.needs_login() or not self.auth.user_id:
             return None
+        uid = self.auth.user_id
         key = KV_ECHO + (today or date.today()).isoformat()
         try:
             cached = self.store.get_kv(key)
         except Exception:
             cached = None
+        data = None
         if cached is not None:
             try:
                 data = json.loads(cached)
             except ValueError:
                 data = None
-            return data if isinstance(data, dict) and data.get("id") and not data.get("dismissed") else None
+        # The day's answer belongs to the account that asked: another sign-in asks again,
+        # so one account's note title is never shown to the next.
+        if isinstance(data, dict) and data.get("uid") == uid:
+            item = data.get("item")
+            return item if isinstance(item, dict) and item.get("id") and not data.get("dismissed") else None
         try:
             item = self.archive.echo(today)
         except Exception as exc:
@@ -861,7 +867,7 @@ class TrackerApp:
         if item:
             title = (item.get("title") or "").strip() or (item.get("content") or "").strip().split("\n", 1)[0][:60]
             slim = {"id": str(item["id"]), "title": title or "Notatka", "reason": item.get("reason") or ""}
-        self._save_kv(key, json.dumps(slim))
+        self._save_kv(key, json.dumps({"uid": uid, "item": slim}))
         try:
             self.store.delete_kv_prefix(KV_ECHO, keep=key)  # one day's answer is all that is kept
         except Exception:
@@ -870,7 +876,8 @@ class TrackerApp:
 
     def dismiss_echo(self, block_id: str, rating: int, today: date | None = None) -> None:
         """Otwórz (rating 3) or Później (rating 2): recorded like a Digest review; hidden until tomorrow."""
-        self._save_kv(KV_ECHO + (today or date.today()).isoformat(), json.dumps({"dismissed": True}))
+        self._save_kv(KV_ECHO + (today or date.today()).isoformat(),
+                      json.dumps({"uid": self.auth.user_id, "item": None, "dismissed": True}))
         if self.archive is not None and block_id:
             self.archive.review(block_id, rating)
 

@@ -172,3 +172,82 @@ def test_recent_archive_needs_a_login(tmp_path):
         app.archive.recent.assert_called_once_with(50)
     finally:
         app.store.close()
+
+
+def test_archive_echo_of_one_account_is_not_shown_to_the_next(tmp_path):
+    from datetime import date
+
+    app = make_app(tmp_path)
+    try:
+        today = date(2026, 12, 19)
+        app.auth.tokens = Tokens("acc", "ref", "user-1", 9e12, "a@b.c")
+        app.archive.echo = Mock(return_value={"id": "e1", "title": "Konto A", "created_at": "x", "reason": "rok temu"})
+        assert app.archive_echo(today)["title"] == "Konto A"
+        app.auth.tokens = Tokens("acc", "ref", "user-2", 9e12, "b@b.c")
+        app.archive.echo = Mock(return_value=None)
+        assert app.archive_echo(today) is None and app.archive.echo.call_count == 1  # asked again, not read from kv
+        app.store.set_kv("echo:2026-12-19", '{"id": "e1", "title": "old format"}')
+        assert app.archive_echo(today) is None and app.archive.echo.call_count == 2
+    finally:
+        app.store.close()
+
+
+class _NoTkPalette:
+    """A Palette whose Tk side is stubbed: _history / _load_side logic only."""
+
+    @staticmethod
+    def make(app):
+        from mindsetforest_tracker.quick_panel import Palette
+
+        palette = Palette(app)
+        palette._render_history = Mock()
+        palette._echo = Mock()
+        return palette
+
+
+def test_history_fetched_before_a_save_keeps_the_saved_row_and_stays_stale():
+    from mindsetforest_tracker.quick_panel import Palette
+
+    app = SimpleNamespace(needs_login=lambda: False, auth=SimpleNamespace(user_id="user-1"))
+    palette = _NoTkPalette.make(app)
+    palette.history_user = "user-1"
+    gen = palette.history_gen
+    palette.history_blocks = [{"id": "new", "title": "Fresh", "content": "", "created_at": _local("2026-12-19", "10:00")}]
+    palette.history_stale()  # the save while the fetch was on its way
+    server = [{"id": "old", "title": "Old", "content": "", "created_at": _local("2026-12-19", "09:00")}]
+    Palette._history(palette, server, "", gen, "user-1")
+    assert [b["id"] for b in palette.history_blocks] == ["new", "old"]
+    assert palette.history_at == 0.0  # the next opening asks again
+    Palette._history(palette, server, "", palette.history_gen, "user-1")
+    assert [b["id"] for b in palette.history_blocks] == ["old"] and palette.history_at > 0
+
+
+def test_history_of_another_account_is_dropped(monkeypatch):
+    import threading
+
+    from mindsetforest_tracker.quick_panel import Palette
+
+    app = SimpleNamespace(needs_login=lambda: False, auth=SimpleNamespace(user_id="user-2"),
+                          recent_archive=Mock(return_value=[]), archive_echo=Mock(return_value=None))
+    palette = _NoTkPalette.make(app)
+    palette.post = Mock()
+    palette.history_user = "user-1"
+    palette.history_blocks = [{"id": "a", "title": "Konto A", "created_at": _local("2026-12-19")}]
+    import time as _time
+    palette.history_at = _time.time()  # still "fresh"
+
+    class Inline:
+        def __init__(self, target=None, **kw):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    monkeypatch.setattr(threading, "Thread", Inline)
+    palette._load_side()
+    assert palette.history_blocks is None and palette.history_user == "user-2"
+    app.recent_archive.assert_called_once()
+    assert palette.post.call_args_list[0].args[0] == "history"
+    # An answer for the previous account that arrives late is ignored.
+    Palette._history(palette, [{"id": "a"}], "", palette.history_gen, "user-1")
+    assert palette.history_blocks is None

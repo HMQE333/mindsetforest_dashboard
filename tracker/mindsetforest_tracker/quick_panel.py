@@ -120,11 +120,16 @@ class Palette:
         self.history_at = 0.0
         self.history_error = ""
         self.history_loading = False
+        self.history_user = ""  # whose notes history_blocks are: another sign-in never sees them
+        self.history_gen = 0  # bumped by every save, so a fetch started before it is not taken as fresh
         self.pending: dict | None = None
         self.echo_item: dict | None = None
+        self.echo_loading = False
+        self.echo_dismissed: set[str] = set()
 
     def history_stale(self) -> None:
         """A note was saved elsewhere (hotkey): the next opening asks the server again. Any thread."""
+        self.history_gen += 1
         self.history_at = 0.0
 
     def post(self, action, *args):
@@ -344,14 +349,30 @@ class Palette:
 
     # -- history pane and "Z archiwum" --------------------------------------
 
+    def _user(self):
+        auth = getattr(self.app, "auth", None)
+        return "" if self.app.needs_login() else str(getattr(auth, "user_id", "") or "")
+
     def _load_side(self):
         """Ask for the last 50 notes (unless fresh in memory) and today's echo, on a worker thread."""
+        user = self._user()
+        if user != self.history_user:
+            # Signed out or another account: drop the previous account's notes at once.
+            self.history_blocks, self.history_at, self.history_error = None, 0.0, ""
+            self.history_user = user
+            self._echo(None)
+            self._render_history()
         fresh = self.history_blocks is not None and time.time() - self.history_at < HISTORY_TTL
         want_history = not fresh and not self.history_loading
+        want_echo = not self.echo_loading
+        if not (want_history or want_echo):
+            return
         if want_history:
             self.history_loading = True
             if self.history_blocks is None:
                 self.history_error = ""
+        self.echo_loading = self.echo_loading or want_echo
+        gen = self.history_gen
 
         def work():
             if want_history:
@@ -360,19 +381,35 @@ class Palette:
                 except Exception as exc:
                     log.info("History not loaded: %s", exc)
                     blocks, error = None, "Brak połączenia"
-                self.post("history", blocks, error)
-            try:
-                self.post("echo", self.app.archive_echo())
-            except Exception:
-                log.debug("Z archiwum failed", exc_info=True)
+                self.post("history", blocks, error, gen, user)
+            if want_echo:
+                item = None
+                try:
+                    item = self.app.archive_echo()
+                except Exception:
+                    log.debug("Z archiwum failed", exc_info=True)
+                self.post("echo", item, user, True)
         threading.Thread(target=work, name="archive-history", daemon=True).start()
 
-    def _history(self, blocks, error=""):
+    def _history(self, blocks, error="", gen=None, user=None):
         self.history_loading = False
+        if user is not None and user != self.history_user:
+            return  # the account changed while this was on its way
         self.history_error = error
         if not error:
-            self.history_blocks = blocks
-            self.history_at = time.time() if blocks is not None else 0.0
+            if gen is not None and gen != self.history_gen and blocks is not None:
+                # A save landed while this was on its way: keep the newer local rows the
+                # server's answer may not have had yet, and ask again on the next opening.
+                ids = {str(b.get("id")) for b in blocks}
+                newest = parse_created(str(blocks[0].get("created_at") or "")) if blocks else None
+                local = [b for b in self.history_blocks or []
+                         if str(b.get("id") or "") not in ids and (newest is None or (
+                             (at := parse_created(str(b.get("created_at") or ""))) is not None and at > newest))]
+                self.history_blocks = (local + list(blocks))[:HISTORY_LIMIT]
+                self.history_at = 0.0
+            else:
+                self.history_blocks = blocks
+                self.history_at = time.time() if blocks is not None else 0.0
         self._render_history()
 
     def _render_history(self):
@@ -415,8 +452,12 @@ class Palette:
         if url:
             webbrowser.open(url)
 
-    def _echo(self, item):
-        self.echo_item = item if item and item.get("id") else None
+    def _echo(self, item, user=None, fetched=False):
+        if fetched:
+            self.echo_loading = False
+        if user is not None and user != self.history_user:
+            return  # the account changed while this was on its way
+        self.echo_item = item if item and item.get("id") and item["id"] not in self.echo_dismissed else None
         if self.echo_item:
             title = block_title(self.echo_item, 44)
             reason = self.echo_item.get("reason") or ""
@@ -436,6 +477,7 @@ class Palette:
             return
         if rating == 3:
             self._open_note(item["id"])
+        self.echo_dismissed.add(item["id"])  # until the kv write lands, an answer on its way stays hidden
         self._echo(None)
         threading.Thread(target=self.app.dismiss_echo, args=(item["id"], rating),
                          name="archive-echo", daemon=True).start()
@@ -578,6 +620,7 @@ class Palette:
         pending, self.pending = self.pending, None
         if result and result.ok and pending:
             # The saved note joins the list at once; the next opening asks the server again.
+            self.history_stale()
             if self.history_blocks is None:
                 self.history_blocks = []
             self.history_blocks.insert(0, {
