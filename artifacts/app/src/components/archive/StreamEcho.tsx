@@ -56,6 +56,7 @@ function StreamEcho({ blocks, count, onOpen, onReply, onDelete }: Props) {
   const day = useDayKey();
   const [more, setMore] = useState(false);
   // Answered this session: hidden at once, whether or not the row was saved.
+  // Not "Do kosza": the trash's pending set hides that note, and its Undo brings it back.
   const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => { setMore(false); }, [day]);
 
@@ -67,8 +68,10 @@ function StreamEcho({ blocks, count, onOpen, onReply, onDelete }: Props) {
   // Slots, not a queue: an answered note leaves its place empty until tomorrow.
   const live = (e: (typeof picks)[number]) => !e.done && !gone.has(e.block.id);
   const shown = picks.slice(0, more ? picks.length : count).filter(live);
-  const hidden = more ? 0 : picks.slice(count).filter(live).length;
-  if (!shown.length && !hidden) return null;
+  // "Więcej" only next to a note still showing: once today's slots are
+  // answered the section goes quiet, not down to a lone button.
+  const hidden = more || !shown.length ? 0 : picks.slice(count).filter(live).length;
+  if (!shown.length) return null;
 
   const answer = (b: ArchiveBlock, rating: 2 | 3) => {
     setGone((s) => new Set(s).add(b.id));
@@ -84,9 +87,11 @@ function StreamEcho({ blocks, count, onOpen, onReply, onDelete }: Props) {
       )}
       {shown.map(({ block: b, reason }) => {
         const card = cardView(b);
-        const raw = card.imageCount && card.preview === "Image block" ? "" : card.preview;
+        // cardView's English stand-ins ("Image block", "Untitled") read in Polish here.
+        const title = card.title === "Image block" ? "Obraz" : card.title === "Untitled" ? "Bez tytułu" : card.title;
+        const raw = card.preview === "Image block" ? "" : card.preview;
         // The title is often the text's first line: the preview then says nothing new.
-        const head = card.title.toLowerCase().replace(/[.…\s]+$/, "");
+        const head = title.toLowerCase().replace(/[.…\s]+$/, "");
         const preview = head && raw.toLowerCase().startsWith(head) ? "" : raw;
         return (
           <article key={b.id} className="flex items-start gap-2 rounded-lg px-1.5 py-1 opacity-75 transition-opacity hover:opacity-100 focus-within:opacity-100">
@@ -94,7 +99,7 @@ function StreamEcho({ blocks, count, onOpen, onReply, onDelete }: Props) {
             <div className="min-w-0 flex-1">
               <p className="text-[11px] text-muted-foreground/70">Z archiwum · {reason}</p>
               <button type="button" onClick={() => { onOpen(b); answer(b, 3); }} className="block w-full min-w-0 text-left">
-                <span className="block truncate text-[13px] font-medium text-foreground/85">{card.title}</span>
+                <span className="block truncate text-[13px] font-medium text-foreground/85">{title}</span>
                 {preview && <span className="block truncate text-[12px] text-muted-foreground">{preview}</span>}
               </button>
               <div className="-ml-1.5 mt-0.5 flex flex-wrap items-center">
@@ -102,7 +107,7 @@ function StreamEcho({ blocks, count, onOpen, onReply, onDelete }: Props) {
                 <button type="button" className={act} onClick={() => { onReply(b); answer(b, 3); }}>↪ Odpowiedz</button>
                 <button type="button" className={act} onClick={() => answer(b, 2)} title="Schowaj do jutra">Później</button>
                 <button type="button" className={act} onClick={() => answer(b, 3)} title="Nie pokazuj tej notatki przez najbliższe miesiące">Nie wracaj</button>
-                <button type="button" className={`${act} hover:text-destructive`} onClick={() => { setGone((s) => new Set(s).add(b.id)); onDelete(b); }}>Do kosza</button>
+                <button type="button" className={`${act} hover:text-destructive`} onClick={() => onDelete(b)}>Do kosza</button>
               </div>
             </div>
             {card.images[0] && (
