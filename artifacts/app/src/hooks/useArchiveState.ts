@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { ARCHIVE_BLOCKS_CHANGED_EVENT, ArchiveSaveError, archiveFingerprint, chunkForInsert, toArchiveBlock, type ArchiveBlock } from "@/lib/archive-data";
+import { ARCHIVE_BLOCKS_CHANGED_EVENT, ArchiveSaveError, archiveFingerprint, chunkForInsert, readAllPages, toArchiveBlock, type ArchiveBlock } from "@/lib/archive-data";
 import { trackEmbedding } from "@/lib/archive-embeddings";
 import { serializeSmart } from "@/lib/smart-note";
 import { toast } from "sonner";
@@ -116,11 +116,14 @@ export function useArchiveState({ live = true }: { live?: boolean } = {}) {
     gcTime: 30 * 60 * 1000,
     refetchOnWindowFocus: false,
     queryFn: async () => {
-      const read = () => supabase
+      // Read a page at a time (id breaks created_at ties, so no row falls between two pages).
+      const read = () => readAllPages<ArchiveBlock, { code?: string; message?: string }>((from, to) => supabase
         .from("archive_blocks" as any)
         .select(BLOCK_COLUMNS)
         .eq("user_id", userId!)
-        .order("created_at", { ascending: false });
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, to) as any);
       let { data, error } = await read();
       if (missingSmartColumn(error) && BLOCK_COLUMNS !== BASE_COLUMNS) {
         BLOCK_COLUMNS = BASE_COLUMNS;

@@ -43,7 +43,7 @@ const ArchiveSelectionBar = lazyModule(() => import("./ArchiveSelectionBar"));
 type SubView = "inbox" | "library" | "lectures" | "recordings" | "links" | "images" | "digest" | "forest";
 
 const NAMES: Record<SubView, string> = {
-  inbox: "Inbox", library: "Library", lectures: "Lectures", recordings: "Recordings", links: "Links",
+  inbox: "Strumień", library: "Library", lectures: "Lectures", recordings: "Recordings", links: "Links",
   images: "Images", digest: "Digest", forest: "Forest",
 };
 
@@ -203,7 +203,7 @@ const ArchiveViewBody = () => {
   // Digest count is now shown dynamically from the component itself
 
   const NAV_ITEMS: { id: SubView; label: string; icon: string; count?: number }[] = [
-    { id: "inbox", label: "Inbox", icon: "📥" },
+    { id: "inbox", label: "Strumień", icon: "💬" },
     { id: "library", label: "Library", icon: "📚", count: liveBlocks.length },
     { id: "lectures", label: "Lectures", icon: "🎓", count: kosVault.index?.lectures.length || undefined },
     { id: "recordings", label: "Recordings", icon: "🎙️", count: kosRecordings.rows.length || undefined },
@@ -278,7 +278,17 @@ const ArchiveViewBody = () => {
         aria-busy={switching || undefined}
       >
         {subView === "inbox" && (
-          <ArchiveInbox addBlock={archive.addBlock} addBlocks={archive.addBlocks} existingTags={existingTags} recent={archive.blocks} />
+          <ArchiveInbox
+            addBlocks={archive.addBlocks}
+            existingTags={existingTags}
+            blocks={liveBlocks}
+            loading={archive.loading}
+            updateBlock={archive.updateBlock}
+            deleteBlock={archive.deleteBlock}
+            semanticSearch={archive.semanticSearch}
+            selectedIds={selectedIds}
+            toggleSelect={toggleSelect}
+          />
         )}
         {subView === "library" && (
           <>

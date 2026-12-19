@@ -54,6 +54,28 @@ export function archiveFingerprint(blocks: readonly Pick<ArchiveBlock, "updated_
   return `${blocks.length}:${newest}`;
 }
 
+/** Rows asked for per request when the whole list is read (PostgREST's usual max-rows). */
+export const ARCHIVE_PAGE_ROWS = 1000;
+
+/**
+ * Every row of a ranged read, a page at a time until a short page: a server
+ * cap on rows per response can then never cut off old history. `read(from, to)`
+ * reads rows from..to inclusive; its error stops the read and is returned.
+ */
+export async function readAllPages<T, E>(
+  read: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: E | null }>,
+  pageRows = ARCHIVE_PAGE_ROWS,
+): Promise<{ data: T[]; error: E | null }> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += pageRows) {
+    const { data, error } = await read(from, from + pageRows - 1);
+    if (error) return { data: rows, error };
+    const page = data ?? [];
+    rows.push(...page);
+    if (page.length < pageRows) return { data: rows, error: null };
+  }
+}
+
 /** A save that stopped part way; `saved` blocks (the first ones, in order) made it. */
 export class ArchiveSaveError extends Error {
   constructor(message: string, readonly saved: number) {
