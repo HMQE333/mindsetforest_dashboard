@@ -77,10 +77,10 @@ export function noteParam(search: string): string | null {
   return id && id.trim() ? id.trim() : null;
 }
 
-/** "3 z 12", or "brak" when nothing matches. */
+/** "3 z 12", "– z 12" while none of them is the current one, or "brak" when nothing matches. */
 export function hitLabel(count: number, current: number): string {
   if (count === 0) return "brak";
-  return `${Math.max(0, current) + 1} z ${count}`;
+  return `${current >= 0 && current < count ? current + 1 : "–"} z ${count}`;
 }
 
 /** `text` cut where it holds `q` (case blind), each piece flagged when it is the match: what the stream marks. */

@@ -35,6 +35,7 @@ describe("finding in the stream", () => {
   it("labels the position", () => {
     expect(hitLabel(0, -1)).toBe("brak");
     expect(hitLabel(12, 2)).toBe("3 z 12");
+    expect(hitLabel(12, -1)).toBe("– z 12");
   });
 });
 

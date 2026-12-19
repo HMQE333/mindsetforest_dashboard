@@ -234,6 +234,8 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
     setCurrentHit(null);
     jumpTo.current = null;
     jumpDown();
+    // The focus stays in the stream, so Ctrl+F opens the find field again.
+    if (document.activeElement === findRef.current) scroller.current?.focus({ preventScroll: true });
   }, [jumpDown]);
 
   const toLibrary = useMemo(
@@ -243,6 +245,8 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
 
   // Ctrl+F / Ctrl+K while the stream has the focus: the find field. Esc: back to the newest note.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // React bubbles keys out of portals (the calendar's popover): Esc closing the calendar is not Esc in the stream.
+    if (!e.currentTarget.contains(e.target as Node)) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "f" || e.key === "F" || e.key === "k" || e.key === "K")) {
       e.preventDefault();
       e.stopPropagation();

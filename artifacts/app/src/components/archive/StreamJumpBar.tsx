@@ -116,7 +116,7 @@ const StreamJumpBar = forwardRef<HTMLInputElement, StreamJumpBarProps>(function 
           value={query}
           onChange={(e) => onQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); e.currentTarget.blur(); return; }
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); return; }
             if (e.key === "Enter" || e.key === "ArrowUp" || e.key === "ArrowDown") {
               e.preventDefault();
               onStep(e.key === "ArrowDown" || (e.key === "Enter" && e.shiftKey) ? 1 : -1);
