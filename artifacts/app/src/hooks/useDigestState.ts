@@ -6,6 +6,7 @@ import { useBlockReviews, type BlockReview } from "@/hooks/useBlockReviews";
 
 // Interval multipliers based on rating
 const RATING_INTERVALS: Record<number, number> = {
+  0: 180, // "Nie wracaj" in the Strumień's "Z archiwum" → half a year
   1: 1,   // forgot → 1 day
   2: 3,   // vague → 3 days
   3: 0,   // got it → double previous interval (handled in logic)

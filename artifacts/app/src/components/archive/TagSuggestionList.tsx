@@ -199,16 +199,16 @@ export default function TagSuggestionList({ notes, onClose, variant = "inline", 
   const frame = variant === "inline" ? "glass-card border border-primary/20 p-3 sm:p-4 scroll-mb-4 max-sm:!mb-24 max-sm:scroll-mb-24" : "";
 
   return (
-    <div ref={root} tabIndex={-1} className={`space-y-2 outline-none ${frame}`} onKeyDown={onKeyDown} role="region" aria-label="Suggested tags" lang="en">
+    <div ref={root} tabIndex={-1} className={`space-y-2 outline-none ${frame}`} onKeyDown={onKeyDown} role="region" aria-label="Proponowane tagi" lang="pl">
       <div className="flex min-w-0 items-center gap-2">
         <Sparkles className="h-4 w-4 shrink-0 text-primary" aria-hidden />
         <p className="min-w-0 flex-1 text-xs font-semibold [overflow-wrap:anywhere]">
           {notes.length === 1 ? (
             <>
-              Tags for <span className="font-normal text-muted-foreground">{shortTitle(notes[0].title, 60)}</span>
+              Tagi dla <span className="font-normal text-muted-foreground">{shortTitle(notes[0].title, 60)}</span>
             </>
           ) : (
-            `Tags for the ${notes.length} notes`
+            `Tagi dla ${notes.length} notatek`
           )}
         </p>
         {withChips.length > 1 && (
@@ -220,7 +220,7 @@ export default function TagSuggestionList({ notes, onClose, variant = "inline", 
             className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/20 px-2.5 py-0.5 text-[11px] font-bold text-primary transition-colors hover:bg-primary/30 disabled:opacity-40"
           >
             {saving === "all" && <Loader2 className="h-3 w-3 animate-spin" aria-hidden />}
-            Accept all <kbd className="text-[9px] font-normal opacity-70">Enter</kbd>
+            Przyjmij wszystkie <kbd className="text-[9px] font-normal opacity-70">Enter</kbd>
           </button>
         )}
         {variant === "inline" && (
@@ -229,8 +229,8 @@ export default function TagSuggestionList({ notes, onClose, variant = "inline", 
             onMouseDown={keepFocus}
             onClick={dismiss}
             className="shrink-0 rounded-full p-1 text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground"
-            aria-label="Dismiss the suggestions (Esc)"
-            title="Dismiss (Esc). Nothing is recorded."
+            aria-label="Odrzuć propozycje (Esc)"
+            title="Odrzuć (Esc). Nic nie zostanie zapisane."
           >
             <X className="h-3.5 w-3.5" aria-hidden />
           </button>
@@ -244,10 +244,10 @@ export default function TagSuggestionList({ notes, onClose, variant = "inline", 
       )}
       {error && (
         <p className="text-[11px] text-destructive [overflow-wrap:anywhere]" role="alert">
-          No suggestions: {error}
+          Brak propozycji: {error}
         </p>
       )}
-      {answers && withChips.length === 0 && <p className="text-[11px] text-muted-foreground">Nothing to suggest for {notes.length === 1 ? "this note" : "these notes"}.</p>}
+      {answers && withChips.length === 0 && <p className="text-[11px] text-muted-foreground">Brak propozycji dla {notes.length === 1 ? "tej notatki" : "tych notatek"}.</p>}
 
       <div className={`space-y-2 ${variant === "dialog" ? "max-h-[55vh] overflow-y-auto pr-1" : "max-h-[40vh] overflow-y-auto pr-1"}`}>
         {withChips.map((r) => (
@@ -262,19 +262,19 @@ export default function TagSuggestionList({ notes, onClose, variant = "inline", 
               numbered={variant === "dialog" && withChips.length === 1}
               keys={withChips.length === 1 ? "Enter" : null}
               saving={saving === r.block.id || saving === "all"}
-              acceptLabel={withChips.length > 1 ? "Accept" : undefined}
+              acceptLabel={withChips.length > 1 ? "Przyjmij" : undefined}
             />
           </div>
         ))}
       </div>
 
       {status && <p className="text-[10px] text-muted-foreground [overflow-wrap:anywhere]">{status}</p>}
-      {more > 0 && <p className="text-[10px] text-muted-foreground">And {more} more: tag them from the Library ("Tag untagged").</p>}
+      {more > 0 && <p className="text-[10px] text-muted-foreground">I jeszcze {more}: otaguj je w Bibliotece („Tag untagged”).</p>}
       {withChips.length > 0 && (
         <p className="hidden text-[10px] text-muted-foreground/60 sm:block">
           {variant === "inline"
-            ? "Click a chip to leave it out · Enter in the empty box accepts · Esc dismisses (nothing is recorded)"
-            : `Click a chip to leave it out · Enter accepts${withChips.length === 1 ? " · 1-9 toggle" : ""} · Esc closes`}
+            ? "Kliknij tag, żeby go pominąć · Enter w pustym polu przyjmuje · Esc odrzuca (nic nie jest zapisywane)"
+            : `Kliknij tag, żeby go pominąć · Enter przyjmuje${withChips.length === 1 ? " · 1-9 przełącza" : ""} · Esc zamyka`}
         </p>
       )}
     </div>

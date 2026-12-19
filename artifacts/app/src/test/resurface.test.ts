@@ -14,6 +14,7 @@ import {
   type ResurfaceBlock,
   type ResurfaceReview,
 } from "@/lib/resurface";
+import { RATING_DISMISS } from "@/lib/resurface";
 
 const at = (y: number, m: number, d: number, h = 12) => new Date(y, m - 1, d, h);
 const iso = (d: Date) => d.toISOString();
@@ -157,5 +158,15 @@ describe("Digest backlog", () => {
     expect(morning).toHaveLength(3);
     expect(backlogToday(many, at(2026, 12, 19, 22)).map((b) => b.id)).toEqual(morning);
     expect(dayIndex(at(2026, 12, 20, 1)) - dayIndex(at(2026, 12, 19, 23))).toBe(1);
+  });
+});
+
+describe("Nie wracaj", () => {
+  it("keeps a dismissed note out for half a year, a plain 3 for 60 days", () => {
+    const now = new Date(2026, 11, 19, 12);
+    const ago = (d: number) => new Date(now.getTime() - d * 86400000).toISOString();
+    expect(echoQuiet([{ rating: RATING_DISMISS, reviewed_at: ago(120) }], now)).toBe(true);
+    expect(echoQuiet([{ rating: RATING_DISMISS, reviewed_at: ago(200) }], now)).toBe(false);
+    expect(echoQuiet([{ rating: 3, reviewed_at: ago(120) }], now)).toBe(false);
   });
 });

@@ -42,6 +42,9 @@ export interface Echo<T extends ResurfaceBlock = ResurfaceBlock> {
 const DAY_MS = 86_400_000;
 /** A 1 or 3 this recent keeps a note out of "Z archiwum". */
 export const ECHO_QUIET_DAYS = 60;
+/** "Nie wracaj": a block_reviews rating of its own, so the Digest keeps it away too (180 days). */
+export const RATING_DISMISS = 0;
+export const DISMISS_QUIET_DAYS = 180;
 /** "Zapomniane" are older than this. */
 export const FORGOTTEN_AFTER_DAYS = 21;
 /** Months back that count as "on this day". */
@@ -130,7 +133,8 @@ export function echoQuiet(reviews: readonly ResurfaceReview[] | undefined, now: 
     const at = new Date(r.reviewed_at);
     if (Number.isNaN(at.getTime())) continue;
     if (localDay(at) === today) return true;
-    if (r.rating !== 2 && now.getTime() - at.getTime() < ECHO_QUIET_DAYS * DAY_MS) return true;
+    const quietDays = r.rating === RATING_DISMISS ? DISMISS_QUIET_DAYS : ECHO_QUIET_DAYS;
+    if (r.rating !== 2 && now.getTime() - at.getTime() < quietDays * DAY_MS) return true;
   }
   return false;
 }

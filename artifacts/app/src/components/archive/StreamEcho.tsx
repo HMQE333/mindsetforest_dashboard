@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronUp, Leaf } from "lucide-react";
 import type { ArchiveBlock } from "@/lib/archive-data";
-import { localDay, parseEchoCount, pickResurface, type EchoCount } from "@/lib/resurface";
+import { localDay, parseEchoCount, pickResurface, type EchoCount, RATING_DISMISS } from "@/lib/resurface";
 import { useBlockReviews } from "@/hooks/useBlockReviews";
 import { cardView } from "./archive-index";
 
@@ -73,7 +73,7 @@ function StreamEcho({ blocks, count, onOpen, onReply, onDelete }: Props) {
   const hidden = more || !shown.length ? 0 : picks.slice(count).filter(live).length;
   if (!shown.length) return null;
 
-  const answer = (b: ArchiveBlock, rating: 2 | 3) => {
+  const answer = (b: ArchiveBlock, rating: 0 | 2 | 3) => {
     setGone((s) => new Set(s).add(b.id));
     void addReview(b.id, rating);
   };
@@ -106,7 +106,7 @@ function StreamEcho({ blocks, count, onOpen, onReply, onDelete }: Props) {
                 <button type="button" className={act} onClick={() => { onOpen(b); answer(b, 3); }}>Otwórz</button>
                 <button type="button" className={act} onClick={() => { onReply(b); answer(b, 3); }}>↪ Odpowiedz</button>
                 <button type="button" className={act} onClick={() => answer(b, 2)} title="Schowaj do jutra">Później</button>
-                <button type="button" className={act} onClick={() => answer(b, 3)} title="Nie pokazuj tej notatki przez najbliższe miesiące">Nie wracaj</button>
+                <button type="button" className={act} onClick={() => answer(b, RATING_DISMISS)} title="Nie pokazuj tej notatki przez pół roku">Nie wracaj</button>
                 <button type="button" className={`${act} hover:text-destructive`} onClick={() => onDelete(b)}>Do kosza</button>
               </div>
             </div>
