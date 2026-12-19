@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imageUrlsIn, insertLineAt, quickCaptureImage, quickCaptureNote } from "@/components/archive/quick-capture-model";
+import { imageUrlsIn, insertLineAt, quickCaptureImage, quickCaptureNote, removeImageFrom } from "@/components/archive/quick-capture-model";
 
 const now = new Date(2026, 11, 14, 21, 3);
 
@@ -61,5 +61,21 @@ describe("quick capture: a picture's line in the text", () => {
       "https://x.test/2.png",
     ]);
     expect(imageUrlsIn("bez obrazów")).toEqual([]);
+  });
+});
+
+describe("quick capture: removing a picture from the text", () => {
+  it("drops its line whole, with or without the space after [image]", () => {
+    expect(removeImageFrom("a\n[image] https://x.test/1.png\nb", "https://x.test/1.png")).toBe("a\nb");
+    expect(removeImageFrom("[image]https://x.test/1.png\nb", "https://x.test/1.png")).toBe("b");
+  });
+
+  it("a picture inside a line of text leaves the text", () => {
+    expect(removeImageFrom("zobacz [image] https://x.test/1.png tutaj", "https://x.test/1.png")).toBe("zobacz tutaj");
+  });
+
+  it("leaves other pictures, and a longer link that starts the same, alone", () => {
+    const text = "[image] https://x.test/1.png\n[image] https://x.test/1.png?v=2\n[image] https://x.test/2.png";
+    expect(removeImageFrom(text, "https://x.test/1.png")).toBe("[image] https://x.test/1.png?v=2\n[image] https://x.test/2.png");
   });
 });

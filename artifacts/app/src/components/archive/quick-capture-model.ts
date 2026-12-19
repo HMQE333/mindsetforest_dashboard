@@ -61,3 +61,22 @@ const IMAGE_LINE = /\[image\]\s*(https?:\/\/\S+)/g;
 export function imageUrlsIn(text: string): string[] {
   return Array.from(text.matchAll(IMAGE_LINE), (m) => m[1]);
 }
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The text without one picture (the thumbnail's remove button): its line goes
+ * whole, a picture written inside a line of text leaves the rest of the line.
+ */
+export function removeImageFrom(text: string, url: string): string {
+  const token = new RegExp(`\\[image\\]\\s*${escapeRe(url)}(?!\\S)`, "gi");
+  return text
+    .split("\n")
+    .flatMap((line) => {
+      if (!token.test(line)) return [line];
+      token.lastIndex = 0;
+      const rest = line.replace(token, "").replace(/[ \t]{2,}/g, " ").trim();
+      return rest ? [rest] : [];
+    })
+    .join("\n");
+}

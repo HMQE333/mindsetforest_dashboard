@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Loader2, Paperclip, Upload, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
@@ -8,7 +8,7 @@ import { useArchiveState } from "@/hooks/useArchiveState";
 import { useArchiveComposer } from "@/hooks/useArchiveComposer";
 import { formatHotkey, matchesHotkey } from "@/lib/hotkeys";
 import { useHotkeys } from "@/hooks/useHotkeys";
-import { imageUrlsIn, insertLineAt, quickCaptureImage, quickCaptureNote } from "./quick-capture-model";
+import { imageUrlsIn, insertLineAt, quickCaptureImage, quickCaptureNote, removeImageFrom } from "./quick-capture-model";
 
 interface Props {
   open: boolean;
@@ -55,20 +55,36 @@ const QuickCaptureModal = ({ open, onClose }: Props) => {
     onClose();
   }, [onClose]);
 
-  /** A picture from an empty box: its own note, now. Throws when not saved (the composer then puts it in the box). */
+  const isEmptyNow = useCallback(() => !draft.current.title.trim() && !draft.current.content.trim(), []);
+
+  /**
+   * A picture from an empty box: its own note, now. Throws when not saved (the
+   * composer then puts it in the box). Something typed while the picture was
+   * uploading or saving is never wiped: the picture joins it as a line instead,
+   * or the modal stays open with it.
+   */
   const sendNow = useCallback(async (picture: string) => {
+    if (!isEmptyNow()) { insertLine(picture); return []; }
     const url = picture.replace(/^\[image\]\s*/, "");
     const note = quickCaptureImage(url);
     const saved = await addBlocks([{ ...note, pillars: [], directions: [] }]);
-    finish();
+    if (isEmptyNow()) finish();
     return saved;
-  }, [addBlocks, finish]);
+  }, [addBlocks, finish, insertLine, isEmptyNow]);
 
   const composer = useArchiveComposer({
     insertLine,
     sendNow,
-    isEmpty: () => !draft.current.title.trim() && !draft.current.content.trim(),
+    isEmpty: isEmptyNow,
   });
+
+  // A message from an earlier opening (a picture too large, a failed save) is stale on the next one; the text stays.
+  const { setError: setComposerError } = composer;
+  useEffect(() => {
+    if (open) return;
+    setComposerError(null);
+    setFailed(false);
+  }, [open, setComposerError]);
 
   const note = quickCaptureNote(title, content);
   const busy = saving || composer.uploading;
@@ -101,11 +117,7 @@ const QuickCaptureModal = ({ open, onClose }: Props) => {
   };
 
   const removeImage = (url: string) => {
-    const next = content
-      .split("\n")
-      .filter((l) => l.trim() !== `[image] ${url}`)
-      .join("\n");
-    setContent(next);
+    setContent(removeImageFrom(content, url));
   };
 
   const images = imageUrlsIn(content);
@@ -143,8 +155,8 @@ const QuickCaptureModal = ({ open, onClose }: Props) => {
           />
           {images.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
-              {images.map((url) => (
-                <div key={url} className="group relative h-14 w-14 overflow-hidden rounded-md border border-white/10 bg-white/[0.04]">
+              {images.map((url, i) => (
+                <div key={`${i}:${url}`} className="group relative h-14 w-14 overflow-hidden rounded-md border border-white/10 bg-white/[0.04]">
                   <img src={url} alt="" loading="lazy" className="h-full w-full object-cover" />
                   <button
                     type="button"
