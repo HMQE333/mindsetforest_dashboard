@@ -193,6 +193,7 @@ const ArchiveEditModal = ({ block, open, onClose, onSave, onDelete, onEditBlock 
               onOpen={(id) => { const b = links?.byId.get(id); if (b) onEditBlock(b); }}
               // Into the draft: Save writes it with the rest, Cancel drops it.
               onConnect={(_, link) => setContent((c) => withRelatedLink(c, link))}
+              draft={content}
             />
           )}
 

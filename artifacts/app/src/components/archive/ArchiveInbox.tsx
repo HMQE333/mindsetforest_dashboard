@@ -338,7 +338,8 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
       if (Array.isArray(saved) && saved.length) {
         setJustSaved(saved);
         // "Masz już": the notes nearest what was just written, once its embedding is in.
-        for (const b of saved.slice(-3)) if (b?.id) already.track(b.id);
+        const sent = saved.map((b) => b?.id).filter((x): x is string => !!x);
+        for (const id of sent.slice(-3)) already.track(id, sent);
       }
     } catch (e) {
       // A failed send never loses the text: what did not make it stays in the box.

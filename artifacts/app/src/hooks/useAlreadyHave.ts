@@ -28,10 +28,13 @@ function later(ms: number, fn: () => void) {
   window.setTimeout(fn, ms);
 }
 
-/** Ask for the note's neighbours 3 s after it was sent, again 3 s later if none came yet; kept only when one is close. */
-function track(id: string) {
+/**
+ * Ask for the note's neighbours 3 s after it was sent, again 3 s later if none came yet; kept only when one is close.
+ * `skip`: the notes sent with it (a "---" split), which are near it by nature and are not "already had".
+ */
+function track(id: string, skip: readonly string[] = []) {
   const ask = async (again: boolean) => {
-    const rows = await fetchRelated(id);
+    const rows = (await fetchRelated(id)).filter((r) => !skip.includes(r.id));
     if (!rows.length) {
       if (again) later(ALREADY_HAVE_DELAY_MS, () => void ask(false));
       return;

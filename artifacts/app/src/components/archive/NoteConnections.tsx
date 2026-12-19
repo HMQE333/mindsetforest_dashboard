@@ -46,12 +46,15 @@ export default function NoteConnections({
   onOpen,
   onUpdate,
   onConnect,
+  draft,
   className = "",
 }: {
   block: Pick<ArchiveBlock, "id">;
   onOpen: (id: string) => void;
   onUpdate?: UpdateBlock;
   onConnect?: (target: ArchiveBlock, link: string) => void;
+  /** The editor's unsaved text: a note "Połącz" already wrote into it drops out of "Podobne". */
+  draft?: string;
   className?: string;
 }) {
   const index = useArchiveLinks();
@@ -61,7 +64,10 @@ export default function NoteConnections({
   if (!index) return null;
   const out = (index.outgoing.get(block.id) ?? []).filter((id) => index.byId.has(id));
   const back = (index.backlinks.get(block.id) ?? []).filter((id) => index.byId.has(id));
-  const similar = relatedNotes(related.data ?? [], index.byId, { self: block.id, exclude: [...out, ...back] });
+  const inDraft = draft
+    ? (related.data ?? []).filter((r) => { const b = index.byId.get(r.id); return !!b && draft.includes(linkFor(index, b)); }).map((r) => r.id)
+    : [];
+  const similar = relatedNotes(related.data ?? [], index.byId, { self: block.id, exclude: [...out, ...back, ...inDraft] });
   const canConnect = !!onConnect || !!onUpdate;
 
   const connect = async (target: ArchiveBlock) => {
