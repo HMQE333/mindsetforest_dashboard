@@ -51,7 +51,7 @@ def toast(title: str, message: str, open_url: str | None = None) -> bool:
         return False
     try:
         note = Notification(app_id=APP_ID, title=title, msg=message, icon=_icon(), duration="short")
-        note.set_audio(audio.Silent, loop=False)  # beep() already played, toast or not
+        note.set_audio(audio.Silent, loop=False)  # toasts are always silent; the optional sound is beep()
         if open_url:
             note.add_actions(label=OPEN_ARCHIVE, launch=open_url)
         note.show()

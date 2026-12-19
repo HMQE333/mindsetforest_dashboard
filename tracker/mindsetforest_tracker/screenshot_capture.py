@@ -2,11 +2,14 @@
 
 Press the hotkey (``screenshot_hotkey`` in config.json, default Alt+Shift+A),
 drag a rectangle on the dimmed screen (Esc cancels, a click without dragging
-takes the whole monitor under the pointer) and the tracker uploads the image
-to the public ``archive-images`` bucket under ``<user_id>/`` (the web app
-uploads the same way) and saves an Archive note (``archive_blocks``) holding
-``[image] <public url>`` and the window title as its source, tagged
-``quick-capture`` and ``screenshot``.
+takes the whole monitor under the pointer), or paste an image into the
+palette, and the tracker uploads it to the private ``archive-library-private``
+bucket as ``<user_id>/shot-<name>`` and saves an Archive note (``archive_blocks``)
+holding ``[private-screenshot] <name>`` (the web app shows it through a signed
+URL) and the window title as its source, tagged ``quick-capture`` and
+``screenshot``. A screen can show anything, so nothing goes to the public
+``archive-images`` bucket; ``build_screenshot_block``'s ``[image]`` form is only
+the starting row, whose content main.py replaces.
 
 Screenshots are an explicit action, so they work while tracking is paused.
 The same hotkey rules as archive_capture apply (no Ctrl+Alt: AltGr letters).
@@ -92,14 +95,21 @@ def screenshot_title(source: str, at: float | None = None) -> str:
 
 
 def build_screenshot_block(url: str, source: str, user_id: str, at: float | None = None) -> dict:
-    """The ``archive_blocks`` row for an uploaded screenshot (the twin of ``build_block``)."""
+    """The ``archive_blocks`` row for an uploaded screenshot (the twin of ``build_block``).
+
+    The ``[image] <url>`` content is the public form. The tracker uploads screenshots to the
+    private bucket, so ``TrackerApp._save_screenshot`` keeps the title and tags from here and
+    replaces the content with ``[private-screenshot] <name>`` (plus the source line).
+    """
     content = f"[image] {url}\n\nSource: {source}" if source else f"[image] {url}"
     return {"user_id": user_id, "title": screenshot_title(source, at), "content": content,
             "tags": [TAG, SCREENSHOT_TAG], "pillars": []}
 
 
 def upload_image(archive: ArchiveClient, supabase_url: str, data: bytes, content_type: str, ext: str, *, private: bool = False) -> str:
-    """Upload to ``archive-images`` with the user's login; returns the public URL.
+    """Upload with the user's login: to ``archive-images`` (returns the public URL) or, with
+    ``private=True`` as the tracker does, to ``archive-library-private`` (returns the object
+    name after ``<user_id>/``, for a ``[private-screenshot]`` line).
 
     Raises like ``ArchiveClient.save``: SyncError (network, 5xx), SyncRejected
     (4xx, e.g. the bucket refused the path), AuthRequired (token refused twice).

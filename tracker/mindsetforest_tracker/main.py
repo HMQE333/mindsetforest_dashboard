@@ -25,7 +25,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +37,7 @@ from .imports import ImportState, ImportWatcher
 from .recordings import IntakeState, IntakeWorker, KosClient, VaultMirror, write_study_prompts
 from .archive_capture import (
     ArchiveClient, HotkeyListener, clean_source, foreground_title, parse_hotkey, read_selection,
-    social_video_url,
+    set_release_mask, social_video_url,
 )
 from .auth import AuthError, AuthUnavailable, SupabaseAuth
 from .capture import Sampler, default_sampler
@@ -172,6 +172,11 @@ class SingleInstance:
 KV_TRACKING_SINCE = "tracking_since"
 KV_PAUSED = "paused"
 KV_LAST_ARCHIVE = "last_archive"  # JSON {"title", "at"}
+KV_ECHO = "echo:"  # + local date: JSON {"uid", "item": {"id", "title", "reason"} | null, "dismissed"?}
+# "masz już" on the receipt: the closest older note must be at least this similar (cosine), and the
+# answer must come soon after the save, or the receipt would pop up again out of nowhere.
+RELATED_MIN = 0.45
+RELATED_WINDOW_SECONDS = 15.0
 
 
 @dataclass
@@ -183,6 +188,7 @@ class CaptureResult:
     title: str | None = None
     transcript: bool = False  # a reel link was handed to social-transcript
     open_url: str = ""
+    block_id: str = ""
 
 
 class TrackerApp:
@@ -218,6 +224,7 @@ class TrackerApp:
         self._last_purge = 0.0
         self._login_notified = False
         self.archive = archive
+        set_release_mask(getattr(config, "mask_alt", True))
         self.started_at: float | None = None
         self.last_archive = self._load_last_archive()
         self._private_keywords = list(config.private_keywords)
@@ -666,6 +673,25 @@ class TrackerApp:
         """A save to Archive is in flight (the updater waits for it)."""
         return self._captures > 0
 
+    # -- save feedback --------------------------------------------------------
+
+    def save_sound_enabled(self) -> bool:
+        return bool(getattr(self.config, "save_sound", False))
+
+    def toggle_save_sound(self) -> None:
+        """The tray checkbox "Dźwięk przy zapisie": flips config.json's save_sound."""
+        self.config.save_sound = not self.save_sound_enabled()
+        log.info("Save sound %s", "on" if self.config.save_sound else "off")
+        try:
+            save_config(self.config)
+        except OSError as exc:
+            log.warning("Could not save save_sound to config.json: %s", exc)
+        self._refresh_menu()
+
+    def _receipt_visible(self) -> bool:
+        """The small on-screen receipt (quick panel) can show a save: Windows with the tray running."""
+        return sys.platform == "win32" and self.icon is not None
+
     # -- auto-update (updater.py) -------------------------------------------
 
     def auto_update_enabled(self) -> bool:
@@ -712,15 +738,16 @@ class TrackerApp:
             threading.Thread(target=self.archive.transcribe, args=(link, block_id), name="mf-transcript",
                              daemon=True).start()
         elif block_id:
-            threading.Thread(target=self.archive.embed, args=(block_id,), name="mf-embed", daemon=True).start()
+            threading.Thread(target=self._index, args=(block_id, self.clock()), name="mf-embed", daemon=True).start()
         title = (saved or {}).get("title") or "note"
         log.info("Saved selection to Archive (%d chars%s)", len(text), ", reel link" if link else "")
         self.last_archive = (title, self.clock())
         self._save_kv(KV_LAST_ARCHIVE, json.dumps({"title": title, "at": self.last_archive[1]}))
         self._refresh_menu()
         message = "Zapisano — transkrypt w drodze" if link and block_id else f"Saved to Archive: {title}"
+        self.palette.history_stale()
         return CaptureResult(message, ok=True, title=title, transcript=bool(link and block_id),
-                             open_url=archive_url(self.dashboard_url, block_id or ""))
+                             open_url=archive_url(self.dashboard_url, block_id or ""), block_id=block_id or "")
 
     def save_screenshot(self, image: Any, window_title: str) -> CaptureResult:
         """Upload a grabbed image and save it as an Archive note (allowed while paused: an explicit action)."""
@@ -765,14 +792,94 @@ class TrackerApp:
             return CaptureResult("Brak połączenia z serwerem. Spróbuj ponownie później.")
         block_id = (saved or {}).get("id")
         if block_id:
-            threading.Thread(target=self.archive.embed, args=(block_id,), name="mf-embed", daemon=True).start()
+            threading.Thread(target=self._index, args=(block_id, self.clock()), name="mf-embed", daemon=True).start()
         title = (saved or {}).get("title") or "Zrzut ekranu"
         log.info("Saved screenshot to Archive (%d bytes %s)", size, ext)
         self.last_archive = (title, self.clock())
         self._save_kv(KV_LAST_ARCHIVE, json.dumps({"title": title, "at": self.last_archive[1]}))
         self._refresh_menu()
+        self.palette.history_stale()
         return CaptureResult(f"Saved to Archive: {title}", ok=True, title=title,
-                             open_url=archive_url(self.dashboard_url, block_id or ""))
+                             open_url=archive_url(self.dashboard_url, block_id or ""), block_id=block_id or "")
+
+    def _index(self, block_id: str, saved_at: float) -> None:
+        """After a save (worker thread): index the note, then look for one the user already has.
+
+        A close enough match turns the receipt into "✓ Zapisano · masz już: <title>". Quiet:
+        no sound, no toast, nothing when the RPC is missing or the answer comes too late.
+        """
+        archive = self.archive
+        if archive is None:
+            return
+        archive.embed(block_id)
+        try:
+            hits = archive.related(block_id, 3)
+        except Exception:
+            log.debug("related lookup failed", exc_info=True)
+            return
+        if not hits or hits[0].get("similarity", 0) < RELATED_MIN or not hits[0].get("title"):
+            return
+        if self.clock() - saved_at > RELATED_WINDOW_SECONDS:
+            return
+        if self._receipt_visible():
+            hit = hits[0]
+            self.palette.post("related", hit["title"], archive_url(self.dashboard_url, hit["id"]))
+
+    # -- the palette's read side (quick_panel.py) ------------------------------
+
+    def recent_archive(self) -> list[dict] | None:
+        """The 50 newest notes for the palette's history pane; None when not signed in. Raises when offline."""
+        if self.archive is None or self.needs_login() or not self.auth.user_id:
+            return None
+        return self.archive.recent(50)
+
+    def archive_echo(self, today: date | None = None) -> dict | None:
+        """Today's "Z archiwum" note, asked for once a day and kept in kv ``echo:<date>``.
+
+        None when there is none, it was dismissed today, the user is signed out, or the
+        server cannot be reached (then nothing is stored and the next opening asks again).
+        """
+        if self.archive is None or self.needs_login() or not self.auth.user_id:
+            return None
+        uid = self.auth.user_id
+        key = KV_ECHO + (today or date.today()).isoformat()
+        try:
+            cached = self.store.get_kv(key)
+        except Exception:
+            cached = None
+        data = None
+        if cached is not None:
+            try:
+                data = json.loads(cached)
+            except ValueError:
+                data = None
+        # The day's answer belongs to the account that asked: another sign-in asks again,
+        # so one account's note title is never shown to the next.
+        if isinstance(data, dict) and data.get("uid") == uid:
+            item = data.get("item")
+            return item if isinstance(item, dict) and item.get("id") and not data.get("dismissed") else None
+        try:
+            item = self.archive.echo(today)
+        except Exception as exc:
+            log.info("Z archiwum skipped: %s", exc)
+            return None
+        slim = None
+        if item:
+            title = (item.get("title") or "").strip() or (item.get("content") or "").strip().split("\n", 1)[0][:60]
+            slim = {"id": str(item["id"]), "title": title or "Notatka", "reason": item.get("reason") or ""}
+        self._save_kv(key, json.dumps({"uid": uid, "item": slim}))
+        try:
+            self.store.delete_kv_prefix(KV_ECHO, keep=key)  # one day's answer is all that is kept
+        except Exception:
+            log.debug("Could not drop old echo keys", exc_info=True)
+        return slim
+
+    def dismiss_echo(self, block_id: str, rating: int, today: date | None = None) -> None:
+        """Otwórz (rating 3) or Później (rating 2): recorded like a Digest review; hidden until tomorrow."""
+        self._save_kv(KV_ECHO + (today or date.today()).isoformat(),
+                      json.dumps({"uid": self.auth.user_id, "item": None, "dismissed": True}))
+        if self.archive is not None and block_id:
+            self.archive.review(block_id, rating)
 
     def _register_inbox(self) -> None:
         key = getattr(self.config, "inbox_hotkey", "")
@@ -803,11 +910,14 @@ class TrackerApp:
                 self.palette.post("receipt", "Nie zapisano w Archive", "#ff9d98")
 
     def confirm_screenshot(self, result: CaptureResult) -> None:
-        """The text capture's feedback: sound, tray flash, then the toast (or the balloon)."""
+        """The screenshot's feedback: the receipt and a tray flash; a sound only if turned on; a toast when there is no receipt or the save failed."""
         self._receipt(result)
-        notify.beep(result.ok)
+        if self.save_sound_enabled():
+            notify.beep(result.ok)
         if result.ok:
             tray.flash(self.icon, self.is_paused)
+            if self._receipt_visible():
+                return  # the receipt by the clock is enough; no extra Windows notification
             if notify.toast("Zapisano zrzut w Archive", result.title or "", open_url=result.open_url or self.dashboard_url):
                 return
         elif notify.toast("Nie zapisano zrzutu", result.message):
@@ -836,11 +946,16 @@ class TrackerApp:
         self.confirm_capture(result)
 
     def confirm_capture(self, result: CaptureResult) -> None:
-        """Sound and a tray flash at once (muted toasts included), then the toast or the balloon."""
+        """The receipt and a tray flash; a sound only if turned on; a toast for a failure, a reel, or when there is no receipt."""
         self._receipt(result)
-        notify.beep(result.ok)
+        if self.save_sound_enabled():
+            notify.beep(result.ok)
         if result.ok:
             tray.flash(self.icon, self.is_paused)
+            # A plain save is confirmed by the receipt by the clock. A reel still gets a (silent) toast,
+            # because its transcript arrives later and the toast says so.
+            if self._receipt_visible() and not result.transcript:
+                return
             heading = result.message if result.transcript else "Zapisano w Archive"
             if notify.toast(heading, result.title or "", open_url=result.open_url or self.dashboard_url):
                 return

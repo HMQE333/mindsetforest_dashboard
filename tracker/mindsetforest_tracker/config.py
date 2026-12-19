@@ -124,6 +124,13 @@ class Config:
     browser_domains: bool = True
     # Install newer versions from the tracker-latest release by itself (tray: "Aktualizuj automatycznie").
     auto_update: bool = True
+    # A short Windows sound after each save to the Archive (tray: "Dźwięk przy zapisie"). Off by
+    # default: the small receipt by the clock and the tray flash already confirm a save.
+    save_sound: bool = False
+    # Tap an unused key the moment an Alt or Win hotkey fires, so releasing Alt neither opens the
+    # menu bar (the "ding" on the next keystroke) nor switches the keyboard layout (Alt+Shift).
+    # A rollback switch: set false if the mask key misbehaves with some app.
+    mask_alt: bool = True
     path: Path | None = field(default=None, compare=False)
 
     def is_ignored(self, app_name: str) -> bool:
@@ -206,6 +213,8 @@ def load_config(path: Path | None = None) -> Config:
     cfg.session_gap_minutes = max(1.0, float(cfg.session_gap_minutes))
     cfg.browser_domains = _flag(cfg.browser_domains, True)
     cfg.auto_update = _flag(cfg.auto_update, True)
+    cfg.save_sound = _flag(cfg.save_sound, False)
+    cfg.mask_alt = _flag(cfg.mask_alt, True)
     try:
         cfg.recordings_since = max(0.0, float(cfg.recordings_since or 0))
     except (TypeError, ValueError):
