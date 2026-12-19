@@ -2685,6 +2685,11 @@ export type Database = {
         Returns: boolean
       }
       regenerate_friend_code: { Args: never; Returns: string }
+      /** The caller's notes nearest p_block by meaning (20261219140000_archive_related.sql). */
+      related_archive_blocks: {
+        Args: { p_block: string; p_k?: number }
+        Returns: { id: string; similarity: number }[]
+      }
       /** Service role only (ai-suggest-tags). */
       similar_archive_blocks: {
         Args: { p_block: string; p_k?: number; p_user: string }

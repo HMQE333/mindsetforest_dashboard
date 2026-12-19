@@ -1392,7 +1392,6 @@ const ArchiveLibrary = ({ blocks: allBlocks, loading, updateBlock, deleteBlock, 
         onClose={() => setEditBlock(null)}
         onSave={updateBlock}
         onDelete={deleteBlock}
-        semanticSearch={semanticSearch}
         onEditBlock={(b) => setEditBlock(b)}
       />
 

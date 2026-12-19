@@ -295,7 +295,6 @@ const ArchiveViewBody = () => {
             loading={archive.loading}
             updateBlock={archive.updateBlock}
             deleteBlock={archive.deleteBlock}
-            semanticSearch={archive.semanticSearch}
             selectedIds={selectedIds}
             toggleSelect={toggleSelect}
             onSearchLibrary={searchLibrary}

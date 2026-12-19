@@ -1,4 +1,4 @@
-import { Suspense, useState, useRef, useCallback, useMemo, useEffect, useLayoutEffect } from "react";
+import { Suspense, useState, useRef, useCallback, useMemo, useEffect, useLayoutEffect, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
@@ -37,6 +37,9 @@ import { cardView } from "./archive-index";
 import { enterAction, isLongDraft, streamTitle, toAscending } from "./stream-model";
 import { useLinkAutocomplete } from "./LinkAutocomplete";
 import { useArchiveLinks } from "@/hooks/useArchiveLinks";
+import { useAlreadyHave } from "@/hooks/useAlreadyHave";
+import { withRelatedLink } from "@/lib/related-notes";
+import AlreadyHaveLine from "./AlreadyHaveLine";
 import { linkFor, linkLabel, plainLinks, splitReplies, withReplies } from "@/lib/archive-links";
 
 // The strip after a send: fetched when the box is first used, so it is in before the first send ends.
@@ -63,7 +66,6 @@ interface Props {
   loading?: boolean;
   updateBlock: (id: string, updates: Partial<ArchiveBlock>) => Promise<unknown>;
   deleteBlock: (id: string) => Promise<boolean>;
-  semanticSearch?: (query: string) => Promise<ArchiveBlock[]>;
   selectedIds: ReadonlySet<string>;
   toggleSelect: (id: string) => void;
   /** "Szukaj znaczeniowo w Bibliotece" from the stream's find field. */
@@ -125,7 +127,7 @@ function useFillHeight() {
   return { ref, height, width };
 }
 
-const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, updateBlock, deleteBlock, semanticSearch, selectedIds, toggleSelect, onSearchLibrary }: Props) => {
+const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, updateBlock, deleteBlock, selectedIds, toggleSelect, onSearchLibrary }: Props) => {
   const hotkeys = useHotkeys();
   const ai = useArchiveAI();
   const [text, setText] = useState(() => {
@@ -155,6 +157,7 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
   const [replyTo, setReplyTo] = useState<string[]>([]);
   const replyRef = useRef(replyTo);
   replyRef.current = replyTo;
+  const already = useAlreadyHave();
   const linksRef = useRef(links);
   linksRef.current = links;
   /** The draft's notes with the reply lines in front (the notes answered that still exist). */
@@ -332,7 +335,11 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
       clearDraft();
       setReplyTo([]);
       setSnap((n) => n + 1);
-      if (Array.isArray(saved) && saved.length) setJustSaved(saved);
+      if (Array.isArray(saved) && saved.length) {
+        setJustSaved(saved);
+        // "Masz już": the notes nearest what was just written, once its embedding is in.
+        for (const b of saved.slice(-3)) if (b?.id) already.track(b.id);
+      }
     } catch (e) {
       // A failed send never loses the text: what did not make it stays in the box.
       const done = e instanceof ArchiveSaveError ? e.saved : 0;
@@ -504,6 +511,22 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
   const starNote = useCallback((b: ArchiveBlock) => void updateBlock(b.id, { is_starred: !b.is_starred }), [updateBlock]);
   const deleteNote = useCallback((b: ArchiveBlock) => deleteWithUndo([b.id], deleteBlock, { label: cardView(b).title }), [deleteBlock]);
   const lastSaved = justSaved?.[justSaved.length - 1]?.id ?? null;
+  // "Masz już" under the notes sent this session; "↪" writes the link into the sent note.
+  const linkAlready = useCallback((id: string, target: ArchiveBlock) => {
+    const index = linksRef.current;
+    const note = index?.byId.get(id);
+    if (!index || !note) return;
+    void updateBlock(id, { content: withRelatedLink(note.content ?? "", linkFor(index, target)) });
+  }, [updateBlock]);
+  const { map: alreadyMap, dismiss: dismissAlready } = already;
+  const below = useMemo(() => {
+    if (!alreadyMap.size) return undefined;
+    const m = new Map<string, ReactNode>();
+    for (const [id, rows] of alreadyMap) {
+      m.set(id, <AlreadyHaveLine id={id} rows={rows} onOpen={openNote} onLink={(t) => linkAlready(id, t)} onDismiss={() => dismissAlready(id)} />);
+    }
+    return m;
+  }, [alreadyMap, dismissAlready, openNote, linkAlready]);
   const replyNote = useCallback((b: ArchiveBlock) => {
     setReplyTo((ids) => (ids.includes(b.id) ? ids : [...ids, b.id]));
     textareaRef.current?.focus();
@@ -611,6 +634,7 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
         onReply={replyNote}
         snap={snap}
         afterId={lastSaved}
+        below={below}
         after={justSaved ? (
           <Suspense
             fallback={
@@ -846,7 +870,6 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
         onClose={() => setEditBlock(null)}
         onSave={updateBlock}
         onDelete={deleteBlock}
-        semanticSearch={semanticSearch}
         onEditBlock={(b) => setEditBlock(b)}
       />
     </div>

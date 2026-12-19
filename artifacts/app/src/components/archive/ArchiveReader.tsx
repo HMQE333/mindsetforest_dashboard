@@ -406,6 +406,7 @@ export default function ArchiveReader({ snapshot, initialId, blocks, from, onClo
                 onFilterTag={onFilterTag}
                 onFilterType={onFilterType}
                 onOpenNote={openNote}
+                onUpdate={onUpdate}
               />
             )}
 
@@ -462,6 +463,7 @@ function NoteView({
   onFilterTag,
   onFilterType,
   onOpenNote,
+  onUpdate,
 }: {
   block: ArchiveBlock;
   dir: -1 | 0 | 1;
@@ -474,6 +476,7 @@ function NoteView({
   onFilterTag?: (tag: string) => void;
   onFilterType?: (type: TypeTag) => void;
   onOpenNote: (id: string) => void;
+  onUpdate: ArchiveReaderProps["onUpdate"];
 }) {
   const links = useNoteLinks(onOpenNote);
   const heading = useMemo(() => noteHeading(block.title, block.content), [block.title, block.content]);
@@ -544,7 +547,7 @@ function NoteView({
 
       {shot && <PrivateShot key={shot} name={shot} />}
       <NoteText model={text} links={links} />
-      <NoteConnections block={block} onOpen={onOpenNote} />
+      <NoteConnections block={block} onOpen={onOpenNote} onUpdate={onUpdate} />
     </article>
   );
 }

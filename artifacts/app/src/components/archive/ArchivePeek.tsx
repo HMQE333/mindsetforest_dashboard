@@ -251,7 +251,7 @@ function PeekBody({
 
       <NoteText model={text} className="p-3 sm:p-4" links={links} />
 
-      {onOpenNote && <NoteConnections block={block} onOpen={onOpenNote} />}
+      {onOpenNote && <NoteConnections block={block} onOpen={onOpenNote} onUpdate={onUpdate} />}
     </article>
   );
 }

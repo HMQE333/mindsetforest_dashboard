@@ -33,8 +33,17 @@ export interface ArchiveStreamProps {
   /** Shown under the message with this id (the suggested tags for what was just sent). */
   afterId?: string | null;
   after?: ReactNode;
+  /** Lines under other messages by id ("Masz już" for notes sent this session). */
+  below?: ReadonlyMap<string, ReactNode>;
   /** "Szukaj znaczeniowo w Bibliotece": the find field's words handed to the Library. */
   onSearchLibrary?: (q: string) => void;
+}
+
+/** The slot under a message: the suggested tags and the "Masz już" line, either or both. */
+function withBelow(after: ReactNode, line: ReactNode): ReactNode {
+  if (line === undefined || line === null) return after;
+  if (after === undefined || after === null) return line;
+  return <>{after}{line}</>;
 }
 
 /** The local day, checked once a minute: "Dziś" turns into "Wczoraj" at midnight without a reload. */
@@ -55,7 +64,7 @@ function useToday(): Date {
  * phone) keeps the view at the bottom only when it was there; otherwise a
  * "↓ Nowe (n)" pill offers the way down. An own send always goes down.
  */
-function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit, onStar, onDelete, onReply, snap, afterId = null, after, onSearchLibrary }: ArchiveStreamProps) {
+function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit, onStar, onDelete, onReply, snap, afterId = null, after, below, onSearchLibrary }: ArchiveStreamProps) {
   const asc = useMemo(() => toAscending(blocks), [blocks]);
   // The created_at of the oldest mounted note: kept as a time, so a save or a delete does not shift the window.
   const [anchor, setAnchor] = useState<string | null>(null);
@@ -373,7 +382,7 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
                     onSelect={onSelect}
                     onReply={onReply}
                     onJump={jumpToNote}
-                    after={row.block.id === afterId ? after : undefined}
+                    after={withBelow(row.block.id === afterId ? after : undefined, below?.get(row.block.id))}
                     mark={row.block.id === ring ? "ring" : row.block.id === currentHit && hitIds.has(currentHit) ? "current" : hitIds.has(row.block.id) ? "hit" : undefined}
                     find={hitIds.has(row.block.id) ? find : undefined}
                   />

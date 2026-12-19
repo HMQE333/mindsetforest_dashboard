@@ -3,7 +3,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { usePillars } from "@/hooks/usePillars";
 import PillarIcon from "@/components/shared/PillarIcon";
 import { shortTitle, tagsFromInput, type ArchiveBlock } from "@/lib/archive-data";
@@ -13,6 +12,9 @@ import { keyedPillars } from "./TagChips";
 import SmartNoteSection from "./SmartNoteSection";
 import { draftFromSmart, sameSmart, smartFromDraft, type SmartDraft } from "@/lib/smart-note";
 import { useLinkAutocomplete } from "./LinkAutocomplete";
+import NoteConnections from "./NoteConnections";
+import { useArchiveLinks } from "@/hooks/useArchiveLinks";
+import { withRelatedLink } from "@/lib/related-notes";
 
 const IMAGE_TAG_REGEX = /\[image\]\s*(https?:\/\/[^\s]+)/g;
 
@@ -22,11 +24,11 @@ interface Props {
   onClose: () => void;
   onSave: (id: string, updates: Partial<ArchiveBlock>) => Promise<unknown>;
   onDelete: (id: string) => Promise<unknown>;
-  semanticSearch?: (query: string) => Promise<ArchiveBlock[]>;
+  /** Opens another note in the editor: shows the note's links and "Podobne" under it. */
   onEditBlock?: (block: ArchiveBlock) => void;
 }
 
-const ArchiveEditModal = ({ block, open, onClose, onSave, onDelete, semanticSearch, onEditBlock }: Props) => {
+const ArchiveEditModal = ({ block, open, onClose, onSave, onDelete, onEditBlock }: Props) => {
   const allPillars = usePillars();
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
@@ -34,9 +36,7 @@ const ArchiveEditModal = ({ block, open, onClose, onSave, onDelete, semanticSear
   const [tags, setTags] = useState("");
   const [smart, setSmart] = useState<SmartDraft>(() => draftFromSmart(null));
   const [saving, setSaving] = useState(false);
-  const [relatedOpen, setRelatedOpen] = useState(false);
-  const [relatedBlocks, setRelatedBlocks] = useState<ArchiveBlock[]>([]);
-  const [relatedLoading, setRelatedLoading] = useState(false);
+  const links = useArchiveLinks();
   // Numbered as in the peek: 1-8 are his life areas (Uncategorized has no key).
   const keyed = useMemo(() => keyedPillars(allPillars), [allPillars]);
   // "[[" in the text offers the Archive's notes to link (not this one).
@@ -187,42 +187,13 @@ const ArchiveEditModal = ({ block, open, onClose, onSave, onDelete, semanticSear
 
           <SmartNoteSection key={block.id} value={smart} onChange={setSmart} />
 
-          {semanticSearch && (
-            <Collapsible open={relatedOpen} onOpenChange={async (isOpen) => {
-              setRelatedOpen(isOpen);
-              if (isOpen && relatedBlocks.length === 0 && block) {
-                setRelatedLoading(true);
-                const query = `${block.title} ${block.content}`.slice(0, 300);
-                const results = await semanticSearch(query);
-                setRelatedBlocks(results.filter((r) => r.id !== block.id).slice(0, 5));
-                setRelatedLoading(false);
-              }
-            }}>
-              <CollapsibleTrigger className="text-[11px] text-muted-foreground hover:text-foreground font-semibold transition-colors flex items-center gap-1">
-                🔗 Related {relatedOpen ? "▾" : "▸"}
-              </CollapsibleTrigger>
-              <CollapsibleContent className="mt-2 space-y-1.5">
-                {relatedLoading ? (
-                  <p className="text-[11px] text-muted-foreground animate-pulse">Finding related blocks...</p>
-                ) : relatedBlocks.length === 0 ? (
-                  <p className="text-[11px] text-muted-foreground">No related blocks found.</p>
-                ) : (
-                  relatedBlocks.map((rb) => (
-                    <button
-                      key={rb.id}
-                      onClick={() => onEditBlock?.(rb)}
-                      className="w-full text-left px-3 py-2 rounded-lg bg-muted/30 border border-white/5 hover:border-primary/30 transition-all"
-                    >
-                      <p className="text-xs font-semibold text-foreground truncate">{rb.title || "Untitled"}</p>
-                      <p className="text-[10px] text-muted-foreground truncate">{rb.content.slice(0, 80)}</p>
-                      {(rb as any).similarity !== undefined && (
-                        <span className="text-[9px] text-primary font-bold">{Math.round((rb as any).similarity * 100)}%</span>
-                      )}
-                    </button>
-                  ))
-                )}
-              </CollapsibleContent>
-            </Collapsible>
+          {onEditBlock && (
+            <NoteConnections
+              block={block}
+              onOpen={(id) => { const b = links?.byId.get(id); if (b) onEditBlock(b); }}
+              // Into the draft: Save writes it with the rest, Cancel drops it.
+              onConnect={(_, link) => setContent((c) => withRelatedLink(c, link))}
+            />
           )}
 
           <div className="flex flex-wrap gap-2 sm:gap-3 pt-2">
