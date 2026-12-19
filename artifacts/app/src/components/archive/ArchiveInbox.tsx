@@ -63,6 +63,8 @@ interface Props {
   semanticSearch?: (query: string) => Promise<ArchiveBlock[]>;
   selectedIds: ReadonlySet<string>;
   toggleSelect: (id: string) => void;
+  /** "Szukaj znaczeniowo w Bibliotece" from the stream's find field. */
+  onSearchLibrary?: (q: string) => void;
 }
 
 const IMAGE_URL_REGEX = /\[image\]\s*(https?:\/\/[^\s]+)/g;
@@ -120,7 +122,7 @@ function useFillHeight() {
   return { ref, height, width };
 }
 
-const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, updateBlock, deleteBlock, semanticSearch, selectedIds, toggleSelect }: Props) => {
+const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, updateBlock, deleteBlock, semanticSearch, selectedIds, toggleSelect, onSearchLibrary }: Props) => {
   const hotkeys = useHotkeys();
   const ai = useArchiveAI();
   const [text, setText] = useState(() => {
@@ -571,6 +573,7 @@ const ArchiveInbox = ({ addBlocks, existingTags = [], blocks, loading = false, u
         loading={loading}
         selectedIds={selectedIds}
         onSelect={toggleSelect}
+        onSearchLibrary={onSearchLibrary}
         onOpen={openNote}
         onEdit={setEditBlock}
         onStar={starNote}

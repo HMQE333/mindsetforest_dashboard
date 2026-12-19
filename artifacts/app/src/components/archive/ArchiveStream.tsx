@@ -1,8 +1,17 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDown } from "lucide-react";
 import type { ArchiveBlock } from "@/lib/archive-data";
 import StreamMessage from "./StreamMessage";
+import StreamJumpBar from "./StreamJumpBar";
 import { WINDOW_STEP, dayKey, growAnchor, isNearBottom, streamRows, toAscending, windowStart } from "./stream-model";
+import { anchorToShow, dayStartIndex, findHits, noteDays, noteParam, normalizeQuery, stepHit } from "./stream-find";
+
+/** How long a note named by ?note= stays ringed. */
+const RING_MS = 2200;
+/** A jump puts a found note this far below the top of the stream at least. */
+const JUMP_MARGIN_PX = 12;
+
+type Jump = { id: string } | { day: string };
 
 /** Within this many pixels of the top, older notes are mounted. */
 const GROW_AT_PX = 400;
@@ -22,6 +31,8 @@ export interface ArchiveStreamProps {
   /** Shown under the message with this id (the suggested tags for what was just sent). */
   afterId?: string | null;
   after?: ReactNode;
+  /** "Szukaj znaczeniowo w Bibliotece": the find field's words handed to the Library. */
+  onSearchLibrary?: (q: string) => void;
 }
 
 /** The local day, checked once a minute: "Dziś" turns into "Wczoraj" at midnight without a reload. */
@@ -42,7 +53,7 @@ function useToday(): Date {
  * phone) keeps the view at the bottom only when it was there; otherwise a
  * "↓ Nowe (n)" pill offers the way down. An own send always goes down.
  */
-function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit, onStar, onDelete, snap, afterId = null, after }: ArchiveStreamProps) {
+function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit, onStar, onDelete, snap, afterId = null, after, onSearchLibrary }: ArchiveStreamProps) {
   const asc = useMemo(() => toAscending(blocks), [blocks]);
   // The created_at of the oldest mounted note: kept as a time, so a save or a delete does not shift the window.
   const [anchor, setAnchor] = useState<string | null>(null);
@@ -66,6 +77,23 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
   const [unseen, setUnseen] = useState(0);
   const newestId = useRef<string | null>(null);
   const [actionsFor, setActionsFor] = useState<string | null>(null);
+
+  // -- jump and find ---------------------------------------------------------------------
+  const findRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  // The field shows each key at once; the marks follow when React has time.
+  const findQuery = useDeferredValue(query);
+  const find = normalizeQuery(findQuery);
+  const hits = useMemo(() => findHits(asc, find), [asc, find]);
+  const hitIds = useMemo(() => new Set(hits.map((i) => asc[i].id)), [hits, asc]);
+  // The hit stepped to, kept as an id: a note arriving or deleted meanwhile does not move it.
+  const [currentHit, setCurrentHit] = useState<string | null>(null);
+  const hitPos = currentHit ? hits.findIndex((i) => asc[i].id === currentHit) : -1;
+  const days = useMemo(() => noteDays(asc), [asc]);
+  const [ring, setRing] = useState<string | null>(null);
+  /** Where to scroll once the target is mounted (the window may have to grow first). */
+  const jumpTo = useRef<Jump | null>(null);
+  const [jumpTick, setJumpTick] = useState(0);
 
   const toBottom = useCallback(() => {
     const el = scroller.current;
@@ -138,12 +166,120 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
     if (el.scrollTop < GROW_AT_PX) grow();
   }, [grow]);
 
-  const jumpDown = () => {
+  const jumpDown = useCallback(() => {
     pinned.current = true;
     setAtBottom(true);
     setUnseen(0);
+    // Back from far up (a jump, a long scroll): the window shrinks to the newest notes again.
+    if (asc.length - start > 2 * WINDOW_STEP) setAnchor(null);
     toBottom();
+  }, [asc.length, start, toBottom]);
+
+  /** Mount the note at `index` (growing the window when it is above it) and scroll to `target`. */
+  const jump = useCallback((index: number, target: Jump) => {
+    const a = anchorToShow(asc, index, start);
+    pinned.current = false;
+    setAtBottom(false);
+    jumpTo.current = target;
+    if (a !== null) setAnchor(a);
+    setJumpTick((t) => t + 1);
+  }, [asc, start]);
+
+  // Once the target is mounted: bring it into view (a note near the middle, a day at the top).
+  useLayoutEffect(() => {
+    const target = jumpTo.current;
+    const el = scroller.current;
+    if (!target || !el) return;
+    const sel = "id" in target
+      ? `[data-stream-id="${target.id.replace(/["\\]/g, "\\$&")}"]`
+      : `[data-stream-day="${target.day}"]`;
+    const node = el.querySelector<HTMLElement>(sel);
+    if (!node) return;
+    jumpTo.current = null;
+    const box = el.getBoundingClientRect();
+    const r = node.getBoundingClientRect();
+    const offset = "id" in target ? Math.max(JUMP_MARGIN_PX, (box.height - r.height) / 3) : JUMP_MARGIN_PX;
+    el.scrollTop += r.top - box.top - offset;
+    const near = isNearBottom(el);
+    pinned.current = near;
+    setAtBottom(near);
+  }, [rows, jumpTick]);
+
+  /** To the next hit up (-1) or down (+1); `fresh`: from nowhere, so the newest one. */
+  const step = useCallback((dir: 1 | -1, fresh = false) => {
+    if (!hits.length) return;
+    const pos = stepHit(hits.length, fresh ? -1 : hitPos, dir);
+    const id = asc[hits[pos]].id;
+    setCurrentHit(id);
+    jump(hits[pos], { id });
+  }, [hits, hitPos, asc, jump]);
+
+  // A new query: to its newest match (the one nearest the bottom). Notes arriving later do not move it.
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  useEffect(() => {
+    setCurrentHit(null);
+    if (find) stepRef.current(-1, true);
+  }, [find]);
+
+  const pickDay = useCallback((d: Date) => {
+    const i = dayStartIndex(asc, dayKey(d));
+    if (i < 0) { jumpDown(); return; }
+    jump(i, { day: dayKey(new Date(asc[i].created_at)) });
+  }, [asc, jump, jumpDown]);
+
+  /** Esc: the find field cleared and the stream at its newest note. */
+  const closeFind = useCallback(() => {
+    setQuery("");
+    setCurrentHit(null);
+    jumpTo.current = null;
+    jumpDown();
+  }, [jumpDown]);
+
+  const toLibrary = useMemo(
+    () => (onSearchLibrary ? () => onSearchLibrary(query.trim()) : undefined),
+    [onSearchLibrary, query],
+  );
+
+  // Ctrl+F / Ctrl+K while the stream has the focus: the find field. Esc: back to the newest note.
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "f" || e.key === "F" || e.key === "k" || e.key === "K")) {
+      e.preventDefault();
+      e.stopPropagation();
+      findRef.current?.focus();
+      findRef.current?.select();
+      return;
+    }
+    if (e.key === "Escape" && (query || !pinned.current)) {
+      e.preventDefault();
+      e.stopPropagation();
+      closeFind();
+    }
   };
+
+  // ?note=<id> while the stream is open: scroll to that note and ring it once.
+  const [address, setAddress] = useState(0);
+  useEffect(() => {
+    const changed = () => setAddress((n) => n + 1);
+    window.addEventListener("popstate", changed);
+    return () => window.removeEventListener("popstate", changed);
+  }, []);
+  useEffect(() => {
+    const id = noteParam(window.location.search);
+    if (!id || loading) return;
+    const i = asc.findIndex((b) => b.id === id);
+    if (i < 0) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("note");
+    window.history.replaceState(window.history.state, "", url);
+    jump(i, { id });
+    setRing(id);
+  }, [address, loading, asc, jump]);
+  useEffect(() => {
+    if (!ring) return;
+    const t = window.setTimeout(() => setRing(null), RING_MS);
+    return () => window.clearTimeout(t);
+  }, [ring]);
 
   // A tap outside a message closes actions held open by a long press.
   useEffect(() => {
@@ -156,11 +292,25 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
   }, [actionsFor]);
 
   return (
+    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
+      <StreamJumpBar
+        ref={findRef}
+        days={days}
+        onPickDay={pickDay}
+        query={query}
+        onQuery={setQuery}
+        count={hits.length}
+        current={hitPos}
+        onStep={step}
+        onClose={closeFind}
+        onLibrary={toLibrary}
+      />
     <div className="relative min-h-0 flex-1">
       <div
         ref={scroller}
         onScroll={onScroll}
-        className="h-full overflow-y-auto overscroll-contain px-1 sm:px-2 [overflow-anchor:none]"
+        tabIndex={-1}
+        className="h-full overflow-y-auto overscroll-contain px-1 focus:outline-none sm:px-2 [overflow-anchor:none]"
         role="log"
         aria-label="Strumień notatek"
         aria-busy={loading || undefined}
@@ -205,6 +355,8 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
                     onDelete={onDelete}
                     onSelect={onSelect}
                     after={row.block.id === afterId ? after : undefined}
+                    mark={row.block.id === ring ? "ring" : row.block.id === currentHit && hitIds.has(currentHit) ? "current" : hitIds.has(row.block.id) ? "hit" : undefined}
+                    find={hitIds.has(row.block.id) ? find : undefined}
                   />
                 ),
               )}
@@ -222,6 +374,7 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
           {unseen > 0 ? `Nowe (${unseen})` : "Na dół"}
         </button>
       )}
+    </div>
     </div>
   );
 }

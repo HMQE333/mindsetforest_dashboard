@@ -9,6 +9,7 @@ import PrivateShot from "./PrivateShot";
 import { NoteTagChips } from "./TagChips";
 import { noteTags } from "./archive-index";
 import { messageParts, splitSource, type MessagePart } from "./stream-model";
+import { splitMarks } from "./stream-find";
 
 /** Characters of a text part drawn while it is folded; "Pokaż całość" draws up to EXPANDED_CHARS. */
 const FOLDED_CHARS = 4_000;
@@ -35,15 +36,27 @@ export interface StreamMessageProps {
   onSelect: (id: string) => void;
   /** Shown right under the message (the tag suggestions for what was just sent). */
   after?: ReactNode;
+  /** Found by the find field ("hit"; "current": the one stepped to), or named by a link ("ring", once). */
+  mark?: "hit" | "current" | "ring";
+  /** The find field's query: its matches are marked in the text. Given only to a hit. */
+  find?: string;
+}
+
+/** Plain text with the find field's matches marked. */
+function marked(text: string, find: string | undefined, key: string): ReactNode[] {
+  if (!find) return [text];
+  return splitMarks(text, find).map((p, i) =>
+    p.hit ? <mark key={`${key}-${i}`} className="rounded-[3px] bg-amber-300/35 px-px text-foreground">{p.text}</mark> : p.text,
+  );
 }
 
 /** A URL inside text becomes a link; everything else stays text. */
-function linkify(text: string): ReactNode[] {
+function linkify(text: string, find?: string): ReactNode[] {
   const out: ReactNode[] = [];
   let last = 0;
   for (const m of text.matchAll(new RegExp(LINK_REGEX.source, "g"))) {
     const i = m.index ?? 0;
-    if (i > last) out.push(text.slice(last, i));
+    if (i > last) out.push(...marked(text.slice(last, i), find, `t${last}`));
     const href = safeUrl(m[0]);
     out.push(href ? (
       <a key={i} href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline-offset-2 hover:underline [overflow-wrap:anywhere]" onClick={(e) => e.stopPropagation()}>
@@ -52,12 +65,12 @@ function linkify(text: string): ReactNode[] {
     ) : m[0]);
     last = i + m[0].length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(...marked(text.slice(last), find, `t${last}`));
   return out;
 }
 
 /** A text part, folded to about eight lines with "Pokaż całość" when it is longer. */
-function StreamText({ text, onOpen }: { text: string; onOpen: () => void }) {
+function StreamText({ text, onOpen, find }: { text: string; onOpen: () => void; find?: string }) {
   const [open, setOpen] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const ref = useRef<HTMLParagraphElement>(null);
@@ -66,7 +79,7 @@ function StreamText({ text, onOpen }: { text: string; onOpen: () => void }) {
     const el = ref.current;
     if (el && !open) setOverflows(el.scrollHeight > el.clientHeight + 1 || text.length > FOLDED_CHARS);
   }, [text, open]);
-  const body = useMemo(() => linkify(shown), [shown]);
+  const body = useMemo(() => linkify(shown, find), [shown, find]);
   return (
     <div>
       <p ref={ref} className={`whitespace-pre-wrap text-[14px] leading-[1.55] text-foreground/90 [overflow-wrap:anywhere] ${open ? "" : "line-clamp-[8]"}`}>
@@ -120,14 +133,21 @@ function FileChip({ name, url }: { name: string; url: string }) {
   );
 }
 
-function Part({ part, onOpen }: { part: MessagePart; onOpen: () => void }) {
+function Part({ part, onOpen, find }: { part: MessagePart; onOpen: () => void; find?: string }) {
   switch (part.t) {
-    case "text": return <StreamText text={part.text} onOpen={onOpen} />;
+    case "text": return <StreamText text={part.text} onOpen={onOpen} find={find} />;
     case "image": return <StreamImage url={part.url} />;
     case "shot": return <div className="max-w-[420px] [&_figure]:my-1 text-[12px] text-muted-foreground"><PrivateShot name={part.name} /></div>;
     case "file": return <FileChip name={part.name} url={part.url} />;
   }
 }
+
+const MARK_CLASS: Record<"hit" | "current" | "ring" | "none", string> = {
+  none: "",
+  hit: "bg-amber-300/[0.05] shadow-[inset_2px_0_0_rgba(252,211,77,0.45)]",
+  current: "bg-amber-300/[0.10] shadow-[inset_2px_0_0_rgba(252,211,77,0.9)]",
+  ring: "bg-primary/10 ring-2 ring-primary/70",
+};
 
 const actionBtn = "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground";
 
@@ -137,7 +157,7 @@ const actionBtn = "inline-flex h-7 w-7 items-center justify-center rounded-md te
  * files, its origin ("Source: …" from the desktop tracker) and tags. Actions
  * on hover, or held open by a long press (context menu) on a phone.
  */
-function StreamMessage({ block, head, time, selected, actionsOpen, onActions, onOpen, onEdit, onStar, onDelete, onSelect, after }: StreamMessageProps) {
+function StreamMessage({ block, head, time, selected, actionsOpen, onActions, onOpen, onEdit, onStar, onDelete, onSelect, after, mark, find }: StreamMessageProps) {
   const { body, source } = useMemo(() => splitSource(block.content), [block.content]);
   // A note that is mostly a link (or a YouTube video) shows its page, as the Library's mosaic does.
   const face = useMemo(() => mosaicKind(block, false), [block]);
@@ -183,7 +203,8 @@ function StreamMessage({ block, head, time, selected, actionsOpen, onActions, on
         e.preventDefault();
         onActions(block.id);
       }}
-      className={`group relative flex gap-3 rounded-md px-2 ${head ? "mt-3 pt-1" : "mt-0"} pb-1 transition-colors hover:bg-white/[0.03] ${selected ? "bg-primary/10 hover:bg-primary/15" : ""} ${actionsOpen ? "bg-white/[0.04]" : ""}`}
+      data-stream-mark={mark}
+      className={`group relative flex gap-3 rounded-md px-2 ${head ? "mt-3 pt-1" : "mt-0"} pb-1 transition-[background-color,box-shadow] duration-500 hover:bg-white/[0.03] ${selected ? "bg-primary/10 hover:bg-primary/15" : ""} ${actionsOpen ? "bg-white/[0.04]" : ""} ${MARK_CLASS[mark ?? "none"]}`}
     >
       <div className="w-11 shrink-0 pt-[3px] text-right text-[11px] tabular-nums text-muted-foreground/70 select-none">
         <time dateTime={block.created_at} className={head ? "" : "opacity-0 group-hover:opacity-100"}>{time}</time>
@@ -194,7 +215,7 @@ function StreamMessage({ block, head, time, selected, actionsOpen, onActions, on
             <MosaicFace block={block} sensitive={false} onImage={() => open()} />
           </div>
         ) : parts.length ? (
-          parts.map((p, i) => <Part key={i} part={p} onOpen={open} />)
+          parts.map((p, i) => <Part key={i} part={p} onOpen={open} find={find} />)
         ) : (
           <p className="text-[13px] italic text-muted-foreground">(pusta notatka)</p>
         )}

@@ -225,6 +225,14 @@ const ArchiveViewBody = () => {
 
   const clearSelection = useCallback(() => setSelectedIds((prev) => (prev.size === 0 ? prev : new Set())), []);
 
+  // The stream's find field handed to the Library, which also searches by meaning.
+  const searchLibrary = useCallback((q: string) => {
+    setRemembered("library.search", q);
+    setRemembered("library.exact", false);
+    setSelectedIds((prev) => (prev.size === 0 ? prev : new Set()));
+    setSubView("library");
+  }, [setSubView]);
+
   const selectedBlocks = useMemo(() => liveBlocks.filter((b) => selectedIds.has(b.id)), [liveBlocks, selectedIds]);
   const plantOne = useCallback((b: ArchiveBlock) => setSinglePlantBlock(b), []);
   const openPlant = useCallback(() => setPlantOpen(true), []);
@@ -288,6 +296,7 @@ const ArchiveViewBody = () => {
             semanticSearch={archive.semanticSearch}
             selectedIds={selectedIds}
             toggleSelect={toggleSelect}
+            onSearchLibrary={searchLibrary}
           />
         )}
         {subView === "library" && (
