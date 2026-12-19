@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useArchiveState } from "@/hooks/useArchiveState";
 import { useBookmarks } from "@/hooks/useBookmarks";
 import ArchiveInbox from "./ArchiveInbox";
+import ArchiveStreamView from "./ArchiveStreamView";
 import ArchiveLibrary from "./ArchiveLibrary";
 import { ArchiveAIProvider, useArchiveAI } from "./ArchiveAIProvider";
 import type { RecordingFocus } from "./RecordingsView";
@@ -41,10 +42,10 @@ const PlantSeedModal = lazyModule(() => import("./PlantSeedModal"));
 // selected: fetched on idle while the Library is open, so the first selection still feels instant.
 const ArchiveSelectionBar = lazyModule(() => import("./ArchiveSelectionBar"));
 
-type SubView = "inbox" | "library" | "lectures" | "recordings" | "links" | "images" | "digest" | "forest";
+type SubView = "inbox" | "stream" | "library" | "lectures" | "recordings" | "links" | "images" | "digest" | "forest";
 
 const NAMES: Record<SubView, string> = {
-  inbox: "Strumień", library: "Library", lectures: "Lectures", recordings: "Recordings", links: "Links",
+  inbox: "Inbox", stream: "Strumień", library: "Library", lectures: "Lectures", recordings: "Recordings", links: "Links",
   images: "Images", digest: "Digest", forest: "Forest",
 };
 
@@ -204,7 +205,8 @@ const ArchiveViewBody = () => {
   // Digest count is now shown dynamically from the component itself
 
   const NAV_ITEMS: { id: SubView; label: string; icon: string; count?: number }[] = [
-    { id: "inbox", label: "Strumień", icon: "💬" },
+    { id: "inbox", label: "Inbox", icon: "📥" },
+    { id: "stream", label: "Strumień", icon: "💬" },
     { id: "library", label: "Library", icon: "📚", count: liveBlocks.length },
     { id: "lectures", label: "Lectures", icon: "🎓", count: kosVault.index?.lectures.length || undefined },
     { id: "recordings", label: "Recordings", icon: "🎙️", count: kosRecordings.rows.length || undefined },
@@ -288,7 +290,10 @@ const ArchiveViewBody = () => {
         aria-busy={switching || undefined}
       >
         {subView === "inbox" && (
-          <ArchiveInbox
+          <ArchiveInbox addBlock={archive.addBlock} addBlocks={archive.addBlocks} existingTags={existingTags} recent={archive.blocks} />
+        )}
+        {subView === "stream" && (
+          <ArchiveStreamView
             addBlocks={archive.addBlocks}
             existingTags={existingTags}
             blocks={liveBlocks}

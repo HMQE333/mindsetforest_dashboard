@@ -86,6 +86,11 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
   const content = useRef<HTMLDivElement>(null);
   /** At (or near) the bottom: new rows and growing pictures keep it there. */
   const pinned = useRef(true);
+  // Whether the person has moved the view themselves (wheel, touch, keys, the scrollbar). Until
+  // then a scroll event is the layout settling (pictures, the window growing, the tab opening)
+  // and the stream stays at the bottom instead of reading it as "scrolled up".
+  const userMoved = useRef(false);
+  const markUserMoved = useCallback(() => { userMoved.current = true; }, []);
   const [atBottom, setAtBottom] = useState(true);
   /** The scroll metrics before older notes were mounted, to put the view back where it was. */
   const growing = useRef<{ height: number; top: number } | null>(null);
@@ -175,6 +180,7 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
     const el = scroller.current;
     if (!el) return;
     const near = isNearBottom(el);
+    if (!near && pinned.current && !userMoved.current) { el.scrollTop = el.scrollHeight; return; }
     pinned.current = near;
     setAtBottom(near);
     if (near) setUnseen(0);
@@ -341,6 +347,10 @@ function ArchiveStream({ blocks, loading, selectedIds, onSelect, onOpen, onEdit,
       <div
         ref={scroller}
         onScroll={onScroll}
+        onWheel={markUserMoved}
+        onTouchStart={markUserMoved}
+        onKeyDown={markUserMoved}
+        onPointerDown={markUserMoved}
         tabIndex={-1}
         className="h-full overflow-y-auto overscroll-contain px-1 focus:outline-none sm:px-2 [overflow-anchor:none]"
         role="log"

@@ -127,10 +127,11 @@ describe("one credential rule for the app and the edge function", () => {
     expect(provider).toMatch(/holdsSecret\(b\) \? CREDENTIAL_MESSAGE/);
     expect(provider).toMatch(/const secret = notes\.find\(holdsSecret\)/);
     // All of what would be sent is read (review 2: a password 11k characters in was missed).
-    expect(read("components/archive/ArchiveInbox.tsx")).toContain("if (looksLikeCredential(target)) { setError(CREDENTIAL_MESSAGE); return; }");
+    expect(read("components/archive/ArchiveInbox.tsx")).toContain("if (looksLikeCredential(target)) { toast.error(CREDENTIAL_MESSAGE); return; }");
+    expect(read("components/archive/ArchiveStreamView.tsx")).toContain("if (looksLikeCredential(target)) { setError(CREDENTIAL_MESSAGE); return; }");
     expect(read("components/archive/ArchivePeek.tsx")).toContain("if (looksLikeCredential(`${block.title}\\n\\n${block.content}`)) {");
     expect(provider).toContain("const holdsSecret = (b: { title?: string | null; content: string }) => looksLikeCredential(`${b.title ?? \"\"}\\n\\n${b.content}`);");
-    for (const f of ["components/archive/ArchiveAIProvider.tsx", "components/archive/ArchivePeek.tsx", "components/archive/ArchiveInbox.tsx"]) {
+    for (const f of ["components/archive/ArchiveAIProvider.tsx", "components/archive/ArchivePeek.tsx", "components/archive/ArchiveInbox.tsx", "components/archive/ArchiveStreamView.tsx"]) {
       expect(read(f), f).not.toMatch(/looksLikeCredential\([^)]*\.slice\(0, (?:10_000|SECRET_SCAN_CHARS)\)/);
     }
     // The Obsidian import's keep/skip review and its tagging leave such notes out of what they send.

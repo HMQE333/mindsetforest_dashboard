@@ -212,6 +212,7 @@ describe("a note carries one type, on every save path (review 2)", () => {
   it("every save path goes through the rule; AI Tag appends no type", () => {
     expect(read("../components/archive/ArchiveInbox.tsx")).toContain("tags: mergeTags([], parseInlineTags(content)),");
     expect(read("../components/archive/ArchiveInbox.tsx")).toMatch(/\.filter\(\(t, idx, arr\) => t && !isTypeTag\(t\) && !already\.has\(t\)/);
+    expect(read("../components/archive/ArchiveStreamView.tsx")).toContain("tags: mergeTags([], parseInlineTags(content)),");
     expect(read("../components/archive/quick-capture-model.ts")).toContain('tags: mergeTags(["quick-capture"], parseInlineTags(`${title}\\n${content}`)),');
     expect(read("../lib/obsidian-import.ts")).toContain("const tags = mergeTags([], [...tagsFromFrontmatter(fm), ...inlineTags(body)]);");
   });
