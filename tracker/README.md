@@ -416,13 +416,24 @@ tracker copies the selection the way Ctrl+C does and saves it as an Archive
 note (`archive_blocks`) under your account: the first 60 characters become
 the title, the window title (without the browser's name) is added as
 `Source:`, and the note is tagged `quick-capture` so it is easy to review.
-A Windows toast confirms it with the note's title and an **Otwórz w Archive**
-button (opens the dashboard), and the note is indexed for semantic search.
-A short system sound and a one-second purple flash of the tray tree confirm
-it even when Windows mutes notifications; a failed save (offline, signed out)
-plays a warning tone and says why. Without `winotify` (or off Windows) the
-old tray balloon is used. The tray menu and the settings window show the last
-save (*Ostatni zapis do Archive: ... (14:05)*).
+A small receipt by the clock (*✓ Zapisano w Archive* with **Otwórz**) and a
+one-second purple flash of the tray tree confirm it, and the note is indexed
+for semantic search. There is no sound unless *Dźwięk przy zapisie* is ticked
+in the tray menu (`save_sound`), and no Windows toast for a plain save; a
+failed save (offline, signed out) gets a silent toast saying why. Without
+`winotify` (or off Windows) the old tray balloon is used. The tray menu and
+the settings window show the last save (*Ostatni zapis do Archive: ... (14:05)*).
+
+Once the note is indexed, the tracker asks the database for the closest note
+you already have (RPC `related_archive_blocks`). At a similarity of 0.45 or
+more the receipt comes back for 6 s as *✓ Zapisano · masz już: <title>*, and
+**Otwórz** opens that older note. Reels skip this; until the RPC is deployed
+nothing is shown.
+
+Alt+Shift hotkeys tap an unused key (0xE8) the moment they fire and again
+before the Ctrl+C, so letting go of Alt neither opens the menu bar of the app
+in front (the "ding") nor switches the keyboard layout. `"mask_alt": false`
+in `config.json` turns this off.
 
 * Nothing selected? The text on the clipboard is saved instead, so a link
   copied with "Copy link" works too.
@@ -458,17 +469,34 @@ Archive* in the settings window; `""` turns it off). The screens dim (every
 monitor, DPI-aware) and the pointer becomes a crosshair: drag a rectangle,
 or click once to take the whole monitor under the pointer; Esc or a right
 click cancels. The region is grabbed after the overlay is gone, encoded as
-PNG (WebP at quality 85 when that is smaller) and uploaded to the public
-Storage bucket `archive-images` under `<user_id>/<timestamp>-<random>.png`,
-as the web app does. The note's title is *Zrzut ekranu – <window title>*
-(the window in front when you pressed the hotkey, or the time), its content
-`[image] <public url>` plus `Source:`, tagged `quick-capture` and
-`screenshot`; it is then indexed like a text capture. The same sound, tray
-flash and toast (*Zapisano zrzut w Archive*) confirm it; a failure shows
+PNG (WebP at quality 85 when that is smaller) and uploaded to the private
+Storage bucket `archive-library-private` under `<user_id>/shot-<timestamp>-<random>.png`
+(a screen can show anything, so never the public bucket). The note's title is
+*Zrzut ekranu – <window title>* (the window in front when you pressed the
+hotkey, or the time), its content `[private-screenshot] <name>` plus
+`Source:`, tagged `quick-capture` and `screenshot`; it is then indexed like a
+text capture. The same receipt and tray flash confirm it; a failure shows
 *Nie zapisano zrzutu* and leaves the image on the clipboard. Screenshots are
 an explicit action, so they work while tracking is paused. Unlike
 `capture_hotkey`, this hotkey is local to the PC and not synced with the
 dashboard.
+
+### The Inbox palette
+
+**Alt+Shift+N** (`inbox_hotkey`) opens the palette: paste text, a link or an
+image and save with Ctrl+Enter. Above the editor are your last 50 notes, oldest
+to newest, under *Dziś*, *Wczoraj* and *14 gru* separators (`[obraz]` and
+`[zrzut]` mark images and screenshots, a private window's source is not
+shown); a click opens the note in the dashboard (`?note=`). The list is read
+when the palette opens, kept in memory for 60 s and never written to disk; your
+own save appears at once with "…" until the server confirms it. Offline it
+says *Brak połączenia* and the editor still works.
+
+Under the title, once a day, one note saved on this day a year or two ago, or
+1, 3 or 6 months ago: *Z archiwum: <title> (rok temu)* with **Otwórz** and
+**Później**. Either one records a review (`block_reviews`, rating 3 or 2, as
+the web Digest does) and hides it until tomorrow. Today's pick is the only
+thing kept on disk (kv `echo:<date>` in `tracker.db`).
 
 ## Where data lands
 

@@ -7,11 +7,16 @@ from __future__ import annotations
 
 import logging
 import queue
+import re
 import threading
 import time
 import webbrowser
+from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit, urlunsplit, urlencode
 from typing import Any
+
+from .archive_capture import parse_created
+from .privacy import is_private
 
 log = logging.getLogger(__name__)
 BG, SURFACE, EDGE = "#101016", "#191922", "#30303d"
@@ -30,6 +35,78 @@ def shortcut(spec: str | None) -> str:
     return " + ".join(part.strip().title() for part in spec.split("+")) if spec else "Wyłączony"
 
 
+# -- the history pane (pure: tested without Tk) ---------------------------------
+
+HISTORY_LIMIT = 50
+HISTORY_TTL = 60.0  # seconds the last 50 notes are reused from memory (never stored on disk)
+MONTHS = ("sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru")
+_SOURCE = re.compile(r"^Source:\s*(.+)$", re.MULTILINE)
+
+
+def day_label(day: date, today: date) -> str:
+    """"Dziś", "Wczoraj", "14 gru", and the year for another year ("14 gru 2025")."""
+    if day == today:
+        return "Dziś"
+    if day == today - timedelta(days=1):
+        return "Wczoraj"
+    label = f"{day.day} {MONTHS[day.month - 1]}"
+    return label if day.year == today.year else f"{label} {day.year}"
+
+
+def block_marker(content: str) -> str:
+    """``[zrzut]`` for a private screenshot, ``[obraz]`` for an image note, else ""."""
+    text = content or ""
+    if "[private-screenshot]" in text:
+        return "[zrzut]"
+    if re.search(r"^\[image\]", text, re.MULTILINE):
+        return "[obraz]"
+    return ""
+
+
+def block_source(content: str, keywords: Any = ()) -> str:
+    """The note's "Source: …" line, or "" when there is none or it names a private window."""
+    found = _SOURCE.findall(content or "")
+    source = found[-1].strip() if found else ""
+    return "" if not source or is_private(source, keywords=[str(k).lower() for k in keywords or ()]) else source
+
+
+def block_title(block: dict, chars: int = 70) -> str:
+    title = re.sub(r"\s+", " ", str(block.get("title") or "")).strip()
+    if not title:
+        first = next((line for line in str(block.get("content") or "").splitlines() if line.strip()), "")
+        title = re.sub(r"\s+", " ", first).strip()
+    title = title or "Notatka"
+    return title if len(title) <= chars else title[: chars - 1].rstrip() + "…"
+
+
+def history_lines(blocks: Any, today: date | None = None, keywords: Any = (),
+                  pending: Any = ()) -> list[tuple]:
+    """The pane's lines, oldest to newest, from the server's newest-first list.
+
+    ``("sep", "Dziś")`` before each day, then ``("row", "14:05", title, marker, source, id, pending)``.
+    ``pending`` are the user's own saves still on their way: ``{"title", "at", "marker"}``, shown last.
+    """
+    today = today or date.today()
+    items = []
+    for b in reversed(list(blocks or [])[:HISTORY_LIMIT]):
+        at = parse_created(str(b.get("created_at") or ""))
+        if at is None:
+            continue
+        content = str(b.get("content") or "")
+        items.append((at, block_title(b), block_marker(content), block_source(content, keywords),
+                      str(b.get("id") or ""), False))
+    for p in pending or ():
+        items.append((p["at"], block_title(p), p.get("marker", ""), "", "", True))
+    lines: list[tuple] = []
+    last_day = None
+    for at, title, marker, source, block_id, waiting in items:
+        if at.date() != last_day:
+            last_day = at.date()
+            lines.append(("sep", day_label(last_day, today)))
+        lines.append(("row", at.strftime("%H:%M"), title + ("…" if waiting else ""), marker, source, block_id, waiting))
+    return lines
+
+
 class Palette:
     def __init__(self, app: Any):
         self.app = app
@@ -38,6 +115,17 @@ class Palette:
         self.thread = None
         self.active = False
         self.selection_lock = threading.Lock()
+        # The history pane's last 50 notes, in memory only (never on disk), and when they came.
+        self.history_blocks: list[dict] | None = None
+        self.history_at = 0.0
+        self.history_error = ""
+        self.history_loading = False
+        self.pending: dict | None = None
+        self.echo_item: dict | None = None
+
+    def history_stale(self) -> None:
+        """A note was saved elsewhere (hotkey): the next opening asks the server again. Any thread."""
+        self.history_at = 0.0
 
     def post(self, action, *args):
         self.commands.put((action, args))
@@ -92,7 +180,9 @@ class Palette:
         root.attributes("-topmost", True)
         root.resizable(True, True)
         self.scale = max(1, root.winfo_fpixels("1i") / 96)
-        w, h = int(498*self.scale), int(492*self.scale)
+        # Taller only on a screen with room for it; otherwise the history pane gives way to the editor.
+        tall = root.winfo_screenheight() / self.scale > 800
+        w, h = int(498*self.scale), int((690 if tall else 492)*self.scale)
         root.geometry(f"{w}x{min(h,root.winfo_screenheight()-90)}")
         root.minsize(420, 400)
 
@@ -146,8 +236,17 @@ class Palette:
         button(bar, "Ustawienia", self._settings).pack(side="right")
         self.account = label(body, "")
         self.account.pack(fill="x", pady=(3,12))
+        # "Z archiwum: <title> (rok temu)  Otwórz  Później", in place of the account line when there is one.
+        self.echo = tk.Frame(body, bg=BG)
+        self.echo_text = label(self.echo, "", MUTED, 10)
+        self.echo_text.pack(side="left", fill="x", expand=True)
+        for text, rating in (("Później", 2), ("Otwórz", 3)):
+            link = tk.Label(self.echo, text=text, fg=LILAC, bg=BG, cursor="hand2", font=("Segoe UI", 10), padx=6)
+            link.bind("<Button-1>", lambda e, r=rating: self._echo_action(r))
+            link.pack(side="right")
         actions = tk.Frame(body, bg=BG)
         actions.pack(fill="x")
+        self.actions = actions
         self.paste = button(actions, "▤    Wklej ze schowka", self._paste)
         self.paste.pack(side="left", fill="x", expand=True, padx=(0,5))
         self.shot = button(actions, "⊹    Zrzut ekranu", self._region)
@@ -167,8 +266,28 @@ class Palette:
         self.submit.pack(side="right")
         self.status = label(body, "", MUTED, 10)
         self.status.pack(side="bottom", fill="x", pady=(9,0))
-        frame = tk.Frame(body, bg=SURFACE, highlightthickness=1, highlightbackground=EDGE)
-        frame.pack(fill="both", expand=True)
+        middle = tk.Frame(body, bg=BG)
+        middle.pack(fill="both", expand=True)
+        middle.columnconfigure(0, weight=1)
+        middle.rowconfigure(0, weight=11 if tall else 2, uniform="split")
+        middle.rowconfigure(1, weight=9 if tall else 3, uniform="split")
+        # The last 50 saves, oldest to newest, read-only; a click opens the note in the dashboard.
+        self.history = tk.Text(middle, bg=BG, fg=FG, bd=0, highlightthickness=0, padx=2, pady=2,
+                               wrap="none", font=("Segoe UI", 10), width=1, height=1, cursor="arrow",
+                               takefocus=0, spacing1=1, spacing3=1, tabs=(int(50*self.scale),))
+        self.history.grid(row=0, column=0, sticky="nsew", pady=(0,10))
+        self.history.tag_configure("sep", foreground=MUTED, justify="center", font=("Segoe UI", 9),
+                                   spacing1=6, spacing3=3)
+        self.history.tag_configure("time", foreground=MUTED)
+        self.history.tag_configure("title", foreground=FG)
+        self.history.tag_configure("waiting", foreground=MUTED)
+        self.history.tag_configure("marker", foreground=LILAC, font=("Segoe UI", 9))
+        self.history.tag_configure("src", foreground=MUTED, font=("Segoe UI", 9))
+        self.history.tag_bind("link", "<Enter>", lambda e: self.history.configure(cursor="hand2"))
+        self.history.tag_bind("link", "<Leave>", lambda e: self.history.configure(cursor="arrow"))
+        self.history.configure(state="disabled")
+        frame = tk.Frame(middle, bg=SURFACE, highlightthickness=1, highlightbackground=EDGE)
+        frame.grid(row=1, column=0, sticky="nsew")
         self.clear = button(frame, "Wyczyść", self._clear)
         self.clear.pack(side="bottom", anchor="e")
         self.editor = tk.Text(frame, bg=SURFACE, fg=FG, bd=0, insertbackground=LILAC,
@@ -220,6 +339,106 @@ class Palette:
         self.root.focus_force()
         if self.image is None:
             self.editor.focus_set()
+        self._render_history()
+        self._load_side()
+
+    # -- history pane and "Z archiwum" --------------------------------------
+
+    def _load_side(self):
+        """Ask for the last 50 notes (unless fresh in memory) and today's echo, on a worker thread."""
+        fresh = self.history_blocks is not None and time.time() - self.history_at < HISTORY_TTL
+        want_history = not fresh and not self.history_loading
+        if want_history:
+            self.history_loading = True
+            if self.history_blocks is None:
+                self.history_error = ""
+
+        def work():
+            if want_history:
+                try:
+                    blocks, error = self.app.recent_archive(), ""
+                except Exception as exc:
+                    log.info("History not loaded: %s", exc)
+                    blocks, error = None, "Brak połączenia"
+                self.post("history", blocks, error)
+            try:
+                self.post("echo", self.app.archive_echo())
+            except Exception:
+                log.debug("Z archiwum failed", exc_info=True)
+        threading.Thread(target=work, name="archive-history", daemon=True).start()
+
+    def _history(self, blocks, error=""):
+        self.history_loading = False
+        self.history_error = error
+        if not error:
+            self.history_blocks = blocks
+            self.history_at = time.time() if blocks is not None else 0.0
+        self._render_history()
+
+    def _render_history(self):
+        h = self.history
+        keywords = getattr(self.app, "_private_keywords", ())
+        lines = history_lines(self.history_blocks or [], keywords=keywords,
+                              pending=[self.pending] if self.pending else [])
+        h.configure(state="normal")
+        h.delete("1.0", "end")
+        for tag in h.tag_names():
+            if tag.startswith("note:"):
+                h.tag_delete(tag)
+        for line in lines:
+            if line[0] == "sep":
+                h.insert("end", line[1] + "\n", "sep")
+                continue
+            _, clock, title, marker, source, block_id, waiting = line
+            note = (f"note:{block_id}",) if block_id else ()
+            link = ("link",) + note if block_id else ()
+            h.insert("end", clock + "\t", ("time",) + link)
+            h.insert("end", title, ("waiting" if waiting else "title",) + link)
+            if marker:
+                h.insert("end", "  " + marker, ("marker",) + link)
+            if source:
+                h.insert("end", "  ·  " + source[:40], ("src",) + link)
+            h.insert("end", "\n")
+            if block_id:
+                h.tag_bind(f"note:{block_id}", "<Button-1>", lambda e, b=block_id: self._open_note(b))
+        if self.history_error:
+            h.insert("end", self.history_error + "\n", "sep")
+        elif self.history_blocks is None and not self.pending:
+            h.insert("end", ("Wczytuję…" if self.history_loading else "") + "\n", "sep")
+        elif not lines:
+            h.insert("end", "Tu pojawią się zapisane notatki\n", "sep")
+        h.configure(state="disabled")
+        h.see("end")
+
+    def _open_note(self, block_id):
+        url = archive_url(self.app.dashboard_url, block_id)
+        if url:
+            webbrowser.open(url)
+
+    def _echo(self, item):
+        self.echo_item = item if item and item.get("id") else None
+        if self.echo_item:
+            title = block_title(self.echo_item, 44)
+            reason = self.echo_item.get("reason") or ""
+            self.echo_text.configure(text=f"Z archiwum: {title}" + (f"  ({reason})" if reason else ""))
+            self.account.pack_forget()
+            if not self.echo.winfo_manager():
+                self.echo.pack(fill="x", pady=(3,12), before=self.actions)
+        else:
+            self.echo.pack_forget()
+            if not self.account.winfo_manager():
+                self.account.pack(fill="x", pady=(3,12), before=self.actions)
+
+    def _echo_action(self, rating):
+        """Otwórz (3: seen) or Później (2: later); either way it stays away until tomorrow."""
+        item = self.echo_item
+        if not item:
+            return
+        if rating == 3:
+            self._open_note(item["id"])
+        self._echo(None)
+        threading.Thread(target=self.app.dismiss_echo, args=(item["id"], rating),
+                         name="archive-echo", daemon=True).start()
 
     def _labels(self):
         a = self.app
@@ -328,6 +547,11 @@ class Palette:
             self._notice("Dodaj treść przed zapisem.", ERROR)
             return
         self.busy = True
+        first = next((line for line in text.splitlines() if line.strip()), "")
+        self.pending = {"title": "Zrzut ekranu" if image is not None else first[:60],
+                        "marker": "[zrzut]" if image is not None else "",
+                        "at": datetime.now().astimezone()}
+        self._render_history()
         self.submit.configure(text="Zapisuję…")
         self._notice("Zapisuję w Archive…", LILAC)
         for w in (self.editor,self.submit,self.paste,self.shot,self.clear):
@@ -351,6 +575,17 @@ class Palette:
         for w in (self.editor,self.submit,self.paste,self.shot,self.clear):
             w.configure(state="normal")
         self.submit.configure(text="Zapisz    Ctrl + Enter")
+        pending, self.pending = self.pending, None
+        if result and result.ok and pending:
+            # The saved note joins the list at once; the next opening asks the server again.
+            if self.history_blocks is None:
+                self.history_blocks = []
+            self.history_blocks.insert(0, {
+                "id": getattr(result, "block_id", "") or "", "title": result.title or pending["title"],
+                "content": "[private-screenshot]" if pending["marker"] else "",
+                "created_at": pending["at"].isoformat()})
+            del self.history_blocks[HISTORY_LIMIT:]
+        self._render_history()
         if result and result.ok:
             self._clear()
             self.saved_url = result.open_url
@@ -366,7 +601,12 @@ class Palette:
                 message = "Zaloguj się z menu ikony, aby zapisać szkic."
             self._notice(message[:65], ERROR)
 
-    def _receipt(self, text, color=MINT, url=""):
+    def _related(self, title, url):
+        """The save's receipt again, now naming a note the user already has (6 s)."""
+        short = title if len(title) <= 40 else title[:39].rstrip() + "…"
+        self._receipt(f"✓   Zapisano  ·  masz już: {short}", MINT, url, ms=6000)
+
+    def _receipt(self, text, color=MINT, url="", ms=3400):
         if self.receipt is not None:
             self.receipt.destroy()
         tk = self.tk
@@ -391,4 +631,4 @@ class Palette:
         y = win.winfo_screenheight()-win.winfo_reqheight()-int(92*self.scale)
         win.geometry(f"+{x}+{max(0,y)}")
         win.deiconify()
-        win.after(3400,close)
+        win.after(ms,close)

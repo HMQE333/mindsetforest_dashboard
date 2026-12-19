@@ -27,6 +27,7 @@ import re
 import threading
 import time
 from collections.abc import Callable
+from datetime import date, datetime, time as dtime, timedelta, timezone
 from typing import Any
 
 import requests
@@ -107,13 +108,64 @@ def build_block(text: str, source: str, user_id: str) -> dict | None:
     return {"user_id": user_id, "title": title, "content": content, "tags": [TAG], "pillars": []}
 
 
+# -- "Z archiwum": the days a year or two, or 1, 3 or 6 months, before today ---------------
+
+ECHO_AGES = (("rok temu", 12), ("2 lata temu", 24), ("miesiąc temu", 1), ("3 mies. temu", 3), ("6 mies. temu", 6))
+
+
+def months_before(day: date, months: int) -> date:
+    """``day`` moved back by whole months, clamped to the month's last day (31 Mar - 1 = 28/29 Feb)."""
+    y, m = divmod(day.year * 12 + day.month - 1 - months, 12)
+    m += 1
+    last = (date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)).day
+    return date(y, m, min(day.day, last))
+
+
+def _utc(day: date, tz: Any = None) -> str:
+    start = datetime.combine(day, dtime.min).replace(tzinfo=tz) if tz else datetime.combine(day, dtime.min).astimezone()
+    return start.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def echo_windows(today: date, tz: Any = None) -> list[tuple[str, str, str]]:
+    """``(reason, start, end)`` for each local day to look back at, as UTC instants for PostgREST."""
+    out = []
+    for reason, months in ECHO_AGES:
+        day = months_before(today, months)
+        out.append((reason, _utc(day, tz), _utc(day + timedelta(days=1), tz)))
+    return out
+
+
+def parse_created(value: str) -> datetime | None:
+    """A PostgREST timestamp (``2026-12-19T12:03:00.123+00:00`` or ``...Z``) in local time."""
+    try:
+        at = datetime.fromisoformat((value or "").strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).astimezone()
+
+
+def echo_reason(created_at: str, today: date) -> str | None:
+    """"rok temu", "3 mies. temu" ... for a note saved on one of the echo days, else None."""
+    at = parse_created(created_at)
+    if at is None:
+        return None
+    for reason, months in ECHO_AGES:
+        if months_before(today, months) == at.date():
+            return reason
+    return None
+
+
 class ArchiveClient:
-    """Writes captured notes through PostgREST with the tracker's own login."""
+    """Writes captured notes, and reads the recent ones, through PostgREST with the tracker's own login."""
 
     def __init__(self, supabase_url: str, anon_key: str, auth: SupabaseAuth,
                  http: Any | None = None, timeout: float = 20.0) -> None:
         base = supabase_url.rstrip("/")
-        self.url = f"{base}/rest/v1/{TABLE}?select=id,title"
+        self.base = base
+        self.table_url = f"{base}/rest/v1/{TABLE}"
+        self.url = f"{self.table_url}?select=id,title"
+        self.reviews_url = f"{base}/rest/v1/block_reviews"
+        self.related_url = f"{base}/rest/v1/rpc/related_archive_blocks"
         self.embed_url = f"{base}/functions/v1/ai-embed-block"
         self.transcript_url = f"{base}/functions/v1/social-transcript"
         self.anon_key = anon_key
@@ -128,17 +180,27 @@ class ArchiveClient:
             return None
         return self.insert(row)
 
-    def insert(self, row: dict) -> dict:
-        """Insert one ``archive_blocks`` row (refreshing the login once); returns ``{"id", "title"}``."""
+    def _send(self, method: str, url: str, *, json: Any = None, params: dict | None = None,
+              prefer: str = "") -> Any:
+        """One PostgREST call, refreshing the login once on 401; returns the 2xx response.
+
+        Raises SyncError (network, 5xx, 429), SyncRejected (other 4xx), AuthRequired (401 twice).
+        """
         for attempt in (1, 2):
-            headers = {**self.auth.headers(), "Content-Type": "application/json", "Prefer": "return=representation"}
+            headers = self.auth.headers()
+            if json is not None:
+                headers["Content-Type"] = "application/json"
+            if prefer:
+                headers["Prefer"] = prefer
             try:
-                resp = self.http.post(self.url, headers=headers, json=row, timeout=self.timeout)
+                if method == "GET":
+                    resp = self.http.get(url, headers=headers, params=params, timeout=self.timeout)
+                else:
+                    resp = self.http.post(url, headers=headers, json=json, timeout=self.timeout)
             except requests.RequestException as exc:
                 raise SyncError(f"network error: {exc}") from exc
-            if resp.status_code in (200, 201):
-                body = resp.json()
-                return body[0] if isinstance(body, list) and body else {"id": None, "title": row["title"]}
+            if 200 <= resp.status_code < 300:
+                return resp
             if resp.status_code == 401 and attempt == 1:
                 self.auth.refresh()
                 continue
@@ -148,6 +210,88 @@ class ArchiveClient:
                 raise SyncRejected(resp.status_code, resp.text)
             raise SyncError(f"HTTP {resp.status_code}: {resp.text[:300]}")
         raise AssertionError("unreachable")  # pragma: no cover - the loop always returns or raises
+
+    def insert(self, row: dict) -> dict:
+        """Insert one ``archive_blocks`` row (refreshing the login once); returns ``{"id", "title"}``."""
+        resp = self._send("POST", self.url, json=row, prefer="return=representation")
+        try:
+            body = resp.json()
+        except ValueError:
+            body = None
+        return body[0] if isinstance(body, list) and body else {"id": None, "title": row["title"]}
+
+    def recent(self, limit: int = 50) -> list[dict]:
+        """The newest notes, newest first: ``id, title, content, created_at, tags``. Raises like ``insert``."""
+        resp = self._send("GET", self.table_url, params={
+            "select": "id,title,content,created_at,tags", "order": "created_at.desc", "limit": str(int(limit))})
+        body = resp.json()
+        return [b for b in body if isinstance(b, dict) and b.get("id")] if isinstance(body, list) else []
+
+    def related(self, block_id: str, k: int = 3) -> list[dict]:
+        """Notes close in meaning to ``block_id``: ``[{"id", "similarity", "title"}]``, best first.
+
+        Quiet: an empty list when the RPC is missing (404 / PGRST202, not deployed yet),
+        the note has no embedding yet, or anything fails.
+        """
+        if not block_id:
+            return []
+        try:
+            resp = self._send("POST", self.related_url, json={"p_block": block_id, "p_k": int(k)})
+            body = resp.json()
+        except SyncRejected as exc:
+            if exc.status != 404 and "PGRST202" not in str(exc):
+                log.info("Related notes skipped for %s: %s", block_id, exc)
+            return []
+        except Exception as exc:
+            log.info("Related notes skipped for %s: %s", block_id, exc)
+            return []
+        hits: list[dict] = []
+        for item in body if isinstance(body, list) else []:
+            try:
+                hits.append({"id": str(item["id"]), "similarity": float(item["similarity"])})
+            except (KeyError, TypeError, ValueError):
+                continue
+        hits = [h for h in hits if h["id"] != block_id]
+        hits.sort(key=lambda h: h["similarity"], reverse=True)
+        hits = hits[:k]
+        if not hits:
+            return []
+        try:
+            resp = self._send("GET", self.table_url, params={
+                "select": "id,title", "id": "in.(" + ",".join(h["id"] for h in hits) + ")"})
+            titles = {str(b.get("id")): (b.get("title") or "").strip() for b in resp.json() if isinstance(b, dict)}
+        except Exception as exc:
+            log.info("Related titles skipped for %s: %s", block_id, exc)
+            return []
+        return [{**h, "title": titles[h["id"]]} for h in hits if titles.get(h["id"])]
+
+    def review(self, block_id: str, rating: int) -> bool:
+        """Best effort: one ``block_reviews`` row (2 = later, 3 = seen), as the web app's Digest writes."""
+        try:
+            self._send("POST", self.reviews_url, prefer="return=minimal",
+                       json={"user_id": self.auth.user_id, "block_id": block_id, "rating": int(rating)})
+            return True
+        except Exception as exc:
+            log.info("Review not saved for %s: %s", block_id, exc)
+            return False
+
+    def echo(self, today: date | None = None) -> dict | None:
+        """One note saved on this day a year or two ago, or 1, 3 or 6 months ago ("Z archiwum").
+
+        ``{"id", "title", "content", "created_at", "reason"}`` or None when no note fits.
+        Raises like ``insert`` (the caller keeps nothing in that case and asks again later).
+        """
+        today = today or date.today()
+        windows = echo_windows(today)
+        clause = ",".join(f"and(created_at.gte.{start},created_at.lt.{end})" for _, start, end in windows)
+        resp = self._send("GET", self.table_url, params={
+            "select": "id,title,content,created_at", "or": f"({clause})",
+            "order": "created_at.desc", "limit": "1"})
+        body = resp.json()
+        item = body[0] if isinstance(body, list) and body and isinstance(body[0], dict) else None
+        if not item or not item.get("id"):
+            return None
+        return {**item, "reason": echo_reason(str(item.get("created_at") or ""), today) or "z archiwum"}
 
     def embed(self, block_id: str) -> None:
         """Best effort: index the note for semantic search, as the web app does."""
@@ -192,10 +336,34 @@ def needs_release_mask(mods: int) -> bool:
     return bool(mods & (MOD_ALT | MOD_WIN))
 
 
-def mask_modifier_release() -> None:  # pragma: no cover - Windows only
+# config.json's mask_alt (default on): the rollback switch for the mask key. Set by TrackerApp.
+_release_mask = True
+
+
+def set_release_mask(on: bool) -> None:
+    """Turn the mask key on or off for every hotkey (config ``mask_alt``)."""
+    global _release_mask
+    _release_mask = bool(on)
+
+
+def release_mask_enabled() -> bool:
+    return _release_mask
+
+
+def mask_modifier_release() -> None:
+    """Tap the mask key (down, up). Windows only; callers guard it."""
     user32 = ctypes.windll.user32
     user32.keybd_event(VK_MASK, 0, 0, 0)
     user32.keybd_event(VK_MASK, 0, KEYEVENTF_KEYUP, 0)
+
+
+def _mask_quietly() -> None:
+    if not _release_mask:
+        return
+    try:
+        mask_modifier_release()
+    except Exception:
+        log.debug("mask key failed", exc_info=True)
 
 
 def foreground_title() -> str:  # pragma: no cover - Windows only
@@ -207,14 +375,17 @@ def foreground_title() -> str:  # pragma: no cover - Windows only
         return ""
 
 
-def read_selection(timeout: float = 1.0) -> str | None:  # pragma: no cover - Windows only
+def read_selection(timeout: float = 1.0) -> str | None:
     """Copy the selection in the window in front (Ctrl+C) and return it.
 
-    Waits for the hotkey's own modifiers to be let go first, otherwise the
-    app would see Alt+Shift+Ctrl+C. Returns None when nothing was copied.
+    Taps the mask key first (a second guard after the hotkey thread's: Alt may
+    still be down), then waits for the hotkey's own modifiers to be let go,
+    otherwise the app would see Alt+Shift+Ctrl+C. Returns None when nothing was copied.
+    Windows only (tested on Linux with a fake user32).
     """
     import win32clipboard
 
+    _mask_quietly()
     user32 = ctypes.windll.user32
     deadline = time.time() + 1.0
     while time.time() < deadline and any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN)):
@@ -261,8 +432,11 @@ def read_clipboard() -> str | None:  # pragma: no cover - Windows only
     return None
 
 
-class HotkeyListener(threading.Thread):  # pragma: no cover - Windows only
-    """Registers one global hotkey and calls ``on_press`` (on its own thread) when it fires."""
+class HotkeyListener(threading.Thread):
+    """Registers one global hotkey and calls ``on_press`` (on its own thread) when it fires.
+
+    Windows only (tested on Linux with a fake user32).
+    """
 
     def __init__(self, spec: str, on_press: Callable[[], None], on_fail: Callable[[str], None] | None = None,
                  setting: str = "capture_hotkey") -> None:
@@ -300,10 +474,7 @@ class HotkeyListener(threading.Thread):  # pragma: no cover - Windows only
             while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
                 if msg.message == WM_HOTKEY:
                     if needs_release_mask(mods):
-                        try:  # at once, while the user still holds the keys
-                            mask_modifier_release()
-                        except Exception:
-                            log.debug("mask key failed", exc_info=True)
+                        _mask_quietly()  # at once, while the user still holds the keys
                     threading.Thread(target=self._fire, name="mf-capture-text", daemon=True).start()
         finally:
             user32.UnregisterHotKey(None, 1)

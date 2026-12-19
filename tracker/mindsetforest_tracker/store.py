@@ -216,6 +216,12 @@ class Store:
                 (key, value),
             )
 
+    def delete_kv_prefix(self, prefix: str, keep: str = "") -> None:
+        """Drop every kv key starting with ``prefix`` except ``keep`` (e.g. yesterday's ``echo:<date>``)."""
+        escaped = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        with self._lock, self._conn:
+            self._conn.execute("DELETE FROM kv WHERE key LIKE ? ESCAPE '\\' AND key <> ?", (escaped + "%", keep))
+
     def device_id(self) -> str:
         """Stable per-installation id, generated once."""
         existing = self.get_kv("device_id")
