@@ -1,6 +1,6 @@
 # uv pip compile --universal --python-version 3.10 --no-header --no-annotate --find-links wheels tools/requirements.in
 manimgl==1.7.2
-manimpango==0.7.1+board
+manimpango==0.7.1.post990
 setuptools<80
 imageio-ffmpeg
 psutil

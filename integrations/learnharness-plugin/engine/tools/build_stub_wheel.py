@@ -1,7 +1,9 @@
-"""Builds wheels/manimpango-0.7.1+board-py3-none-any.whl, a stand-in for ManimPango.
+"""Builds wheels/manimpango-0.7.1.post990-py3-none-any.whl, a stand-in for ManimPango.
 
 manimgl imports manimpango at start, but this engine draws text by itself (text.py). The real
 package has no Linux wheels at all, so pip would try to compile it against Pango headers there.
+A local version such as "0.7.1+board" would say this better, but LearnHarness refuses "+" in a
+package file name, so the number is a post-release no real ManimPango is likely to use.
 The stand-in makes `pip install -r requirements.txt` wheels-only on every system.
 """
 
@@ -10,12 +12,12 @@ import hashlib
 import os
 import zipfile
 
-VERSION = "0.7.1+board"
+VERSION = "0.7.1.post990"
 NAME = f"manimpango-{VERSION}"
 FILES = {
     "manimpango/__init__.py": '''"""Stand-in for ManimPango: the board engine has its own text (engine/text.py)."""
 
-__version__ = "0.7.1+board"
+__version__ = "0.7.1.post990"
 
 
 def __getattr__(name):
