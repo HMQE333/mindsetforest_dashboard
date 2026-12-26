@@ -117,6 +117,7 @@ def gl_context():
 _targets: dict = {}       # (w, h) -> framebuffer
 _backdrops: dict = {}     # (w, h) -> the part of the picture that stands still
 _fill_canvases: dict = {}  # (w, h) -> manimgl's (fill fbo, composite vao, depth fbo)
+_quads: dict = {}         # (w, h) -> the corners of the part of that canvas to copy
 _size = (854, 480)
 _make_fill_canvas = VShaderWrapper.get_fill_canvas.__wrapped__
 
@@ -127,7 +128,10 @@ def _fill_canvas(ctx):
         previous = config.resolution
         config.resolution = _size
         try:
-            _fill_canvases[_size] = _make_fill_canvas(ctx)
+            canvas, composite, depth = _make_fill_canvas(ctx)
+            _quads[_size] = ctx.buffer(reserve=32, dynamic=True)
+            composite = ctx.simple_vertex_array(composite.program, _quads[_size], "texcoord", mode=moderngl.TRIANGLE_STRIP)
+            _fill_canvases[_size] = canvas, composite, depth
         finally:
             config.resolution = previous
     return _fill_canvases[_size]
@@ -258,8 +262,7 @@ class BoardCamera(Camera):
     def _scissor(self, box, width, height):
         """Pixels a batch can touch, or None when the view is turned and the simple sum is wrong."""
         frame = self.frame
-        # macOS loses pieces of shapes at the edge of such a region: half a label, or all of it.
-        if sys.platform == "darwin" or not np.allclose(frame.uniforms["orientation"], (0, 0, 0, 1), atol=1e-6):
+        if not np.allclose(frame.uniforms["orientation"], (0, 0, 0, 1), atol=1e-6):
             return (0, 0, width, height)
         cx, cy = frame.get_center()[:2]
         sx, sy = width / frame.get_width(), height / frame.get_height()
@@ -310,14 +313,15 @@ class BoardCamera(Camera):
             gl.glBlendFunc(gl.GL_ONE, gl.GL_ONE)
             gl.glBlendEquation(gl.GL_MAX)
             wrapper.fill_border_vao.render()
-        self.fbo.scissor = region
+        # The copy is limited by its corners, not by a scissor: with one, macOS lost pieces of labels.
+        w, h = self.fbo.size
+        x0, x1, y0, y1 = region[0] / w, (region[0] + region[2]) / w, region[1] / h, (region[1] + region[3]) / h
+        _quads[self.fbo.size].write(np.array([x0, y0, x0, y1, x1, y0, x1, y1], "f4"))
         self.fbo.use()
         gl.glBlendFunc(gl.GL_ONE, gl.GL_ONE_MINUS_SRC_ALPHA)
         gl.glBlendEquation(gl.GL_FUNC_ADD)
         composite.render()
         gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
-        self.fbo.scissor = None
-        self.fbo.use()
 
     def release(self) -> None:
         for pool in self.wrappers.values():

@@ -270,7 +270,7 @@ def test_timeline_distances():
 
 def test_clipping_a_pass_to_its_shapes_changes_nothing(shelf, monkeypatch):
     """Every pass draws only the region it touches. On a graphics driver that gets this wrong (macOS did)
-    labels vanish without any error, so the pictures are compared with ones drawn without that shortcut."""
+    labels vanish without any error, so the pictures are compared with ones drawn whole."""
     clipped = {i: np.asarray(studio.picture(c, c.manifest["example"])[0]).astype(int) for i, c in shelf.builtin.items()}
     monkeypatch.setattr(headless.BoardCamera, "_scissor", lambda self, box, width, height: (0, 0, width, height))
     wrong = [i for i, c in shelf.builtin.items()
