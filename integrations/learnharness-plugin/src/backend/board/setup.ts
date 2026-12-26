@@ -284,7 +284,7 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 			}
 			const boxes = path.join(s.dataDirectory, "board", "boxes");
 			fs.mkdirSync(boxes, { recursive: true });
-			return { command: python(), args: [path.join(s.engineDirectory, "worker.py"), "--user-boxes", boxes], cwd: s.dataDirectory, env: workerEnv(path.join(s.dataDirectory, "engine", "pycache")) };
+			return { command: python(), args: [path.join(s.engineDirectory, "worker.py"), "--user-boxes", boxes], cwd: s.dataDirectory, env: workerEnv() };
 		},
 		install: () => begin(chosen() ? "check-draw" : "find-python", chosen() ? prove : install),
 		cancel() { running?.stop.abort(); return now; },

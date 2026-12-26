@@ -20,7 +20,7 @@ import { boardHost, plan } from "./board-kit.ts";
 const python = process.env.BOARD_PYTHON ?? "";
 const skip = fs.existsSync(python) ? false : "BOARD_PYTHON is not set";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-engine-"));
-const engine = new Engine(() => ({ command: python, args: [path.join(import.meta.dirname, "../engine/worker.py"), "--user-boxes", path.join(work, "boxes")], cwd: work, env: workerEnv(path.join(work, "pyc")) }));
+const engine = new Engine(() => ({ command: python, args: [path.join(import.meta.dirname, "../engine/worker.py"), "--user-boxes", path.join(work, "boxes")], cwd: work, env: workerEnv() }));
 let boxes: Manifest[] = [];
 before(async () => { if (!skip) boxes = await engine.catalog(); });
 after(async () => { await engine.stop(); fs.rmSync(work, { recursive: true, force: true }); });

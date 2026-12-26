@@ -204,7 +204,7 @@ test("a crashing worker is replaced; a disable leaves no process", { skip }, asy
 
 test("an engine that hangs is stopped after its time, and an idle one goes away", { skip }, async () => {
 	const host = await boardHost();
-	const engine = new Engine(() => ({ command: host.shim, args: ["worker.py", "--user-boxes", host.work], cwd: host.work, env: workerEnv(host.work) }), 60);
+	const engine = new Engine(() => ({ command: host.shim, args: ["worker.py", "--user-boxes", host.work], cwd: host.work, env: workerEnv() }), 60);
 	await engine.catalog();
 	const [pid] = engine.pids();
 	await host.until(() => !alive(pid!));
@@ -317,7 +317,7 @@ test("small parts: code from an answer, a free id, uv's progress, a bare environ
 	const shares: number[] = [], read = progress(() => {}, (n) => shares.push(n));
 	for (const line of ["Downloading scipy (30.0MiB)", "Downloading numpy (10.0MiB)", " Downloaded numpy", " Downloaded scipy"]) read(line);
 	assert.deepEqual(shares, [0.25, 0.99]);
-	const env = workerEnv("/x", { PATH: "/bin", OPENROUTER_API_KEY: "k", GITHUB_TOKEN: "t", Path: "p", SystemRoot: "w" });
+	const env = workerEnv({ PATH: "/bin", OPENROUTER_API_KEY: "k", GITHUB_TOKEN: "t", Path: "p", SystemRoot: "w" });
 	assert.deepEqual(Object.keys(env).filter((k) => /KEY|TOKEN/.test(k)), []);
 	assert.ok(env.PATH && env.SystemRoot);
 });

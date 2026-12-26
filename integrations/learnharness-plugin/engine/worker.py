@@ -13,7 +13,24 @@ import sys
 _protocol = os.fdopen(os.dup(1), "w", encoding="utf-8", newline="\n")
 os.dup2(2, 1)
 sys.stdout = sys.stderr
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+
+def _keep_the_package_clean():
+    """The app refuses to update a plugin whose installed files changed. Python may keep compiled files
+    of manimgl and the rest beside them, in the private environment, but none here."""
+    from importlib.machinery import SourceFileLoader
+    write = SourceFileLoader.set_data
+
+    def set_data(self, path, data, **options):
+        if not os.path.abspath(path).startswith(HERE + os.sep):
+            write(self, path, data, **options)
+
+    SourceFileLoader.set_data = set_data
+
+
+_keep_the_package_clean()
 
 
 def send(message: dict) -> None:

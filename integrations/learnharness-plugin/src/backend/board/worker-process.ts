@@ -24,11 +24,12 @@ export interface Launch { command: string; args: string[]; cwd: string; env: Nod
 
 /** What a worker may see of our environment: enough to run, nothing that could be a key. */
 const PASS = /^(?:PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|HOME|HOMEDRIVE|HOMEPATH|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES.*|NUMBER_OF_PROCESSORS|PROCESSOR_.*|LANG|LC_.*|TZ|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_RUNTIME_DIR|LD_LIBRARY_PATH|DYLD_.*|LIBGL_.*|MESA_.*|GALLIUM_.*|LP_NUM_THREADS|__EGL_.*|__GLX_.*)$/i;
-export function workerEnv(pycache: string, from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function workerEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {};
 	for (const [name, value] of Object.entries(from)) if (PASS.test(name)) env[name] = value;
-	// Compiled files go to our data folder: the engine lives in dist/, which must stay as installed.
-	return { ...env, PYTHONPYCACHEPREFIX: pycache, PYTHONNOUSERSITE: "1", PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" };
+	// No PYTHONPYCACHEPREFIX: it repeats the whole path under itself, which passes the 260 characters
+	// Windows allows, so most compiled files were silently lost and every start took 5 s longer.
+	return { ...env, PYTHONNOUSERSITE: "1", PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" };
 }
 
 /** Ends a process and what it started. Never throws, never waits. */
