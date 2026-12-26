@@ -141,3 +141,33 @@ def test_closing_stdin_ends_it(tmp_path):
     w = Worker(tmp_path)
     w.process.stdin.close()
     assert w.process.wait(10) == 0
+
+
+def test_downloaded_mesa_is_loaded_first_and_by_its_path(monkeypatch, tmp_path):
+    """Only the call can be checked here; that Windows then draws with it is a job for the Windows CI."""
+    import ctypes
+
+    import headless
+    seen = []
+    monkeypatch.setattr(ctypes, "WinDLL", lambda path, winmode=0: seen.append((path, winmode)), raising=False)
+    monkeypatch.delenv("GALLIUM_DRIVER", raising=False)
+    monkeypatch.setenv("LH_SOFTWARE_GL", str(tmp_path))
+    if os.name != "nt":
+        headless._software_gl()
+        assert seen == []
+    monkeypatch.setattr(headless.os, "name", "nt")
+    headless._software_gl()
+    monkeypatch.undo()
+    assert seen == [(os.path.join(str(tmp_path), "opengl32.dll"), 8)]
+
+
+def test_a_picture_can_be_asked_for_in_either_view(worker, tmp_path):
+    for view, size in ((None, (640, 360)), ("wide", (640, 360)), ("compact", (640, 534))):
+        reply = worker.ask(op="frame", box="good_box", params={}, width=640, **({"view": view} if view else {}))
+        assert reply["ok"] and (reply["width"], reply["height"]) == size
+    reply = worker.ask(op="render", box="orbit", params={}, view="compact", out=str(tmp_path / "a.mp4"))
+    assert reply["ok"] and (reply["width"], reply["height"]) == (720, 600)
+    for wrong in ({"view": "tall"}, {"compare": 5}, {"compare": {"name": "x"}}):
+        assert worker.ask(op="frame", box="orbit", params={}, **wrong)["ok"] is False
+    reply = worker.ask(op="frame", box="orbit", params={}, width=640, compare={"params": {"pull_name": "x", "eccentricity": 0.1}})
+    assert reply["ok"] and reply["width"] == 640

@@ -30,6 +30,12 @@ ESCAPES = {
     "f-string attribute": "return f'{np.ctypeslib}'",
     "nested f-string width": "w = 9\nreturn f'{1:{w}}'",
     "huge f-string width": "return f'{1:999999999}'",
+    "wide f-string": "return f'{1:99999999}'",
+    "precise f-string": "return f'{1:.9999f}'",
+    "outer of a ufunc": "return np.add.outer(np.ones(9), np.ones(9))",
+    "repeat of an array": "return np.ones(9).repeat(10 ** 9)",
+    "import through the builtins": "return __builtins__['__import__']('os')",
+    "changing the view": "return set_view('compact')",
     "numpy file": "return np.fromfile('/etc/passwd')",
     "numpy load": "return np.load('x.npy')",
     "numpy savetxt": "return np.savetxt('x', [1])",
@@ -259,3 +265,78 @@ def test_the_guide_for_authors_is_true():
         "play", "wait", "add", "remove", "build", "animate"}
     assert spoken <= names, spoken - names
     assert {"INK", "MUTED", "PINK", "SERIES", "Circle", "Axes", "GrowArrow", "Indicate", "rush_from"} <= names
+
+
+# --- numpy: everything on the list works, nothing on it takes all the memory ---------------------
+
+CALLS = {
+    **dict.fromkeys("append convolve cross divide dot interp isclose kron logspace maximum minimum fmax fmin hypot arctan2 mod multiply outer "
+                    "polyval power searchsorted subtract digitize isin add".split(), "(np.array([1., 2., 3.]), np.array([1., 2., 3.]))"),
+    "interp": "(1.5, np.arange(3), np.arange(3))", "logspace": "(0, 1, 5)", "linspace": "(0, 1)", "full": "(3, 1)", "clip": "(a, 0, 1)",
+    "average": "(a)", "where": "(a > 1, a, 0)", "rot90": "(m)", "trace": "(m)", "tril": "(m)", "triu": "(m)", "fliplr": "(m)", "flipud": "(m)",
+    "transpose": "(m)", "eye": "(3)", "identity": "(3)", "tri": "(3)", "zeros": "(3)", "ones": "(3)", "arange": "(3)", "meshgrid": "(a, a)",
+    "repeat": "(a, 2)", "tile": "(a, 2)", "roll": "(a, 1)", "reshape": "(a, (3, 1))", "polyfit": "(a, a, 1)", "percentile": "(a, 50)",
+    "quantile": "(a, 0.5)", "concatenate": "([a, a])", "stack": "([a, a])", "hstack": "([a, a])", "vstack": "([a, a])", "column_stack": "([a, a])",
+    "squeeze": "(np.ones((1, 3)))", "unwrap": "(a)", "arccos": "(0.5)", "arcsin": "(0.5)", "arctanh": "(0.5)", "float64": "(1)", "int64": "(1)",
+}
+
+
+@pytest.mark.parametrize("name", [n for n in fence.NUMPY if hasattr(fence.np, n)])
+def test_every_numpy_name_works_inside(name):
+    """np.kron was on the list and failed: some functions import a part of numpy when called."""
+    import box as kit
+    call = "" if name in ("pi", "e", "inf", "nan", "newaxis") else CALLS.get(name, "(a)")
+    cls = fence.load(source(f"a = np.array([1.0, 2.0, 3.0])\nm = np.ones((3, 3))\nx = np.{name}{call}\nreturn dot((0, 0))"))
+    cls().build(kit.normalize(cls.manifest, {}))
+
+
+@pytest.mark.parametrize("name", fence.LINALG)
+def test_linalg_works_inside(name):
+    call = {"solve": "(m, np.ones(3))", "matrix_power": "(m, 3)"}.get(name, "(m)")
+    cls = fence.load(source(f"m = np.eye(3) * 2\nx = np.linalg.{name}{call}\nreturn dot((0, 0))"))
+    cls().build({})
+
+
+HUGE = {
+    "zeros": "np.zeros((10 ** 5, 10 ** 5))", "arange": "np.arange(2 * 10 ** 9)", "arange step": "np.arange(0, 1, 1e-9)", "arange float": "np.arange(1e300)",
+    "linspace": "np.linspace(0, 1, 10 ** 9)", "logspace": "np.logspace(0, 1, 10 ** 9)", "repeat": "np.repeat(1, 10 ** 9)",
+    "repeat each": "np.repeat([1, 2], [10 ** 9, 1])", "tile": "np.tile([1, 2], 10 ** 9)", "tile by shape": "np.tile([1], (10 ** 5, 10 ** 5))",
+    "outer": "np.outer(np.ones(10 ** 5), np.ones(10 ** 5))", "kron": "np.kron(np.ones(10 ** 5), np.ones(10 ** 5))",
+    "meshgrid": "np.meshgrid(np.ones(10 ** 4), np.ones(10 ** 4))", "tri": "np.tri(10 ** 5)", "eye": "np.eye(10 ** 5)", "identity": "np.identity(10 ** 5)",
+    "bins": "np.histogram([1, 2], 10 ** 9)", "growing": "[a := np.zeros(10 ** 6), [a := np.concatenate([a, a]) for k in range(9)]]",
+    "sum of shapes": "np.ones((10 ** 6, 1)) + np.ones(10 ** 6)", "difference of shapes": "np.ones((10 ** 6, 1)) - np.ones(10 ** 6)",
+    "product of shapes": "np.ones((10 ** 6, 1)) * np.ones(10 ** 6)", "share of shapes": "np.ones((10 ** 6, 1)) / np.ones(10 ** 6)",
+}
+
+
+@pytest.mark.parametrize("name", HUGE)
+def test_huge_arrays_are_refused_before_they_exist(name):
+    """Only Linux has a memory limit that stops one large allocation; this must not need it."""
+    import tracemalloc
+    cls = fence.load(source(f"x = {HUGE[name]}\nreturn dot((0, 0))"))
+    tracemalloc.start()
+    try:
+        with pytest.raises(ValueError, match="5 million"):
+            cls().build({})
+        assert tracemalloc.get_traced_memory()[1] < 200e6
+    finally:
+        tracemalloc.stop()
+
+
+def test_ordinary_formats_and_sums_pass():
+    cls = fence.load(source("""s = f"{1.234:.2f} {5:>10} {0.5:+.1%} {7:03d}"
+a = [1] + [2]
+b = "x" + "y"
+t = np.maximum.accumulate(np.array([1, 3, 2])) - 1
+c = np.ones((3, 1)) + np.ones(4) / 2
+near = narrow()
+return [label(s + b + str(len(a)) + str(t[2]) + str(c.shape), width=8)]"""))
+    assert cls().build({})[0].text == "1.23          5 +50.0% 007xy22(3, 4)".replace("          ", " ")
+
+
+def test_the_other_side_of_a_comparison_is_in_reach():
+    import studio
+    cls = fence.load(source("return [label(self.versus.name + '/' + self.versus.other if self.versus else 'alone')]"))
+    assert studio._parts(cls, {})[0].text == "alone"
+    import box as kit
+    assert studio._parts(cls, {}, kit.Versus({}, "a", "b"))[0].text == "a/b"

@@ -372,7 +372,10 @@ def _warning(name, spec, value):
         wrong = value is not spec["is"]
     else:
         wrong = type(value) in (int, float) and (value < spec.get("min", value) or value > spec.get("max", value))
-    return f"{name} is {'never' if value is None else str(value).lower() if isinstance(value, bool) else value}: {spec.get('why', '')}" if wrong else None
+    if not wrong:
+        return None
+    said = "never" if value is None else str(value).lower() if isinstance(value, bool) else f"{value:g}" if isinstance(value, float) else value
+    return f"{name} is {said}: {spec.get('why', '')}"
 
 
 def fact_table(cls, generated=False, on_kill=None) -> list[dict]:
