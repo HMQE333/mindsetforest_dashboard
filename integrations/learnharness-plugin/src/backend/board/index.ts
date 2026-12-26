@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { MAX_STEPS, type AskSource, type Quality } from "../../shared/types.ts";
+import { MAX_STEPS, type AskSource, type Quality, type View } from "../../shared/types.ts";
 import { count, isObject, needId, needText, oneOf, optionalText } from "../input.ts";
 import type { BackendModule, BoardApi } from "../module.ts";
 import type { Services } from "../services/index.ts";
@@ -10,6 +10,7 @@ import { Engine } from "./engine.ts";
 import { openMemory } from "./graph.ts";
 import { createSetup } from "./setup.ts";
 import { boardTool, INSTRUCTIONS } from "./tool.ts";
+import { EngineGone } from "./worker-process.ts";
 
 const SOURCES: readonly AskSource[] = ["typed", "dictated", "selection", "example", "analogy", "teacher"];
 
@@ -17,9 +18,9 @@ const SOURCES: readonly AskSource[] = ["typed", "dictated", "selection", "exampl
 export const board: BackendModule<"board" | "setup", BoardApi> = {
 	async activate(s: Services) {
 		const boxFolder = path.join(s.dataDirectory, "board", "boxes");
-		const engine = new Engine(() => { s.signal.throwIfAborted(); return setup.launch(); });
+		const engine = new Engine(() => { s.signal.throwIfAborted(); return setup.launch(); }, undefined, () => setup.started());
 		const memory = await openMemory(s);
-		const setup = await createSetup(s, () => engine, () => offer());
+		const setup = await createSetup(s, () => engine, () => changed());
 		const catalog = createCatalog(s, engine, boxFolder);
 		const boards = await openBoards(s, engine, catalog, setup, memory, boxFolder);
 
@@ -30,51 +31,51 @@ export const board: BackendModule<"board" | "setup", BoardApi> = {
 			if (!wanted) { withdraw?.(); withdraw = undefined; }
 			else withdraw ??= s.contribute({ agents: ["teacher", "free"], text: INSTRUCTIONS, tools: ({ chatId }) => [boardTool(s, boards, chatId)] });
 		}
+		function changed() { offer(); if (setup.ready() && !s.signal.aborted) boards.resume(); }
 		offer();
 		const unlisten = s.settings.onChange(offer);
 		/** Somebody is looking at the board: have the engine warm before they speak. */
 		const warm = () => { if (setup.ready()) engine.warm(); };
 		const boxes = async () => {
 			if (!setup.ready()) setup.launch(); // throws the reason
-			return catalog().catch((error) => { throw setup.failedToStart(error); });
+			return catalog().catch((error) => { if (error instanceof EngineGone && error.why === "start") throw setup.failedToStart(error); throw error; });
 		};
 
-		/** Contract round 2: BOARD-CORE replaces the five ops that use this, then this goes away. */
-		const notBuilt = () => s.problem("internal", { en: "This is not ready yet.", pl: "To nie jest jeszcze gotowe." });
+		const look = (view: unknown): View | undefined => (view === undefined || view === null ? undefined : oneOf<View>(view, "view", ["wide", "compact"]));
 
 		return {
-			api: { ask: async (request) => boards.ask(request) && boards.get(request.scope)! },
+			api: { ask: async (request) => boards.ask(request) && boards.get(request.scope)!, authored: boards.authored },
 			ops: {
 				"setup.status": async ({ recheck }) => (recheck === true ? setup.recheck() : setup.status()),
 				"setup.install": () => setup.install(),
 				"setup.cancel": () => setup.cancel(),
 				"setup.remove": () => setup.remove(),
-				"setup.softwareGl": () => { throw notBuilt(); },
+				"setup.softwareGl": () => setup.softwareGl(),
 
-				"board.get": ({ scope }) => { warm(); return boards.get(needId(scope, "scope")) ?? null; },
-				"board.ask"({ scope, text, source, about, fresh }) {
+				"board.get": ({ scope, view }) => { warm(); return boards.look(needId(scope, "scope"), look(view)) ?? null; },
+				"board.ask"({ scope, text, source, about, fresh, view }) {
 					const place = needId(scope, "scope");
-					boards.ask({ scope: place, text: needText(text, "text", 2000), source: oneOf(source, "source", SOURCES), about: optionalText(about, "about", 20_000), fresh: fresh === true });
+					boards.ask({ scope: place, text: needText(text, "text", 2000), source: oneOf(source, "source", SOURCES), about: optionalText(about, "about", 20_000), fresh: fresh === true, view: look(view) });
 					return boards.get(place)!;
 				},
-				"board.cancel": () => { throw notBuilt(); },
-				"board.back": () => { throw notBuilt(); },
-				"board.forward": () => { throw notBuilt(); },
-				"board.compare": () => { throw notBuilt(); },
-				"board.show"({ scope, steps, title, source }) {
+				"board.cancel": ({ scope }) => boards.cancel(needId(scope, "scope")) ?? null,
+				"board.back": ({ boardId, view }) => boards.back(boardId, look(view)),
+				"board.forward": ({ boardId, view }) => boards.forward(boardId, look(view)),
+				"board.compare": ({ boardId, stepId, with: what, view }) => boards.compare(boardId, stepId, oneOf<"before" | "nothing">(what, "with", ["before", "nothing"]) === "before", look(view)),
+				"board.show"({ scope, steps, title, source, view }) {
 					const list = Array.isArray(steps) ? steps.slice(0, MAX_STEPS) : [];
 					if (!list.length) throw s.problem("bad-input", { en: "Choose at least one box.", pl: "Wybierz przynajmniej jedną wizualizację." });
-					return boards.show(needId(scope, "scope"), list.map((step) => ({ box: needId(step?.box, "box"), ...(isObject(step.params) ? { params: step.params } : {}), caption: optionalText(step.caption, "caption", 300) })), optionalText(title, "title", 200), source === undefined ? "typed" : oneOf(source, "source", SOURCES));
+					return boards.show(needId(scope, "scope"), list.map((step) => ({ box: needId(step?.box, "box"), ...(isObject(step.params) ? { params: step.params } : {}), caption: optionalText(step.caption, "caption", 300) })), optionalText(title, "title", 200), source === undefined ? "typed" : oneOf(source, "source", SOURCES), look(view));
 				},
-				"board.still": ({ boardId, stepId }) => boards.readStill(boardId, stepId),
-				"board.frame": ({ boardId, stepId, params, width }) => boards.frame(boardId, stepId, isObject(params) ? params : {}, count(width, 854, 160, 1280)),
-				"board.set": ({ boardId, stepId, params }) => boards.set(boardId, stepId, isObject(params) ? params : {}),
-				"board.render": ({ boardId, stepId, quality }) => boards.render(boardId, stepId, quality === undefined ? s.settings.get().board.quality : oneOf<Quality>(quality, "quality", ["draft", "good"])),
-				"board.video": ({ boardId, stepId }) => boards.readFilm(boardId, stepId),
+				"board.still": ({ boardId, stepId, view }) => boards.readStill(boardId, stepId, look(view)),
+				"board.frame": ({ boardId, stepId, params, width, view }) => boards.frame(boardId, stepId, isObject(params) ? params : {}, count(width, 854, 160, 1280), look(view)),
+				"board.set": ({ boardId, stepId, params, view }) => boards.set(boardId, stepId, isObject(params) ? params : {}, look(view)),
+				"board.render": ({ boardId, stepId, quality, view }) => boards.render(boardId, stepId, quality === undefined ? s.settings.get().board.quality : oneOf<Quality>(quality, "quality", ["draft", "good"]), look(view)),
+				"board.video": ({ boardId, stepId, view }) => boards.readFilm(boardId, stepId, look(view)),
 				"board.judge": ({ boardId, verdict }) => boards.judge(boardId, verdict === null ? null : oneOf<"kept" | "rejected">(verdict, "verdict", ["kept", "rejected"])),
 				"board.author": ({ boardId, action }) => boards.authorAction(boardId, oneOf(action, "action", ["accept", "cancel", "start"])),
-				"board.history": ({ scope, limit }) => ({ boards: boards.history(scope === undefined ? undefined : needId(scope, "scope"), count(limit, 30, 1, 200)) }),
-				"board.open": ({ boardId, scope }) => boards.open(boardId, needId(scope, "scope")),
+				"board.history": ({ scope, limit, offset, query }) => boards.history({ scope: scope === undefined ? undefined : needId(scope, "scope"), limit: count(limit, 30, 1, 200), offset: count(offset, 0, 0, 100_000), query: optionalText(query, "query", 200) }),
+				"board.open": ({ boardId, scope, view }) => boards.open(boardId, needId(scope, "scope"), look(view)),
 				"board.delete"({ boardId }) { boards.delete(boardId); return { ok: true }; },
 				"board.boxes": async () => ({ boxes: memory.info(await boxes()) }),
 				"board.thumb": async ({ box }) => { setup.launch(); return { jpeg: await boards.thumb(needId(box, "box")) }; },
@@ -98,9 +99,10 @@ export const board: BackendModule<"board" | "setup", BoardApi> = {
 			async dispose() {
 				unlisten();
 				withdraw?.();
-				await setup.dispose();
-				await boards.dispose();
+				// The engine first: a request that hangs would hold up all the rest.
 				await engine.stop();
+				await Promise.all([setup.dispose(), boards.dispose()]);
+				await engine.stop(); // whatever began to start meanwhile
 			},
 		};
 	},

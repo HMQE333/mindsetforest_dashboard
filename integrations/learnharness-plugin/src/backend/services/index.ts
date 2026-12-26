@@ -64,6 +64,10 @@ export async function createServices(ctx: PluginBackendContext, peers: Partial<P
 		dataDirectory: ctx.dataDirectory,
 		engineDirectory: path.join(ctx.directory, "assets", "engine"),
 		secrets: openSecrets(ctx.dataDirectory),
-		settingsView: async () => ({ settings: settings.get(), lang: settings.lang(), models: await models.all(), version: ctx.manifest.version }),
+		async settingsView() {
+			// A note is a help, not a condition: without it the page still works.
+			const [all, modelNotes] = await Promise.all([models.all(), models.notes().catch(() => ({}))]), authored = peers.board?.authored();
+			return { settings: settings.get(), lang: settings.lang(), models: all, ...(Object.keys(modelNotes).length ? { modelNotes } : {}), ...(authored ? { authored } : {}), version: ctx.manifest.version };
+		},
 	};
 }

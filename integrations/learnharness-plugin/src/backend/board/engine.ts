@@ -1,5 +1,5 @@
-import type { EngineReady, EngineResults, Manifest, Params, Quality } from "../../shared/types.ts";
-import { EngineGone, WorkerProcess, type EngineCall, type EngineOp, type Launch } from "./worker-process.ts";
+import type { Compare, EngineReady, EngineResults, FactRow, Manifest, Params, Quality, View } from "../../shared/types.ts";
+import { EngineCancelled, EngineGone, WorkerProcess, type EngineCall, type EngineOp, type Launch } from "./worker-process.ts";
 
 /** Two warm workers. "frames" answers slider drags and stills, "films" renders animations and tests
  * new boxes, so that a film never makes a slider wait. Each does one thing at a time. */
@@ -9,20 +9,36 @@ const TIMEOUT: Record<EngineOp, number> = { catalog: 30_000, reload: 60_000, fra
 /** The first start after an install compiles thousands of files, on Windows under a virus scanner. */
 const START_MS = 150_000;
 const IDLE_MS = 15 * 60_000;
+/** A start can fail once for a passing reason: the computer just woke up, a driver was reset. A start that
+ * took longer than SLOW_START_MS to fail is not tried again by itself. */
+const RETRY_MS = 2000, SLOW_START_MS = 30_000;
+/** So often a check of a new box makes room for a film before it may finish. */
+const MAX_WAYS = 5;
 
-interface Job { /** A function is asked when the worker is free, not when the job was queued. */ call: () => EngineCall; resolve(value: unknown): void; reject(error: unknown): void; signal?: AbortSignal | undefined; }
+interface Job {
+	/** A function is asked when the worker is free, not when the job was queued. */
+	call: () => EngineCall;
+	resolve(value: unknown): void; reject(error: unknown): void;
+	signal: AbortSignal | undefined;
+	/** Not urgent: runs when nothing else waits, and is started again later when something urgent comes. */
+	gives: boolean;
+	ways: number;
+}
 
 class Lane {
 	#launch: () => Launch;
+	#onStart: () => void;
 	#worker: WorkerProcess | undefined;
 	#queue: Job[] = [];
 	#busy = false;
+	#running: { job: Job; giveWay: AbortController } | undefined;
 	#idle: NodeJS.Timeout | undefined;
 	#idleMs: number;
+	#stop = new AbortController();
 	/** Started or not, each process we made, until it is really gone. */
 	#all = new Set<WorkerProcess>();
 
-	constructor(launch: () => Launch, idleMs: number) { this.#launch = launch; this.#idleMs = idleMs; }
+	constructor(launch: () => Launch, idleMs: number, onStart: () => void) { this.#launch = launch; this.#idleMs = idleMs; this.#onStart = onStart; }
 
 	get worker() { return this.#worker; }
 	/** Start (or find) the worker. Resolves when it can take requests. */
@@ -32,33 +48,57 @@ class Lane {
 			this.#worker = worker;
 			this.#all.add(worker);
 			void worker.exited.then(() => this.#all.delete(worker));
+			worker.ready.then(this.#onStart, () => {});
 		}
 		this.#rest();
 		return this.#worker.ready;
 	}
-	run<K extends EngineOp>(call: (EngineCall & { op: K }) | (() => EngineCall & { op: K }), options: { signal?: AbortSignal; first?: boolean } = {}): Promise<EngineResults[K]> {
+	async #startOrRetry() {
+		const stop = this.#stop.signal, began = Date.now();
+		try { await this.start(); } catch (error) {
+			if (!(error instanceof EngineGone) || error.why !== "start" || Date.now() - began > SLOW_START_MS) throw error;
+			await new Promise<void>((resolve) => { const timer = setTimeout(resolve, RETRY_MS); stop.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true }); });
+			if (stop.aborted) throw new EngineGone("stopped", "The engine was stopped");
+			await this.start();
+		}
+	}
+	run<K extends EngineOp>(call: (EngineCall & { op: K }) | (() => EngineCall & { op: K }), options: { signal?: AbortSignal | undefined; first?: boolean; gives?: boolean } = {}): Promise<EngineResults[K]> {
 		return new Promise((resolve, reject) => {
-			const job: Job = { call: typeof call === "function" ? call : () => call, resolve: resolve as (value: unknown) => void, reject, signal: options.signal };
-			if (options.first) this.#queue.unshift(job); else this.#queue.push(job);
+			const { signal, first, gives = false } = options;
+			if (signal?.aborted) return reject(signal.reason);
+			const job: Job = { call: typeof call === "function" ? call : () => call, resolve: resolve as (value: unknown) => void, reject, signal, gives, ways: 0 };
+			// Whoever gave up is told at once; the worker may need a moment longer.
+			signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+			if (first) this.#queue.unshift(job); else this.#queue.push(job);
+			const now = this.#running;
+			if (!gives && now?.job.gives && now.job.ways < MAX_WAYS) now.giveWay.abort();
 			void this.#pump();
 		});
+	}
+	#next(): Job | undefined {
+		this.#queue = this.#queue.filter((job) => !job.signal?.aborted);
+		const urgent = this.#queue.findIndex((job) => !job.gives);
+		return this.#queue.splice(Math.max(0, urgent), 1)[0];
 	}
 	async #pump() {
 		if (this.#busy) return;
 		this.#busy = true;
 		clearTimeout(this.#idle);
-		for (let job = this.#queue.shift(); job; job = this.#queue.shift()) {
-			if (job.signal?.aborted) { job.reject(job.signal.reason); continue; }
+		for (let job = this.#next(); job; job = this.#next()) {
+			const giveWay = new AbortController();
 			try {
-				await this.start();
-				if (job.signal?.aborted) { job.reject(job.signal.reason); continue; }
+				await this.#startOrRetry();
+				if (job.signal?.aborted) continue;
 				const call = job.call() as EngineCall & { op: EngineOp };
-				job.resolve(await this.#worker!.send(call, TIMEOUT[call.op]));
+				this.#running = { job, giveWay };
+				job.resolve(await this.#worker!.send(call, TIMEOUT[call.op], job.signal ? AbortSignal.any([job.signal, giveWay.signal]) : giveWay.signal));
 			} catch (error) {
+				// Also when the worker had to be ended because it did not hear the cancel.
+				if (giveWay.signal.aborted && !job.signal?.aborted && (error instanceof EngineCancelled || (error instanceof EngineGone && error.why === "timeout"))) { job.ways++; this.#queue.push(job); continue; }
 				job.reject(error);
 				// A worker that cannot start will not start for the next request either: fail them all now.
 				if (error instanceof EngineGone && (error.why === "start" || error.why === "stopped")) for (const rest of this.#queue.splice(0)) rest.reject(error);
-			}
+			} finally { this.#running = undefined; }
 		}
 		this.#busy = false;
 		this.#rest();
@@ -70,12 +110,17 @@ class Lane {
 	}
 	async stop() {
 		clearTimeout(this.#idle);
+		this.#stop.abort();
+		this.#stop = new AbortController();
 		this.#worker = undefined;
 		await Promise.all([...this.#all].map((worker) => worker.stop()));
 	}
 }
 
 export interface FrameResult { jpeg: string; params: Params; ms: number }
+/** How a picture is framed, for the calls that draw. */
+export interface Look { view?: View | undefined; compare?: Compare | undefined; signal?: AbortSignal | undefined }
+const look = ({ view, compare }: Look) => ({ ...(view ? { view } : {}), ...(compare ? { compare } : {}) });
 interface Drag { call: EngineCall & { op: "frame" }; resolve(value: FrameResult | { overtaken: true }): void; reject(error: unknown): void }
 
 export class Engine {
@@ -84,8 +129,9 @@ export class Engine {
 	#dragging = false;
 	#nextDrag: Drag | undefined;
 
-	/** `launch` is asked at every start, so that a new interpreter is used from the next start on. */
-	constructor(launch: () => Launch, idleMs = IDLE_MS) { this.#lanes = { frames: new Lane(launch, idleMs), films: new Lane(launch, idleMs) }; }
+	/** `launch` is asked at every start, so that a new interpreter is used from the next start on.
+	 * `onStart` hears of each worker that got ready. */
+	constructor(launch: () => Launch, idleMs = IDLE_MS, onStart = () => {}) { this.#lanes = { frames: new Lane(launch, idleMs, onStart), films: new Lane(launch, idleMs, onStart) }; }
 
 	/** Bring both workers up in the background, so that the next request finds them warm. */
 	warm(): void {
@@ -105,14 +151,14 @@ export class Engine {
 		}
 		return this.#catalog;
 	}
-	frame(box: string, params: Params, width: number, signal?: AbortSignal): Promise<FrameResult> {
-		return this.#lanes.frames.run({ op: "frame", box, params, width }, signal ? { signal } : {});
+	frame(box: string, params: Params, width: number, how: Look = {}): Promise<FrameResult> {
+		return this.#lanes.frames.run({ op: "frame", box, params, width, ...look(how) }, { signal: how.signal });
 	}
 	/** Slider drag: one request runs, at most one waits, and a newer one replaces the waiting one. */
-	drag(box: string, params: Params, width: number): Promise<FrameResult | { overtaken: true }> {
+	drag(box: string, params: Params, width: number, how: Look = {}): Promise<FrameResult | { overtaken: true }> {
 		return new Promise((resolve, reject) => {
 			this.#nextDrag?.resolve({ overtaken: true });
-			this.#nextDrag = { call: { op: "frame", box, params, width }, resolve, reject };
+			this.#nextDrag = { call: { op: "frame", box, params, width, ...look(how) }, resolve, reject };
 			if (!this.#dragging) void this.#drag();
 		});
 	}
@@ -130,11 +176,16 @@ export class Engine {
 		}
 		this.#dragging = false;
 	}
-	render(box: string, params: Params, quality: Quality, out: string, signal?: AbortSignal): Promise<EngineResults["render"]> {
-		return this.#lanes.films.run({ op: "render", box, params, quality, out }, signal ? { signal } : {});
+	/** Numbers of the final picture, one row per set of parameters. A few milliseconds. */
+	async facts(box: string, params: Params[], signal?: AbortSignal): Promise<FactRow[]> {
+		return (await this.#lanes.frames.run({ op: "facts", box, params }, { signal, first: true })).rows;
 	}
+	render(box: string, params: Params, quality: Quality, out: string, how: Look = {}): Promise<EngineResults["render"]> {
+		return this.#lanes.films.run({ op: "render", box, params, quality, out, ...look(how) }, { signal: how.signal });
+	}
+	/** Tests the source of a new box. Makes room for films. */
 	check(source: string, signal?: AbortSignal): Promise<EngineResults["check"]> {
-		return this.#lanes.films.run({ op: "check", source }, signal ? { signal } : {});
+		return this.#lanes.films.run({ op: "check", source }, { signal, gives: true });
 	}
 	/** After a user box was added or removed. A worker that is not running reads them when it starts. */
 	async reload(): Promise<void> {

@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
-import type { CheckStage, EngineReady, EngineRequest, EngineResults } from "../../shared/types.ts";
+import type { CheckStage, EngineCancel, EngineReady, EngineRequest, EngineResults } from "../../shared/types.ts";
 
 /** One Python worker: JSON lines in, JSON lines out. It knows nothing about lanes or restarts:
  * when it dies, or when a request runs out of time, it is finished for good and `onExit` says so. */
@@ -14,6 +14,8 @@ export class EngineRefusal extends Error {
 	readonly stage: CheckStage | undefined;
 	constructor(message: string, stage?: CheckStage) { super(message); this.name = "EngineRefusal"; this.stage = stage; }
 }
+/** Nobody wants the answer any more. The worker is fine. */
+export class EngineCancelled extends Error { constructor() { super("cancelled"); this.name = "EngineCancelled"; } }
 /** The worker is gone: did not start, crashed, or was stopped because it took too long. */
 export class EngineGone extends Error {
 	readonly why: "start" | "exit" | "timeout" | "stopped";
@@ -42,6 +44,8 @@ export function killTree(child: { pid?: number | undefined; kill(signal?: NodeJS
 	try { child.kill("SIGKILL"); } catch { /* already gone */ }
 }
 
+/** How long a cancelled request may still hold the worker before the process is replaced. */
+const CANCEL_MS = 3000;
 interface Waiting { resolve(value: unknown): void; reject(error: Error): void; timer: NodeJS.Timeout }
 
 export class WorkerProcess {
@@ -84,6 +88,7 @@ export class WorkerProcess {
 			this.#waiting.delete(message.id as number);
 			clearTimeout(waiting.timer);
 			if (message.ok === true) waiting.resolve(message);
+			else if (message.cancelled === true) waiting.reject(new EngineCancelled());
 			else waiting.reject(new EngineRefusal(String(message.error ?? "unknown error"), message.stage as CheckStage | undefined));
 			// "fatal" announces that the worker is about to end itself: nothing may be sent to it any more.
 			if (message.fatal) this.#end("exit", String(message.error ?? "The engine stopped"));
@@ -97,13 +102,22 @@ export class WorkerProcess {
 	/** The last lines Python wrote to stderr. */
 	get tail(): string[] { return [...this.#tail]; }
 
-	send<K extends EngineOp>(call: EngineCall & { op: K }, timeoutMs: number): Promise<EngineResults[K]> {
+	/** Settles when the worker is free again: after an abort that is its "cancelled", soon, or its end. */
+	send<K extends EngineOp>(call: EngineCall & { op: K }, timeoutMs: number, signal?: AbortSignal): Promise<EngineResults[K]> {
 		if (this.#gone) return Promise.reject(this.#gone);
+		if (signal?.aborted) return Promise.reject(new EngineCancelled());
 		const id = this.#next++;
-		return new Promise((resolve, reject) => {
+		return new Promise<EngineResults[K]>((resolve, reject) => {
 			const timer = setTimeout(() => this.#end("timeout", `The engine did not answer "${call.op}" within ${Math.round(timeoutMs / 1000)} s and was restarted`), timeoutMs);
-			this.#waiting.set(id, { resolve: resolve as (value: unknown) => void, reject, timer });
+			const waiting: Waiting = { resolve: resolve as (value: unknown) => void, reject, timer };
+			this.#waiting.set(id, waiting);
 			this.#child.stdin.write(`${JSON.stringify({ ...call, id })}\n`);
+			signal?.addEventListener("abort", () => {
+				if (this.#waiting.get(id) !== waiting) return;
+				this.#child.stdin.write(`${JSON.stringify({ op: "cancel", target: id } satisfies EngineCancel)}\n`);
+				clearTimeout(waiting.timer);
+				waiting.timer = setTimeout(() => this.#end("timeout", `The engine did not stop "${call.op}" and was restarted`), CANCEL_MS);
+			}, { once: true });
 		});
 	}
 	/** Asks it to leave by closing its input, then makes sure. */

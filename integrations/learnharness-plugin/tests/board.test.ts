@@ -17,7 +17,7 @@ test("an ask becomes a plan, stills and films; the same idea needs no model agai
 	const host = await boardHost({ ask: () => plan() });
 	const first = await host.call("board.ask", { scope: "chat_1", text: "Pokaż mi, jak insulina obniża cukier", source: "typed" });
 	assert.equal(first.phase, "thinking");
-	const board = await host.settled("chat_1");
+	const board = await host.settled("chat_1"), calls = host.requests.length;
 	assert.equal(board.planBy, "model");
 	assert.deepEqual(board.steps[0]!.params, { title: "", parts: ["sugar", "pancreas", "insulin"], gain: 2, sign: "negative" });
 	assert.equal(board.steps[0]!.films.wide.state, "ready");
@@ -31,9 +31,9 @@ test("an ask becomes a plan, stills and films; the same idea needs no model agai
 		await host.call("board.ask", { scope: "chat_2", text, source: "typed" });
 		assert.equal((await host.settled("chat_2")).planBy, "graph", text);
 	}
-	assert.equal(host.requests.length, 1);
+	assert.equal(host.requests.length, calls);
 	const system = host.requests[0]!.context.systemPrompt!;
-	for (const id of ["feedback_loop", "growth_curve", "plain_steps"]) assert.ok(system.includes(`## ${id}:`));
+	for (const id of ["feedback_loop", "growth_curve", "plain_steps"]) assert.ok(system.includes(id));
 	await host.close();
 });
 
@@ -130,7 +130,7 @@ test("a newer ask replaces a running one, and nothing of the old one arrives", a
 test("nothing fits: the nearest box now, a new one written behind, repaired, saved, offered and reused", async () => {
 	let written = 0;
 	const host = await boardHost({ ask: (r) => (r.context.systemPrompt!.includes("You write one new box")
-		? ++written === 1 ? "```python\nimport os\nclass A(Box):\n    manifest = {\"id\": \"kidney_filter\"}\n```" : "Here:\n```python\nclass A(Box):\n    manifest = {\"id\": \"kidney_filter\"}\n```"
+		? JSON.stringify(r.context.messages).includes("It can be drawn") ? "OK" : ++written === 1 ? "```python\nimport os\nclass A(Box):\n    manifest = {\"id\": \"kidney_filter\"}\n```" : "Here:\n```python\nclass A(Box):\n    manifest = {\"id\": \"kidney_filter\"}\n```"
 		: plan({ fit: "none", missing: "a filter that keeps large things back", concept: "kidney filtration" })) });
 	await host.call("board.ask", { scope: "home", text: "how a kidney filters", source: "typed" });
 	const ready = await host.until(async () => { const b = await host.board("home"); return b?.author?.state === "ready" && b; });

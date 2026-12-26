@@ -42,6 +42,8 @@ export interface ContextApi {
 export interface BoardApi {
 	/** Same as the op `board.ask`. */
 	ask(request: { scope: BoardScope; text: string; source: AskSource; about?: string }): Promise<Board>;
+	/** New boxes written today by themselves. */
+	authored(): { today: number; limit: number };
 }
 /** Nobody asks the byproduct module for anything. */
 export type ByproductApi = Record<string, never>;

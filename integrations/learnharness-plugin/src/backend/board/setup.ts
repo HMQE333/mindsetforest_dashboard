@@ -9,6 +9,7 @@ import { isObject } from "../input.ts";
 import type { Services } from "../services/index.ts";
 import type { Engine } from "./engine.ts";
 import { CommandFailed, run } from "./shell.ts";
+import { about, fetchSoftwareGl, glEnv, present } from "./software-gl.ts";
 import { fileInZip } from "./unzip.ts";
 import { workerEnv, type Launch } from "./worker-process.ts";
 
@@ -37,6 +38,15 @@ const SUITABLE = /^3\.1[0-3]\./;
 const NEEDED_BYTES = 1.5e9;
 const windows = process.platform === "win32";
 
+/** After a start that failed twice (engine.ts tries again by itself), the next request may try after so long. */
+const WAITS = [20_000, 60_000, 5 * 60_000];
+/** Both workers and the quick second try belong to one attempt. */
+const ATTEMPT_MS = 10_000;
+
+/** What an installer may see: what a worker sees, and how to reach the internet from here. No keys of models. */
+const NET = /^(?:(?:HTTPS?|ALL|NO)_PROXY|SSL_CERT_(?:FILE|DIR)|CURL_CA_BUNDLE|REQUESTS_CA_BUNDLE|NODE_EXTRA_CA_CERTS|UV_(?:INDEX|DEFAULT_INDEX|INDEX_URL|PYTHON_INSTALL_MIRROR)|PIP_INDEX_URL|PYENV_ROOT)$/i;
+export const installerEnv = (from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv => ({ ...workerEnv(from), ...Object.fromEntries(Object.entries(from).filter(([name]) => NET.test(name))) });
+
 interface Marker { python: string; origin: "private" | "chosen"; version: string; manim: string; boxes: number; packages: string }
 interface Found { path: string; version: string }
 
@@ -44,13 +54,18 @@ export interface Setup {
 	status(): SetupStatus;
 	/** How to start a worker now. Throws a Problem that leads to the setup page. */
 	launch(): Launch;
+	/** `launch` would not throw. Also true when a failed start may be tried again. */
 	ready(): boolean;
+	/** A worker got ready. */
+	started(): void;
+	/** Fetch software OpenGL and check again. Only on the learner's click. */
+	softwareGl(): SetupStatus;
 	install(): SetupStatus;
 	cancel(): SetupStatus;
 	remove(): Promise<SetupStatus>;
 	/** Look again: files on disk, and one real start of the engine. */
 	recheck(): Promise<SetupStatus>;
-	/** A worker did not start although it was thought to be ready. */
+	/** A worker did not start although it was thought to be ready. Drawing pauses, and is tried again later. */
 	failedToStart(error: unknown): ProblemError;
 	dispose(): Promise<void>;
 }
@@ -71,6 +86,9 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 	let now: SetupStatus = { state: "unknown", log: [] };
 	/** True while `prove` runs: the only time a worker may start before the state is "ready". */
 	let proving = false;
+	/** The engine worked before and did not start now. `next`: when a request may try again; `open`: until when that attempt lasts. */
+	let failure: { tries: number; next: number; open: number } | undefined;
+	const mayTry = () => now.state === "failed" && !!failure && !!markers[python()] && fs.existsSync(python()) && (Date.now() >= failure.next || Date.now() < failure.open);
 	let running: { stop: AbortController; done: Promise<void> } | undefined;
 
 	/** What the environment was made from: changes when a plugin update brings other packages. */
@@ -88,6 +106,8 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 		if (now.problem === undefined) delete now.problem;
 		if (now.progress === undefined) delete now.progress;
 		if (now.step === undefined) delete now.step;
+		if (now.softwareGl === undefined) delete now.softwareGl;
+		if (now.state !== "failed") failure = undefined;
 		s.emit("setup.changed", now);
 		if (now.state !== before) onChange();
 	};
@@ -100,7 +120,7 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 
 	/** The state as the disk shows it, without starting anything. */
 	function look(): Partial<SetupStatus> {
-		const clear = { step: undefined, progress: undefined, problem: undefined };
+		const clear = { step: undefined, progress: undefined, problem: undefined, softwareGl: present(home) ? about("on") : undefined };
 		if (!fs.existsSync(python())) {
 			if (!chosen()) return { ...clear, state: "missing" };
 			return { ...clear, state: "failed", problem: s.problem("no-python", { en: "There is no Python at {path}.", pl: "Nie ma Pythona pod {path}." }, { values: { path: tidy(chosen()) }, goTo: "setup", fix: { en: "Correct the path in this plugin's settings, or clear it to use the private engine.", pl: "Popraw ścieżkę w ustawieniach wtyczki albo ją wyczyść, żeby użyć prywatnego silnika." } }).problem };
@@ -114,7 +134,11 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 	/** Start the engine once and draw one picture. Writes the marker. */
 	async function prove(signal: AbortSignal) {
 		await engine().stop();
+		signal.throwIfAborted();
 		proving = true;
+		// A Python that hangs answers no cancel: end it.
+		const end = () => void engine().stop();
+		signal.addEventListener("abort", end, { once: true });
 		try {
 			const started = await engine().probe();
 			signal.throwIfAborted();
@@ -122,30 +146,32 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 			signal.throwIfAborted();
 			const box = boxes[0];
 			if (!box) throw new Error("the engine has no boxes");
-			await engine().frame(box.id, box.example, 640, signal);
+			await engine().frame(box.id, box.example, 640, { signal });
 			const version = /\d+\.\d+\.\d+/.exec(await run(python(), ["--version"], { signal, timeoutMs: 30_000 }))?.[0] ?? "?";
 			const marker: Marker = { python: python(), origin: chosen() ? "chosen" : "private", version, manim: started.manim, boxes: boxes.length, packages: packages() };
 			markers = await store.update((all) => ({ ...all, [marker.python]: marker }));
 			say(look());
 			engine().warm();
-		} finally { proving = false; }
+		} finally { proving = false; signal.removeEventListener("abort", end); }
 	}
 
 	/** Turn whatever went wrong into one sentence and one thing to do. */
-	function explain(error: unknown): ProblemError {
+	function explain(error: unknown, starting = false): ProblemError {
 		if (error instanceof ProblemError) return error;
 		const lines = error instanceof CommandFailed ? error.lines : engine().tail();
 		const message = error instanceof Error ? error.message : String(error);
 		const all = `${message}\n${lines.join("\n")}`;
 		const why = tidy(message);
-		if (/ENOSPC|No space left|not enough space|os error 112/i.test(all)) return s.problem("install-failed", { en: "The disk is full.", pl: "Dysk jest pełny." }, { goTo: "setup", fix: { en: "Free about 1.5 GB and press Prepare again.", pl: "Zwolnij około 1,5 GB i naciśnij Przygotuj jeszcze raz." } });
+		if (/ENOSPC|No space left|not enough space|os error 112/i.test(all)) return s.problem("install-failed", { en: "The disk is full.", pl: "Dysk jest pełny." }, { goTo: "setup", fix: { en: "Free about 1.5 GB and press Try again.", pl: "Zwolnij około 1,5 GB i naciśnij Spróbuj ponownie." } });
 		if (/OpenGL|GL context|libEGL|libGL|cannot create context/i.test(all)) return s.problem("engine-failed", { en: "This computer offers no OpenGL 3.3, which drawing needs.", pl: "Ten komputer nie udostępnia OpenGL 3.3, a bez tego nie da się rysować." }, { goTo: "setup", fix: process.platform === "linux"
 			? { en: "Install the current driver of your graphics card. Without one: install libegl1 and libgl1-mesa-dri.", pl: "Zainstaluj aktualny sterownik karty graficznej. Bez karty: zainstaluj libegl1 i libgl1-mesa-dri." }
+			: windows && !present(home) ? { en: "Install the current driver of your graphics card (NVIDIA, AMD or Intel) from its maker's page and restart the computer. Or let the plugin draw without the graphics card: the button below fetches what that needs (67 MB).", pl: "Zainstaluj aktualny sterownik karty graficznej (NVIDIA, AMD albo Intel) ze strony producenta i uruchom komputer ponownie. Albo pozwól wtyczce rysować bez karty graficznej: przycisk poniżej pobierze, co jest do tego potrzebne (67 MB)." }
 			: { en: "Install the current driver of your graphics card (NVIDIA, AMD or Intel) from its maker's page, restart the computer and press Try again. Over Remote Desktop or in a virtual machine it may not work at all: use the computer directly.", pl: "Zainstaluj aktualny sterownik karty graficznej (NVIDIA, AMD albo Intel) ze strony producenta, uruchom komputer ponownie i naciśnij Spróbuj ponownie. Przez Pulpit zdalny albo w maszynie wirtualnej może to nie działać: usiądź bezpośrednio przy komputerze." } });
-		if (/DLL load failed|vcruntime|msvcp/i.test(all)) return s.problem("engine-failed", { en: "Windows is missing the Visual C++ runtime.", pl: "W Windows brakuje bibliotek Visual C++." }, { goTo: "setup", fix: { en: "Install \"Microsoft Visual C++ Redistributable (x64)\" from microsoft.com and press Prepare again.", pl: "Zainstaluj „Microsoft Visual C++ Redistributable (x64)” z microsoft.com i naciśnij Przygotuj jeszcze raz." } });
-		if (/No module named/i.test(all)) return s.problem("no-manim", { en: "This Python has no manimgl: {why}", pl: "Ten Python nie ma manimgl: {why}" }, { values: { why }, goTo: "setup", fix: { en: "Clear the chosen Python in settings and press Prepare.", pl: "Wyczyść wybranego Pythona w ustawieniach i naciśnij Przygotuj." } });
-		if (/fetch failed|network|dns|resolve host|connect|timed out|ECONN|ENOTFOUND|certificate|TLS|proxy|403|error sending request/i.test(all)) return s.problem("install-failed", { en: "The download did not work: {why}", pl: "Pobieranie się nie udało: {why}" }, { values: { why }, goTo: "setup", fix: { en: "Check the internet connection (a company proxy or firewall may block pypi.org or github.com) and press Prepare again. It goes on where it stopped.", pl: "Sprawdź połączenie z internetem (firmowe proxy lub zapora może blokować pypi.org albo github.com) i naciśnij Przygotuj jeszcze raz. Praca ruszy od miejsca, w którym stanęła." } });
-		return s.problem("install-failed", { en: "Preparing the engine failed: {why}", pl: "Przygotowanie silnika się nie udało: {why}" }, { values: { why }, goTo: "setup", fix: { en: "Press Prepare again. If it fails the same way, the log below says why.", pl: "Naciśnij Przygotuj jeszcze raz. Jeśli znów się nie uda, powód jest w dzienniku poniżej." } });
+		if (/DLL load failed|vcruntime|msvcp/i.test(all)) return s.problem("engine-failed", { en: "Windows is missing the Visual C++ runtime.", pl: "W Windows brakuje bibliotek Visual C++." }, { goTo: "setup", fix: { en: "Install \"Microsoft Visual C++ Redistributable (x64)\" from microsoft.com and press Try again.", pl: "Zainstaluj „Microsoft Visual C++ Redistributable (x64)” z microsoft.com i naciśnij Spróbuj ponownie." } });
+		if (/No module named/i.test(all)) return s.problem("no-manim", { en: "This Python has no manimgl: {why}", pl: "Ten Python nie ma manimgl: {why}" }, { values: { why }, goTo: "setup", fix: { en: "Clear the chosen Python in settings and press Try again.", pl: "Wyczyść wybranego Pythona w ustawieniach i naciśnij Spróbuj ponownie." } });
+		if (/fetch failed|network|dns|resolve host|connect|timed out|ECONN|ENOTFOUND|certificate|TLS|proxy|403|error sending request/i.test(all)) return s.problem("install-failed", { en: "The download did not work: {why}", pl: "Pobieranie się nie udało: {why}" }, { values: { why }, goTo: "setup", fix: { en: "Check the internet connection (a company proxy or firewall may block pypi.org or github.com) and press Try again. It goes on where it stopped.", pl: "Sprawdź połączenie z internetem (firmowe proxy lub zapora może blokować pypi.org albo github.com) i naciśnij Spróbuj ponownie. Praca ruszy od miejsca, w którym stanęła." } });
+		if (starting) return s.problem("engine-failed", { en: "The drawing engine did not start: {why}", pl: "Silnik do rysowania nie wystartował: {why}" }, { values: { why }, goTo: "setup", fix: { en: "Ask for a picture again in half a minute, or press Try again on the setup page.", pl: "Poproś o obraz jeszcze raz za pół minuty albo naciśnij Spróbuj ponownie na stronie przygotowania." } });
+		return s.problem("install-failed", { en: "Preparing the engine failed: {why}", pl: "Przygotowanie silnika się nie udało: {why}" }, { values: { why }, goTo: "setup", fix: { en: "Press Try again. If it fails the same way, the log below says why.", pl: "Naciśnij Spróbuj ponownie. Jeśli znów się nie uda, powód jest w dzienniku poniżej." } });
 	}
 
 	async function download(url: string, sha256: string, signal: AbortSignal): Promise<Buffer> {
@@ -166,7 +192,7 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 			// Node ignores the system's proxy settings; curl, which Windows 10, macOS and most Linux have, does not.
 			log(`direct download failed (${error instanceof Error ? error.message : error}), trying curl`);
 			const file = path.join(home, "download.part");
-			await run("curl", ["-fsSL", "--proto", "=https", "--max-time", "600", "-o", file, url], { signal });
+			await run("curl", ["-fsSL", "--proto", "=https", "--max-time", "600", "-o", file, url], { signal, env: installerEnv() });
 			bytes = fs.readFileSync(file);
 			fs.rmSync(file, { force: true });
 		}
@@ -196,7 +222,7 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 		for (const [command, args] of tries) {
 			signal.throwIfAborted();
 			try {
-				const [version, bytes, at, kind] = JSON.parse(await run(command, [...args, "-I", "-c", script], { signal, timeoutMs: 20_000 })) as [string, number, string, string];
+				const [version, bytes, at, kind] = JSON.parse(await run(command, [...args, "-I", "-c", script], { signal, timeoutMs: 20_000, env: installerEnv() })) as [string, number, string, string];
 				if (SUITABLE.test(version) && bytes === 8 && kind === "cpython" && at && !/WindowsApps/i.test(at)) return { path: at, version };
 			} catch { signal.throwIfAborted(); }
 		}
@@ -217,10 +243,9 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 
 		say({ step: "download-python" });
 		const env: NodeJS.ProcessEnv = {
-			...process.env, UV_CACHE_DIR: path.join(home, "cache"), UV_PYTHON_INSTALL_DIR: path.join(home, "python"), UV_SYSTEM_CERTS: "1",
+			...installerEnv(), UV_CACHE_DIR: path.join(home, "cache"), UV_PYTHON_INSTALL_DIR: path.join(home, "python"), UV_SYSTEM_CERTS: "1",
 			UV_NO_CONFIG: "1", UV_PYTHON_INSTALL_BIN: "0", UV_PYTHON_INSTALL_REGISTRY: "0", NO_COLOR: "1", VIRTUAL_ENV: "", PYTHONUTF8: "1", PIP_DISABLE_PIP_VERSION_CHECK: "1",
 		};
-		delete env.UV_NATIVE_TLS;
 		let plain = false;
 		try { await getUv(signal); } catch (error) {
 			signal.throwIfAborted();
@@ -245,7 +270,8 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 		say({ step: "install-packages" });
 		const links = fs.existsSync(wheels) ? ["--find-links", wheels] : [];
 		// Wheels only: building from source would need a compiler the learner does not have.
-		const what = ["--only-binary", ":all:", ...links, "-r", requirements];
+		// And only the very files whose checksums are listed there.
+		const what = ["--require-hashes", "--only-binary", ":all:", ...links, "-r", requirements];
 		if (plain) await run(envPython, ["-m", "pip", "install", ...what], { signal, env, cwd: s.engineDirectory, onLine: log });
 		else await tool(["pip", "install", "--python", envPython, "--link-mode", "copy", ...what]);
 
@@ -267,7 +293,10 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 			s.log.warn("setup failed", error);
 			now.log = [...now.log, ...(error instanceof CommandFailed ? error.lines.slice(-10) : engine().tail()).map(tidy)].slice(-40);
 			if (error instanceof Error) now.log = [...now.log, tidy(error.message)].slice(-40);
-			say({ state: "failed", problem: explain(error).problem });
+			const { problem } = explain(error);
+			// It worked before: a check at a bad moment does not switch the board off for good.
+			if (markers[python()]) failure = { tries: 0, next: Date.now() + WAITS[0]!, open: 0 };
+			say({ state: "failed", problem, softwareGl: present(home) ? about("on") : windows && /OpenGL 3\.3/.test(problem.message) ? about("offered") : undefined });
 		}).finally(() => { running = undefined; });
 		running = { stop, done };
 		return now;
@@ -275,18 +304,33 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 
 	const api: Setup = {
 		status: () => now,
-		ready: () => now.state === "ready",
+		ready: () => now.state === "ready" || mayTry(),
+		started() { if (now.state === "failed" && failure && !running) say(look()); },
 		launch() {
-			if (now.state !== "ready" && !proving) {
+			if (now.state === "failed" && mayTry() && !proving && !running) {
+				if (Date.now() >= failure!.next) failure = { tries: failure!.tries + 1, next: Date.now() + WAITS[Math.min(failure!.tries + 1, WAITS.length - 1)]!, open: Date.now() + ATTEMPT_MS };
+			} else if (now.state !== "ready" && !proving) {
 				if (now.state === "installing") throw s.problem("installing", { en: "The drawing engine is still being prepared.", pl: "Silnik do rysowania jest jeszcze przygotowywany." }, { goTo: "setup" });
 				if (now.problem) throw new ProblemError(now.problem);
 				if (now.state !== "unknown") throw s.problem("no-python", { en: "The drawing engine is not prepared yet.", pl: "Silnik do rysowania nie jest jeszcze przygotowany." }, { goTo: "setup", fix: { en: "Press Prepare in the plugin's settings. It downloads Python and manim into the plugin's own folder.", pl: "Naciśnij Przygotuj w ustawieniach wtyczki. Pobierze Pythona i manim do własnego folderu wtyczki." } });
 			}
 			const boxes = path.join(s.dataDirectory, "board", "boxes");
 			fs.mkdirSync(boxes, { recursive: true });
-			return { command: python(), args: [path.join(s.engineDirectory, "worker.py"), "--user-boxes", boxes], cwd: s.dataDirectory, env: workerEnv() };
+			return { command: python(), args: [path.join(s.engineDirectory, "worker.py"), "--user-boxes", boxes], cwd: s.dataDirectory, env: { ...workerEnv(), ...glEnv(home) } };
 		},
 		install: () => begin(chosen() ? "check-draw" : "find-python", chosen() ? prove : install),
+		softwareGl() {
+			if (!windows) throw s.problem("bad-input", { en: "This is only needed on Windows.", pl: "To jest potrzebne tylko w Windows." });
+			return begin("download-gl", async (signal) => {
+				if (!present(home)) {
+					log("downloading Mesa's software OpenGL");
+					await engine().stop(); // Windows does not replace files in use
+					await fetchSoftwareGl(home, { download: (url, sha256) => download(url, sha256, signal), run: (command, args) => run(command, args, { signal, env: workerEnv(), timeoutMs: 120_000, onLine: log }) });
+				}
+				say({ step: "check-draw", progress: undefined });
+				await prove(signal);
+			});
+		},
 		cancel() { running?.stop.abort(); return now; },
 		async remove() {
 			running?.stop.abort();
@@ -305,8 +349,11 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 			return begin("check-draw", prove);
 		},
 		failedToStart(error) {
-			const problem = explain(error);
-			if (!running) say({ state: "failed", problem: problem.problem, log: [...engine().tail(), error instanceof Error ? error.message : String(error)].map(tidy) });
+			const problem = explain(error, true);
+			if (running || proving) return problem;
+			const tries = failure?.tries ?? 0;
+			failure = { tries, next: Date.now() + WAITS[Math.min(tries, WAITS.length - 1)]!, open: 0 };
+			say({ state: "failed", step: undefined, progress: undefined, problem: problem.problem, log: [...engine().tail(), error instanceof Error ? error.message : String(error)].map(tidy) });
 			return problem;
 		},
 		async dispose() { running?.stop.abort(); await running?.done; },

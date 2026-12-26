@@ -10,7 +10,7 @@ export interface Speaker {
 	/** `say({en: "Read {n} notes", pl: "Przeczytano notatek: {n}"}, {n})` */
 	say(text: Bilingual, values?: Record<string, string | number>): string;
 	/** Build an expected failure in the reader's language: `throw problem("no-key", {...}, {...})`. */
-	problem(code: ProblemCode, message: Bilingual, more?: { fix?: Bilingual; goTo?: Problem["goTo"]; values?: Record<string, string | number> }): ProblemError;
+	problem(code: ProblemCode, message: Bilingual, more?: { fix?: Bilingual; goTo?: Problem["goTo"]; /** Raw technical text, secrets removed by the caller. */ detail?: string; values?: Record<string, string | number> }): ProblemError;
 }
 export function createSpeaker(lang: () => Lang): Speaker {
 	const say: Speaker["say"] = (text, values) => fill(text[lang()], values);
@@ -19,6 +19,7 @@ export function createSpeaker(lang: () => Lang): Speaker {
 		problem: (code, message, more = {}) => new ProblemError({
 			code, message: say(message, more.values),
 			...(more.fix ? { fix: say(more.fix, more.values) } : {}),
+			...(more.detail ? { detail: more.detail } : {}),
 			...(more.goTo ? { goTo: more.goTo } : {}),
 		}),
 	};
