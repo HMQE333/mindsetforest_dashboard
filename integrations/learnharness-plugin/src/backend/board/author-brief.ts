@@ -8,8 +8,11 @@ export const EXAMPLES = {
     manifest = {
         "id": "membrane_mixing",
         "title": {"en": "Mixing through a membrane", "pl": "Wyrównywanie przez błonę"},
-        "says": {"en": "Single particles move at random, yet the two sides become equal.",
+        "says": {"en": "Single particles move at random, yet the two sides even out.",
                  "pl": "Każda cząstka błądzi losowo, a mimo to obie strony się wyrównują."},
+        "always": {"en": "all particles start on the left; each moves at random, nobody steers them",
+                   "pl": "wszystkie cząstki zaczynają po lewej; każda błądzi losowo i nikt nimi nie kieruje"},
+        "regime": "openness 0: nothing crosses; under 0.3 the sides are still unequal at the end",
         "good_for": ["diffusion", "osmosis", "equilibrium", "spreading of ideas between two groups"],
         "shape": ["two sides", "equalising", "random motion", "equilibrium"],
         "params": {
@@ -19,8 +22,25 @@ export const EXAMPLES = {
             "particles": {"type": "int", "min": 10, "max": 200, "step": 1, "default": 80, "label": {"en": "Particles", "pl": "Cząstki"}},
             "openness": {"type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.5, "label": {"en": "Openness of the wall", "pl": "Przepuszczalność"}},
         },
+        "facts": {
+            "left": {"label": {"en": "particles on the left at the end", "pl": "cząstek po lewej na końcu"}},
+            "right": {"label": {"en": "particles on the right at the end", "pl": "cząstek po prawej na końcu"}},
+            "even": {"label": {"en": "the sides differ by less than a tenth", "pl": "strony różnią się o mniej niż jedną dziesiątą"}},
+        },
+        "main": ["openness", "particles"],
+        "ghost": [],
         "example": {"left_name": "blood", "right_name": "cell", "particles": 90, "openness": 0.6},
     }
+
+    def crossing(self, p):
+        """When each particle crosses, as a share of the film; 1 or more: never. Used by the picture and by facts."""
+        crossed = 0.5 * (1 - math.exp(-6 * p.openness))
+        return [(i + 0.5) / p.particles / max(crossed, 0.0001) for i in range(p.particles)]
+
+    def facts(self, p):
+        right = sum(1 for start in self.crossing(p) if start < 1)
+        left = p.particles - right
+        return {"left": left, "right": right, "even": abs(left - right) < 0.1 * p.particles}
 
     def setup(self, p):
         names, room = BODY.cut("top", 0.6, 0.1)
@@ -30,15 +50,14 @@ export const EXAMPLES = {
         random.seed(7)
         self.homes = [[(random.uniform(a.x0 + 0.3, a.x1 - 0.3), random.uniform(a.y0 + 0.3, a.y1 - 0.3)) for a in self.sides]
                       for i in range(p.particles)]
-        self.leaves = [random.random() for i in range(p.particles)]
+        self.starts = self.crossing(p)
 
     def picture(self, p, time):
         """The whole picture at a time from 0 to 1. Nothing depends on what was drawn before."""
-        crossed = 0.5 * p.openness ** 0.5
         left, right = [], []
         for i in range(p.particles):
             home, away = self.homes[i]
-            start = self.leaves[i] / max(crossed, 0.001)          # 1 or more: this one never crosses
+            start = self.starts[i]
             share = smooth(min(max((time - start * 0.8) / 0.2, 0), 1)) if start < 1 else 0
             x = home[0] + (away[0] - home[0]) * share + 0.12 * math.sin(9 * time + i)
             y = home[1] + (away[1] - home[1]) * share + 0.12 * math.cos(8 * time + 2 * i)
@@ -66,13 +85,14 @@ export const EXAMPLES = {
         scene.play(live.to(1, 3.6, linear))
 `,
 	plot: `def level_over_time(target, strength, delay, steps=400, seconds=40.0):
-    """Euler steps of a level that is pushed towards a target by what it was \`delay\` seconds ago."""
+    """Euler steps of a level that is pushed towards a target by what it was \`delay\` seconds ago. A push has a
+    largest size (tanh), as every tap and every muscle has: without it a long delay would grow without end."""
     dt = seconds / steps
     back = int(delay / dt)
     levels = [0.0]
     for i in range(steps):
         seen = levels[max(0, i - back)]
-        levels.append(min(max(levels[-1] + strength * (target - seen) * dt, -10 * target), 10 * target))
+        levels.append(levels[-1] + strength * target * math.tanh((target - seen) / target) * dt)
     return np.linspace(0, seconds, steps + 1), np.array(levels)
 
 
@@ -83,6 +103,9 @@ class LateCorrection(Box):
         "title": {"en": "Correction that comes late", "pl": "Spóźniona korekta"},
         "says": {"en": "A correction that reacts to old information overshoots and swings.",
                  "pl": "Korekta oparta na starej informacji przestrzeliwuje cel i zaczyna się kołysać."},
+        "always": {"en": "the level starts at zero and is pushed towards the target by what it was a delay ago",
+                   "pl": "poziom zaczyna od zera i jest pchany ku celowi według tego, jaki był chwilę wcześniej"},
+        "regime": "strength x delay: under 0.4 no overshoot, 0.4 to 1.5 swings that die out, over 1.6 swings that never end",
         "good_for": ["delayed feedback", "shower temperature", "overshoot", "hormone regulation", "inventory swings"],
         "shape": ["feedback", "delay", "overshoot", "oscillation"],
         "params": {
@@ -93,8 +116,21 @@ class LateCorrection(Box):
             "strength": {"type": "number", "min": 0.05, "max": 1, "step": 0.05, "default": 0.35, "label": {"en": "Strength of the correction", "pl": "Siła korekty"}},
             "delay": {"type": "number", "min": 0, "max": 8, "step": 0.1, "default": 3, "label": {"en": "Delay in seconds", "pl": "Opóźnienie w sekundach"}},
         },
+        "facts": {
+            "peak": {"label": {"en": "highest level", "pl": "najwyższy poziom"}},
+            "overshoot": {"label": {"en": "above the target at most", "pl": "najwyżej ponad cel"}, "unit": "%"},
+            "settles": {"label": {"en": "stays within 5% of the target at the end", "pl": "na końcu trzyma się 5% od celu"}},
+        },
+        "main": ["delay", "strength"],
+        "ghost": [],
         "example": {"quantity": "water temperature", "target_name": "just right", "target": 38, "strength": 0.4, "delay": 3},
     }
+
+    def facts(self, p):
+        level = level_over_time(p.target, p.strength, p.delay)[1]
+        peak = float(max(level))
+        return {"peak": round(peak, 1), "overshoot": round(max(0, 100 * (peak / p.target - 1)), 1),
+                "settles": bool(max(abs(level[-80:] - p.target)) < 0.05 * p.target)}
 
     def setup(self, p):
         self.xs, self.late = level_over_time(p.target, p.strength, p.delay)
@@ -127,18 +163,22 @@ export const authorSystem = (interfaceText: string): string => `You write one ne
 # What makes a box good
 - One event, seen at a glance: something moves, returns, splits, piles up, overtakes or breaks, and the final picture still shows what happened. With the words taken away a viewer should still see the idea.
 - It is computed, not staged. Positions and curves come from the rule or formula with the parameters in it, so that dragging a slider shows the truth. If you do not know the exact rule, take the simplest one with the right behaviour. Never draw something false.
+- It is true at both ends of every slider. Work the rule through by hand for the lowest and the highest value and compare with the request: what must be empty, full, larger, gone? If things that are removed also grow back, one round must remove more than it returns, or the ending is the opposite of what is meant.
+- facts() returns 1 to 6 numbers or true/false of the final picture: what is left, how high, when, how many, whether it settles. Compute them with the same functions that draw it, not from the parameters alone. They are read against the request, and a contradiction comes back to you.
+- The film starts in the state BEFORE the event, long enough to be seen, and the change happens on the screen. If something jumps, first show it before the jump; if a finger touches a string, first show the string without it. Earlier cases that stay for comparison appear one after another, not all from the first frame.
+- The main drawing fills at least 60% of the height of its area and is what the eye meets first.
 - It can be dressed as anything. Every word on the screen is a text or list parameter; no subject is written into the code. Name the box after its shape, not after the subject of today.
 - 3 to 8 parameters, only those that change what one sees. Every value in a range gives a sensible picture.
 - Calm: at most four colours, each with one meaning; nothing that only decorates; no flashing.
 
 # How to work
 1. Write down for yourself: the event, the rule, the parameters, and what stands where.
-2. Divide body(p) or BODY into Areas and give every text its own Area and a width. Texts that touch are refused.
+2. Divide body(p) or BODY into Areas and give every text its own Area and a width. Texts that touch are refused. The picture is drawn in two shapes, wide and compact (narrower, larger words): split with area.split(share, gap), which puts parts side by side when wide and one under the other when compact, and take every size from the Area, never from a number for the whole frame.
 3. Write one method that returns the whole picture for a moment, and use it in build (the last moment) and, through Live, in animate. Then the film ends in exactly the final picture.
 4. Go through the ends of every range: divisions, logarithms, roots, empty lists, lists of different lengths, things that leave the frame.
 - Random numbers: call random.seed(7) and draw them once, in a setup method, not while the picture moves.
 - Speed: a picture must take well under 0.1 s, because it is drawn again while a slider moves. At most about 60 shapes; many equal dots go into one dots(...), many lines into one segments(...). No loops over more than some ten thousand steps.
-- "example" holds the parameters for the request you are given, in the language of that request. "good_for" names cases from different fields, so that the box is found for them too.
+- "example" holds the parameters for the request you are given, in the language of that request. "good_for" names cases from different fields, in English and Polish, so that the box is found for them too. "always" is what the fixed parts of the picture claim whatever the words are: a planner reads it to decide where the box would be false. "regime" says in one line where in the numbers the behaviour changes. "main" names the 1 to 3 parameters worth moving first.
 
 # Answer
 The whole source in one Python code block: helper functions if you need them, then exactly one class. No explanation.

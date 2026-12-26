@@ -15,19 +15,24 @@ const SAID: Record<Command, string> = {
 	back: "cofnij|cofnij to|wroc|wroc do poprzedniego|wstecz|poprzedni|poprzedni obraz|undo|undo that|back|go back|previous|previous picture",
 	forward: "ponow|przywroc|do przodu|redo|forward",
 	compare: "porownaj|porownaj z poprzednim|porownaj z tym co bylo|porownaj z tym co bylo wczesniej|przed i po|compare|compare with before|compare it with before|before and after",
-	another: "inaczej|pokaz inaczej|pokaz to inaczej|sprobuj inaczej|narysuj to inaczej|w inny sposob|pokaz to w inny sposob|nie rozumiem|nie rozumiem tego|nie rozumiem tego obrazu|nie rozumiem tego obrazka"
-		+ "|another way|show it another way|show me another way|differently|show it differently|show this differently|i do not understand|i dont understand|i dont understand this picture",
+	another: "nie rozumiem|nie rozumiem tego|nie rozumiem tego obrazu|nie rozumiem tego obrazka|nie rozumiem obrazka|nic nie rozumiem|nie lapie|nie lapie tego|i do not understand|i dont understand|i dont understand this|i dont understand this picture|i dont get it|i do not get it|this makes no sense",
 	bigger: "powieksz|powieksz obraz|wiekszy obraz|bigger|enlarge|make it bigger",
 };
 const BY_PHRASE = new Map(Object.entries(SAID).flatMap(([command, said]) => said.split("|").map((phrase) => [phrase, command as Command] as const)));
 /** Politeness and speech that change nothing. */
-const FILLER = /\b(?:prosze|poprosze|please|teraz|now|troche|troszke|nieco|a bit|a little|bardzo|ok|okej|okay|dobra|no|hej|hey|mi|me)\b/g;
+const FILLER = /\b(?:prosze|poprosze|please|teraz|now|troche|troszke|nieco|a bit|a little|bardzo|ok|okej|okay|dobra|no|hmm|yyy|eee|hej|hey|mi|me)\b/g;
 
+/** "Another way" is said in too many ways for a list: a sentence made only of these words, with the one that matters.
+ * One more word is a subject ("pokaż insulinę inaczej") and goes to the planner as it is. */
+const OTHER = /\b(?:inaczej|inn(?:y|ym) (?:sposob|obraz|obrazek|rysunek)|inna (?:animacje|wersje)|(?:another|different|other) (?:way|picture|view|drawing)|differently)\b/;
+const AROUND = new Set(("a i to ten tego czy moze mozesz moglbys moglabys mozna da sie jakos jeszcze calkiem zupelnie sprobuj sprobowac pokaz pokazac pokazesz zrob zrobic narysuj narysowac wytlumacz chce zobaczyc daj w na mi inaczej inny innym inna sposob obraz obrazek rysunek animacje wersje jakis"
+	+ " it this that can could you try show me draw do make explain see i want in with completely an another different other way picture view drawing differently").split(" "));
 const flat = (text: string) => text.toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/\p{M}/gu, "").replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 export function commandIn(text: string): Command | undefined {
 	if (text.length > 80) return undefined;
 	const said = flat(text);
-	return BY_PHRASE.get(said) ?? BY_PHRASE.get(said.replace(FILLER, " ").replace(/\s+/g, " ").trim());
+	const bare = said.replace(FILLER, " ").replace(/\s+/g, " ").trim();
+	return BY_PHRASE.get(said) ?? BY_PHRASE.get(bare) ?? (OTHER.test(bare) && bare.split(" ").every((word) => AROUND.has(word)) ? "another" : undefined);
 }
 
 /** Player speeds, slowest first. A film keeps its physics at any of them. */

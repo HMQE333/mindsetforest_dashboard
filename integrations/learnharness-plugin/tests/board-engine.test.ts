@@ -15,6 +15,7 @@ import { complete } from "../src/backend/board/params.ts";
 import { EXAMPLES_PL, exampleOf } from "../src/backend/board/examples-pl.ts";
 import { knownOptions } from "../src/frontend/i18n.ts";
 import { workerEnv } from "../src/backend/board/worker-process.ts";
+import { languageOf } from "../src/backend/board/words.ts";
 import { boardHost, plan } from "./board-kit.ts";
 
 const python = process.env.BOARD_PYTHON ?? "";
@@ -28,7 +29,7 @@ after(async () => { await engine.stop(); fs.rmSync(work, { recursive: true, forc
 test("the planner's worked examples are valid answers and can be drawn", { skip }, async () => {
 	for (const { says, answer, board, onBoard } of PLANS) {
 		const now = onBoard && { title: board!, concept: "x", steps: onBoard.map((step, i) => ({ id: `s${i}`, ...step, params: complete(boxes.find((m) => m.id === step.box)!, step.params), caption: "", manifest: boxes.find((m) => m.id === step.box)!, still: 1, films: { wide: { state: "none" as const }, compact: { state: "none" as const } } })) };
-		const { problems, plan: read, mode } = checkPlan(answer, boxes, now, says, false);
+		const { problems, plan: read, mode } = checkPlan(answer, boxes, now, { text: says, lang: languageOf(says) });
 		assert.deepEqual(problems, [], says);
 		assert.equal(mode, answer.mode);
 		for (const step of read!.steps) assert.ok((await engine.frame(step.box, step.params, 320)).jpeg.length > 1000);

@@ -5,9 +5,9 @@ import { aspectOf, compareMode, frontControls, labelOf, viewFor } from "../src/s
 import type { Manifest } from "../src/shared/types.ts";
 
 test("a whole sentence can be a command; the same word about the subject is not", () => {
-	for (const [said, command] of [["Wolniej.", "slower"], ["trochę wolniej, proszę", "slower"], ["Szybciej!", "faster"], ["jeszcze raz", "replay"], ["Pokaż to inaczej", "another"], ["Nie rozumiem tego obrazka", "another"],
+	for (const [said, command] of [["Wolniej.", "slower"], ["trochę wolniej, proszę", "slower"], ["Szybciej!", "faster"], ["jeszcze raz", "replay"], ["Pokaż to inaczej", "another"], ["Nie rozumiem tego obrazka", "another"], ["no dobra, pokaż mi to jakoś inaczej", "another"], ["czy możesz pokazać inaczej", "another"], ["Możesz to zrobić inaczej?", "another"], ["Pokaż to w inny sposób", "another"], ["hmm, inny obrazek proszę", "another"], ["Could you show it differently?", "another"],
 		["I don't understand this picture", "another"], ["wróć", "back"], ["Cofnij to", "back"], ["porównaj z tym, co było", "compare"], ["stop", "stop"], ["powiększ", "bigger"]] as const) assert.equal(commandIn(said), command, said);
-	for (const said of ["niech cząsteczki poruszają się wolniej", "a gdyby trzustka reagowała wolniej", "dlaczego spadek jest szybszy", "pokaż insulinę", "y = x + 2", "", "porównaj insulinę z termostatem", "jeszcze raz o insulinie"]) assert.equal(commandIn(said), undefined, said);
+	for (const said of ["niech cząsteczki poruszają się wolniej", "a gdyby trzustka reagowała wolniej", "dlaczego spadek jest szybszy", "pokaż insulinę", "y = x + 2", "", "porównaj insulinę z termostatem", "jeszcze raz o insulinie", "pokaż insulinę inaczej", "czemu kobiety reagują inaczej", "in another country", "show me another planet", "nie rozumiem insuliny"]) assert.equal(commandIn(said), undefined, said);
 	assert.deepEqual([nextSpeed(1, "slower"), nextSpeed(0.5, "slower"), nextSpeed(1, "faster"), nextSpeed(2, "faster")], [0.5, 0.5, 2, 2]);
 });
 
