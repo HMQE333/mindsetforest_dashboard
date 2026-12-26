@@ -4,6 +4,7 @@ import path from "node:path";
 import type { ByproductItem, ByproductState, Problem, Wishes, WishKind } from "../../shared/types.ts";
 import { isProblem } from "../../shared/problem.ts";
 import { aliases } from "../context/briefing.ts";
+import { OWN_NOTE, OWN_TAG } from "../context/digest.ts";
 import { readLesson, tail } from "../context/lesson.ts";
 import { count, isObject, needId, oneOf, optionalText } from "../input.ts";
 import type { BackendModule, ByproductApi } from "../module.ts";
@@ -196,11 +197,11 @@ export const byproduct: BackendModule<"byproduct", ByproductApi> = {
 					if (target === "obsidian") {
 						const { context } = s.peers;
 						if (!context) throw s.problem("internal", { en: "The context part of the plugin did not start.", pl: "Część wtyczki od kontekstu nie wystartowała." });
-						({ where } = await context.saveToVault({ title: s.say({ en: "From my lessons", pl: "Z moich lekcji" }), markdown: `## ${item.title}\n\n${body}` }));
+						({ where } = await context.saveToVault({ title: s.say({ en: OWN_NOTE[0]!, pl: OWN_NOTE[1]! }), markdown: `## ${item.title}\n\n${body}` }));
 					} else {
 						const { forest } = s.peers;
 						if (!forest) throw s.problem("internal", { en: "The MindsetForest part of the plugin did not start.", pl: "Część wtyczki od MindsetForest nie wystartowała." });
-						await forest.save({ title: item.title, text: body, tags: ["learnharness", item.kind] });
+						await forest.save({ title: item.title, text: body, tags: [OWN_TAG, item.kind] });
 						where = "MindsetForest";
 					}
 					return (await edit(id, item.id, (i) => { i.saved = [...(i.saved ?? []), { to: target, where, at }]; if (i.state === "new") i.state = "seen"; })).item;

@@ -34,8 +34,8 @@ async function list(root: string, signal?: AbortSignal): Promise<{ entries: Entr
 }
 /** Properties block ("---") off; its tags stay useful, so they are kept as a line. */
 function body(text: string): string {
-	const front = /^﻿?---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
-	if (!front) return text.replace(/^﻿/, "");
+	const front = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
+	if (!front) return text.replace(/^\uFEFF/, "");
 	const tags = /^tags?:\s*(.*(?:\r?\n\s*-\s+.*)*)/im.exec(front[1]!)?.[1]?.replace(/[[\]"',\-\r\n]+/g, " ").trim();
 	return `${tags ? `${tags.split(/\s+/).map((t) => (t.startsWith("#") ? t : `#${t}`)).join(" ")}\n` : ""}${text.slice(front[0].length)}`;
 }

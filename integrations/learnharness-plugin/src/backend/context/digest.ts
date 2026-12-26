@@ -1,6 +1,7 @@
 /** From a pack to the few lines the tutor keeps in mind. The model proposes, the code decides:
  * an anchor whose name does not occur in the learner's own material is dropped (O4). */
 import { createHash } from "node:crypto";
+import path from "node:path";
 import { MAX_ANCHORS, type Anchor, type Digest, type PackInput, type PackSource, type Problem } from "../../shared/types.ts";
 import { isProblem } from "../../shared/problem.ts";
 import { flat, holds, passage, wordsOf } from "../forest/words.ts";
@@ -13,6 +14,9 @@ import type { VaultReader } from "./vault.ts";
 /** One piece of the learner's material. */
 export interface Doc { title: string; /** What Anchor.from shows. */ from: string; text: string; /** Typed by hand in the pack: always used whole. */ typed?: boolean }
 export interface Gathered { docs: Doc[]; skipped: NonNullable<Digest["skipped"]>; problem?: Problem }
+
+/** Where the byproduct saves to: a file in the vault (by language) and a tag in the Archive. */
+export const OWN_NOTE = ["From my lessons", "Z moich lekcji"], OWN_TAG = "learnharness";
 
 const flats = new WeakMap<Doc, string>();
 export const flatOf = (doc: Doc): string => {
@@ -48,7 +52,10 @@ export async function gather(s: Services, reader: VaultReader, pack: PackInput, 
 					{ fix: { en: "Check that it still exists, or choose it again in this context.", pl: "Sprawdź, czy nadal istnieje, albo wybierz go ponownie w tym kontekście." }, goTo: "context", values: { folder: source.folder } });
 			}
 			out.skipped.push(...read.skipped);
+			// What we wrote there ourselves says nothing about the learner.
+			const { vault, folder } = s.settings.get().obsidian, own = vault ? OWN_NOTE.map((title) => path.join(vault, folder, title)) : [];
 			for (const note of read.notes) {
+				if (own.includes(path.join(source.folder, note.name))) continue;
 				let doc = vaultDocs.get(note);
 				if (!doc) vaultDocs.set(note, (doc = { title: note.title, from: `${note.name}.md`, text: note.text }));
 				out.docs.push(doc);
@@ -64,7 +71,7 @@ export async function gather(s: Services, reader: VaultReader, pack: PackInput, 
 				}
 			} else {
 				const notes = await forest.search(source.query ?? "", { limit: 30, ...(source.tag ? { tag: source.tag } : {}), ...(signal ? { signal } : {}) });
-				for (const n of notes) out.docs.push({ title: n.title, from: `MindsetForest: ${n.title}`, text: n.excerpt });
+				for (const n of notes) if (!n.tags.includes(OWN_TAG)) out.docs.push({ title: n.title, from: `MindsetForest: ${n.title}`, text: n.excerpt });
 			}
 		}
 	};
@@ -156,7 +163,7 @@ export async function digestPrompt(pack: PackInput, docs: Doc[], signal?: AbortS
 		}, signal);
 		for (const doc of [...notes].sort((a, b) => scores.get(b)! - scores.get(a)!)) {
 			if (left < 400) break;
-			add(doc, passage(doc.text, about, EXCERPT));
+			add(doc, passage(doc.text, about, Math.min(EXCERPT, left - 100)));
 		}
 	}
 	const typed = [["Goal, typed by the learner", redact(pack.goal)], ["Wants to become, typed by the learner", redact(pack.becoming)]].filter(([, v]) => v!.trim()).map(([k, v]) => `${k}: ${v!.trim()}`).join("\n");

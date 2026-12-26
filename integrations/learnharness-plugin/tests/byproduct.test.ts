@@ -131,6 +131,12 @@ test("saving: Obsidian appends to one file once per item, the Archive gets a tag
 	assert.equal(saved.saved![0]!.where, "Lekcje/Z moich lekcji.md");
 	const text = fs.readFileSync(path.join(vault, "Lekcje", "Z moich lekcji.md"), "utf8");
 	assert.equal(text.match(/^## /gm)!.length, 2); assert.match(text, /\*Metafora · Insulin · \d{4}-/);
+	// What we saved there does not come back as something the learner knows.
+	fs.writeFileSync(path.join(vault, "Mine.md"), "I bake bread and know how dough rises.");
+	const { id } = await host.call("context.save", { pack: { name: "x", goal: "g", becoming: "", knows: "", sources: [{ id: "v", kind: "obsidian", folder: vault }] } });
+	await host.call("context.toggle", { id, on: true });
+	const found = await host.tools("teacher").find((t) => t.name === "context_lookup")!.execute("1", { query: "bread key insulin" });
+	assert.deepEqual((found.details as any).hits.map((h: any) => h.title), ["Mine"]);
 	await host.call("forest.saveKey", { key: forest.key, endpoint: forest.url });
 	await save(1, "archive");
 	assert.deepEqual(forest.notes[0]!.tags, ["learnharness", "metaphor", "agent-result"]);
