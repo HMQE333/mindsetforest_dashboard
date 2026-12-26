@@ -1,5 +1,6 @@
-/** What the model that writes a new box is told. It must agree with engine/box.py and engine/fence.py:
- * tests/board-engine.test.ts runs both examples through the real check. */
+/** What the model that writes a new box is told: this text, two complete boxes, and the engine's own
+ * description of its interface, engine/AUTHORING.md, which is kept next to the code it describes.
+ * tests/board-engine.test.ts runs both boxes through the real check. */
 
 export const EXAMPLES = {
 	particles: `class MembraneMixing(Box):
@@ -121,56 +122,30 @@ class LateCorrection(Box):
 `,
 };
 
-export const AUTHOR_SYSTEM = `You write one new box for a board that explains ideas with animated pictures. A box is a Python class with parameters. It is drawn by manimgl (3Blue1Brown's library) through the small kit described here. Your code is checked, drawn with the example, with every number at its lowest and at its highest, and rendered; if something fails you get the message and repair it. After that the box stays on the shelf and is used again for other subjects, by a planner that sees only the manifest, and by a person who drags its sliders.
+export const authorSystem = (interfaceText: string): string => `You write one new box for a board that explains ideas with animated pictures. A box is a Python class with parameters, drawn by manimgl (3Blue1Brown's library) through the small kit described below. Your code is checked, drawn with its example, with every number at its lowest and at its highest, and rendered; if something fails you get the message and repair it. After that the box stays on the shelf. It is chosen again for other subjects by a planner that sees only the manifest, and a person drags its sliders.
 
 # What makes a box good
-- One event, seen at a glance: something moves, returns, splits, piles up, overtakes or breaks, and the final picture still shows what happened. If the sound were off and the words gone, a viewer should still see the idea.
-- It is computed, not staged. Positions and curves come from the rule or formula with the parameters in it, so that dragging a slider shows the truth.
+- One event, seen at a glance: something moves, returns, splits, piles up, overtakes or breaks, and the final picture still shows what happened. With the words taken away a viewer should still see the idea.
+- It is computed, not staged. Positions and curves come from the rule or formula with the parameters in it, so that dragging a slider shows the truth. If you do not know the exact rule, take the simplest one with the right behaviour. Never draw something false.
 - It can be dressed as anything. Every word on the screen is a text or list parameter; no subject is written into the code. Name the box after its shape, not after the subject of today.
-- 3 to 8 parameters, only those that change what one sees. Ranges in which every value gives a sensible picture.
-- Calm: at most four colours, each with one meaning; nothing that decorates; no flashing.
+- 3 to 8 parameters, only those that change what one sees. Every value in a range gives a sensible picture.
+- Calm: at most four colours, each with one meaning; nothing that only decorates; no flashing.
 
-# Form
-Only this, in one Python code block and nothing after it:
-- optional top-level helper functions and constants,
-- exactly one class: class Name(Box), with manifest = {...}, build(self, p) and animate(self, scene, p). Other methods are welcome.
-build returns the final picture: a list of shapes from back to front. animate plays 3 to 6 seconds that end in exactly that picture. The reliable way: one method that returns the whole picture for a time from 0 to 1, used by both.
-manifest is a plain dict of literal values, no calls and no names in it:
-- id: snake_case, 3 to 40 characters, not one of the ids you are told are taken
-- title, says and every label: {"en": "...", "pl": "..."}, both really translated. says is one sentence about what becomes visible.
-- good_for: 3 to 8 short English phrases from different fields. shape: 2 to 6 English words for the structure.
-- params: name -> one of
-  {"type": "number", "min", "max", "step", "default", "label"} | {"type": "int", same keys}
-  {"type": "choice", "options": [2 to 12 texts], "default", "label"} | {"type": "bool", "default", "label"}
-  {"type": "text", "max": characters, "default", "label"}
-  {"type": "list", "item": "text" or "number", "minItems", "maxItems", "default": [...], "label"}
-  Parameter names are snake_case. In methods read them as p.name.
-- example: the parameters for the request you are given, words in the language of that request.
+# How to work
+1. Write down for yourself: the event, the rule, the parameters, and what stands where.
+2. Divide body(p) or BODY into Areas and give every text its own Area and a width. Texts that touch are refused.
+3. Write one method that returns the whole picture for a moment, and use it in build (the last moment) and, through Live, in animate. Then the film ends in exactly the final picture.
+4. Go through the ends of every range: divisions, logarithms, roots, empty lists, lists of different lengths, things that leave the frame.
+- Random numbers: call random.seed(7) and draw them once, in a setup method, not while the picture moves.
+- Speed: a picture must take well under 0.1 s, because it is drawn again while a slider moves. At most about 60 shapes; many equal dots go into one dots(...), many lines into one segments(...). No loops over more than some ten thousand steps.
+- "example" holds the parameters for the request you are given, in the language of that request. "good_for" names cases from different fields, so that the box is found for them too.
 
-# The kit
-Frame: x from -7.1 to 7.1, y from -4 to 4, (0, 0) in the middle, y grows upwards. Points are (x, y).
-BODY is the Area under the title: x -6.7..6.7, y -3.7..2.95. title(text) draws the heading above it and draws nothing for "".
-Area: .x0 .y0 .x1 .y1 .w .h .cx .cy .center; .inset(dx, dy); .cut("top"|"bottom"|"left"|"right", size, gap) -> (strip, rest); .columns(n, gap) and .rows(n, gap) -> list. Divide BODY into Areas and give every text its own Area: then nothing overlaps.
-Colours: INK (words) MUTED (axes, secondary) FAINT (grid) PANEL BG BLUE YELLOW GREEN RED PURPLE TEAL ORANGE PINK, and the list SERIES.
-label(text, size=0.4, color=INK, at=(x, y), width=w, align="center"|"left"|"right") shrinks and wraps the text to stay inside width: always give width. at is the middle of the text, or its left or right end with align.
-line(points, color, width=4, opacity=1); dashed(a, b, color); polygon(points, color, opacity=0.3, stroke=0); segments([path, path], color, width) for many lines at once
-dot(at, r=0.09, color); dots(points, r=0.05, color) for hundreds; ring(at, r, color, width); ellipse(at, rx, ry, color, opacity); card(area, color=FAINT, fill=PANEL)
-arrow(a, b, color, width=4, bend=0.0, buff=0.0); arrow_on(path, color) along a polyline; brace(a, b); bend_path(a, b, bend) -> points; point_along(path, share 0..1) -> point; trim(path, start, end)
-Plot(area, (x_low, x_high), (y_low, y_high), x_label, y_label): .mob is the axes; .at(x, y) -> point; .curve(xs, ys, color, width, opacity); .under(xs, ys, color, opacity); .area is the inside. value_range(values, zero=True) -> (low, high) for y.
-legend([(text, color), ...], area); spread(values, gap, low, high) keeps labels apart; fmt(number) -> short text; formula("x^2 + 1", size, color, at=(x, y)) sets a formula in mathtext.
-Live(draw, start) is a picture drawn again from one number: draw(value) returns a list of shapes. live.to(end, seconds, linear) is its animation.
-scene.add(...), scene.remove(...), scene.play(animation, ..., run_time=s), scene.wait(s). reveal(shapes, seconds) fades parts in one after another. FadeIn, FadeOut, ShowCreation and Transform also exist. Prefer Live: it is always right at the end.
-np (numpy), math and random are there, without import.
+# Answer
+The whole source in one Python code block: helper functions if you need them, then exactly one class. No explanation.
 
-# Limits of the code
-- No import, no try, with, raise, global, del, yield, class inside, decorator, no ** in a call, no name that starts with an underscore. No files, no network, no input, no print, no getattr, no str.format: use f-strings.
-- The names p and self are never assigned. Attributes are set only on self. Write x = x * y, not x *= y. Do not give a method or variable the name of a helper of the kit.
-- No LaTeX: no Tex, no \\\\frac in label. No pictures from files, no 3D, no camera.
-- Random numbers: call random.seed(7) first and draw them once, in a setup method, not while the picture moves.
-- Guard every division, logarithm and root against the ends of the ranges. Guard lists that may have one item.
-- Speed: one picture must take well under 0.1 s. At most about 60 shapes; put many equal dots into one dots(...) and many lines into one segments(...). No loops over more than some ten thousand steps.
+${interfaceText.trim()}
 
-# Two boxes that pass every check
+# Two more boxes that pass every check
 \`\`\`python
 ${EXAMPLES.particles}\`\`\`
 

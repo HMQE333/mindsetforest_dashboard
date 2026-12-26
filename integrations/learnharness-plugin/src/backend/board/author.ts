@@ -3,7 +3,7 @@ import path from "node:path";
 import { ProblemError } from "../../shared/problem.ts";
 import type { AuthorJob, Lang, Manifest } from "../../shared/types.ts";
 import type { Services } from "../services/index.ts";
-import { AUTHOR_SYSTEM } from "./author-brief.ts";
+import { authorSystem } from "./author-brief.ts";
 import type { Engine } from "./engine.ts";
 import { EngineGone, EngineRefusal } from "./worker-process.ts";
 
@@ -31,13 +31,14 @@ export async function writeBox(s: Services, engine: Engine, folder: string, want
 	const shelf = await engine.catalog();
 	const nearest = shelf.find((m) => m.id === wanted.nearest);
 	const request = `WHAT THE BOX MUST SHOW:\n"""${wanted.missing}"""\n\nIT CAME UP WHEN SOMEONE ASKED:\n"""${wanted.asked}"""\n(concept: ${wanted.concept})\nWrite the words of "example" in ${wanted.lang === "pl" ? "Polish" : "English"}, unless the request is in another language.\n\n${nearest ? `THE NEAREST BOX THERE IS, which is not enough: ${nearest.id}, ${nearest.says.en}\n\n` : ""}IDS THAT ARE TAKEN: ${shelf.map((m) => m.id).join(", ")}`;
+	const system = authorSystem(fs.readFileSync(path.join(s.engineDirectory, "AUTHORING.md"), "utf8"));
 	const { spec } = await s.models.resolve("author");
 	let source = "", trouble = "";
 	for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
 		signal.throwIfAborted();
 		onState({ state: attempt === 1 ? "writing" : "repairing", attempt });
 		const prompt = attempt === 1 ? request : `${request}\n\nYOUR LAST VERSION:\n\`\`\`python\n${source}\n\`\`\`\n\nIT DID NOT PASS:\n${trouble}\n\nFind the cause, not only the line, and check that the same mistake is nowhere else. Write the whole corrected source in one code block.`;
-		source = codeIn(await s.models.ask({ use: "author", purpose: "background", system: AUTHOR_SYSTEM, prompt, signal, options: { timeoutMs: 5 * 60_000, maxRetries: 1, cacheRetention: "short" } }));
+		source = codeIn(await s.models.ask({ use: "author", purpose: "background", system, prompt, signal, options: { timeoutMs: 5 * 60_000, maxRetries: 1, cacheRetention: "short" } }));
 		signal.throwIfAborted();
 		onState({ state: "checking", attempt });
 		try {

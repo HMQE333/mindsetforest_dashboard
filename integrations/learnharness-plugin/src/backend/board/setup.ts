@@ -32,8 +32,8 @@ const UV: Record<string, { at: string; sha256: string }> = {
 const PLATFORM = process.platform === "win32" ? "win32-x64" : `${process.platform}-${process.arch}`;
 const PYTHON = "3.12";
 const MANAGED = PLATFORM === "win32-x64" ? "cpython-3.12-windows-x86_64-none" : PYTHON;
-/** 3.13 dropped a module that manimgl's audio library imports; numpy has left 3.10. */
-const SUITABLE = /^3\.1[12]\./;
+/** What engine/requirements.txt is resolved for. */
+const SUITABLE = /^3\.1[0-3]\./;
 const NEEDED_BYTES = 1.5e9;
 const windows = process.platform === "win32";
 
@@ -187,7 +187,7 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 	 * developer tools it opens an installer window. */
 	async function findPython(signal: AbortSignal): Promise<Found | undefined> {
 		const script = "import json,struct,sys,ssl,venv; print(json.dumps([sys.version.split()[0], struct.calcsize('P'), sys.executable, sys.implementation.name]))";
-		const versions = ["3.12", "3.11"];
+		const versions = ["3.12", "3.13", "3.11", "3.10"];
 		const tries: [string, string[]][] = windows
 			? [...versions.map((v): [string, string[]] => ["py", [`-${v}`]]), ["python", []], ["python3", []]]
 			: [...versions.map((v): [string, string[]] => [`python${v}`, []]), ...(process.platform === "darwin" ? [] : [["python3", []], ["python", []]] as [string, string[]][])];
