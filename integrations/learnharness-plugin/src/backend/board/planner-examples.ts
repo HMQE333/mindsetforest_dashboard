@@ -7,22 +7,10 @@ export interface Example { teaches: string; says: string; board?: string; onBoar
 
 export const EXAMPLES: Example[] = [
 	{
-		teaches: "One box, dressed. The subject is a shower, the shape a regulated loop with a delay.",
-		says: "why does the shower go from freezing to boiling when I turn the tap",
-		answer: {
-			see: "You react to water that left the tap seconds ago, so each correction comes too late and overshoots.",
-			mode: "new", fit: "exact", missing: "",
-			steps: [{ box: "feedback_loop", params: { steps: ["water on your skin", "your hand", "tap"], kind: "balancing", gain: 0.6, delay: 2, level_name: "water temperature", target_name: "just right", x_label: "seconds" }, caption: "Each correction arrives late and swings past the target", controls: [{ param: "delay", label: "way from tap to skin", unit: "s" }, { param: "gain", label: "how hard you turn" }] }],
-			concept: "shower temperature overshoot from delay", title: "Why the shower swings",
-			say: "You correct what you felt, not what is coming. Shorten the way from tap to skin and the swinging is gone.",
-			also: ["shower temperature swings", "delayed feedback in a shower"],
-		},
-	},
-	{
-		teaches: "A contrast is one box with both sides on the board, in the language of the request.",
+		teaches: "One box, dressed, with both sides of the contrast on the board.",
 		says: "czemu huśtawka w końcu staje i co by było bez tarcia",
 		answer: {
-			see: "Friction takes a bit of every swing; without it nothing would stop the swing.",
+			see: "Friction takes a bit of every swing; without it nothing would stop it.",
 			mode: "new", fit: "exact", missing: "",
 			steps: [{ box: "oscillator", params: { damping: 0.1, frequency: 0.4, height: 1, x_label: "sekundy", y_label: "wychylenie huśtawki" }, caption: "Z tarciem każde wychylenie jest niższe, bez tarcia wciąż takie samo", controls: [{ param: "damping", label: "tarcie i opór powietrza" }], compare: { params: { damping: 0 }, name: "z tarciem", other: "bez tarcia" } }],
 			concept: "swing damped by friction", title: "Tarcie zatrzymuje huśtawkę",
@@ -31,18 +19,18 @@ export const EXAMPLES: Example[] = [
 		},
 	},
 	{
-		teaches: "Two moments that no single box holds: first something piles up, then it tips over.",
+		teaches: "Two moments no single box holds: something piles up, then it tips over.",
 		says: "jak dochodzi do wypalenia",
 		answer: {
-			see: "Strain builds up quietly because recovery removes less than each day adds, then the state changes at once.",
+			see: "Strain builds up quietly because rest removes less than each day adds, then the state changes at once.",
 			mode: "new", fit: "exact", missing: "",
 			steps: [
 				{ box: "stock_and_flow", params: { stock_name: "zmęczenie", in_name: "obciążenie dnia", out_name: "odpoczynek", inflow: 9, drain: 10, start: 5, steps: 40, x_label: "dni" }, caption: "Odpoczynek zabiera mniej, niż dokłada dzień", controls: [{ param: "drain", label: "odpoczynek", unit: "% dziennie" }] },
 				{ box: "tipping_point", params: { push: 0.75, push_name: "zmęczenie", before_name: "daję radę", after_name: "wypalenie", threshold_name: "próg" }, caption: "Długo prawie nic, a za progiem nagła zmiana", controls: [{ param: "push", label: "zmęczenie" }] },
 			],
 			concept: "burnout as accumulated strain", title: "Wypalenie: zbiera się, potem przechyla",
-			say: "Poziom rośnie powoli i długo nic nie widać. Sprawdź, ile odpoczynku trzeba, żeby nie dojść do progu.",
-			also: ["skąd się bierze wypalenie", "wypalenie zawodowe"],
+			say: "Poziom rośnie i długo nic nie widać. Sprawdź, ile odpoczynku trzeba, żeby nie dojść do progu.",
+			also: ["skąd się bierze wypalenie"],
 		},
 	},
 	{
@@ -59,16 +47,16 @@ export const EXAMPLES: Example[] = [
 		},
 	},
 	{
-		teaches: "No box draws rays. What is shown instead is true of light, and the missing box can be built from its description.",
+		teaches: "No box draws rays. What is shown is true of light, and the missing box can be built from its description.",
 		says: "show me how a glass lens brings light together",
 		answer: {
 			see: "Light slows in glass, so a slanted surface turns it; a curved one turns every ray towards one point.",
 			mode: "new", fit: "stretch",
-			missing: "Parallel rays enter a convex lens from the left and meet in one point. The lens is two arcs, 5 to 9 rays are polylines, the focus a labelled dot. To drag: curvature, refractive index 1.0 to 2.0, number of rays. Rule: thin lens, 1/f = (n - 1) * 2 / R; a ray at height h leaves towards the focus, slope -h / f. The rays run from left to right.",
-			steps: [{ box: "process_steps", params: { stages: ["front surface", "inside the glass", "back surface"], changes: ["turns the ray inwards", "light is slower here", "turns it once more"], start_name: "parallel light", end_name: "light aimed at one point" }, caption: "The ray turns only at the surfaces, twice the same way" }],
+			missing: "5 to 9 parallel rays enter a convex lens (two arcs) from the left and meet in a labelled focus. To drag: curvature, refractive index 1.0 to 2.0, number of rays. Rule: 1/f = (n - 1) * 2 / R; a ray at height h leaves with slope -h / f. The rays run from left to right.",
+			steps: [{ box: "process_steps", params: { stages: ["front surface", "inside the glass", "back surface"], changes: ["turns the ray inwards", "light is slower here", "turns it once more"], start_name: "parallel light", end_name: "aimed at one point" }, caption: "The ray turns only at the surfaces, twice the same way" }],
 			concept: "refraction in a convex lens", title: "Why a lens gathers light",
-			say: "Light turns where it enters and leaves the glass. The lens is curved, so rays further out turn more and all meet in one point.",
-			also: ["how a lens focuses light", "why a magnifying glass burns paper"],
+			say: "Light turns where it enters and leaves the glass. Rays further out meet a steeper surface and turn more, so all meet in one point.",
+			also: ["how a lens focuses light"],
 		},
 	},
 ];

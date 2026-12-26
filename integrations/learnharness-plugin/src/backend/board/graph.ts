@@ -22,11 +22,14 @@ interface Saved { concepts: Record<string, Concept>; edges: Record<string, Edge>
 const MAX_CONCEPTS = 500, MAX_WORDINGS = 14;
 const tally = (at: Iso): Tally => ({ uses: 0, kept: 0, rejected: 0, lastUsed: at });
 const edgeId = (concept: string, order: number, box: string) => `${concept}.${order}.${box}`;
-/** Below this a box is not worth naming to the planner: about one telling word, or a good past. */
-const MATCH = 0.75;
+/** Below this a box is not worth naming to the planner: about half of one of its names, or a good past. */
+const MATCH = 0.5;
 /** Boxes of the learner's own that the planner's prompt describes in full. */
 export const IN_FULL = 20;
-const boxWords = (m: Manifest) => new Set([m.title.en, m.title.pl, ...m.good_for, ...m.shape].flatMap((text) => text.split(/\s+/).length > 6 ? [] : subject(text)));
+/** In every second sentence, and also in the name of some box ("oś czasu", "nić"). */
+const EVERYDAY = new Set(subject("czas czasem time plan nic raz dzień rzecz thing way part część człowiek ludzie people jeden one two dwa first last duży mały big small nowy new"));
+/** The names a box answers to, each as its subject words. */
+const namesOf = (m: Manifest): string[][] => [m.title.en, m.title.pl, ...m.good_for, ...m.shape].map((text) => [...new Set(subject(text))]).filter((words) => words.length > 0);
 
 /** Said beside a picture, does this still mean the stored idea? "Bez tarcia" does not, whatever idea once had
  * those words: it needs three words of its own, or to be the name of the idea. A miss costs one model call. */
@@ -147,13 +150,15 @@ export async function openMemory(s: Services): Promise<Memory> {
 				const likeness = overlap(wanted, new Set([concept.label, ...concept.wordings].flatMap(subject)));
 				if (likeness > 0) for (const [, edge] of edgesOf(id)) past.set(edge.box, (past.get(edge.box) ?? 0) + likeness * (0.5 + worth(edge)));
 			}
-			// A word that many boxes share ("time", "change") says nothing about any of them.
-			const shelf = boxes.map((m) => ({ m, words: boxWords(m) }));
-			const rare = (word: string) => { let n = 0; for (const { words } of shelf) if (words.has(word)) n++; return n ? Math.max(0, 1 - (n - 1) / 4) : 0; };
-			const telling = [...new Set(wanted)].filter((word) => word.length >= 3).map((word) => ({ word, weight: rare(word) })).filter(({ weight }) => weight > 0);
-			const scored = shelf.map(({ m, words }) => {
-				const said = telling.reduce((sum, { word, weight }) => sum + (words.has(word) ? weight : 0), 0);
-				return { m, score: said + Math.max(-2, Math.min(2.5, past.get(m.id) ?? 0)) };
+			const said = new Set(wanted.filter((word) => word.length >= 3 && !EVERYDAY.has(word))), shelf = boxes.map((m) => ({ m, names: namesOf(m) }));
+			// A word that many boxes share ("time", "change") says little about any of them.
+			const carriers = new Map<string, number>();
+			for (const { names } of shelf) for (const word of new Set(names.flat())) carriers.set(word, (carriers.get(word) ?? 0) + 1);
+			const rare = (word: string) => Math.max(0, 1 - ((carriers.get(word) ?? 1) - 1) / 5);
+			const scored = shelf.map(({ m, names }) => {
+				// A whole name counts ("popyt i podaż"), not one everyday word out of it.
+				const hits = names.map((name) => name.reduce((sum, word) => sum + (said.has(word) ? rare(word) : 0), 0) / name.length).filter((hit) => hit >= MATCH);
+				return { m, score: Math.min(2, hits.reduce((sum, hit) => sum + hit, 0)) + Math.max(-2, Math.min(2.5, past.get(m.id) ?? 0)) };
 			}).sort((a, b) => b.score - a.score);
 			return scored.filter(({ score }) => score >= MATCH && score >= scored[0]!.score / 2).map(({ m }) => m);
 		},
