@@ -2,6 +2,7 @@
  *
  *   LEARNHARNESS_DIR=<checkout> node scripts/dev-app.mjs start --profile <folder> [--port 3111]
  *        [--rules tests/fixtures/rules.json] [--no-provider] [--no-enable] [--keep]
+ *        [--no-sizes]                                    models without a context size, as from Ollama
  *        [--zip release/<id>-<version>.zip]              install this release instead of building
  *   node scripts/dev-app.mjs reload --profile <folder>     rebuild the plugin, restart the app
  *   node scripts/dev-app.mjs stop   --profile <folder>
@@ -64,7 +65,7 @@ async function start() {
 	if (!buildPlugin()) die("the plugin did not build");
 	const providerLog = fs.createWriteStream(path.join(profile, "provider.log"), { flags: "a" });
 	const provider = has("no-provider") ? undefined : await startFakeProvider({
-		port: Number(flag("provider-port") ?? 0), rules: readRules(flag("rules") ?? path.join(root, "tests/fixtures/rules.json")), log: (line) => providerLog.write(`${line}\n`),
+		port: Number(flag("provider-port") ?? 0), sizes: !has("no-sizes"), rules: readRules(flag("rules") ?? path.join(root, "tests/fixtures/rules.json")), log: (line) => providerLog.write(`${line}\n`),
 	});
 
 	// Keep real keys of this shell away from the test app.

@@ -14,6 +14,7 @@
  *                toolsRun  number of tool results after the last user message (0 = first step)
  *   reply  { text } | { json } (sent as text) | { tool, args } | { result } (a worker's submit_result)
  *          | { tools: [{ tool, args }] } | { error: { status, message } }; `text` may join a tool call.
+ *          `cut: true` beside `text`: the answer ends at a length limit; `stall: true`: it begins and then nothing comes.
  *          "{{user}}" inside strings becomes the last user message.
  *   replies  a list used one after another; the last one repeats.
  *   times  the rule stops matching after so many uses.
@@ -62,7 +63,8 @@ export function matches(when = {}, seen) {
 }
 const fillIn = (value, user) => JSON.parse(JSON.stringify(value), (_k, v) => (typeof v === "string" ? v.replaceAll("{{user}}", () => user) : v));
 
-export async function startFakeProvider({ rules = [], port = 0, log } = {}) {
+/** `sizes: false`: a server like Ollama that lists its models without a context size. */
+export async function startFakeProvider({ rules = [], port = 0, log, sizes = true } = {}) {
 	let active = rules.map((rule) => ({ rule, used: 0 }));
 	const requests = [];
 	let calls = 0;
@@ -90,7 +92,7 @@ export async function startFakeProvider({ rules = [], port = 0, log } = {}) {
 				active = req.method === "PUT" ? added : [...added, ...active];
 				return send(200, { rules: active.length });
 			}
-			if (req.method === "GET" && url === "/v1/models") return send(200, { object: "list", data: MODELS.map((id) => ({ id, object: "model", owned_by: "fake", context_length: 200000, max_output_tokens: 32000, capabilities: ["vision"] })) });
+			if (req.method === "GET" && url === "/v1/models") return send(200, { object: "list", data: MODELS.map((id) => ({ id, object: "model", owned_by: "fake", ...(sizes ? { context_length: 200000, max_output_tokens: 32000 } : {}), capabilities: ["vision"] })) });
 			if (req.method !== "POST" || url !== "/v1/chat/completions") return send(404, { error: { message: `Not found: ${req.method} ${url}` } });
 
 			const { reply, delayMs } = answer(body);
@@ -101,7 +103,7 @@ export async function startFakeProvider({ rules = [], port = 0, log } = {}) {
 			const wanted = reply.tools ?? (reply.result !== undefined ? [{ tool: "submit_result", args: { result: reply.result } }] : reply.tool ? [{ tool: reply.tool, args: reply.args ?? {} }] : []);
 			const id = `chatcmpl-fake-${++calls}`;
 			const tool_calls = wanted.map((w, index) => ({ index, id: `call_${calls}_${index}`, type: "function", function: { name: w.tool, arguments: JSON.stringify(w.args ?? {}) } }));
-			const finish = tool_calls.length ? "tool_calls" : "stop";
+			const finish = tool_calls.length ? "tool_calls" : reply.cut ? "length" : "stop";
 			const size = (s) => Math.max(1, Math.ceil(s.length / 4));
 			const usage = { prompt_tokens: size(raw), completion_tokens: size(text + JSON.stringify(tool_calls)) };
 			usage.total_tokens = usage.prompt_tokens + usage.completion_tokens;
@@ -112,6 +114,7 @@ export async function startFakeProvider({ rules = [], port = 0, log } = {}) {
 			res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
 			const chunk = (delta, finish_reason = null, extra = {}) => res.write(`data: ${JSON.stringify({ ...base, object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason }], ...extra })}\n\n`);
 			chunk({ role: "assistant" });
+			if (reply.stall) { chunk({ content: text.slice(0, 5) }); return; }
 			for (const piece of text.match(/[\s\S]{1,60}/g) ?? []) chunk({ content: piece });
 			if (tool_calls.length) chunk({ tool_calls });
 			chunk({}, finish, { usage });

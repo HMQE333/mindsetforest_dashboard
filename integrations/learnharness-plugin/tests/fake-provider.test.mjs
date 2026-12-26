@@ -8,6 +8,7 @@ test("scripted answers by prompt, tool and step", async () => {
 		{ name: "tool", when: { user: "/^calc/i", tool: "add" }, reply: { tool: "add", args: { q: "{{user}}" } } },
 		{ name: "task", when: { tool: "submit_result" }, reply: { result: [1] } },
 		{ name: "once", when: { system: "json" }, times: 1, reply: { json: { a: 1 } } },
+		{ name: "cut", when: { user: "too long" }, reply: { text: "half", cut: true } },
 		{ name: "fail", when: { user: "boom" }, reply: { error: { status: 429, message: "slow down" } } },
 	] });
 	const ask = async (body) => { const r = await fetch(`${fake.url}/chat/completions`, { method: "POST", body: JSON.stringify({ model: "fake-cheap", ...body }) }); return { status: r.status, value: await r.json() }; };
@@ -23,9 +24,10 @@ test("scripted answers by prompt, tool and step", async () => {
 		assert.equal((await ask(json)).value.choices[0].message.content, '{"a":1}');
 		assert.match((await ask(json)).value.choices[0].message.content, /no rule matched/);
 		assert.equal((await ask({ messages: [user("boom")] })).status, 429);
+		assert.equal((await ask({ messages: [user("too long")] })).value.choices[0].finish_reason, "length");
 		const stream = await (await fetch(`${fake.url}/chat/completions`, { method: "POST", body: JSON.stringify({ stream: true, messages: [user("hi")] }) })).text();
 		assert.match(stream, /data: \[DONE\]/);
-		assert.deepEqual(fake.requests.map((r) => r.matched), ["tool", "after", "task", "once", null, "fail", null]);
+		assert.deepEqual(fake.requests.map((r) => r.matched), ["tool", "after", "task", "once", null, "fail", "cut", null]);
 	} finally { await fake.close(); }
 });
 test("the shared rules file is valid", () => assert.ok(readRules(new URL("./fixtures/rules.json", import.meta.url)).every((r) => r.name && r.when && (r.reply || r.replies))));
