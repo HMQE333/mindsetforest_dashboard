@@ -77,7 +77,7 @@ export function rules({ think = 1500 } = {}) {
 			{ box: "stock_and_flow", params: { title: "", stock_name: "zmęczenie", in_name: "obciążenie dnia", out_name: "odpoczynek", inflow: 9, drain: 10, start: 5, steps: 40, x_label: "dni" }, caption: "Odpoczynek zabiera mniej, niż dokłada każdy dzień" },
 			{ box: "tipping_point", params: { title: "", push: 0.75, push_name: "zmęczenie", before_name: "daję radę", after_name: "wypalenie", threshold_name: "próg" }, caption: "Długo prawie nic, a za progiem nagła zmiana" },
 		], { title: "Wypalenie: zbiera się, potem przechyla", say: "Długo nic nie widać, bo poziom rośnie powoli. Potem jeden zwykły dzień przechyla całość." })),
-		planner("nothing fits", "robi swoją kopię", plan(DNA_CONCEPT, [{ box: "tree", params: {}, caption: "Z jednej nici powstają dwie" }], {
+		planner("nothing fits", "robi swoją kopię", plan(DNA_CONCEPT, [{ box: "tree", params: { title: "", paths: ["DNA > stara nić A > nowa nić B", "DNA > stara nić B > nowa nić A"] }, caption: "Z jednej nici powstają dwie" }], {
 			fit: "none", missing: "A double chain that opens from one end like a zip; each opened half gets new partners, so that two double chains stand where one was. Parameters: number of pairs, how far it is open, names of the old and the new half.",
 			title: "Z jednej nici dwie", say: "Każda połowa starej nici jest wzorem dla nowej. Ten obraz pokazuje tylko, że z jednej robią się dwie.", also: ["replikacja DNA", "kopiowanie DNA"],
 		})),
