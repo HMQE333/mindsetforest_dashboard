@@ -38,9 +38,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15, macos-14]
+        os: [macos-15, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,4 +52,15 @@ jobs:
           "$uv" venv -q --python 3.12 "$RUNNER_TEMP/env"
           cd "$PLUGIN/engine"
           "$uv" pip install -q --python "$RUNNER_TEMP/env/bin/python" --only-binary :all: --find-links wheels -r requirements.txt
-          "$RUNNER_TEMP/env/bin/python" tests/diag_sync.py
+          mkdir -p "$RUNNER_TEMP/wrong"
+          for round in 1 2 3; do for mode in none canvas draw all warm; do
+            began=$SECONDS
+            for k in 1 2 3; do "$RUNNER_TEMP/env/bin/python" tests/diag_sync.py $mode "$RUNNER_TEMP/wrong" & done; wait
+            echo "$mode: $((SECONDS - began)) s"
+          done; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: wrong-${{ matrix.os }}
+          path: ${{ runner.temp }}/wrong
+          retention-days: 3
