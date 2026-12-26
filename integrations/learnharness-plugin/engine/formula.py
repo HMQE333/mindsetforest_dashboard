@@ -12,7 +12,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from text import Glyphs, Label, label, outline_points
+from text import Glyphs, Label, label, outline_points, sized
 
 _SWAPS = [
     (r"\\[dtc]frac\b", r"\\frac"), (r"\\(display|text)style\b", ""), (r"\\(text|mbox|textrm)\b", r"\\mathrm"),
@@ -97,7 +97,7 @@ def formula(tex, size=0.5, color="#E8ECF2", at=(0, 0), width=None, height=None, 
     points, starts = outline_points(contours)
     lo, hi = points.min(0), points.max(0)
     w, h = (hi - lo)[:2]
-    scale = float(size)
+    scale = sized(size)
     if width:
         scale = min(scale, width / max(w, 1e-6))
     if height:
@@ -106,4 +106,5 @@ def formula(tex, size=0.5, color="#E8ECF2", at=(0, 0), width=None, height=None, 
     group.text = str(tex)
     aside = {"left": w * scale / 2, "center": 0.0, "right": -w * scale / 2}[align]
     group.add(Glyphs((points - (lo + hi) / 2) * scale + np.array([at[0] + aside, at[1], 0.0]), starts, color))
+    group.born = group.reach()
     return group

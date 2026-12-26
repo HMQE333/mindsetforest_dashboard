@@ -20,7 +20,7 @@ def shelf():
     return SHELF
 
 
-def source(build="return dot((0, 0), 1)", animate="", params="", head="", extra="", name="test_box"):
+def source(build="return dot((0, 0), 1)", animate="", params="", head="", extra="", name="test_box", facts="", spec="", more=""):
     """A minimal valid generated box with a piece of code in it."""
     def block(text, tabs):
         return "\n".join(" " * tabs + row for row in text.split("\n"))
@@ -28,7 +28,11 @@ def source(build="return dot((0, 0), 1)", animate="", params="", head="", extra=
     return f'''{head}
 class Test(Box):
     manifest = {{"id": "{name}", "title": {{"en": "t", "pl": "t"}}, "says": {{"en": "s", "pl": "s"}},
-                "good_for": ["x"], "shape": ["y"], "params": {{{params}}}, "example": {{}}}}
+                "good_for": ["x"], "shape": ["y"], "params": {{{params}}}, "example": {{}}, "always": {{"en": "a", "pl": "a"}}, "main": [],
+                "facts": {{{spec or '"size": {"label": {"en": "size", "pl": "rozmiar"}}'}}}{more}}}
+
+    def facts(self, p):
+{block(facts or 'return {"size": 1}', 8)}
 
     def build(self, p):
 {block(build, 8)}

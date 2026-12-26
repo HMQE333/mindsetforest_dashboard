@@ -11,8 +11,9 @@ import pytest
 from conftest import ENGINE, source
 
 BAD_BOX = source("import os\nreturn os", name="bad_box")
-GOOD_BOX = source("return [title('ok'), dot((p.x, 0), 1, BLUE)]", animate="scene.play(reveal(self.build(p), 3.0))", name="good_box",
-                  params='"x": {"type": "number", "min": -5, "max": 5, "step": 0.1, "default": 0, "label": {"en": "x", "pl": "x"}}')
+X = '"x": {"type": "number", "min": -4, "max": 4, "step": 0.1, "default": 0, "label": {"en": "x", "pl": "x"}}'
+GOOD_BOX = source("return [title('ok'), dot((p.x, 0), 0.5, BLUE)]", animate="scene.play(reveal(self.build(p), 3.0))", name="good_box",
+                  params=X, facts='return {"place": p.x}', spec='"place": {"label": {"en": "place", "pl": "miejsce"}}').replace('"main": []', '"main": ["x"]')
 
 
 class Worker:
@@ -98,7 +99,7 @@ def test_check(worker):
     good = worker.ask(op="check", source=GOOD_BOX.replace("good_box", "fresh_box"))
     assert good["ok"] and good["manifest"]["id"] == "fresh_box" and good["jpeg"]
     for text, stage in ((BAD_BOX, "fence"), ("class (", "fence"), (GOOD_BOX.replace("good_box", "orbit"), "load"),
-                        (GOOD_BOX.replace('"max": 5', '"max": -9'), "load"),
+                        (GOOD_BOX.replace('"max": 4', '"max": -9'), "load"),
                         (source("return dot((undefined_later, 0))\nundefined_later = 1"), "frame"),
                         (source("return []"), "frame"), (source("return dot((9, 0), 1)"), "frame"),
                         (source("return [label('one'), label('two')]"), "frame"),

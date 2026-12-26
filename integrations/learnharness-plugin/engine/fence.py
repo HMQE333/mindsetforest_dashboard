@@ -13,7 +13,8 @@ How it works: the source is parsed and every node is compared with lists of what
   because methods can only be called on the box itself (the class cannot be named and `self` cannot be
   rebound), and `p.speed`, which is rewritten to p["speed"].
 - Strings have no `format` method; f-strings are fine, their expressions are checked like the rest.
-- `*` and `**` go through functions that refuse absurd sizes.
+- Arithmetic and every numpy function that can make a large array go through functions that refuse absurd
+  sizes before anything is allocated: only Linux has a memory limit worth the name.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ import json
 import math
 import os
 import random
+import re
 import sys
 import threading
 import time
@@ -49,11 +51,11 @@ class FenceTimeout(BaseException):
 NUMPY = """
 abs absolute add all amax amin angle any append arange arccos arccosh arcsin arcsinh arctan arctan2 arctanh
 argmax argmin argsort array asarray atleast_1d atleast_2d average cbrt ceil clip column_stack concatenate conj
-convolve copy cos cosh cross cumprod cumsum deg2rad degrees diff digitize divide dot e exp exp2 expm1 eye fabs
-flip floor fmax fmin full gradient histogram hstack hypot identity imag inf interp isclose isfinite isinf isnan
+convolve copy cos cosh count_nonzero cross cumprod cumsum deg2rad degrees diff digitize divide dot e ediff1d exp exp2 expm1 eye fabs
+flip fliplr flipud floor fmax fmin full gradient histogram hstack hypot identity imag inf interp isclose isfinite isin isinf isnan
 kron linspace log log10 log1p log2 logspace max maximum mean median meshgrid min minimum mod multiply nan
-nan_to_num negative newaxis nonzero ones ones_like outer percentile pi polyfit polyval power prod ptp quantile
-rad2deg radians ravel real repeat reshape roll rot90 round sign sin sinc sinh sort sqrt square squeeze stack std
+nan_to_num nanmax nanmean nanmin nansum negative newaxis nonzero ones ones_like outer percentile pi polyfit polyval power prod ptp quantile
+rad2deg radians ravel real repeat reshape roll rot90 round searchsorted sign sin sinc sinh sort sqrt square squeeze stack std
 subtract sum tan tanh tile trace transpose tri tril triu unique unwrap var vstack where zeros zeros_like
 float64 int64
 """.split()
@@ -87,7 +89,8 @@ RANDOM = "random uniform randint choice shuffle gauss sample choices seed".split
 ATTRIBUTES = frozenset(NUMPY) | frozenset(LINALG) | frozenset(MATH) | frozenset(RANDOM) | frozenset("""
 linalg random build animate manifest
 play wait add remove bring_to_front bring_to_back clear
-x0 y0 x1 y1 w h cx cy center inset cut columns rows
+x0 y0 x1 y1 w h cx cy center inset cut split columns rows
+versus p name other halves facts accumulate
 px py at runs curve under mob area zero show to
 append extend insert pop index count items keys values get update copy reverse sort join split strip lstrip rstrip
 upper lower title capitalize replace startswith endswith find isdigit setdefault discard union
@@ -135,6 +138,9 @@ _IDLE_IMPORTS = {"import numpy as np", "import math", "import random", "from man
 
 
 # --- Checking ----------------------------------------------------------------------------------
+
+_OPERATORS = {ast.Pow: "_pow", ast.Mult: "_mul", ast.Mod: "_mod", ast.Add: "_add", ast.Sub: "_sub", ast.Div: "_div"}
+
 
 class _Guard(ast.NodeTransformer):
     def __init__(self, names, own, methods, class_name):
@@ -222,6 +228,8 @@ class _Guard(ast.NodeTransformer):
                 self.stop(node, "attributes can only be set on self")
             if node.attr not in ATTRIBUTES:
                 self.stop(node, f"attribute .{node.attr} is not allowed")
+            if node.attr in ("outer", "repeat") and not (isinstance(base, ast.Name) and base.id == "np"):
+                self.stop(node, f"write np.{node.attr}(a, b)")
         node.value = self.visit(base)
         return node
 
@@ -239,7 +247,7 @@ class _Guard(ast.NodeTransformer):
 
     def visit_BinOp(self, node):
         self.generic_visit(node)
-        guard = {ast.Pow: "_pow", ast.Mult: "_mul", ast.Mod: "_mod"}.get(type(node.op))
+        guard = _OPERATORS.get(type(node.op))
         if guard is None or (isinstance(node.left, ast.Constant) and isinstance(node.right, ast.Constant)
                              and all(isinstance(c.value, (int, float)) and abs(c.value) < 100 for c in (node.left, node.right))):
             return node
@@ -266,8 +274,9 @@ class _Guard(ast.NodeTransformer):
     def visit_FormattedValue(self, node):
         node.value = self.visit(node.value)
         if node.format_spec is not None and not all(
-                isinstance(v, ast.Constant) and len(v.value) <= 8 for v in node.format_spec.values):
-            self.stop(node, "only a short fixed format is allowed in an f-string")
+                isinstance(v, ast.Constant) and len(v.value) <= 8 and all(int(n) <= 100 for n in re.findall(r"\d+", v.value))
+                for v in node.format_spec.values):
+            self.stop(node, "only a short fixed format is allowed in an f-string, with a width of at most 100")
         return node
 
 
@@ -362,9 +371,25 @@ def check(source: str, names) -> tuple[ast.Module, str, dict]:
 
 # --- Running -----------------------------------------------------------------------------------
 
+MAX_ARRAY = 5_000_000     # numbers in one array
+
+
+def _room(total) -> None:
+    if not abs(total) <= MAX_ARRAY:
+        raise ValueError("arrays are limited to 5 million numbers")
+
+
+def _meet(a, b) -> None:
+    """Two arrays of different shapes can make a far larger one."""
+    if isinstance(a, np.ndarray) and isinstance(b, np.ndarray) and a.shape != b.shape:
+        n = max(a.ndim, b.ndim)
+        _room(math.prod(map(max, (1,) * (n - a.ndim) + a.shape, (1,) * (n - b.ndim) + b.shape)))
+
+
 def _pow(a, b):
     if isinstance(a, int) and isinstance(b, int) and (abs(b) > 64 or abs(a) > 10 ** 6):
         return float(a) ** b
+    _meet(a, b)
     return a ** b
 
 
@@ -374,13 +399,30 @@ def _mul(a, b):
             raise ValueError("that sequence would be too long")
     if isinstance(a, int) and isinstance(b, int) and a.bit_length() + b.bit_length() > 256:
         return float(a) * float(b)
+    _meet(a, b)
     return a * b
 
 
 def _mod(a, b):
     if isinstance(a, str):
         raise ValueError("use an f-string instead of %")
+    _meet(a, b)
     return a % b
+
+
+def _add(a, b):
+    _meet(a, b)
+    return a + b
+
+
+def _sub(a, b):
+    _meet(a, b)
+    return a - b
+
+
+def _div(a, b):
+    _meet(a, b)
+    return a / b
 
 
 def _range(*args):
@@ -395,18 +437,56 @@ def _only(source, allowed):
     return types.SimpleNamespace(**{n: getattr(source, n) for n in allowed if hasattr(source, n)})
 
 
-def _sized(function, *positions):
+def _count(shape) -> int:
+    return math.prod(int(v) for v in shape) if isinstance(shape, (tuple, list, np.ndarray)) else int(shape)
+
+
+def _steps(start, stop=None, step=1, *_, **__):
+    start, stop = (0, start) if stop is None else (start, stop)
+    return (stop - start) / step
+
+
+# How many numbers each of these is about to make. Everything else in NUMPY makes at most as many as it
+# is given, or two or three times that.
+_SIZES = {
+    "zeros": lambda shape, *_, **__: _count(shape),
+    "ones": lambda shape, *_, **__: _count(shape),
+    "full": lambda shape, *_, **__: _count(shape),
+    "eye": lambda N, M=None, *_, **__: _count((N, N if M is None else M)),
+    "identity": lambda n, *_, **__: _count((n, n)),
+    "tri": lambda N, M=None, *_, **__: _count((N, N if M is None else M)),
+    "linspace": lambda start, stop, num=50, *_, **__: _count(num) * max(np.size(start), np.size(stop)),
+    "logspace": lambda start, stop, num=50, *_, **__: _count(num) * max(np.size(start), np.size(stop)),
+    "arange": _steps,
+    "repeat": lambda a, repeats, *_, **__: np.size(a) * int(repeats) if np.size(repeats) == 1 else int(np.sum(repeats)),
+    "tile": lambda A, reps: np.size(A) * _count(reps),
+    "outer": lambda a, b, *_, **__: np.size(a) * np.size(b),
+    "kron": lambda a, b: np.size(a) * np.size(b),
+    "meshgrid": lambda *xi, **__: math.prod(np.size(x) for x in xi) * len(xi),
+    "histogram": lambda a, bins=10, *_, **__: np.size(bins) if np.ndim(bins) else 0 if isinstance(bins, str) else int(bins),
+    **{name: lambda arrays, *_, **__: sum(np.size(a) for a in arrays) for name in ("concatenate", "stack", "hstack", "vstack", "column_stack")},
+}
+
+
+def _sized(function, count):
     """Refuses arrays of absurd size before numpy tries to allocate them."""
     def call(*args, **kwargs):
-        shape = kwargs.get("shape", kwargs.get("num", args[positions[0]] if len(args) > positions[0] else 0))
         try:
-            total = math.prod(int(v) for v in shape) if isinstance(shape, (tuple, list)) else int(shape)
-        except (TypeError, ValueError):
-            total = 0
-        if abs(total) > 5_000_000:
-            raise ValueError("arrays are limited to 5 million numbers")
+            total = count(*args, **kwargs)
+            total = abs(total) if total == total else math.inf
+        except (TypeError, ValueError, AttributeError, ZeroDivisionError, OverflowError):
+            total = 0       # numpy says better than we could what is wrong with these
+        _room(total)
         return function(*args, **kwargs)
     return call
+
+
+def _import(name, *rest):
+    """Some numpy functions import a part of numpy when they are called, and Python looks for the way to do it
+    in the caller. No source can reach this: names with underscores and import statements are refused."""
+    if name.split(".")[0] != "numpy" or name not in sys.modules:
+        raise ImportError(f"{name} is not available in a box")
+    return _builtins.__import__(name, *rest)
 
 
 def namespace() -> dict:
@@ -415,15 +495,16 @@ def namespace() -> dict:
     import manimlib
 
     numpy = _only(np, NUMPY)
-    for name, position in (("zeros", 0), ("ones", 0), ("full", 0), ("linspace", 2), ("eye", 0), ("identity", 0)):
-        setattr(numpy, name, _sized(getattr(np, name), position))
+    for name, count in _SIZES.items():
+        setattr(numpy, name, _sized(getattr(np, name), count))
     numpy.linalg = _only(np.linalg, LINALG)
     generator = random.Random(7)
     numpy.random = types.SimpleNamespace(**{
         n: getattr(np.random.RandomState(7), n) for n in ("rand", "randn", "randint", "uniform", "normal", "choice", "permutation")})
     names = {n: getattr(manimlib, n) for n in MANIM if hasattr(manimlib, n)}
     hidden = {"Box", "check_manifest", "normalize", "picture_problems", "Params", "ITEM_CHARS", "np", "math", "re",
-              "compile_expression", "number", "integer", "choice", "words", "items", "switch", "TITLE"}
+              "compile_expression", "number", "integer", "choice", "words", "items", "switch", "TITLE",
+              "fact", "set_view", "FRAMES", "Versus", "MOVABLE", "complete_manifest", "compare_mode"}
     names.update({n: getattr(kit, n) for n in kit.__all__ if n not in hidden and not isinstance(getattr(kit, n), types.ModuleType)})
     names["Tex"] = names["MathTex"] = kit.formula
     # Constants are copied: UP += 1 in one box must not move every other box.
@@ -447,7 +528,8 @@ def load(source: str):
     tree, class_name, manifest = check(source, names)
     kit.check_manifest(manifest)
     scope = {**names, "__name__": "generated_box", "_pow": _pow, "_mul": _mul, "_mod": _mod,
-             "__builtins__": {"__build_class__": BUILTINS_BUILD_CLASS}}
+             "_add": _add, "_sub": _sub, "_div": _div,
+             "__builtins__": {"__build_class__": BUILTINS_BUILD_CLASS, "__import__": _import}}
     try:
         code = compile(tree, "<generated box>", "exec")
     except (SyntaxError, ValueError, RecursionError) as err:  # legal tree, illegal program: return outside a function

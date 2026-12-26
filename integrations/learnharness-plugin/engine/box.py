@@ -1,7 +1,7 @@
 """What every box is made of: the Box base class, parameters, the palette, shapes and layout.
 
-The frame is 14.2 wide and 8 high with (0, 0) in the middle. Text goes through `label`, which never
-leaves the width it is given, and places come from `Area`, which cuts the frame into parts that do
+The frame is 14.2 wide (9.6 in the compact view) and 8 high with (0, 0) in the middle. Text goes through
+`label`, which never leaves the width it is given and never gets too small to read, and places come from `Area`, which cuts the frame into parts that do
 not touch. A box that uses both cannot overlap its own words, whatever the learner types.
 """
 
@@ -24,7 +24,8 @@ from manimlib.mobject import numbers as _numbers
 from manimlib.mobject.mobject import Group, Mobject
 from manimlib.mobject.types.vectorized_mobject import VGroup, VMobject
 from manimlib.utils.rate_functions import linear, smooth
-from text import Label, clean, label, reading, text_width  # noqa: F401
+import text as _type
+from text import Label, clean, label, reading, sized, text_width  # noqa: F401
 
 # --- Palette -----------------------------------------------------------------------------------
 
@@ -81,6 +82,17 @@ def items(default, en, pl, lo=1, hi=6, item="text") -> dict:
 
 def switch(default, en, pl) -> dict:
     return {"type": "bool", "default": default, "label": _words(en, pl)}
+
+
+def fact(en, pl, unit="", why="", **bounds) -> dict:
+    """One entry of manifest["facts"]. Bounds are min=, max= or is_=; with one of them `why` says what is wrong."""
+    spec = {"label": _words(en, pl)}
+    if unit:
+        spec["unit"] = unit
+    spec.update({key.rstrip("_"): value for key, value in bounds.items()})
+    if why:
+        spec["why"] = why
+    return spec
 
 
 TITLE = words("", "Title", "Tytuł", max=70)
@@ -142,16 +154,29 @@ def normalize(manifest: dict, params: Any) -> Params:
                    for name, spec in manifest["params"].items()})
 
 
-def check_manifest(m: Any) -> None:
-    """Raises ValueError that says which part of the manifest is wrong."""
+MOVABLE = ("number", "int", "bool", "choice")
+
+
+def complete_manifest(m: dict) -> dict:
+    """The manifest with what a box saved before these keys existed does not have."""
+    movable = [n for n, s in m["params"].items() if s["type"] in ("number", "int")]
+    return {**m, "always": m.get("always") or m["says"], "facts": m.get("facts") or {},
+            "main": m["main"] if "main" in m else movable[:3], "ghost": m.get("ghost") or []}
+
+
+def check_manifest(m: Any, full: bool = False) -> None:
+    """Raises ValueError that says which part of the manifest is wrong. `full` also wants what new boxes must have."""
     def need(ok, what):
         if not ok:
             raise ValueError("manifest: " + what)
 
-    def bilingual(v, what):
+    def finite(v):
+        return type(v) in (int, float) and math.isfinite(v)
+
+    def bilingual(v, what, most=300):
         need(isinstance(v, dict) and set(v) == {"en", "pl"}
-             and all(isinstance(t, str) and t.strip() and len(t) <= 300 for t in v.values()),
-             f"{what} must be {{'en': '...', 'pl': '...'}}")
+             and all(isinstance(t, str) and t.strip() and len(t) <= most for t in v.values()),
+             f"{what} must be {{'en': '...', 'pl': '...'}}, each at most {most} characters")
 
     need(isinstance(m, dict), "must be a dict")
     need(isinstance(m.get("id"), str) and re.fullmatch(r"[a-z][a-z0-9_]{2,39}", m["id"]),
@@ -159,19 +184,23 @@ def check_manifest(m: Any) -> None:
     bilingual(m.get("title"), "title")
     bilingual(m.get("says"), "says")
     for key in ("good_for", "shape"):
-        need(isinstance(m.get(key), list) and 1 <= len(m[key]) <= 20
+        need(isinstance(m.get(key), list) and 1 <= len(m[key]) <= 40
              and all(isinstance(t, str) and 0 < len(t) <= 80 for t in m[key]), f"{key} must be a list of short strings")
-    need(isinstance(m.get("params"), dict) and len(m["params"]) <= 16, "params must be a dict of at most 16")
+    need(isinstance(m.get("params"), dict) and len(m["params"]) <= 20, "params must be a dict of at most 20")
     for name, s in m["params"].items():
         need(isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,29}", name), f"bad parameter name {name!r}")
         need(isinstance(s, dict) and s.get("type") in ("number", "int", "choice", "text", "list", "bool"),
              f"params.{name}.type is unknown")
         bilingual(s.get("label"), f"params.{name}.label")
+        for word in s["label"].values():
+            for other in re.findall(r"\{(.*?)\}", word):
+                need(isinstance(m["params"].get(other), dict) and m["params"][other].get("type") == "text",
+                     f"params.{name}.label names {{{other}}}, which is not a text parameter")
         need("default" in s, f"params.{name} needs a default")
         d, kind = s["default"], s["type"]
         if kind in ("number", "int"):
-            need(all(type(s.get(k)) in (int, float) and math.isfinite(s[k]) for k in ("min", "max", "step"))
-                 and type(d) in (int, float) and s["min"] <= d <= s["max"] and s["min"] < s["max"] and s["step"] > 0,
+            need(all(finite(s.get(k)) for k in ("min", "max", "step"))
+                 and finite(d) and s["min"] <= d <= s["max"] and s["min"] < s["max"] and s["step"] > 0,
                  f"params.{name} needs min < max, step > 0 and a default between them")
         elif kind == "choice":
             need(isinstance(s.get("options"), list) and 2 <= len(s["options"]) <= 12
@@ -190,6 +219,35 @@ def check_manifest(m: Any) -> None:
             need(isinstance(d, bool), f"params.{name}.default must be true or false")
     need(isinstance(m.get("example"), dict) and set(m["example"]) <= set(m["params"]),
          "example must use only the box's own parameters")
+
+    # What the planner uses to stay truthful. Boxes saved earlier do not have it: see complete_manifest().
+    movable = [n for n, s in m["params"].items() if s["type"] in MOVABLE]
+    for key in ("always", "facts", "main") if full else ():
+        need(key in m, f"{key} is missing")
+    if "always" in m:
+        bilingual(m["always"], "always")
+        need(not full or len(m["always"]["en"]) <= 110, "always.en must be at most 110 characters")
+    if "regime" in m:
+        need(isinstance(m["regime"], str) and 0 < len(m["regime"].strip()) <= 300, "regime must be a short English string")
+    if "facts" in m:
+        need(isinstance(m["facts"], dict) and len(m["facts"]) <= 6 and (m["facts"] or not full),
+             "facts must be a dict of 1 to 6")
+        for name, s in m["facts"].items():
+            need(isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,29}", name), f"bad fact name {name!r}")
+            need(isinstance(s, dict) and set(s) <= {"label", "unit", "min", "max", "is", "why"},
+                 f"facts.{name} may have label, unit, min, max, is, why")
+            bilingual(s.get("label"), f"facts.{name}.label")
+            need(isinstance(s.get("unit", ""), str) and len(s.get("unit", "")) <= 20, f"facts.{name}.unit must be a short string")
+            need(all(finite(s[k]) for k in ("min", "max") if k in s) and isinstance(s.get("is", True), bool),
+                 f"facts.{name}: min and max are numbers, is is True or False")
+            need(isinstance(s.get("why", ""), str) and len(s.get("why", "")) <= 300 and (s.get("why") or not {"min", "max", "is"} & set(s)),
+                 f"facts.{name}.why must say what is wrong outside the bounds")
+    for key, allowed, most in (("main", movable, 3), ("ghost", list(m["params"]), 20)):
+        if key in m:
+            need(isinstance(m[key], list) and len(m[key]) <= most and len(set(map(str, m[key]))) == len(m[key])
+                 and all(n in allowed for n in m[key]),
+                 f"{key} must be a list of at most {most} of the box's own " + ("sliders, choices or switches" if key == "main" else "parameters"))
+    need(not full or m["main"] or not movable, "main must name 1 to 3 parameters worth moving first")
 
 
 # --- Places ------------------------------------------------------------------------------------
@@ -269,11 +327,20 @@ def set_view(name: str) -> None:
     FRAME_X, FRAME_Y = FRAMES[name][0] / 2, FRAMES[name][1] / 2
     side = 6.7 if name == "wide" else FRAME_X - 0.35
     BODY.x0, BODY.x1 = -side, side
+    _type.set_type(name)
 
 
 def narrow() -> bool:
     """True in the compact view: 9.6 wide, words 15% larger, parts one under another."""
     return _view == "compact"
+
+
+def compare_mode(manifest: dict, compare) -> "str | None":
+    """"ghost", "halves" or None: compareMode in src/shared/picture.ts, the same rule."""
+    if not compare:
+        return None
+    names = list(compare.get("params") or {})
+    return "ghost" if names and all(n in (manifest.get("ghost") or []) for n in names) else "halves"
 
 
 def body(p) -> Area:
@@ -544,22 +611,38 @@ def brace(a, b, color=MUTED, size=0.18, width=2.5) -> VMobject:
 
 
 def title(text) -> Label:
-    """The box's heading, in the strip above BODY."""
-    return label(text, size=0.46, at=(0, 3.42), width=13.0, weight="SemiBold", smallest=0.3)
+    """The box's heading, in the strip above BODY: one line, or two smaller ones in the compact view."""
+    text, width = clean(text), 2 * BODY.x1 - 0.4
+    one = label(text, 0.46, at=(0, 3.42), width=width, weight="SemiBold", smallest=0.34)
+    if not (narrow() and one.cut):
+        return one
+    return label(text, 0.34, at=(0, 3.46), width=width, lines=2, weight="SemiBold")
 
 
 def legend(entries, area: Area, size=0.3) -> VGroup:
-    """(text, color) pairs side by side: a swatch and a name in equal, separate slots."""
+    """(text, color) pairs: a swatch and a name, side by side; in two or more rows when the names are long
+    and the area is high enough for them."""
     entries = [(t, c) for t, c in entries if clean(t)]
     out = VGroup()
     if not entries:
         return out
-    widths = [min(text_width(clean(t), size) + 0.75, area.w / len(entries)) for t, _ in entries]
-    x = area.cx - sum(widths) / 2
-    for (text, color), w in zip(entries, widths):
-        out.add(line([(x, area.cy), (x + 0.32, area.cy)], color, 6),
-                label(text, size, INK, at=(x + 0.42, area.cy), width=w - 0.62, align="left"))
-        x += w
+    wanted = [text_width(clean(t), size) + 0.75 for t, _ in entries]
+    fitting = max(1, min(len(entries), int(area.h / (1.25 * sized(size)) + 1e-6)))
+    for count in range(1, fitting + 1):
+        each = -(-len(entries) // count)
+        rows = [range(k, min(k + each, len(entries))) for k in range(0, len(entries), each)]
+        if all(sum(wanted[i] for i in row) <= area.w for row in rows):
+            break
+    for row, place in zip(rows, area.rows(len(rows))):
+        widths = [wanted[i] for i in row]
+        if sum(widths) > area.w:
+            widths = [min(w, area.w / len(row)) for w in widths]
+        x = place.cx - sum(widths) / 2
+        for i, w in zip(row, widths):
+            text, color = entries[i]
+            out.add(line([(x, place.cy), (x + 0.32, place.cy)], color, 6),
+                    label(text, size, INK, at=(x + 0.42, place.cy), width=w - 0.62, align="left"))
+            x += w
     return out
 
 
@@ -593,6 +676,17 @@ def nice_ticks(lo: float, hi: float, count: int = 6) -> list[float]:
     step = next(m * base for m in (1, 2, 2.5, 5, 10) if m * base >= raw * 0.999)
     first = math.ceil(lo / step - 1e-9)
     return [round(k * step, 12) for k in range(first, int(math.floor(hi / step + 1e-9)) + 1)]
+
+
+def _ticks(lo, hi, room, each, size) -> list[float]:
+    """Round numbers with `each` units of room apiece; with `size`, so few that their words stay apart."""
+    for count in range(max(2, int(room / each)), 0, -1):
+        ticks = nice_ticks(lo, hi, count)
+        if size is None or len(ticks) < 2:
+            break
+        if max(text_width(w, size) for w in tick_words(ticks)) <= 0.86 * room * (ticks[1] - ticks[0]) / (hi - lo):
+            break
+    return ticks
 
 
 def tick_words(ticks) -> list[str]:
@@ -642,18 +736,20 @@ class Plot:
     def __init__(self, area: Area, x, y, x_label="", y_label="", ticks=True, grid=True, x_ticks=True, y_ticks=True, margin=0.0):
         self.x, self.y = (float(x[0]), float(x[1])), (float(y[0]), float(y[1]))
         x_ticks, y_ticks = ticks and x_ticks, ticks and y_ticks
-        guess = tick_words(nice_ticks(*self.y, count=max(2, int(area.h / 0.7)))) if y_ticks else []
-        left = 0.24 + min(1.3, max([text_width(t, 0.25) for t in guess], default=-0.1))
-        left, bottom = max(left, margin, 0.6 if y_ticks else 0.15), (0.42 if x_ticks else 0.12)
-        room_for_y = bool(y_label)  # " " keeps the place free for a label the box draws itself
-        x_label, y_label = clean(x_label), clean(y_label)
+        small, named = sized(0.25), sized(0.3)      # heights of a tick number and of an axis name
+        across, up = (1.5, 0.95) if narrow() else (1.1, 0.7)    # room for one tick number
+        x_label, room_for_y = clean(x_label), bool(y_label)     # " " keeps the place free for a label the box draws itself
+        y_label = clean(y_label)
+        bottom = (small + 0.17 if x_ticks else 0.12) + (named + 0.1 if x_label else 0)
+        top = named + 0.2 if room_for_y else 0.12
+        ys = _ticks(*self.y, area.h - bottom - top, up, None) if y_ticks else []
+        widest = max([text_width(t, 0.25) for t in tick_words(ys)], default=-0.1) if y_ticks else -0.1
+        left = max(0.24 + min(1.7, widest), margin, 0.6 if y_ticks else 0.15)
         self.margin = left
-        inner = Area(area.x0 + left, area.y0 + bottom + (0.4 if x_label else 0), area.x1 - 0.2,
-                     area.y1 - (0.5 if room_for_y else 0.12))
+        inner = Area(area.x0 + left, area.y0 + bottom, area.x1 - 0.2, area.y1 - top)
         self.area = inner
         self.mob = VGroup()
-        xs = nice_ticks(*self.x, count=max(2, int(inner.w / 1.1))) if x_ticks else []
-        ys = nice_ticks(*self.y, count=max(2, int(inner.h / 0.7))) if y_ticks else []
+        xs = _ticks(*self.x, inner.w, across, 0.25) if x_ticks else []
         if grid:
             self.mob.add(segments(
                 [[(self.px(v), inner.y0), (self.px(v), inner.y1)] for v in xs]
@@ -664,13 +760,13 @@ class Plot:
         self.mob.add(segments([[(inner.x0, zero_y), (inner.x1, zero_y)], [(zero_x, inner.y0), (zero_x, inner.y1)]],
                               MUTED, 2.5))
         for v, word in zip(xs, tick_words(xs)):
-            self.mob.add(label(word, 0.25, MUTED, at=(self.px(v), inner.y0 - 0.25), width=inner.w / len(xs) * 0.9))
+            self.mob.add(label(word, 0.25, MUTED, at=(self.px(v), inner.y0 - 0.11 - small * 0.55), width=inner.w / len(xs)))
         for v, word in zip(ys, tick_words(ys)):
             self.mob.add(label(word, 0.25, MUTED, at=(inner.x0 - 0.14, self.py(v)), width=left - 0.16, align="right"))
         if x_label:
-            self.mob.add(label(x_label, 0.3, MUTED, at=(inner.x1, area.y0 + 0.17), width=inner.w, align="right"))
+            self.mob.add(label(x_label, 0.3, MUTED, at=(inner.x1, area.y0 + named * 0.57), width=inner.w, align="right"))
         if y_label:
-            self.mob.add(label(y_label, 0.3, MUTED, at=(inner.x0, area.y1 - 0.2), width=inner.w, align="left"))
+            self.mob.add(label(y_label, 0.3, MUTED, at=(inner.x0, area.y1 - named * 0.67), width=area.x1 - inner.x0, align="left"))
 
     def px(self, v):
         return self.area.x0 + (np.asarray(v, dtype=float) - self.x[0]) / (self.x[1] - self.x[0]) * self.area.w
@@ -835,9 +931,12 @@ _numbers.Text = _numbers.Tex = _digit
 
 # --- Checking a picture ------------------------------------------------------------------------
 
-def picture_problems(mobjects) -> list[str]:
-    """Words that touch other words and anything that leaves the frame."""
+def picture_problems(mobjects, strict: bool = False, whole: bool = False) -> list[str]:
+    """Words that touch other words and anything that leaves the frame of the current view. `strict` adds words
+    too small to read where this view is shown, `whole` words that had to be cut."""
     out, found = [], []
+    least = _type.TYPE[_view][1]
+    reach = f"(the frame is x {-FRAME_X:.1f}..{FRAME_X:.1f}, y {-FRAME_Y:.0f}..{FRAME_Y:.0f})"
 
     def walk(mob):
         if isinstance(mob, Label) or getattr(mob, "text", None) and mob.submobjects:
@@ -845,14 +944,18 @@ def picture_problems(mobjects) -> list[str]:
             if family:
                 pts = np.concatenate([m.data["point"] for m in family])
                 found.append((mob.text, pts[:, :2].min(0), pts[:, :2].max(0)))
+                if isinstance(mob, Label):
+                    if strict and mob.seen_size() < least - 1e-3:
+                        out.append(f'the words "{mob.text[:40]}" are too small to read: {mob.seen_size():.2f} units, at least {least:.2f}')
+                    if whole and mob.cut:
+                        out.append(f'the words "{mob.text[:40]}" were cut: give them more width or lines')
             return
         if len(mob.data) and isinstance(mob, VMobject):
             seen = mob.data["fill_rgba"][:, 3].max() > 0.05 or (
                 mob.data["stroke_rgba"][:, 3].max() > 0.05 and mob.data["stroke_width"].max() > 0)
             lo, hi = mob.data["point"][:, :2].min(0), mob.data["point"][:, :2].max(0)
             if seen and (lo[0] < -FRAME_X - 0.02 or hi[0] > FRAME_X + 0.02 or lo[1] < -FRAME_Y - 0.02 or hi[1] > FRAME_Y + 0.02):
-                out.append(f"a {type(mob).__name__} leaves the frame: x {lo[0]:.1f}..{hi[0]:.1f}, y {lo[1]:.1f}..{hi[1]:.1f}"
-                           f" (the frame is x -7.1..7.1, y -4..4)")
+                out.append(f"a {type(mob).__name__} leaves the frame: x {lo[0]:.1f}..{hi[0]:.1f}, y {lo[1]:.1f}..{hi[1]:.1f} {reach}")
         for sub in mob.submobjects:
             walk(sub)
 
@@ -860,7 +963,7 @@ def picture_problems(mobjects) -> list[str]:
         walk(mob)
     for i, (text, lo, hi) in enumerate(found):
         if lo[0] < -FRAME_X or hi[0] > FRAME_X or lo[1] < -FRAME_Y or hi[1] > FRAME_Y:
-            out.append(f'the text "{text[:40]}" leaves the frame')
+            out.append(f'the text "{text[:40]}" leaves the frame {reach}')
         for other, lo2, hi2 in found[:i]:
             w, h = min(hi[0], hi2[0]) - max(lo[0], lo2[0]), min(hi[1], hi2[1]) - max(lo[1], lo2[1])
             if w > 0.02 and h > 0.02:

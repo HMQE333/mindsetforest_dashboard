@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import base64
+import contextlib
+import functools
 import importlib.util
 import io
 import json
+import math
 import os
 import sys
+import tempfile
 import time
+import weakref
 
 import box as kit
 import fence
@@ -16,7 +21,7 @@ import headless
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOLD = 0.8                # the final picture stays this long at the end of a film
-GENERATED_SECONDS = {"load": 5.0, "frame": 10.0, "render": 45.0}
+GENERATED_SECONDS = {"load": 5.0, "facts": 10.0, "frame": 10.0, "render": 45.0}
 MAX_FILM = 12.0           # seconds of film; boxes aim for 3 to 6
 
 
@@ -62,8 +67,8 @@ class Shelf:
         return cls, box_id not in self.builtin
 
     def catalog(self) -> list[dict]:
-        return ([{**c.manifest, "origin": "builtin"} for c in self.builtin.values()]
-                + [{**manifest_of(c), "origin": "user"} for c in self.user.values()])
+        return ([{**kit.complete_manifest(c.manifest), "origin": "builtin"} for c in self.builtin.values()]
+                + [{**kit.complete_manifest(manifest_of(c)), "origin": "user"} for c in self.user.values()])
 
 
 def manifest_of(cls) -> dict:
@@ -113,25 +118,156 @@ class _Guarded:
         return self.context.__exit__(*error) if self.context else None
 
 
-def picture(cls, params, width=854, generated=False, strict=False, on_kill=None):
-    """(PIL image, normalized params) of the box's final state. `strict` refuses a poor layout."""
-    p = kit.normalize(manifest_of(cls), params)
-    width = min(max(int(width or 854), 160), 1920) // 2 * 2
-    height = round(width * 9 / 16) // 2 * 2
-    with _Guarded(generated, GENERATED_SECONDS["frame"], on_kill):
-        parts = kit.layers(cls().build(p))
-        if not any(m.family_members_with_points() for m in parts):
-            raise ValueError("build returned nothing to draw")
-        if strict:
-            problems = kit.picture_problems(parts)
-            if problems:
-                raise ValueError("; ".join(problems))
-        scene = headless.BoardScene(width, height, 24, kit.BG)
+# --- Views and comparison ------------------------------------------------------------------------
+
+_W, _H = kit.FRAMES["compact"]
+# "shrunk": a wide picture, whole, in the middle of a compact one.
+SHAPES = {"wide": kit.FRAMES["wide"], "compact": (_W, _H), "shrunk": (kit.FRAMES["wide"][0], kit.FRAMES["wide"][0] * _H / _W)}
+STRIP = 0.8               # height of the name above each half of a comparison; NAME_STRIP in picture.ts
+HALF = {"draft": (576, 480), "good": (960, 800)}
+_fits_compact: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+
+
+@contextlib.contextmanager
+def seen_in(cls, view: str):
+    """The kit draws for this view inside, and for the wide one again after."""
+    try:
+        _set_view(cls, "wide" if view == "shrunk" else view)
+        yield
+    finally:
+        _set_view(cls, "wide")
+
+
+def _set_view(cls, name: str) -> None:
+    kit.set_view(name)
+    scope = getattr(cls.build, "__globals__", {})     # `from box import *` copied these two numbers
+    for key in ("FRAME_X", "FRAME_Y"):
+        if key in scope:
+            scope[key] = getattr(kit, key)
+
+
+def _box(cls, versus=None):
+    box = cls()
+    box.versus = versus
+    return box
+
+
+def _parts(cls, p, versus=None) -> list:
+    parts = kit.layers(_box(cls, versus).build(p))
+    if not any(m.family_members_with_points() for m in parts):
+        raise ValueError("build returned nothing to draw")
+    return parts
+
+
+def _framing(cls, p, versus, view: str, generated: bool) -> str:
+    """A box written before there was a compact view may not fit it: then its wide picture is shown whole."""
+    if view != "compact" or not generated:
+        return view
+
+    def fits(params, other=None):
         try:
-            scene.add(*parts)
-            return scene.picture(), p
-        finally:
-            scene.camera.release()
+            return not kit.picture_problems(_parts(cls, params, other))
+        except Exception:
+            return False
+
+    with seen_in(cls, "compact"):
+        if cls not in _fits_compact:     # decided for the box, so that a slider does not flip the layout
+            m = manifest_of(cls)
+            _fits_compact[cls] = all(fits(kit.normalize(m, params)) for params in extremes(m))
+        return "compact" if _fits_compact[cls] and fits(p, versus) else "shrunk"
+
+
+def _sides(manifest, params, compare):
+    """(p, None) alone, or (p, Versus) with a ghost, or for two halves [(p, Versus) of the other one, of this one]."""
+    p = kit.normalize(manifest, params)
+    mode = kit.compare_mode(manifest, compare)
+    if mode is None:
+        return p, None, None
+    given = params if isinstance(params, dict) else {}
+    that = kit.normalize(manifest, {**given, **compare["params"]})
+    name, other = (kit.clean(compare.get(key) or "")[:40] for key in ("name", "other"))
+    if mode == "ghost":
+        return p, kit.Versus(that, name, other), None
+    return p, None, [(that, kit.Versus(p, other, name, True)), (p, kit.Versus(that, name, other, True))]
+
+
+def _check_compare(compare):
+    if compare is not None and not (isinstance(compare, dict) and isinstance(compare.get("params"), dict)):
+        raise ValueError("compare needs params, name and other")
+    return compare
+
+
+def _view(view) -> str:
+    view = view or "wide"
+    if view not in kit.FRAMES:
+        raise ValueError(f"unknown view {view!r}")
+    return view
+
+
+def _even(x: float) -> int:
+    return max(2, round(x / 2) * 2)
+
+
+def _page(view, half, names):
+    """The still part of two halves: (page, where each half goes, the line between them). Side by side when
+    wide, else one under the other."""
+    from PIL import Image
+    w, h = half
+    strip = _even(w * STRIP / _W)
+    page = Image.new("RGB", (2 * w, h + strip) if view == "wide" else (w, 2 * (h + strip)), kit.BG)
+    corners = [(0, 0), (w, 0) if view == "wide" else (0, h + strip)]
+    for (x, y), name, strong in zip(corners, names, (False, True)):
+        page.paste(_name(name, strong, w, strip), (x, y))
+    rule = (w - 1, 0, w + 1, page.height) if view == "wide" else (0, h + strip - 1, w, h + strip + 1)
+    return page, [(x, y + strip) for x, y in corners], rule
+
+
+@functools.lru_cache(maxsize=32)
+def _name(text, strong, width, height):
+    kit.set_view("compact")
+    try:
+        words = kit.label(text, 0.4, kit.INK if strong else kit.MUTED, at=(0, 0), width=_W - 0.8, weight="SemiBold")
+        return _draw([words], width, height, (_W, STRIP))
+    finally:
+        kit.set_view("wide")
+
+
+def _draw(parts, width, height, frame):
+    scene = headless.BoardScene(width, height, 24, kit.BG, frame=frame)
+    try:
+        scene.add(*parts)
+        return scene.picture()
+    finally:
+        scene.camera.release()
+
+
+def _still(cls, p, versus, view, width, height, generated, strict=False, whole=False):
+    framing = view if strict else _framing(cls, p, versus, view, generated)
+    with seen_in(cls, framing):
+        parts = _parts(cls, p, versus)
+        if strict:
+            problems = kit.picture_problems(parts, strict=True, whole=whole)
+            if problems:
+                raise ValueError(f"in the {view} view: " + "; ".join(problems))
+        return _draw(parts, width, height, SHAPES[framing])
+
+
+def picture(cls, params, width=854, generated=False, strict=False, on_kill=None, view="wide", compare=None, whole=False):
+    """(PIL image, normalized params) of the box's final state. `strict` refuses a poor layout, `whole` cut words."""
+    view, compare = _view(view), _check_compare(compare)
+    width = min(max(int(width or 854), 160), 1920) // 2 * 2
+    p, versus, halves = _sides(manifest_of(cls), params, compare)
+    with _Guarded(generated, GENERATED_SECONDS["frame"], on_kill):
+        if not halves:
+            height = _even(width * _H / _W) if view == "compact" else round(width * 9 / 16) // 2 * 2
+            return _still(cls, p, versus, view, width, height, generated, strict, whole), p
+        half = _even(width / 2 if view == "wide" else width)
+        half = half, _even(half * _H / _W)
+        page, places, rule = _page(view, half, (compare.get("other"), compare.get("name")))
+        for (side, other), place in zip(halves, places):
+            page.paste(_still(cls, side, other, "compact", *half, generated, strict, whole), place)
+        page.paste(kit.FAINT, rule)
+        return page, p
 
 
 def jpeg(image, quality=88) -> str:
@@ -140,7 +276,37 @@ def jpeg(image, quality=88) -> str:
     return base64.b64encode(out.getvalue()).decode("ascii")
 
 
-def film(cls, params, out, quality="draft", generated=False, on_kill=None):
+def _play(cls, p, versus, view, out, size, encode, generated) -> float:
+    """One box's film, its animation and then the picture that `picture` gives. Returns its seconds."""
+    framing = _framing(cls, p, versus, view, generated)
+    with seen_in(cls, framing):
+        writer = headless.MovieWriter(out, *size, *encode)
+        try:
+            scene = headless.BoardScene(*size, encode[0], kit.BG, writer, SHAPES[framing])
+            scene.max_seconds = MAX_FILM
+            try:
+                box = _box(cls, versus)
+                box.animate(fence.Stage(scene), p)
+                scene.clear()
+                scene.add(*kit.layers(box.build(p)))
+                scene.wait(HOLD)
+                return writer.close()
+            finally:
+                scene.camera.release()
+        except BaseException:
+            writer.abort()
+            raise
+
+
+def film_size(manifest, quality="draft", view="wide", compare=None) -> tuple:
+    if kit.compare_mode(manifest, compare) != "halves":
+        return headless.SIZES[quality][_view(view)]
+    w, h = HALF[quality]
+    h += _even(w * STRIP / _W)
+    return (2 * w, h) if _view(view) == "wide" else (w, 2 * h)
+
+
+def film(cls, params, out, quality="draft", generated=False, on_kill=None, view="wide", compare=None):
     """Renders the box's animation to an mp4 that ends in exactly the picture `picture` gives."""
     if quality not in headless.QUALITY:
         raise ValueError(f"unknown quality {quality!r}")
@@ -148,25 +314,79 @@ def film(cls, params, out, quality="draft", generated=False, on_kill=None):
         raise ValueError("out must be a path ending in .mp4")
     if not os.path.isabs(out):
         raise ValueError("out must be an absolute path")
-    p = kit.normalize(manifest_of(cls), params)
-    width, height, fps, preset, crf = headless.QUALITY[quality]
+    view, compare = _view(view), _check_compare(compare)
+    p, versus, halves = _sides(manifest_of(cls), params, compare)
+    fps, preset, crf = encode = headless.QUALITY[quality]
     with _Guarded(generated, GENERATED_SECONDS["render"], on_kill):
-        writer = headless.MovieWriter(out, width, height, fps, preset, crf)
-        scene = headless.BoardScene(width, height, fps, kit.BG, writer)
-        scene.max_seconds = MAX_FILM
-        try:
-            instance = cls()
-            instance.animate(fence.Stage(scene), p)
-            scene.clear()
-            scene.add(*kit.layers(instance.build(p)))
-            scene.wait(HOLD)
-            seconds = writer.close()
-        except BaseException:
-            writer.abort()
-            raise
-        finally:
-            scene.camera.release()
-    return seconds, p
+        if not halves:
+            return _play(cls, p, versus, view, out, headless.SIZES[quality][view], encode, generated), p
+        half = HALF[quality]
+        page, places, rule = _page(view, half, (compare.get("other"), compare.get("name")))
+        with tempfile.TemporaryDirectory(prefix="lh-halves-") as folder:
+            films = [os.path.join(folder, f"{i}.mp4") for i in range(2)]
+            # Encoded twice, so the first time almost without loss.
+            seconds = max(_play(cls, side, other, "compact", path, half, (fps, "ultrafast", 8), generated)
+                          for (side, other), path in zip(halves, films))
+            headless.lay_out(page, films, places, (rule, kit.FAINT), seconds, fps, preset, crf, out)
+        return seconds, p
+
+
+# --- Facts ---------------------------------------------------------------------------------------
+
+def fact_rows(cls, many, generated=False, on_kill=None, strict=False) -> list[dict]:
+    """What the box computes for each set of parameters, with a warning where its own bounds are left."""
+    m = kit.complete_manifest(manifest_of(cls))
+    rows = []
+    with _Guarded(generated, GENERATED_SECONDS["facts"], on_kill):
+        for params in many:
+            headless.check_wanted()
+            p = kit.normalize(m, params)
+            got = cls().facts(kit.Params(p)) if m["facts"] else {}
+            if not isinstance(got, dict) or set(got) != set(m["facts"]):
+                names = sorted(map(str, got)) if isinstance(got, dict) else type(got).__name__
+                raise ValueError(f"facts must return exactly {sorted(m['facts'])}, it returned {names}")
+            facts = {name: _value(name, got[name], strict) for name in m["facts"]}
+            rows.append({"params": dict(p), "facts": facts,
+                         "warnings": [w for name, spec in m["facts"].items() if (w := _warning(name, spec, facts[name]))]})
+    return rows
+
+
+def _value(name, value, strict):
+    if hasattr(value, "item") and getattr(value, "size", 2) == 1:
+        value = value.item()
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            if strict:
+                raise ValueError(f"the fact {name} is {value}: return None for what never happens")
+            return None
+        return float(f"{value:.6g}")
+    if value is None or isinstance(value, (bool, int)):
+        return value
+    if isinstance(value, str):
+        return kit.clean(value)[:80]
+    raise ValueError(f"the fact {name} must be a number, True, False, a short text or None, not {type(value).__name__}")
+
+
+def _warning(name, spec, value):
+    if "is" in spec:
+        wrong = value is not spec["is"]
+    else:
+        wrong = type(value) in (int, float) and (value < spec.get("min", value) or value > spec.get("max", value))
+    return f"{name} is {'never' if value is None else str(value).lower() if isinstance(value, bool) else value}: {spec.get('why', '')}" if wrong else None
+
+
+def fact_table(cls, generated=False, on_kill=None) -> list[dict]:
+    """The example, then each number alone at its lowest and at its highest. Raises where the box cannot be trusted."""
+    m = manifest_of(cls)
+    example = m["example"]
+    cases = [example] + [{**example, n: s[end]} for n, s in m["params"].items() if s["type"] in ("number", "int")
+                         for end in ("min", "max")]
+    rows = fact_rows(cls, cases, generated, on_kill, strict=True)
+    if len(rows) > 1 and all(row["facts"] == rows[0]["facts"] for row in rows):
+        raise ValueError("facts are the same whatever the numbers are: compute them from p, with the functions that draw the picture")
+    if rows[0]["warnings"]:
+        raise ValueError("the example itself misleads: " + "; ".join(rows[0]["warnings"]))
+    return rows
 
 
 def extremes(manifest) -> list[dict]:

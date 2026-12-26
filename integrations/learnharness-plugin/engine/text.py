@@ -25,6 +25,21 @@ FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 CAP = 0.727     # height of a capital letter, in ems
 LEADING = 1.28  # distance between baselines, in ems
 
+# How words follow the view (box.set_view): (times, never under), in scene units. 0.30 units are 11 px
+# in a wide picture 520 px across, 0.33 units are 11 px in a compact one of 326 px.
+TYPE = {"wide": (1.0, 0.30), "compact": (1.15, 0.33)}
+_times, _floor = TYPE["wide"]
+
+
+def set_type(view: str) -> None:
+    global _times, _floor
+    _times, _floor = TYPE[view]
+
+
+def sized(size: float) -> float:
+    """The size that words asked for in `size` really get in the current view."""
+    return max(float(size) * _times, _floor)
+
 
 class _Outline(BasePen):
     """Collects a glyph as closed quadratic contours."""
@@ -122,6 +137,11 @@ def clean(text) -> str:
 
 
 def text_width(text: str, size: float, weight: str = "Regular") -> float:
+    """How wide `label(text, size)` comes out in the current view when it has all the room it wants."""
+    return _width(text, sized(size), weight)
+
+
+def _width(text: str, size: float, weight: str = "Regular") -> float:
     return size * sum(_glyph(c, weight)[1] for c in text)
 
 
@@ -180,12 +200,13 @@ def _line_points(text: str, weight: str):
 
 
 class Label(VGroup):
-    """Lines of text. `text` keeps the words, so that tests can say which label is wrong."""
+    """Lines of text. `text` keeps the words, so that tests can say which label is wrong; `cut` is True
+    when some of them did not fit."""
 
-    def __init__(self, lines, size, color, weight, align, at):
+    def __init__(self, lines, size, color, weight, align, at, cut=False):
         super().__init__()
-        self.text, self.size = " ".join(lines), size
-        widths = [text_width(t, size, weight) for t in lines]
+        self.text, self.size, self.cut = " ".join(lines), size, cut
+        widths = [_width(t, size, weight) for t in lines]
         widest = max(widths, default=0)
         x0 = {"left": 0.0, "center": -widest / 2, "right": -widest}[align]
         top = (len(lines) - 1) * LEADING / 2 - CAP / 2
@@ -196,13 +217,22 @@ class Label(VGroup):
             dx = {"left": 0.0, "center": (widest - widths[i]) / 2, "right": widest - widths[i]}[align]
             offset = np.array([at[0] + x0 + dx, at[1] + (top - i * LEADING) * size, 0])
             self.add(Glyphs(points * size + offset, starts, color))
+        self.born = self.reach()
+
+    def reach(self) -> float:
+        """The diagonal of the drawn words. It tells how much a label was scaled after it was made."""
+        parts = [m.data["point"][:, :2] for m in self.get_family() if len(m.data)]
+        return float(np.hypot(*np.ptp(np.concatenate(parts), axis=0))) if parts else 0.0
+
+    def seen_size(self) -> float:
+        return self.size * (self.reach() / self.born if self.born else 1.0)
 
 
 def _wrap(words, size, weight, width):
     lines, line, used = [], [], 0.0
-    space = text_width(" ", size, weight)
+    space = _width(" ", size, weight)
     for word in words:
-        w = text_width(word, size, weight)
+        w = _width(word, size, weight)
         if line and used + space + w > width:
             lines.append(" ".join(line))
             line, used = [], 0.0
@@ -214,9 +244,9 @@ def _wrap(words, size, weight, width):
 
 
 def _cut(text, size, weight, width):
-    if text_width(text, size, weight) <= width:
+    if _width(text, size, weight) <= width:
         return text
-    while text and text_width(text + "…", size, weight) > width:
+    while text and _width(text + "…", size, weight) > width:
         text = text[:-1]
     return text.rstrip(" ,.;:") + "…" if text else ""
 
@@ -224,9 +254,9 @@ def _cut(text, size, weight, width):
 def _split(word, size, weight, width):
     """A word wider than its place, in pieces that end with a hyphen."""
     parts = []
-    while text_width(word, size, weight) > width:
+    while _width(word, size, weight) > width:
         n = len(word) - 1
-        while n > 1 and text_width(word[:n] + "-", size, weight) > width:
+        while n > 1 and _width(word[:n] + "-", size, weight) > width:
             n -= 1
         if n < 3 or len(word) - n < 2:
             break
@@ -244,13 +274,13 @@ def fit_text(text, size, width, lines, smallest, weight="Regular"):
         return [" ".join(words)], size
     smallest = min(smallest, size)
     if lines > 1:  # a slightly smaller single line reads better than two
-        whole = text_width(" ".join(words), size, weight)
-        if width < whole <= width / 0.84:
+        whole = _width(" ".join(words), size, weight)
+        if width < whole <= min(width / 0.84, width * size / smallest):
             return [" ".join(words)], size * width / whole * 0.999
     s = size
     while True:
         got = _wrap(words, s, weight, width)
-        if len(got) <= lines and all(text_width(t, s, weight) <= width + 1e-9 for t in got):
+        if len(got) <= lines and all(_width(t, s, weight) <= width + 1e-9 for t in got):
             break
         if s <= smallest:
             got = _wrap([part for w in words for part in _split(w, s, weight, width)], s, weight, width)
@@ -258,7 +288,7 @@ def fit_text(text, size, width, lines, smallest, weight="Regular"):
             if len(got) > lines:
                 got = got[:lines]
                 last = got[-1].rstrip("…")
-                while last and text_width(last + "…", s, weight) > width:
+                while last and _width(last + "…", s, weight) > width:
                     last = last[:-1]
                 got[-1] = last.rstrip(" ,.;:") + "…"
             return got, s
@@ -268,7 +298,7 @@ def fit_text(text, size, width, lines, smallest, weight="Regular"):
         for _ in range(8):
             mid = (lo + hi) / 2
             trial = _wrap(words, s, weight, mid)
-            if len(trial) == len(got) and all(text_width(t, s, weight) <= mid for t in trial):
+            if len(trial) == len(got) and all(_width(t, s, weight) <= mid for t in trial):
                 hi, got = mid, trial
             else:
                 lo = mid
@@ -276,21 +306,26 @@ def fit_text(text, size, width, lines, smallest, weight="Regular"):
 
 
 def label(text, size=0.34, color="#E8ECF2", at=(0, 0), width=None, lines=1, align="center",
-          weight="Regular", smallest=0.24) -> Label:
+          weight="Regular", smallest=0.3) -> Label:
     """Text that stays inside `width`: wrapped to at most `lines`, shrunk down to `smallest`, then cut.
 
     `at` is the middle of the block (align="center"), or the middle of its left or right edge.
-    Sizes are in scene units: the frame is 14.2 wide and 8 high.
+    Sizes are in scene units of the wide view, 14.2 by 8; the compact view makes them 15% larger, and in
+    no view do they go under what can be read there (TYPE).
     """
-    got, s = fit_text(text, float(size), width, int(lines), float(smallest), weight)
-    return Label(got, s, color, weight, align, (float(at[0]), float(at[1])))
+    got, s = fit_text(text, sized(size), width, int(lines), sized(smallest), weight)
+    return Label(got, s, color, weight, align, (float(at[0]), float(at[1])),
+                 "".join(got).count("…") > clean(text).count("…"))
 
 
-def reading(name, value, size=0.34, color="#E8ECF2", at=(0, 0), width=None, align="center", join=": ", smallest=0.24):
+def reading(name, value, size=0.34, color="#E8ECF2", at=(0, 0), width=None, align="center", join=": ", smallest=0.3):
     """"name: value" where a long name is cut and the value never is."""
     name, value = clean(name), clean(value)
-    whole = f"{name}{join}{value}" if name else value
-    if width and text_width(whole, smallest) > width:
+    whole, least = f"{name}{join}{value}" if name else value, sized(smallest)
+    short = whole
+    if width and _width(whole, least) > width:
         tail = join + value
-        whole = _cut(name, smallest, "Regular", width - text_width(tail, smallest)) + tail
-    return label(whole, size, color, at, width, 1, align, "Regular", smallest)
+        short = _cut(name, least, "Regular", width - _width(tail, least)) + tail
+    mob = label(short, size, color, at, width, 1, align, "Regular", smallest)
+    mob.cut |= short != whole
+    return mob

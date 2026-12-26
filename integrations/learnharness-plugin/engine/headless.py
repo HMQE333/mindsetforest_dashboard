@@ -24,6 +24,21 @@ import zlib
 _WORK_PREFIX = "lh-board-engine-"
 
 
+def _software_gl() -> None:
+    """Windows without OpenGL 3.3: the learner may have downloaded Mesa, which draws on the processor. Its
+    opengl32.dll must be in the process before anything asks Windows for one of that name."""
+    folder = os.environ.get("LH_SOFTWARE_GL")
+    if not folder or os.name != "nt":
+        return
+    import ctypes
+    os.environ.setdefault("GALLIUM_DRIVER", "llvmpipe")
+    # 8 = LOAD_WITH_ALTERED_SEARCH_PATH: its other half, libgallium_wgl.dll, is looked for beside it.
+    ctypes.WinDLL(os.path.join(os.path.abspath(folder), "opengl32.dll"), winmode=8)
+
+
+_software_gl()
+
+
 def _sweep_old_work_dirs(root: str) -> None:
     """A killed worker cannot clean up after itself, so the next one does."""
     limit = time.time() - 2 * 24 * 3600
@@ -73,6 +88,7 @@ manimlib = _import_manim()
 import moderngl  # noqa: E402
 import numpy as np  # noqa: E402
 import OpenGL.GL as gl  # noqa: E402
+from manimlib.camera import camera as _camera_module, camera_frame as _frame_module  # noqa: E402
 from manimlib.camera.camera import Camera  # noqa: E402
 from manimlib.mobject.mobject import Mobject  # noqa: E402
 from manimlib.mobject.types.vectorized_mobject import VMobject  # noqa: E402
@@ -92,6 +108,29 @@ _wrapper_module.image_path_to_texture = _no_textures
 
 MANIM_VERSION = str(getattr(manimlib, "__version__", "?"))
 FRAME_W, FRAME_H = 128 / 9, 8.0
+
+
+def _use_frame(width: float, height: float) -> None:
+    """The part of the plane that fills the picture. manimgl holds it as constants, in two modules."""
+    global FRAME_W, FRAME_H
+    if (width, height) != (FRAME_W, FRAME_H):
+        FRAME_W, FRAME_H = width, height
+        _camera_module.FRAME_WIDTH, _camera_module.FRAME_HEIGHT = width, height
+        _frame_module.FRAME_SHAPE = (width, height)
+
+
+class Cancelled(BaseException):
+    """Nobody wants this picture or film any more. Not an Exception, so nothing swallows it."""
+
+
+def wanted() -> bool:
+    """The worker puts a real question here: False ends the current drawing at its next frame."""
+    return True
+
+
+def check_wanted() -> None:
+    if not wanted():
+        raise Cancelled("cancelled")
 
 _ctx = None
 
@@ -160,14 +199,16 @@ def _hits(box, others) -> bool:
 class BoardCamera(Camera):
     """Camera that draws into a shared off-screen buffer, clipping every pass to what it touches."""
 
-    def __init__(self, window=None, resolution=(854, 480), fps=24, **kwargs):
+    def __init__(self, window=None, resolution=(854, 480), fps=24, frame=(128 / 9, 8.0), **kwargs):
         global _size
+        self.view_shape = (float(frame[0]), float(frame[1]))
+        _use_frame(*self.view_shape)
         _size = (int(resolution[0]), int(resolution[1]))
         self.wrappers: dict = {}
         self.signs: list = []      # what the previous frame was made of
         self.kept = 0              # how many of its first shapes are stored in _backdrops
         self.kept_view = None
-        super().__init__(window=None, resolution=_size, fps=fps, **kwargs)
+        super().__init__(window=None, resolution=_size, fps=fps, frame_config=dict(frame_shape=self.view_shape), **kwargs)
 
     def init_context(self) -> None:
         self.ctx = gl_context()
@@ -187,6 +228,7 @@ class BoardCamera(Camera):
     def capture(self, *mobjects) -> None:
         """Draws the scene. Shapes at the back that did not change since the last frame are drawn once
         and then copied, so a graph with one moving curve costs one curve."""
+        _use_frame(*self.view_shape)
         order = [m for m in painters_order(mobjects) if not hasattr(m, "euler_axes")]  # not the camera frame
         self.refresh_uniforms()
         view = (self.uniforms["view"], self.uniforms["frame_scale"], tuple(self.frame.get_center()))
@@ -354,22 +396,34 @@ def painters_order(mobjects):
     return [item[2] for item in out]
 
 
+_ffmpeg = None
+
+
 def ffmpeg_path() -> str:
-    try:
-        import imageio_ffmpeg
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except Exception:
-        found = shutil.which("ffmpeg")
-        if found:
-            return found
+    global _ffmpeg
+    if _ffmpeg is None:
+        try:
+            import imageio_ffmpeg
+            _ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            _ffmpeg = shutil.which("ffmpeg")
+    if not _ffmpeg:
         raise RuntimeError("ffmpeg not found: install imageio-ffmpeg")
+    return _ffmpeg
 
 
 QUALITY = {
-    # width, height, fps, x264 preset, crf
-    "draft": (854, 480, 24, "ultrafast", 22),
-    "good": (1280, 720, 30, "veryfast", 19),
+    # fps, x264 preset, crf
+    "draft": (24, "ultrafast", 22),
+    "good": (30, "veryfast", 19),
 }
+SIZES = {
+    "draft": {"wide": (854, 480), "compact": (720, 600)},
+    "good": {"wide": (1280, 720), "compact": (1080, 900)},
+}
+_ENCODE = ["-c:v", "libx264", "-profile:v", "main", "-colorspace", "bt709", "-color_primaries", "bt709",
+           "-color_trc", "bt709", "-movflags", "+faststart"]
+_NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
 
 class MovieWriter:
@@ -381,16 +435,13 @@ class MovieWriter:
         self.temp = self.out + f".{os.getpid()}.part.mp4"
         self.frames = 0
         self.fps = fps
-        flags = {"creationflags": 0x08000000} if os.name == "nt" else {}  # no console window
         self.log = tempfile.TemporaryFile()
         self.process = subprocess.Popen([
             ffmpeg_path(), "-y", "-loglevel", "error",
             "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{width}x{height}", "-r", str(fps), "-i", "-",
             "-an", "-vf", "vflip,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
-            "-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-profile:v", "main",
-            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-            "-movflags", "+faststart", self.temp,
-        ], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self.log, **flags)
+            *_ENCODE, "-preset", preset, "-crf", str(crf), self.temp,
+        ], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=self.log, **_NO_WINDOW)
 
     def write(self, raw: bytes, times: int = 1) -> None:
         try:
@@ -407,7 +458,7 @@ class MovieWriter:
 
     def close(self) -> float:
         self.process.stdin.close()
-        code = self.process.wait()
+        code = _finished(self.process)
         if code != 0 or not self.frames:
             message = self._errors() if code else "nothing was drawn"
             self.abort()
@@ -431,23 +482,69 @@ class MovieWriter:
                 os.remove(self.temp)
 
 
+def _finished(process) -> int:
+    """Waits for ffmpeg, as long as somebody wants the film."""
+    while True:
+        try:
+            return process.wait(0.03)
+        except subprocess.TimeoutExpired:
+            check_wanted()
+
+
+def lay_out(page, films, places, line, seconds, fps, preset, crf, out) -> None:
+    """Films side by side on a still page (a PIL image), with a line between: ((x0, y0, x1, y1), color).
+    A film that ends early holds its last picture."""
+    out = os.path.abspath(out)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    temp = out + f".{os.getpid()}.part.mp4"
+    with tempfile.TemporaryDirectory(prefix="lh-page-") as folder, tempfile.TemporaryFile() as log:
+        still = os.path.join(folder, "page.png")
+        page.save(still)
+        chain = ["[0:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[p0]"]
+        for i, (x, y) in enumerate(places):
+            chain.append(f"[{i + 1}:v]tpad=stop_mode=clone:stop_duration={seconds:.3f}[f{i}]")
+            chain.append(f"[p{i}][f{i}]overlay={x}:{y}[p{i + 1}]")
+        (x0, y0, x1, y1), color = line
+        chain.append(f"[p{len(places)}]drawbox=x={x0}:y={y0}:w={x1 - x0}:h={y1 - y0}:color={color}:t=fill[out]")
+        process = subprocess.Popen([
+            ffmpeg_path(), "-y", "-loglevel", "error", "-loop", "1", "-framerate", str(fps), "-i", still,
+            *(part for film in films for part in ("-i", film)), "-filter_complex", ";".join(chain),
+            "-map", "[out]", "-an", "-t", f"{seconds:.3f}", "-r", str(fps), "-pix_fmt", "yuv420p",
+            *_ENCODE, "-preset", preset, "-crf", str(crf), temp,
+        ], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log, **_NO_WINDOW)
+        try:
+            if _finished(process):
+                log.seek(0)
+                raise RuntimeError("ffmpeg failed: " + log.read().decode("utf-8", "replace").strip()[-400:])
+            os.replace(temp, out)
+        except BaseException:
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            if os.path.exists(temp):
+                os.remove(temp)
+            raise
+
+
 _scene_module.Camera = BoardCamera  # the only camera a scene here may build
 
 
 class BoardScene(Scene):
     """A manimgl scene whose frames go to a MovieWriter, or nowhere."""
 
-    def __init__(self, width: int, height: int, fps: int, background: str, writer: MovieWriter | None = None):
+    def __init__(self, width: int, height: int, fps: int, background: str, writer: MovieWriter | None = None,
+                 frame: tuple = (128 / 9, 8.0)):
         self.writer = writer
         self.max_seconds = 20.0
         super().__init__(file_writer_config=dict(write_to_movie=False, quiet=True),
-                         camera_config=dict(resolution=(width, height), fps=fps, background_color=background))
+                         camera_config=dict(resolution=(width, height), fps=fps, background_color=background, frame=frame))
 
     def assemble_render_groups(self):
         # The camera does its own batching, from self.mobjects.
         self.render_groups = []
 
     def update_frame(self, dt: float = 0, force_draw: bool = False) -> None:
+        check_wanted()
         self.increment_time(dt)
         if self.time > self.max_seconds:
             raise RuntimeError(f"the animation is longer than {self.max_seconds:.0f} s")
