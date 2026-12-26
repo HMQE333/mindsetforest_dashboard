@@ -1,0 +1,830 @@
+"""What every box is made of: the Box base class, parameters, the palette, shapes and layout.
+
+The frame is 14.2 wide and 8 high with (0, 0) in the middle. Text goes through `label`, which never
+leaves the width it is given, and places come from `Area`, which cuts the frame into parts that do
+not touch. A box that uses both cannot overlap its own words, whatever the learner types.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any, Callable, Iterable
+
+import numpy as np
+
+import headless  # noqa: F401  (must import manimlib first)
+from expr import compile_expression, curve as curve_function, to_tex  # noqa: F401
+from formula import formula
+from manimlib.animation.animation import Animation
+from manimlib.animation.composition import AnimationGroup, LaggedStart
+from manimlib.animation.creation import ShowCreation
+from manimlib.animation.fading import FadeIn, FadeOut
+from manimlib.mobject import numbers as _numbers
+from manimlib.mobject.mobject import Group, Mobject
+from manimlib.mobject.types.vectorized_mobject import VGroup, VMobject
+from manimlib.utils.rate_functions import linear, smooth
+from text import Label, clean, label, reading, text_width  # noqa: F401
+
+# --- Palette -----------------------------------------------------------------------------------
+
+BG = "#101318"
+PANEL = "#1B212B"
+FAINT = "#333C49"   # grid, tracks, things that are only there to measure against
+MUTED = "#8E99A8"   # axes, secondary words
+INK = "#E8ECF2"     # words
+BLUE, YELLOW, GREEN, RED = "#58C4DD", "#FFD35C", "#83C167", "#FC6255"
+PURPLE, TEAL, ORANGE, PINK = "#B58BD9", "#5CD0B3", "#FF9A56", "#F08CB4"
+SERIES = [BLUE, YELLOW, GREEN, PINK, ORANGE, PURPLE, TEAL, RED]
+
+FRAME_X, FRAME_Y = 64 / 9, 4.0
+ORIGIN2 = (0.0, 0.0)
+
+
+# --- Parameters --------------------------------------------------------------------------------
+
+class Params(dict):
+    """Normalized parameters: p["speed"] and p.speed are the same."""
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError:
+            raise AttributeError(f"no parameter {name!r}") from None
+
+
+def _words(en: str, pl: str) -> dict:
+    return {"en": en, "pl": pl}
+
+
+def number(lo, hi, default, en, pl, step=None) -> dict:
+    return {"type": "number", "min": lo, "max": hi, "step": step or round((hi - lo) / 100, 6),
+            "default": default, "label": _words(en, pl)}
+
+
+def integer(lo, hi, default, en, pl) -> dict:
+    return {"type": "int", "min": lo, "max": hi, "step": 1, "default": default, "label": _words(en, pl)}
+
+
+def choice(options, default, en, pl) -> dict:
+    return {"type": "choice", "options": list(options), "default": default, "label": _words(en, pl)}
+
+
+def words(default, en, pl, max=40) -> dict:
+    return {"type": "text", "max": max, "default": default, "label": _words(en, pl)}
+
+
+def items(default, en, pl, lo=1, hi=6, item="text") -> dict:
+    return {"type": "list", "item": item, "minItems": lo, "maxItems": hi, "default": list(default),
+            "label": _words(en, pl)}
+
+
+def switch(default, en, pl) -> dict:
+    return {"type": "bool", "default": default, "label": _words(en, pl)}
+
+
+TITLE = words("", "Title", "Tytuł", max=70)
+ITEM_CHARS = 80
+
+
+def _to_number(value):
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, str):
+        value = value.strip().replace(",", ".").replace("−", "-").rstrip("%")
+    try:
+        value = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _normal(spec: dict, value: Any):
+    kind, default = spec["type"], spec["default"]
+    if kind in ("number", "int"):
+        got = _to_number(value)
+        if got is None:
+            return default
+        got = min(max(got, spec["min"]), spec["max"])
+        return int(round(got)) if kind == "int" else round(got, 6)
+    if kind == "bool":
+        if isinstance(value, str):
+            return value.strip().lower() in ("true", "yes", "1", "on", "tak")
+        return bool(value) if isinstance(value, (bool, int, float)) else default
+    if kind == "choice":
+        wanted = str(value).strip().lower()
+        return next((o for o in spec["options"] if str(o).lower() == wanted), default)
+    if kind == "text":
+        if value is None or isinstance(value, (dict, list)):
+            return default
+        return clean(value)[:spec["max"]].strip()
+    if isinstance(value, str):  # list, written as one line
+        value = re.split(r"[;\n|]" if re.search(r"[;\n|]", value) else ",", value)
+    if not isinstance(value, (list, tuple)):
+        return list(default)
+    if spec["item"] == "number":
+        got = [n for n in map(_to_number, value) if n is not None]
+        filler = got[-1] if got else 0
+    else:
+        got = [clean(v)[:ITEM_CHARS] for v in value if not isinstance(v, (dict, list)) and v is not None]
+        got = [v for v in got if v]
+        filler = "…"
+    if not got:
+        return list(default)
+    return (got + [filler] * spec["minItems"])[:max(len(got), spec["minItems"])][:spec["maxItems"]]
+
+
+def normalize(manifest: dict, params: Any) -> Params:
+    """Clamp, convert, drop the unknown, fill the missing: a sloppy plan still draws."""
+    given = params if isinstance(params, dict) else {}
+    return Params({name: _normal(spec, given[name]) if name in given else
+                   (list(spec["default"]) if spec["type"] == "list" else spec["default"])
+                   for name, spec in manifest["params"].items()})
+
+
+def check_manifest(m: Any) -> None:
+    """Raises ValueError that says which part of the manifest is wrong."""
+    def need(ok, what):
+        if not ok:
+            raise ValueError("manifest: " + what)
+
+    def bilingual(v, what):
+        need(isinstance(v, dict) and set(v) == {"en", "pl"}
+             and all(isinstance(t, str) and t.strip() and len(t) <= 300 for t in v.values()),
+             f"{what} must be {{'en': '...', 'pl': '...'}}")
+
+    need(isinstance(m, dict), "must be a dict")
+    need(isinstance(m.get("id"), str) and re.fullmatch(r"[a-z][a-z0-9_]{2,39}", m["id"]),
+         "id must be snake_case, 3 to 40 characters")
+    bilingual(m.get("title"), "title")
+    bilingual(m.get("says"), "says")
+    for key in ("good_for", "shape"):
+        need(isinstance(m.get(key), list) and 1 <= len(m[key]) <= 20
+             and all(isinstance(t, str) and 0 < len(t) <= 80 for t in m[key]), f"{key} must be a list of short strings")
+    need(isinstance(m.get("params"), dict) and len(m["params"]) <= 16, "params must be a dict of at most 16")
+    for name, s in m["params"].items():
+        need(isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,29}", name), f"bad parameter name {name!r}")
+        need(isinstance(s, dict) and s.get("type") in ("number", "int", "choice", "text", "list", "bool"),
+             f"params.{name}.type is unknown")
+        bilingual(s.get("label"), f"params.{name}.label")
+        need("default" in s, f"params.{name} needs a default")
+        d, kind = s["default"], s["type"]
+        if kind in ("number", "int"):
+            need(all(type(s.get(k)) in (int, float) and math.isfinite(s[k]) for k in ("min", "max", "step"))
+                 and type(d) in (int, float) and s["min"] <= d <= s["max"] and s["min"] < s["max"] and s["step"] > 0,
+                 f"params.{name} needs min < max, step > 0 and a default between them")
+        elif kind == "choice":
+            need(isinstance(s.get("options"), list) and 2 <= len(s["options"]) <= 12
+                 and all(isinstance(o, str) for o in s["options"]) and d in s["options"],
+                 f"params.{name} needs 2 to 12 options and a default among them")
+        elif kind == "text":
+            need(type(s.get("max")) is int and 1 <= s["max"] <= 400 and isinstance(d, str) and len(d) <= s["max"],
+                 f"params.{name} needs max (at most 400) and a default that fits")
+        elif kind == "list":
+            need(s.get("item") in ("text", "number") and type(s.get("minItems")) is int
+                 and type(s.get("maxItems")) is int and 0 <= s["minItems"] <= s["maxItems"] <= 40
+                 and isinstance(d, list) and s["minItems"] <= len(d) <= s["maxItems"]
+                 and all(isinstance(v, str) if s["item"] == "text" else type(v) in (int, float) for v in d),
+                 f"params.{name} needs item, minItems, maxItems and a default list that fits")
+        else:
+            need(isinstance(d, bool), f"params.{name}.default must be true or false")
+    need(isinstance(m.get("example"), dict) and set(m["example"]) <= set(m["params"]),
+         "example must use only the box's own parameters")
+
+
+# --- Places ------------------------------------------------------------------------------------
+
+class Area:
+    """A rectangle of the frame, and ways to cut it up."""
+
+    __slots__ = ("x0", "y0", "x1", "y1")
+
+    def __init__(self, x0, y0, x1, y1):
+        self.x0, self.y0, self.x1, self.y1 = float(x0), float(y0), float(x1), float(y1)
+
+    @property
+    def w(self):
+        return self.x1 - self.x0
+
+    @property
+    def h(self):
+        return self.y1 - self.y0
+
+    @property
+    def cx(self):
+        return (self.x0 + self.x1) / 2
+
+    @property
+    def cy(self):
+        return (self.y0 + self.y1) / 2
+
+    @property
+    def center(self):
+        return (self.cx, self.cy)
+
+    def inset(self, dx, dy=None):
+        dy = dx if dy is None else dy
+        return Area(self.x0 + dx, self.y0 + dy, self.x1 - dx, self.y1 - dy)
+
+    def cut(self, side: str, size: float, gap: float = 0.0):
+        """(the strip on that side, the rest)."""
+        a = self
+        if side == "top":
+            return Area(a.x0, a.y1 - size, a.x1, a.y1), Area(a.x0, a.y0, a.x1, a.y1 - size - gap)
+        if side == "bottom":
+            return Area(a.x0, a.y0, a.x1, a.y0 + size), Area(a.x0, a.y0 + size + gap, a.x1, a.y1)
+        if side == "left":
+            return Area(a.x0, a.y0, a.x0 + size, a.y1), Area(a.x0 + size + gap, a.y0, a.x1, a.y1)
+        return Area(a.x1 - size, a.y0, a.x1, a.y1), Area(a.x0, a.y0, a.x1 - size - gap, a.y1)
+
+    def columns(self, n: int, gap: float = 0.0) -> list:
+        w = (self.w - gap * (n - 1)) / n
+        return [Area(self.x0 + i * (w + gap), self.y0, self.x0 + i * (w + gap) + w, self.y1) for i in range(n)]
+
+    def rows(self, n: int, gap: float = 0.0) -> list:
+        """From top to bottom."""
+        h = (self.h - gap * (n - 1)) / n
+        return [Area(self.x0, self.y1 - i * (h + gap) - h, self.x1, self.y1 - i * (h + gap)) for i in range(n)]
+
+
+BODY = Area(-6.7, -3.7, 6.7, 2.95)
+
+
+def body(p) -> Area:
+    """Where the picture goes: everything under the title, or the whole frame when there is none."""
+    return BODY if p["title"] else Area(BODY.x0, BODY.y0, BODY.x1, 3.7)
+
+
+def spread(values: Iterable[float], gap: float, lo: float, hi: float) -> list[float]:
+    """Moves values apart until neighbours are `gap` from each other, staying between lo and hi."""
+    values = [float(v) for v in values]
+    n = len(values)
+    if n < 2:
+        return [min(max(v, lo), hi) for v in values]
+    gap = min(gap, (hi - lo) / (n - 1))
+    order = sorted(range(n), key=lambda i: values[i])
+    out = [min(max(values[i], lo), hi) for i in order]
+    for _ in range(60):
+        moved = False
+        for k in range(n - 1):
+            need = gap - (out[k + 1] - out[k])
+            if need > 1e-9:
+                out[k] -= need / 2
+                out[k + 1] += need / 2
+                moved = True
+        out[0], out[-1] = max(out[0], lo), min(out[-1], hi)
+        if not moved:
+            break
+    for k in range(1, n):
+        out[k] = max(out[k], out[k - 1] + gap)
+    if out[-1] > hi:
+        out[-1] = hi
+        for k in range(n - 2, -1, -1):
+            out[k] = min(out[k], out[k + 1] - gap)
+    result = [0.0] * n
+    for k, i in enumerate(order):
+        result[i] = out[k]
+    return result
+
+
+# --- Shapes ------------------------------------------------------------------------------------
+
+def _xyz(points) -> np.ndarray:
+    a = np.asarray(points, dtype=float).reshape(len(points), -1)
+    return a if a.shape[1] == 3 else np.hstack([a[:, :2], np.zeros((len(a), 1))])
+
+
+def _corners(points) -> np.ndarray:
+    """Straight segments as manimgl's quadratic path."""
+    a = _xyz(points)
+    out = np.empty((2 * len(a) - 1, 3))
+    out[0::2] = a
+    out[1::2] = (a[:-1] + a[1:]) / 2
+    return out
+
+
+def segments(paths, color=INK, width=4, opacity=1.0) -> VMobject:
+    """Several polylines as one shape."""
+    mob = VMobject(stroke_color=color, stroke_width=width, stroke_opacity=opacity)
+    joined = []
+    for path in paths:
+        if len(path) < 2:
+            continue
+        if len(path) > 40:
+            path = thin(path)
+        pts = _corners(path)
+        if joined:
+            joined.append(joined[-1][-1:])
+        joined.append(pts)
+    if joined:
+        points = np.concatenate(joined)
+        mob.set_points(points)
+        # Corner pieces between almost parallel bits of a finely sampled curve only leave specks.
+        if len(points) > 60 and not _has_corner(points):
+            mob.set_joint_type("no_joint")
+    return mob
+
+
+def thin(path, step=0.07) -> np.ndarray:
+    """Drops points of a finely sampled curve that add no shape: pixel-sized strokes pile up into specks."""
+    path = np.asarray(path, dtype=float)
+    keep, last = [0], path[0]
+    for i in range(1, len(path) - 1):
+        d, ahead = path[i] - last, path[i + 1] - path[i]
+        size, next_size = math.hypot(d[0], d[1]), math.hypot(ahead[0], ahead[1])
+        turn = (d[0] * ahead[0] + d[1] * ahead[1]) < 0.995 * size * next_size
+        if size >= step or (turn and size > 0.015):
+            keep.append(i)
+            last = path[i]
+    return path[[*keep, len(path) - 1]]
+
+
+def _has_corner(points) -> bool:
+    a = np.diff(points[0::2, :2], axis=0)
+    size = np.hypot(a[:, 0], a[:, 1])
+    cos = (a[1:] * a[:-1]).sum(1) / np.maximum(size[1:] * size[:-1], 1e-12)
+    return bool(((cos < 0.97) & (size[1:] > 1e-6) & (size[:-1] > 1e-6)).any())
+
+
+def line(points, color=INK, width=4, opacity=1.0) -> VMobject:
+    """A polyline through the points."""
+    return segments([points], color, width, opacity)
+
+
+def dashed(a, b, color=MUTED, width=2.5, dash=0.14, opacity=1.0) -> VMobject:
+    a, b = np.array(a[:2], dtype=float), np.array(b[:2], dtype=float)
+    length = float(np.hypot(*(b - a)))
+    n = max(1, int(length / (2 * dash)))
+    at = np.linspace(0, 1, 2 * n + 2)
+    return segments([(a + (b - a) * at[2 * i], a + (b - a) * at[2 * i + 1]) for i in range(n + 1)],
+                    color, width, opacity)
+
+
+def polygon(points, color=BLUE, opacity=0.3, stroke=0.0, stroke_color=None) -> VMobject:
+    """A closed filled shape."""
+    mob = VMobject(fill_color=color, fill_opacity=opacity, stroke_color=stroke_color or color, stroke_width=stroke)
+    if len(points) > 2:
+        mob.set_points(_corners([*_xyz(points), _xyz(points)[0]]))
+    return mob
+
+
+def ellipse(at, rx, ry=None, color=BLUE, opacity=1.0, stroke=0.0, stroke_color=None) -> VMobject:
+    n, ry = 8, rx if ry is None else ry
+    angle = np.linspace(0, 2 * np.pi, 2 * n + 1)
+    reach = np.where(np.arange(2 * n + 1) % 2, 1 / np.cos(np.pi / n), 1.0)
+    pts = np.stack([at[0] + rx * reach * np.cos(angle), at[1] + ry * reach * np.sin(angle), 0 * angle], 1)
+    pts[-1] = pts[0]
+    mob = VMobject(fill_color=color, fill_opacity=opacity, stroke_color=stroke_color or color, stroke_width=stroke)
+    mob.set_points(pts)
+    return mob
+
+
+def dot(at, r=0.09, color=INK, opacity=1.0) -> VMobject:
+    return ellipse(at, r, color=color, opacity=opacity)
+
+
+def ring(at, r, color=INK, width=3, opacity=1.0) -> VMobject:
+    mob = ellipse(at, r, color=color, opacity=0, stroke=width)
+    return mob.set_stroke(opacity=opacity) if opacity < 1 else mob
+
+
+def dots(points, r=0.05, color=INK, opacity=1.0) -> VMobject:
+    """Many equal dots as one shape: cheap enough for hundreds of particles."""
+    points = np.asarray(points, dtype=float).reshape(-1, len(points[0]) if len(points) else 2)[:, :2]
+    mob = VMobject(stroke_width=0, stroke_opacity=0, fill_color=color, fill_opacity=0)
+    if len(points):
+        from text import Glyphs, outline_points
+        angle = np.linspace(0, 2 * np.pi, 13)
+        reach = np.where(np.arange(13) % 2, 1 / math.cos(math.pi / 6), 1.0)
+        unit = np.stack([r * reach * np.cos(angle), r * reach * np.sin(angle)], 1)
+        unit[-1] = unit[0]
+        pts, starts = outline_points([unit + p for p in points])
+        mob = Glyphs(pts, starts, color)
+        if opacity < 1:
+            mob.set_fill(opacity=opacity)
+    return mob
+
+
+def polygons(shapes, color=INK, opacity=1.0) -> VMobject:
+    """Many filled polygons of one color as one shape."""
+    from text import Glyphs, outline_points
+    pts, starts = outline_points([_corners([*s, s[0]])[:, :2] for s in shapes if len(s) > 2])
+    mob = Glyphs(pts, starts, color)
+    return mob.set_fill(opacity=opacity) if opacity < 1 and len(pts) else mob
+
+
+def band(top, bottom, color=INK, opacity=1.0) -> VMobject:
+    """The area between two polylines with the same number of points, in narrow slices.
+
+    One big polygon would be filled by triangles that all start in one corner and overlap many
+    times; slices cost a fraction of that on a computer without a graphics card.
+    """
+    from text import Glyphs
+    a, b = _xyz(top), _xyz(bottom)
+    n = len(a) - 1
+    if n < 1:
+        return VMobject()
+    corners = np.stack([b[:-1], b[1:], a[1:], a[:-1], b[:-1]], 1)     # (n, 5, 3)
+    path = np.empty((n, 10, 3))
+    path[:, 0:9:2] = corners
+    path[:, 1:8:2] = (corners[:, :-1] + corners[:, 1:]) / 2
+    path[:, 9] = corners[:, 4]                                        # ends the slice
+    points = path.reshape(-1, 3)[:-1]
+    starts = np.repeat(np.arange(n) * 10, 5)
+    mob = Glyphs(points, starts, color)
+    return mob.set_fill(opacity=opacity) if opacity < 1 else mob
+
+
+def card(area: Area, color=FAINT, fill=PANEL, opacity=1.0, stroke=2.5, radius=0.16) -> VMobject:
+    """A rounded rectangle."""
+    r = max(1e-3, min(radius, area.w / 2 - 1e-3, area.h / 2 - 1e-3))
+    pts = []
+    for cx, cy, a0 in ((area.x1 - r, area.y1 - r, 0), (area.x0 + r, area.y1 - r, 90),
+                       (area.x0 + r, area.y0 + r, 180), (area.x1 - r, area.y0 + r, 270)):
+        angle = np.radians(a0 + np.linspace(0, 90, 5))
+        reach = np.where(np.arange(5) % 2, 1 / math.cos(math.radians(22.5)), 1.0)
+        arc = np.stack([cx + r * reach * np.cos(angle), cy + r * reach * np.sin(angle)], 1)
+        if pts:
+            pts.append(((pts[-1][-1] + arc[0]) / 2)[None])
+        pts.append(arc)
+    first = pts[0][0]
+    pts.append(np.array([(pts[-1][-1] + first) / 2, first]))
+    mob = VMobject(fill_color=fill, fill_opacity=opacity, stroke_color=color, stroke_width=stroke)
+    mob.set_points(_xyz(np.concatenate(pts)))
+    return mob
+
+
+def bend_path(a, b, bend=0.0, n=24) -> np.ndarray:
+    """Points from a to b along an arc that swells to the left by `bend` times the distance."""
+    a, b = np.array(a[:2], dtype=float), np.array(b[:2], dtype=float)
+    if abs(bend) < 1e-6:
+        return np.stack([a + (b - a) * t for t in np.linspace(0, 1, 2 if n < 3 else n)])
+    side = np.array([-(b - a)[1], (b - a)[0]]) * bend * 2
+    t = np.linspace(0, 1, n)[:, None]
+    return (1 - t) ** 2 * a + 2 * t * (1 - t) * ((a + b) / 2 + side) + t ** 2 * b
+
+
+def point_along(path, share) -> np.ndarray:
+    """The point at a share (0..1) of a polyline's length."""
+    path = np.asarray(path, dtype=float)[:, :2]
+    steps = np.hypot(*np.diff(path, axis=0).T)
+    at = np.concatenate([[0], np.cumsum(steps)])
+    d = min(max(share, 0.0), 1.0) * at[-1]
+    return np.array([np.interp(d, at, path[:, 0]), np.interp(d, at, path[:, 1])])
+
+
+def trim(path, start=0.0, end=0.0) -> np.ndarray:
+    """A polyline without its first `start` and last `end` units of length."""
+    path = np.asarray(path, dtype=float)[:, :2]
+    at = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(path, axis=0).T))])
+    lo, hi = start, max(at[-1] - end, start + 1e-3)
+    inside = path[(at > lo + 1e-6) & (at < hi - 1e-6)]
+    ends = [np.array([np.interp(d, at, path[:, 0]), np.interp(d, at, path[:, 1])]) for d in (lo, hi)]
+    return np.array([ends[0], *inside, ends[1]])
+
+
+def arrow_on(path, color=INK, width=4, tip=0.2, opacity=1.0) -> VGroup:
+    """An arrow that follows a polyline."""
+    path = np.asarray(path, dtype=float)[:, :2]
+    length = float(np.hypot(*np.diff(path, axis=0).T).sum())
+    if length < 1e-3:
+        return VGroup()
+    tip = min(tip, length * 0.6)
+    shaft = trim(path, 0, tip * 0.9)
+    end, back = path[-1], shaft[-1]
+    d = end - back
+    d = d / max(np.hypot(*d), 1e-9)
+    side = np.array([-d[1], d[0]]) * tip * 0.48
+    base = end - d * tip
+    return VGroup(line(shaft, color, width, opacity), polygon([end, base + side, base - side], color, opacity))
+
+
+def arrow(a, b, color=INK, width=4, bend=0.0, buff=0.0, tip=0.2, opacity=1.0) -> VGroup:
+    """An arrow from a to b that stops `buff` short of both ends."""
+    path = bend_path(a, b, bend)
+    if buff:
+        length = float(np.hypot(*np.diff(path, axis=0).T).sum())
+        path = trim(path, min(buff, length * 0.45), min(buff, length * 0.45))
+    return arrow_on(path, color, width, tip, opacity)
+
+
+def brace(a, b, color=MUTED, size=0.18, width=2.5) -> VMobject:
+    """A bracket along a-b that points to the left of the direction of travel."""
+    a, b = np.array(a[:2], dtype=float), np.array(b[:2], dtype=float)
+    d = (b - a) / max(np.hypot(*(b - a)), 1e-9)
+    up = np.array([-d[1], d[0]]) * size
+    m = (a + b) / 2
+    return segments([(a, a + up / 2, m + up / 2, m + up), (m + up / 2, b + up / 2, b)], color, width)
+
+
+def title(text) -> Label:
+    """The box's heading, in the strip above BODY."""
+    return label(text, size=0.46, at=(0, 3.42), width=13.0, weight="SemiBold", smallest=0.3)
+
+
+def legend(entries, area: Area, size=0.3) -> VGroup:
+    """(text, color) pairs side by side: a swatch and a name in equal, separate slots."""
+    entries = [(t, c) for t, c in entries if clean(t)]
+    out = VGroup()
+    if not entries:
+        return out
+    widths = [min(text_width(clean(t), size) + 0.75, area.w / len(entries)) for t, _ in entries]
+    x = area.cx - sum(widths) / 2
+    for (text, color), w in zip(entries, widths):
+        out.add(line([(x, area.cy), (x + 0.32, area.cy)], color, 6),
+                label(text, size, INK, at=(x + 0.42, area.cy), width=w - 0.62, align="left"))
+        x += w
+    return out
+
+
+def fmt(value: float, digits: int = 3) -> str:
+    """A short number: 1200, 3.5, 0.02, 1.2M, 6.9×10⁹."""
+    value = float(value)
+    if not math.isfinite(value):
+        return "∞" if value > 0 else "−∞"
+    if abs(value) >= 1e15:
+        return f"{value:.1e}".replace("e+", "e").replace("-", "−")
+    for limit, unit in ((1e12, "×10¹²"), (1e9, "×10⁹"), (1e6, "M"), (1e4, "k")):
+        if abs(value) >= limit:
+            return fmt(value / (1e3 if unit == "k" else limit), digits) + unit
+    if value == 0:
+        return "0"
+    places = max(0, digits - 1 - int(math.floor(math.log10(abs(value)))))
+    text = f"{value:.{min(places, 6)}f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return ("0" if text in ("-0", "") else text).replace("-", "−")
+
+
+# --- Plots -------------------------------------------------------------------------------------
+
+def nice_ticks(lo: float, hi: float, count: int = 6) -> list[float]:
+    span = hi - lo
+    if not span > 0 or not math.isfinite(span):
+        return [lo]
+    raw = span / max(count, 1)
+    base = 10.0 ** math.floor(math.log10(raw))
+    step = next(m * base for m in (1, 2, 2.5, 5, 10) if m * base >= raw * 0.999)
+    first = math.ceil(lo / step - 1e-9)
+    return [round(k * step, 12) for k in range(first, int(math.floor(hi / step + 1e-9)) + 1)]
+
+
+def tick_words(ticks) -> list[str]:
+    """Tick numbers with as many decimals as it takes to tell neighbours apart."""
+    if len(ticks) < 2:
+        return [fmt(t) for t in ticks]
+    step, biggest = abs(ticks[1] - ticks[0]), max(abs(ticks[0]), abs(ticks[-1]))
+    unit, suffix = next(((u, s) for u, s in ((1e12, "×10¹²"), (1e9, "×10⁹"), (1e6, "M"), (1e3, "k"))
+                         if biggest >= 10 * u or (biggest >= u and u > 1e3)), (1, ""))
+    if biggest >= 1e15 or 0 < biggest < 1e-4:
+        return [fmt(t) for t in ticks]
+    places = next((n for n in range(7) if abs(round(step / unit, n) - step / unit) < 1e-6 * step / unit), 6)
+    return ["0" if t == 0 else f"{t / unit:.{places}f}{suffix}".replace("-", "−") for t in ticks]
+
+
+def value_range(values, zero=False, pad=0.08) -> tuple[float, float]:
+    """A range that shows the values and is not ruined by one spike to infinity."""
+    v = np.asarray(values, dtype=float).ravel()
+    v = v[np.isfinite(v)]
+    if not len(v):
+        return -1.0, 1.0
+    v = np.clip(v, -1e12, 1e12)
+    lo, hi = float(v.min()), float(v.max())
+    a, b = np.percentile(v, [4, 96])
+    if hi - lo > 12 * max(b - a, 1e-9) and b > a:
+        lo, hi = a - 0.4 * (b - a), b + 0.4 * (b - a)
+    if zero:
+        lo, hi = min(lo, 0.0), max(hi, 0.0)
+    if hi - lo < 1e-9 * max(1.0, abs(hi)):
+        half = max(abs(hi) * 0.5, 1.0)
+        lo, hi = lo - half, hi + half
+    extra = (hi - lo) * pad
+    return lo - (0 if zero and lo == 0 else extra), hi + (0 if zero and hi == 0 else extra)
+
+
+def steady_range(values, zero=False) -> tuple[float, float]:
+    """Like value_range, but it moves in coarse steps, so a slider changes the curve and not the axis."""
+    lo, hi = value_range(values, zero, pad=0.02)
+    unit = 10.0 ** math.floor(math.log10(max(hi - lo, 1e-12)))
+    step = unit * (0.5 if (hi - lo) / unit < 3 else 1 if (hi - lo) / unit < 6 else 2)
+    return math.floor(lo / step + 1e-9) * step, math.ceil(hi / step - 1e-9) * step
+
+
+class Plot:
+    """Axes with tick numbers in their own margins. `mob` is the drawing, `at` maps numbers to places."""
+
+    def __init__(self, area: Area, x, y, x_label="", y_label="", ticks=True, grid=True, x_ticks=True, y_ticks=True, margin=0.0):
+        self.x, self.y = (float(x[0]), float(x[1])), (float(y[0]), float(y[1]))
+        x_ticks, y_ticks = ticks and x_ticks, ticks and y_ticks
+        guess = tick_words(nice_ticks(*self.y, count=max(2, int(area.h / 0.7)))) if y_ticks else []
+        left = 0.24 + min(1.3, max([text_width(t, 0.25) for t in guess], default=-0.1))
+        left, bottom = max(left, margin, 0.6 if y_ticks else 0.15), (0.42 if x_ticks else 0.12)
+        room_for_y = bool(y_label)  # " " keeps the place free for a label the box draws itself
+        x_label, y_label = clean(x_label), clean(y_label)
+        self.margin = left
+        inner = Area(area.x0 + left, area.y0 + bottom + (0.4 if x_label else 0), area.x1 - 0.2,
+                     area.y1 - (0.5 if room_for_y else 0.12))
+        self.area = inner
+        self.mob = VGroup()
+        xs = nice_ticks(*self.x, count=max(2, int(inner.w / 1.1))) if x_ticks else []
+        ys = nice_ticks(*self.y, count=max(2, int(inner.h / 0.7))) if y_ticks else []
+        if grid:
+            self.mob.add(segments(
+                [[(self.px(v), inner.y0), (self.px(v), inner.y1)] for v in xs]
+                + [[(inner.x0, self.py(v)), (inner.x1, self.py(v))] for v in ys], FAINT, 1.5, 0.75))
+        zero_x = self.px(0) if self.x[0] <= 0 <= self.x[1] else inner.x0
+        zero_y = self.py(0) if self.y[0] <= 0 <= self.y[1] else inner.y0
+        self.zero = (zero_x, zero_y)
+        self.mob.add(segments([[(inner.x0, zero_y), (inner.x1, zero_y)], [(zero_x, inner.y0), (zero_x, inner.y1)]],
+                              MUTED, 2.5))
+        for v, word in zip(xs, tick_words(xs)):
+            self.mob.add(label(word, 0.25, MUTED, at=(self.px(v), inner.y0 - 0.25), width=inner.w / len(xs) * 0.9))
+        for v, word in zip(ys, tick_words(ys)):
+            self.mob.add(label(word, 0.25, MUTED, at=(inner.x0 - 0.14, self.py(v)), width=left - 0.16, align="right"))
+        if x_label:
+            self.mob.add(label(x_label, 0.3, MUTED, at=(inner.x1, area.y0 + 0.17), width=inner.w, align="right"))
+        if y_label:
+            self.mob.add(label(y_label, 0.3, MUTED, at=(inner.x0, area.y1 - 0.2), width=inner.w, align="left"))
+
+    def px(self, v):
+        return self.area.x0 + (np.asarray(v, dtype=float) - self.x[0]) / (self.x[1] - self.x[0]) * self.area.w
+
+    def py(self, v):
+        return self.area.y0 + (np.asarray(v, dtype=float) - self.y[0]) / (self.y[1] - self.y[0]) * self.area.h
+
+    def at(self, x, y) -> tuple[float, float]:
+        """The place of (x, y), held at the edge of the plot."""
+        a = self.area
+        return (float(np.clip(self.px(x), a.x0, a.x1)), float(np.clip(self.py(np.nan_to_num(y)), a.y0, a.y1)))
+
+    def runs(self, xs, ys) -> list[np.ndarray]:
+        """The data as polylines clipped to the plot; gaps, infinities and jumps break the line."""
+        px, py = self.px(xs), self.py(np.clip(np.where(np.isfinite(ys), ys, np.nan), -1e15, 1e15))
+        a, runs, run = self.area, [], []
+        for i in range(len(px) - 1):
+            p, q = (px[i], py[i]), (px[i + 1], py[i + 1])
+            part = None
+            if np.isfinite(p[1]) and np.isfinite(q[1]) and not (
+                    min(p[1], q[1]) < a.y0 - a.h and max(p[1], q[1]) > a.y1 + a.h):
+                part = clip_segment(p, q, a)
+            if part is None:
+                if len(run) > 1:
+                    runs.append(np.array(run))
+                run = []
+                continue
+            if not run or abs(run[-1][0] - part[0][0]) > 1e-9 or abs(run[-1][1] - part[0][1]) > 1e-9:
+                if len(run) > 1:
+                    runs.append(np.array(run))
+                run = [part[0]]
+            run.append(part[1])
+        if len(run) > 1:
+            runs.append(np.array(run))
+        return runs
+
+    def curve(self, xs, ys, color=BLUE, width=5, opacity=1.0) -> VMobject:
+        return segments(self.runs(np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)), color, width, opacity)
+
+    def under(self, xs, ys, color=BLUE, opacity=0.3, base=0.0) -> VMobject:
+        """The area between data and a base line."""
+        a = self.area
+        px = np.clip(self.px(xs), a.x0, a.x1)
+        py = np.clip(self.py(np.nan_to_num(ys)), a.y0, a.y1)
+        low = np.clip(self.py(np.broadcast_to(base, np.shape(xs))), a.y0, a.y1)
+        return band(np.stack([px, py], 1), np.stack([px, low], 1), color, opacity)
+
+
+def clip_segment(p, q, a: Area):
+    t0, t1 = 0.0, 1.0
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    for d, lo, hi, at in ((dx, a.x0, a.x1, p[0]), (dy, a.y0, a.y1, p[1])):
+        if abs(d) < 1e-12:
+            if at < lo - 1e-9 or at > hi + 1e-9:
+                return None
+            continue
+        r0, r1 = (lo - at) / d, (hi - at) / d
+        if r0 > r1:
+            r0, r1 = r1, r0
+        t0, t1 = max(t0, r0), min(t1, r1)
+        if t0 > t1:
+            return None
+    return ((p[0] + dx * t0, p[1] + dy * t0), (p[0] + dx * t1, p[1] + dy * t1))
+
+
+# --- Motion ------------------------------------------------------------------------------------
+
+class Live(Group):
+    """A picture drawn anew from one number. `Live(f, 0)`, then scene.play(live.to(1, 3))."""
+
+    def __init__(self, draw: Callable[[float], Any], start: float = 0.0):
+        super().__init__()
+        self.draw_at = draw
+        self.show(start)
+
+    def show(self, value: float):
+        self.value = value
+        self.set_submobjects(layers(self.draw_at(value)))
+        return self
+
+    def to(self, value: float, run_time: float = 3.0, rate_func=smooth) -> Animation:
+        return _Drive(self, value, run_time, rate_func)
+
+
+class _Drive(Animation):
+    def __init__(self, live, end, run_time, rate_func):
+        super().__init__(live, run_time=run_time, rate_func=rate_func)
+        self.end = end
+
+    def begin(self):
+        self.start = self.mobject.value
+
+    def interpolate(self, alpha):
+        t = self.rate_func(min(max(alpha, 0.0), 1.0))
+        self.mobject.show(self.start + (self.end - self.start) * t)
+
+    def update_mobjects(self, dt):
+        pass
+
+    def finish(self):
+        self.interpolate(1)
+
+
+def layers(picture) -> list:
+    """A picture as a flat list of mobjects, first one at the back."""
+    if picture is None:
+        return []
+    if isinstance(picture, (list, tuple)):
+        return [m for part in picture for m in layers(part)]
+    return [picture]
+
+
+def reveal(picture, run_time=0.8, lag=0.15) -> Animation:
+    """Parts appear one after another."""
+    parts = layers(picture)
+    if len(parts) == 1 and not len(parts[0].data) and len(parts[0].submobjects) > 1:
+        parts = list(parts[0].submobjects)
+    parts = [m for m in parts if len(m.family_members_with_points())]
+    if not parts:
+        return Live(lambda v: None).to(1, run_time)
+    return LaggedStart(*(FadeIn(m) for m in parts), lag_ratio=lag, run_time=run_time)
+
+
+class Box:
+    """One visualization with parameters. Subclasses set `manifest` and `build`, usually `animate` too."""
+
+    manifest: dict = {}
+
+    def build(self, p):
+        """The final state: a mobject, or a list of them from back to front."""
+        raise NotImplementedError
+
+    def animate(self, scene, p):
+        """3 to 6 seconds that end in what `build` returns."""
+        scene.play(reveal(self.build(p), 2.0, 0.3))
+
+
+def _digit(char, **_):
+    """manimgl's numbers (axes labels, DecimalNumber) ask Text for each character; Text needs Pango."""
+    mob = label(char, size=0.48)
+    mob.font_size = 48
+    return mob
+
+
+_numbers.Text = _numbers.Tex = _digit
+
+
+# --- Checking a picture ------------------------------------------------------------------------
+
+def picture_problems(mobjects) -> list[str]:
+    """Words that touch other words and anything that leaves the frame."""
+    out, found = [], []
+
+    def walk(mob):
+        if isinstance(mob, Label) or getattr(mob, "text", None) and mob.submobjects:
+            family = [m for m in mob.get_family() if len(m.data) and m.data["fill_rgba"][:, 3].max() > 0.05]
+            if family:
+                pts = np.concatenate([m.data["point"] for m in family])
+                found.append((mob.text, pts[:, :2].min(0), pts[:, :2].max(0)))
+            return
+        if len(mob.data) and isinstance(mob, VMobject):
+            seen = mob.data["fill_rgba"][:, 3].max() > 0.05 or (
+                mob.data["stroke_rgba"][:, 3].max() > 0.05 and mob.data["stroke_width"].max() > 0)
+            lo, hi = mob.data["point"][:, :2].min(0), mob.data["point"][:, :2].max(0)
+            if seen and (lo[0] < -FRAME_X - 0.02 or hi[0] > FRAME_X + 0.02 or lo[1] < -FRAME_Y - 0.02 or hi[1] > FRAME_Y + 0.02):
+                out.append(f"a {type(mob).__name__} leaves the frame: x {lo[0]:.1f}..{hi[0]:.1f}, y {lo[1]:.1f}..{hi[1]:.1f}"
+                           f" (the frame is x -7.1..7.1, y -4..4)")
+        for sub in mob.submobjects:
+            walk(sub)
+
+    for mob in mobjects:
+        walk(mob)
+    for i, (text, lo, hi) in enumerate(found):
+        if lo[0] < -FRAME_X or hi[0] > FRAME_X or lo[1] < -FRAME_Y or hi[1] > FRAME_Y:
+            out.append(f'the text "{text[:40]}" leaves the frame')
+        for other, lo2, hi2 in found[:i]:
+            w, h = min(hi[0], hi2[0]) - max(lo[0], lo2[0]), min(hi[1], hi2[1]) - max(lo[1], lo2[1])
+            if w > 0.02 and h > 0.02:
+                out.append(f'the texts "{other[:30]}" and "{text[:30]}" overlap')
+    return out[:8]
+
+
+__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "Any", "Callable", "Iterable")]
