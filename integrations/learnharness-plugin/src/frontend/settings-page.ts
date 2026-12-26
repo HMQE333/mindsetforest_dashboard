@@ -4,10 +4,11 @@ import type { Api } from "./api.ts";
 import { asProblem } from "./board-store.ts";
 import { mountWishes } from "./byproduct-tab.ts";
 import { folderField } from "./context-tab.ts";
-import { button, fill, h, icon, sureButton, walkWithKeys, type Life } from "./dom.ts";
+import { button, fill, h, icon, put, sureButton, walkWithKeys, type Life } from "./dom.ts";
 import { t } from "./i18n.ts";
 import { mountSetup, openSetup } from "./setup.ts";
 import { chip, loadingLine, problemCard, type Shell } from "./ui.ts";
+import { mountVoiceSettings } from "./voice.ts";
 
 const USES: ModelUse[] = ["planner", "author", "digest", "byproduct"];
 type Place = NonNullable<Problem["goTo"]>;
@@ -36,12 +37,16 @@ export function mountSettings(root: HTMLElement, deps: { api: Api; ui: PluginUi;
 	mountSetup(setupSlot, openSetup(api, life), shell, life, true);
 	const boardRows = h("div"); sections.setup.append(boardRows);
 
+	const voiceSlot = h("div");
+	section(t("voice"), t("voiceWhat"), voiceSlot);
+	mountVoiceSettings(voiceSlot, ui, life);
+
 	const forestSlot = h("div");
 	sections.forest = section("MindsetForest", t("forestWhat"), forestSlot);
 	mountForest(forestSlot, api, shell, life);
 
 	const vaultSlot = h("div");
-	sections.context = section("Obsidian", t("vaultWhat"), vaultSlot);
+	sections.obsidian = section("Obsidian", t("vaultWhat"), vaultSlot);
 
 	const wishSlot = h("div");
 	sections.byproduct = section(t("byproduct"), t("byproductWhat"), wishSlot);
@@ -63,7 +68,7 @@ export function mountSettings(root: HTMLElement, deps: { api: Api; ui: PluginUi;
 		const s = view.settings;
 		showBoard([
 			{ key: "tutorDraws", type: "toggle", label: t("tutorDraws"), description: t("tutorDrawsWhat"), value: s.board.tutorDraws, onChange: (tutorDraws) => save({ board: { tutorDraws } }) },
-			{ key: "growLibrary", type: "toggle", label: t("growLibrary"), description: t("growLibraryWhat"), value: s.board.growLibrary, onChange: (growLibrary) => save({ board: { growLibrary } }) },
+			{ key: "growLibrary", type: "toggle", label: t("growLibrary"), description: `${t("growLibraryWhat")}${view.authored ? ` ${t("authoredToday", { n: view.authored.today, limit: view.authored.limit })}` : ""}`, value: s.board.growLibrary, onChange: (growLibrary) => save({ board: { growLibrary } }) },
 			{ key: "quality", type: "toggle", label: t("quality"), description: t("qualityWhat"), value: s.board.quality === "good", onChange: (high) => save({ board: { quality: high ? "good" : "draft" } }) },
 			{ key: "python", type: "text", label: t("python"), description: t("pythonWhat"), value: s.python, onChange: (python) => save({ python }) },
 		]);
@@ -81,9 +86,9 @@ export function mountSettings(root: HTMLElement, deps: { api: Api; ui: PluginUi;
 			h("div", { class: "mfc-row" }, button({ label: t("save"), kind: "plain", id: "save-vault", async run() { try { await save({ obsidian: { vault: draft, folder: inner.value.trim() } }); fill(note, h("p", { class: "mfc-ok" }, icon("keep"), h("span", {}, t("saved")))); life.after(2000, () => fill(note)); } catch (error) { fill(note, problemCard(shell, asProblem(error))); } } }), note));
 	}
 	function modelRow(use: ModelUse) {
-		const picker = h("div"), thinking = h("div"), from = h("div", { class: "mfc-hint" }), bad = h("div");
+		const picker = h("div"), thinking = h("div"), from = h("div", { class: "mfc-hint" }), bad = h("div"), note = h("div");
 		const reset = button({ label: t("modelReset"), icon: "close", iconOnly: true, kind: "quiet", run: () => attempt({}, [use]) });
-		modelSlot.append(h("div", { class: "mfc-model", data: { use } }, h("div", {}, h("span", { class: "mfc-model-name" }, t(`use-${use}`)), from), h("div", { class: "mfc-row" }, picker, thinking, reset), bad));
+		modelSlot.append(h("div", { class: "mfc-model", data: { use } }, h("div", {}, h("span", { class: "mfc-model-name" }, t(`use-${use}`)), from), h("div", { class: "mfc-row" }, picker, thinking, reset), h("div", {}, note, bad)));
 		async function attempt(patch: SettingsPatch, clear?: ModelUse[]) { try { await save(patch, clear); fill(bad); } catch (error) { fill(bad, problemCard(shell, asProblem(error))); } }
 		const set = (choice: ModelChoice) => attempt({ models: { [use]: choice } });
 		const now = () => view?.models[use] ?? undefined;
@@ -94,6 +99,7 @@ export function mountSettings(root: HTMLElement, deps: { api: Api; ui: PluginUi;
 			const m = now();
 			pickModel.update({ value: value() }); pickThinking.update({ model: value(), value: m?.thinkingLevel });
 			from.textContent = !m ? t("modelNone") : m.from === "settings" ? t(`useWhat-${use}`) : `${t(`useWhat-${use}`)} ${t(m.from === "strong" ? "modelStrong" : "modelCheap")}`;
+			const unfit = view?.modelNotes?.[use]; fill(note, unfit && problemCard(shell, { ...unfit, goTo: undefined }));
 			reset.hidden = m?.from !== "settings"; thinking.hidden = !m;
 		} };
 	}
@@ -124,19 +130,35 @@ function mountForest(root: HTMLElement, api: Api, shell: Shell, life: Life) {
 			return;
 		}
 		// The key goes to the backend and is never shown again, not even to this page.
-		const key = h("input", { type: "password", class: "mfc-input", placeholder: "mfa_...", autocomplete: "off", spellcheck: false, aria: { label: t("forestKey") }, on: { keydown: (e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); connect.click(); } } } });
-		const endpoint = h("input", { type: "text", class: "mfc-input", value: s.endpoint, spellcheck: false, aria: { label: t("forestEndpoint") } });
+		const first = !s.endpoint, enter = { keydown: (e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); connect.click(); } } };
+		const key = h("input", { type: "password", class: "mfc-input", placeholder: "mfa_...", autocomplete: "off", spellcheck: false, aria: { label: t("forestKey") }, data: { field: "key" }, on: { ...enter, paste: (e: ClipboardEvent) => takeBoth(e) } });
+		const endpoint = h("input", { type: "text", class: "mfc-input", value: s.endpoint, placeholder: "https://....supabase.co/functions/v1/mcp", spellcheck: false, aria: { label: t("forestEndpoint") }, data: { field: "endpoint" }, on: { ...enter, paste: (e: ClipboardEvent) => takeBoth(e) } });
+		/** Copied together, as one text: both fields fill. */
+		const takeBoth = (event: ClipboardEvent) => {
+			const both = keyAndAddress(event.clipboardData?.getData("text") ?? "");
+			if (!both.key || !both.endpoint) return;
+			event.preventDefault(); key.value = both.key; endpoint.value = both.endpoint; fill(wrong, h("p", { class: "mfc-hint" }, t("forestBoth")));
+		};
 		const connect = button({ label: t("connect"), kind: "primary", id: "connect", async run() {
-			const typed = key.value.trim(); if (!typed) { key.focus(); return; }
+			const where = endpoint.value.trim(), typed = key.value.trim();
+			if (!where) { fold.open = true; endpoint.focus(); fill(wrong, h("p", { class: "mfc-hint", role: "status" }, t("forestNeedsAddress"))); return; }
+			if (!typed) { key.focus(); fill(wrong, h("p", { class: "mfc-hint", role: "status" }, t("forestNeedsKey"))); return; }
 			fill(wrong, loadingLine(t("checking")));
 			try {
-				const where = endpoint.value.trim();
-				status = await api.call("forest.saveKey", { key: typed, ...(where && where !== s.endpoint ? { endpoint: where } : {}) }); key.value = ""; replacing = false;
+				status = await api.call("forest.saveKey", { key: typed, ...(where !== s.endpoint ? { endpoint: where } : {}) }); key.value = ""; replacing = false;
 				try { status = await api.call("forest.test"); } catch (error) { status = { ...status, problem: asProblem(error) }; }
 				paint();
 			} catch (error) { fill(wrong, problemCard(shell, { ...asProblem(error), goTo: undefined })); }
 		} });
-		fill(root, h("p", { class: "mfc-hint" }, t("forestHow")), h("div", { class: "mfc-joined" }, key, connect, replacing && button({ label: t("cancel"), kind: "quiet", run() { replacing = false; paint(); } })),
-			h("details", { class: "mfc-details" }, h("summary", {}, t("forestEndpoint")), endpoint), wrong);
+		const address = h("label", { class: "mfc-field" }, h("span", {}, t("forestEndpoint")), endpoint), fold = h("details", { class: "mfc-details" }, h("summary", {}, t("forestEndpoint")));
+		if (!first) put(fold, endpoint);
+		fill(root, h("ol", { class: "mfc-numbered" }, h("li", {}, t("forestHow1")), h("li", {}, t("forestHow2")), h("li", {}, t("forestHow3"))), wrong, first && address, h("label", { class: "mfc-field" }, h("span", {}, t("forestKey")), h("div", { class: "mfc-joined" }, key, connect, replacing && button({ label: t("cancel"), kind: "quiet", run() { replacing = false; paint(); } }))),
+			!first && fold, h("p", { class: "mfc-hint" }, t("forestSafe")));
 	}
+}
+
+/** A pasted text that holds the key and the server's address, in any order and with words around them. */
+export function keyAndAddress(text: string): { key?: string; endpoint?: string } {
+	const key = /mfa_[A-Za-z0-9_-]{16,}/.exec(text)?.[0], endpoint = /https?:\/\/[^\s"'<>,;]+/.exec(text)?.[0]?.replace(/[.)\]]+$/, "");
+	return { ...(key ? { key } : {}), ...(endpoint ? { endpoint } : {}) };
 }

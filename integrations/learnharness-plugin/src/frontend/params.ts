@@ -1,7 +1,8 @@
 import type { PluginUi } from "learnharness-plugin-api";
-import type { Manifest, Param, Params, ParamValue } from "../shared/types.ts";
+import { frontControls, labelOf } from "../shared/picture.ts";
+import type { Control, Manifest, Param, Params, ParamValue } from "../shared/types.ts";
 import { h, type Life } from "./dom.ts";
-import { optionName, pick, t } from "./i18n.ts";
+import { getLang, optionName, t } from "./i18n.ts";
 
 type Range = Extract<Param, { min: number }> & { type: "number" | "int" };
 /** The app's slider refuses a value that is not on its grid, and a plan can hold any number. */
@@ -24,10 +25,17 @@ export function readList(text: string, p: Extract<Param, { type: "list" }>): str
 	return numbers.every(Number.isFinite) ? numbers : null;
 }
 
-/** Sliders and fields made from the box's own description. `drag` while a value moves, `settle` when it stops. */
-export function mountParams(root: HTMLElement, ui: PluginUi, life: Life, manifest: Manifest, start: Params, on: { drag(params: Params): void; settle(params: Params): void }) {
+/** Whether "more settings" stands open, for the whole page: a new picture must not close it. */
+let moreOpen = false;
+/** Sliders and fields made from the box's own description. The one to three the plan chose stay in front,
+ * in the words of the subject; the rest folds away. `drag` while a value moves, `settle` when it stops. */
+export function mountParams(root: HTMLElement, ui: PluginUi, life: Life, manifest: Manifest, start: Params, controls: readonly Control[] | undefined, on: { drag(params: Params): void; settle(params: Params): void }) {
 	let values: Params = { ...start };
+	const front = frontControls(manifest, controls);
 	const updates = new Map<string, (value: ParamValue) => void>();
+	/** A label can hold a word of the picture ("{in_name} per step"), so it follows that word. */
+	const naming = new Map<string, (label: string) => void>();
+	const nameOf = (key: string) => labelOf(manifest, key, values, getLang(), controls);
 	let settle = () => {}, touched = false;
 	const change = (key: string, value: ParamValue, wait: number) => {
 		values = { ...values, [key]: value }; touched = true;
@@ -36,12 +44,14 @@ export function mountParams(root: HTMLElement, ui: PluginUi, life: Life, manifes
 	};
 	const settleNow = () => { if (!touched) return; settle(); touched = false; on.settle(values); };
 
-	const movers = h("div", { class: "mfc-params" }), words = h("div", { class: "mfc-params" });
-	for (const [key, p] of Object.entries(manifest.params)) {
-		const label = pick(p.label), initial = values[key] ?? p.default;
+	const main = h("div", { class: "mfc-params mfc-front" }), rest = h("div", { class: "mfc-params" }), words = h("div", { class: "mfc-params" });
+	const order = [...front, ...Object.keys(manifest.params).filter((key) => !front.includes(key))];
+	for (const key of order) {
+		const p = manifest.params[key]!, { label, unit } = nameOf(key), initial = values[key] ?? p.default;
+		const movers = front.includes(key) ? main : rest;
 		const field = h("div", { class: "mfc-param", data: { param: key } });
 		if (p.type === "number" || p.type === "int") {
-			const step = p.step > 0 ? p.step : 1, shown = (v: number) => showNumber(v, step);
+			const step = p.step > 0 ? p.step : 1, shown = (v: number) => `${showNumber(v, step)}${unit ? `${/^[%°]/.test(unit) ? "" : "\u00a0"}${unit}` : ""}`;
 			let value = onGrid(Number(initial), p);
 			const handle = ui.mountSlider(field, {
 				label, value, min: p.min, max: p.max, step, display: shown(value),
@@ -50,16 +60,17 @@ export function mountParams(root: HTMLElement, ui: PluginUi, life: Life, manifes
 			}, { signal: life.signal });
 			field.addEventListener("change", () => { settle(); settle = life.after(120, () => { touched = false; on.settle(values); }); }, { signal: life.signal });
 			updates.set(key, (v) => { value = onGrid(Number(v), p); handle.update({ value, display: shown(value) }); });
+			naming.set(key, (next) => handle.update({ label: next }));
 			movers.append(field);
 		} else if (p.type === "bool") {
 			const slot = h("span");
-			field.classList.add("mfc-param-row"); field.append(h("span", { class: "mfc-param-name" }, label), slot);
+			field.classList.add("mfc-param-row"); const name = h("span", { class: "mfc-param-name" }, label); field.append(name, slot); naming.set(key, (next) => { name.textContent = next; });
 			const handle = ui.mountToggle(slot, { label, checked: Boolean(initial), onChange(next) { handle.update({ checked: next }); change(key, next, 120); } }, { signal: life.signal });
 			updates.set(key, (v) => handle.update({ checked: Boolean(v) }));
 			movers.append(field);
 		} else if (p.type === "choice") {
 			const slot = h("span");
-			field.classList.add("mfc-param-row"); field.append(h("span", { class: "mfc-param-name" }, label), slot);
+			field.classList.add("mfc-param-row"); const name = h("span", { class: "mfc-param-name" }, label); field.append(name, slot); naming.set(key, (next) => { name.textContent = next; });
 			const known = (v: unknown) => p.options.includes(String(v)) ? String(v) : p.default;
 			const handle = ui.mountSelect(slot, { label, value: known(initial), options: p.options.map((o) => ({ value: o, label: optionName(o) })), onChange(next) { handle.update({ value: next }); change(key, next, 120); } }, { signal: life.signal });
 			updates.set(key, (v) => handle.update({ value: known(v) }));
@@ -88,10 +99,12 @@ export function mountParams(root: HTMLElement, ui: PluginUi, life: Life, manifes
 			words.append(field);
 		}
 	}
-	if (movers.childElementCount) root.append(movers);
-	if (words.childElementCount) {
-		root.append(h("details", { class: "mfc-details", open: !movers.childElementCount }, h("summary", {}, t("wordsInPicture")), words));
+	if (main.childElementCount) root.append(main);
+	if (rest.childElementCount || words.childElementCount) {
+		root.append(h("details", { class: "mfc-details mfc-more", open: moreOpen || !main.childElementCount, on: { toggle: (e: Event) => { moreOpen = (e.currentTarget as HTMLDetailsElement).open; } } }, h("summary", {}, t(rest.childElementCount ? "moreSettings" : "wordsInPicture")),
+			rest.childElementCount > 0 && rest, rest.childElementCount > 0 && words.childElementCount > 0 && h("p", { class: "mfc-hint mfc-more-words" }, t("wordsInPicture")), words.childElementCount > 0 && words));
 	}
+	const rename = () => { for (const [key, say] of naming) say(nameOf(key).label); };
 	return {
 		get values() { return values; },
 		get touched() { return touched; },
@@ -102,7 +115,7 @@ export function mountParams(root: HTMLElement, ui: PluginUi, life: Life, manifes
 				const value = next[key] ?? manifest.params[key]!.default;
 				if (JSON.stringify(value) !== JSON.stringify(values[key])) apply(value);
 			}
-			values = { ...next };
+			values = { ...next }; rename();
 		},
 	};
 }

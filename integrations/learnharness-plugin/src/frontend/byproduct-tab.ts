@@ -30,6 +30,7 @@ export function mountWishes(root: HTMLElement, deps: { api: Api; shell: Shell },
 	const context = h("input", { type: "checkbox", checked: true });
 	const now = (): Partial<Wishes> => ({ kinds: KINDS.filter((k) => chosen.has(k) || (k === "custom" && !!text.value.trim())), text: text.value.trim(), useContext: context.checked });
 	const start = button({ label: t("collectStart"), kind: "primary", id: "collect-start", run: () => save({ ...now(), on: true }) });
+	const cost = h("p", { class: "mfc-hint", hidden: true });
 	const stop = button({ label: t("collectStop"), kind: "quiet", id: "collect-stop", run: () => save({ on: false }) });
 	const update = () => { start.set({ disabled: !chosen.size && !text.value.trim() }); };
 	const later = { stop: () => {} };
@@ -39,7 +40,7 @@ export function mountWishes(root: HTMLElement, deps: { api: Api; shell: Shell },
 		const node = h("button", { type: "button", class: "mfc-choice", aria: { pressed: "false" }, data: { kind }, on: { click: () => { if (!chosen.delete(kind)) chosen.add(kind); node.setAttribute("aria-pressed", String(chosen.has(kind))); changed(); } } }, h("span", {}, t(`kind-${kind}`)));
 		chips.append(node);
 	}
-	root.append(h("div", { class: "mfc-wishes" }, chips, text, h("label", { class: "mfc-check" }, context, h("span", {}, t("wishesContext"))), wrong, h("div", { class: "mfc-row" }, start, stop, saved)));
+	root.append(h("div", { class: "mfc-wishes" }, chips, text, h("label", { class: "mfc-check" }, context, h("span", {}, t("wishesContext"))), wrong, cost, h("div", { class: "mfc-row" }, start, stop, saved)));
 	const apply = (w: Wishes) => {
 		wishes = w; chosen.clear(); for (const k of w.kinds) if (k !== "custom") chosen.add(k);
 		for (const node of chips.children) node.setAttribute("aria-pressed", String(chosen.has((node as HTMLElement).dataset.kind as WishKind)));
@@ -48,7 +49,9 @@ export function mountWishes(root: HTMLElement, deps: { api: Api; shell: Shell },
 	};
 	stop.hidden = true; update();
 	const read = async () => { try { apply(await api.call("byproduct.wishes", {})); } catch (error) { fill(wrong, problemCard(shell, asProblem(error), read)); } };
-	return { apply, read };
+	/** What an hour of lesson costs, said before it is switched on and while it runs. */
+	const price = (hourly: ByproductState["hourly"]) => { cost.hidden = !hourly; cost.textContent = hourly ? t("hourly", { n: hourly.passes, tokens: Math.max(1, Math.round(hourly.tokens / 1000)) }) : ""; };
+	return { apply, read, price };
 }
 
 export function mountByproduct(root: HTMLElement, deps: { api: Api; ui: PluginUi; shell: Shell; chatId?: string; /** Is this tab in front of the learner right now? */ looking(): boolean }, life: Life) {
@@ -72,7 +75,7 @@ export function mountByproduct(root: HTMLElement, deps: { api: Api; ui: PluginUi
 		if (!life.over) paint();
 	});
 	function accept(next: ByproductState, mine = false) {
-		state = next; wishes.apply(next.wishes);
+		state = next; wishes.apply(next.wishes); wishes.price(next.hourly);
 		const known = new Set(shown?.items.map((i) => i.id)), extra = next.items.filter((i) => !known.has(i.id)).length;
 		if (!mine && shown?.items.length && extra && deps.looking()) { held = extra; shown = { ...next, items: next.items.filter((i) => known.has(i.id)) }; }
 		else { held = 0; shown = next; }
@@ -84,6 +87,7 @@ export function mountByproduct(root: HTMLElement, deps: { api: Api; ui: PluginUi
 		paint();
 	}
 	life.own(api.on("byproduct.changed", (hint) => { if (hint.chatId === chatId) void read(); }));
+	life.own(api.on("forest.changed", (hint) => { if (hint.hasKey) paint(); })); // "not connected" cards go
 	life.own(api.onResync(() => void read()));
 	void read();
 
@@ -98,13 +102,18 @@ export function mountByproduct(root: HTMLElement, deps: { api: Api; ui: PluginUi
 	}
 	function find(item: ByproductItem): HTMLElement {
 		const wrong = h("div");
-		const save = async (to: SaveTarget) => {
+		const save = async (to: SaveTarget, vault?: string) => {
 			try {
-				const next = await api.call("byproduct.save", { chatId: item.chatId, itemId: item.id, to });
+				const next = await api.call("byproduct.save", { chatId: item.chatId, itemId: item.id, to, ...(vault ? { vault } : {}) });
 				const swap = (all: ByproductItem[]) => all.map((i) => i.id === next.id ? next : i);
 				if (shown) shown = { ...shown, items: swap(shown.items) }; if (pinned) pinned = swap(pinned);
 				paint();
-			} catch (error) { fill(wrong, problemCard(shell, asProblem(error))); }
+			} catch (error) {
+				const problem = asProblem(error), vaults = problem.code === "no-vault" && !vault ? state?.vaults ?? [] : [];
+				// A vault of a context is known already: one click chooses it and saves.
+				fill(wrong, vaults.length ? h("div", { class: "mfc-notice", role: "status" }, h("p", {}, t("saveWhichVault")), h("div", { class: "mfc-row" }, ...vaults.map((v) => button({ label: t("saveToVault", { name: v.name }), title: v.folder, icon: "folder", kind: "plain", id: "save-vault-choice", run: () => save(to, v.folder) }))), h("p", { class: "mfc-hint" }, t("saveVaultLater")))
+					: problemCard(shell, problem));
+			}
 		};
 		const copy = button({ label: t("copy"), icon: "copy", iconOnly: true, kind: "quiet", async run() {
 			try { await navigator.clipboard.writeText(`${item.title}\n\n${item.body}`); copy.set({ icon: "keep", label: t("copied") }); }

@@ -28,6 +28,7 @@ export function mountContext(root: HTMLElement, deps: { api: Api; ui: PluginUi; 
 	});
 	life.own(api.on("context.changed", () => void read()));
 	life.own(api.on("briefing.changed", (hint) => { if (hint.chatId === chatId) void readBriefing(); }));
+	life.own(api.on("forest.changed", () => { void read(); void readBriefing(); })); // "not connected" is over
 	life.own(api.onResync(() => { void read(); void readBriefing(); }));
 	void read(); void readBriefing();
 
@@ -51,7 +52,7 @@ export function mountContext(root: HTMLElement, deps: { api: Api; ui: PluginUi; 
 						packs = packs?.map((p) => p.id === next.id ? next : p); paintPacks(); void readBriefing();
 					} catch (error) { toggle.update({ checked: !on }); fill(wrong, problemCard(shell, asProblem(error))); }
 				} }, { signal: mine.signal });
-				const about = [pack.becoming, pack.goal].filter(Boolean).join(" · ");
+				const about = [pack.becoming, pack.goal].filter((line) => line && plainName(line) !== plainName(pack.name)).join(" · ");
 				const state = pack.digestState === "making" ? t("digestMaking") : pack.digestState === "stale" ? t("digestStale") : "";
 				return h("li", { class: "mfc-pack", data: { pack: pack.id, on: String(pack.on) } },
 					h("div", { class: "mfc-pack-head" }, h("div", { class: "mfc-pack-name" }, h("strong", {}, pack.name || t("unnamed")), about && h("span", { class: "mfc-hint mfc-clamp" }, about)),
@@ -127,7 +128,12 @@ export function mountContext(root: HTMLElement, deps: { api: Api; ui: PluginUi; 
 				let saved = await api.call("context.save", { ...(pack ? { id: pack.id } : {}), pack: draft });
 				if (turnOn && !saved.on) saved = await api.call("context.toggle", { id: saved.id, on: true, ...(chatId ? { chatId } : {}) });
 				close(); await read(); void readBriefing();
-			} catch (error) { fill(wrong, problemCard(shell, asProblem(error))); wrong.scrollIntoView({ block: "nearest" }); }
+			} catch (error) {
+				const problem = asProblem(error), checks = [...sources.querySelectorAll<HTMLElement>('[data-id="check-folder"]')];
+				// A folder that cannot be read says so under its own field.
+				if ((problem.code === "no-vault" || problem.code === "vault-unreadable") && checks.length) { for (const check of checks) check.click(); checks[0]!.scrollIntoView({ block: "center" }); return; }
+				fill(wrong, problemCard(shell, { ...problem, ...(problem.goTo === "context" ? { goTo: undefined } : {}) })); wrong.scrollIntoView({ block: "center" });
+			}
 		}
 		const add = button({ label: t("addSource"), icon: "add", kind: "plain", id: "add-source", run() {
 			ui.openMenu(add, { label: t("addSource"), items: [
@@ -167,6 +173,9 @@ export function mountContext(root: HTMLElement, deps: { api: Api; ui: PluginUi; 
 	return { edit: () => edit(), anyOn: () => !!packs?.some((p) => p.on) };
 }
 
+/** A pack named after its own first line does not repeat it. */
+const plainName = (text: string) => shortName(text).replace(/…$/, "").trim().toLowerCase();
+
 /** The first words, never cut inside one. */
 export function shortName(text: string, max = 40): string {
 	const line = text.trim().split("\n")[0]!.trim();
@@ -183,7 +192,7 @@ export function folderField(api: Api, shell: Shell, value: string, vaults: { nam
 			const found: FolderCheck = await api.call("context.testFolder", { folder: input.value.trim() });
 			fill(result, h("p", { class: "mfc-ok" }, icon("keep"), h("span", {}, t(found.isVault ? "folderVault" : "folderPlain", { n: found.notes }), found.skipped ? ` ${t("folderSkipped", { n: found.skipped })}` : "")),
 				found.sample.length > 0 && h("p", { class: "mfc-hint" }, found.sample.join(" · ")));
-		} catch (error) { fill(result, problemCard(shell, asProblem(error))); }
+		} catch (error) { fill(result, problemCard(shell, { ...asProblem(error), goTo: undefined })); } // The place to fix it is this field.
 	} });
 	return h("div", { class: "mfc-folder" },
 		vaults.length > 0 && h("div", { class: "mfc-row" }, ...vaults.map((v) => h("button", { type: "button", class: "mfc-choice", title: v.folder, on: { click: () => { input.value = v.folder; change(v.folder); void check.click(); } } }, icon("folder"), h("span", {}, v.name)))),

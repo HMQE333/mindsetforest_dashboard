@@ -24,6 +24,13 @@ export const icons = {
 	next: line('<path d="M5 12h14M13 6l6 6-6 6"/>'),
 	box: line('<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>'),
 	search: line('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
+	mic: line('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+	bigger: line('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M13 8h4v4M11 16H7v-4M17 8l-4 4M7 16l4-4"/>'),
+	undo: line('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),
+	redo: line('<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>'),
+	compare: line('<path d="M12 3v18" stroke-dasharray="3 3"/><path d="M3 17c2-8 4-8 6-3M15 14c2-5 4-5 6 3"/>'),
+	more: line('<path d="M5 12v.010M12 12v.010M19 12v.010" stroke-width="3"/>'),
+	good: line('<path d="M7 11v9H4v-9zM7 11l4-8a2.500 2.500 0 0 1 2.500 2.500V9H19a2 2 0 0 1 2 2.300l-1.200 7A2 2 0 0 1 17.800 20H7"/>'),
 	folder: line('<path d="M3 6a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>'),
 } as const;
 export type IconName = keyof typeof icons;

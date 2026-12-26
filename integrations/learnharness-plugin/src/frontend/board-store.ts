@@ -1,5 +1,5 @@
 import { isProblem } from "../shared/problem.ts";
-import type { AskSource, Board, BoardScope, BoardStep, Problem } from "../shared/types.ts";
+import type { AskSource, Board, BoardScope, BoardStep, Film, Problem, View } from "../shared/types.ts";
 import { mediaUrl, type Api } from "./api.ts";
 import type { Life } from "./dom.ts";
 import { t } from "./i18n.ts";
@@ -8,21 +8,32 @@ import { createReader } from "./pump.ts";
 export const asProblem = (error: unknown): Problem =>
 	isProblem(error) ? error.problem : { code: "internal", message: t("lostBackend"), fix: t("lostBackendFix") };
 
-/** Which video a step has: a new key means "fetch it again". */
-export const videoKey = (step: BoardStep): string => step.films.wide.state === "ready" ? JSON.stringify([step.films.wide.params ?? null, step.films.wide.seconds ?? 0]) : "";
-/** The animation shows other values than the sliders. */
-export const videoIsOld = (step: BoardStep): boolean => {
-	const shown = step.films.wide.params;
-	return !!shown && Object.keys(step.params).some((key) => JSON.stringify(shown[key]) !== JSON.stringify(step.params[key]));
+const NO_FILM: Film = { state: "none" };
+/** A board written by an older version may lack a view. */
+export const filmOf = (step: BoardStep, view: View): Film => step.films[view] ?? NO_FILM;
+/** Which video a step has in this view: a new key means "fetch it again". */
+export const videoKey = (step: BoardStep, view: View): string => {
+	const film = filmOf(step, view);
+	return film.state === "ready" ? JSON.stringify([film.params ?? null, film.compare ?? null, film.seconds ?? 0]) : "";
+};
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const sameCompare = (a: Film["compare"], b: Film["compare"]): boolean => !a === !b
+	&& (!a || !b || a.name === b.name && a.other === b.other && [...new Set([...Object.keys(a.params), ...Object.keys(b.params)])].every((key) => same(a.params[key], b.params[key])));
+/** The animation shows other values, or another comparison, than the picture. */
+export const videoIsOld = (step: BoardStep, view: View): boolean => {
+	const { params: shown, compare } = filmOf(step, view);
+	return !!shown && (Object.keys(step.params).some((key) => !same(shown[key], step.params[key])) || !sameCompare(compare, step.compare));
 };
 
 interface Media { still?: { n: number; url: string }; video?: { key: string; url: string; seconds: number } }
 
 /** The board of one scope, as the page sees it: the record, plus pictures and videos already fetched. */
-export function openBoardStore(api: Api, scope: BoardScope, life: Life) {
-	let board: Board | null = null, loaded = false, trouble: Problem | undefined;
+export function openBoardStore(api: Api, scope: BoardScope, life: Life, options: { view?: View } = {}) {
+	let board: Board | null = null, loaded = false, trouble: Problem | undefined, view: View = options.view ?? "wide";
 	let started = 0, accepted = 0;
+	/** By step and view: turning the panel wider and back needs nothing new. */
 	const media = new Map<string, Media>(), listeners = new Set<() => void>();
+	const at = (id: string, which = view) => `${id}|${which}`;
 	const failed = new Set<string>();
 	const tell = () => { if (!life.over) for (const listener of [...listeners]) listener(); };
 	life.own(() => { for (const m of media.values()) release(m); media.clear(); });
@@ -35,17 +46,17 @@ export function openBoardStore(api: Api, scope: BoardScope, life: Life) {
 		accepted = Math.max(accepted, asked);
 		board = next; loaded = true; trouble = undefined;
 		const alive = new Set(next?.steps.map((step) => step.id));
-		for (const [id, m] of media) if (!alive.has(id)) { release(m); media.delete(id); }
+		for (const [key, m] of media) if (!alive.has(key.slice(0, key.lastIndexOf("|")))) { release(m); media.delete(key); }
 		tell();
 		void fetchMedia();
 	}
 	const read = createReader(async () => {
 		const mine = ++started;
-		try { accept(await api.call("board.get", { scope }), mine); }
+		try { accept(await api.call("board.get", { scope, view }), mine); }
 		catch (error) { trouble = asProblem(error); loaded = true; tell(); }
 	});
 	/** Every change answers with the board itself. */
-	async function change(run: () => Promise<Board>): Promise<Board> {
+	async function change<B extends Board | null>(run: () => Promise<B>): Promise<B> {
 		const mine = ++started, next = await run();
 		accept(next, mine);
 		return next;
@@ -54,33 +65,33 @@ export function openBoardStore(api: Api, scope: BoardScope, life: Life) {
 	/** Pictures first, then videos in order, one at a time: the browser has few connections. */
 	const fetchMedia = createReader(async () => {
 		for (;;) {
-			const now = board;
+			const now = board, seen = view;
 			if (!now || life.over) return;
-			const step = now.steps.find((s) => s.still && media.get(s.id)?.still?.n !== s.still && !failed.has(`${s.id}/${s.still}`));
+			const step = now.steps.find((s) => s.still && media.get(at(s.id))?.still?.n !== s.still && !failed.has(`${at(s.id)}/${s.still}`));
 			if (step) {
 				try {
-					const { still, jpeg } = await api.call("board.still", { boardId: now.id, stepId: step.id });
+					const { still, jpeg } = await api.call("board.still", { boardId: now.id, stepId: step.id, view: seen });
 					// The number we were told about may be older than the picture; both count as fetched.
-					set(step.id, { still: { n: Math.max(still, step.still), url: mediaUrl(jpeg, "image/jpeg") } });
-				} catch { failed.add(`${step.id}/${step.still}`); }
+					set(step.id, seen, { still: { n: Math.max(still, step.still), url: mediaUrl(jpeg, "image/jpeg") } });
+				} catch { failed.add(`${at(step.id, seen)}/${step.still}`); }
 				continue;
 			}
-			const film = now.steps.find((s) => videoKey(s) && media.get(s.id)?.video?.key !== videoKey(s) && !failed.has(`${s.id}/${videoKey(s)}`));
+			const film = now.steps.find((s) => videoKey(s, seen) && media.get(at(s.id))?.video?.key !== videoKey(s, seen) && !failed.has(`${at(s.id)}/${videoKey(s, seen)}`));
 			if (!film) return;
-			const key = videoKey(film);
+			const key = videoKey(film, seen);
 			try {
-				const video = await api.call("board.video", { boardId: now.id, stepId: film.id });
-				if (video) set(film.id, { video: { key, url: mediaUrl(video.mp4, "video/mp4"), seconds: video.seconds } });
-				else failed.add(`${film.id}/${key}`);
-			} catch { failed.add(`${film.id}/${key}`); }
+				const video = await api.call("board.video", { boardId: now.id, stepId: film.id, view: seen });
+				if (video) set(film.id, seen, { video: { key, url: mediaUrl(video.mp4, "video/mp4"), seconds: video.seconds } });
+				else failed.add(`${at(film.id, seen)}/${key}`);
+			} catch { failed.add(`${at(film.id, seen)}/${key}`); }
 		}
 	});
-	function set(id: string, part: Media) {
+	function set(id: string, which: View, part: Media) {
 		if (life.over || !board?.steps.some((step) => step.id === id)) { release(part); return; }
-		const old = media.get(id) ?? {};
+		const old = media.get(at(id, which)) ?? {};
 		if (part.still && old.still) URL.revokeObjectURL(old.still.url);
 		if (part.video && old.video) URL.revokeObjectURL(old.video.url);
-		media.set(id, { ...old, ...part });
+		media.set(at(id, which), { ...old, ...part });
 		tell();
 	}
 
@@ -97,12 +108,19 @@ export function openBoardStore(api: Api, scope: BoardScope, life: Life) {
 		get loaded() { return loaded; },
 		/** The backend itself did not answer; `board.problem` is about the picture. */
 		get trouble() { return trouble; },
-		media: (id: string): Media => media.get(id) ?? {},
+		get view() { return view; },
+		/** The place got wider or narrower: from now on everything is asked for in this view. */
+		setView(next: View) { if (next === view) return; view = next; tell(); void read(); },
+		/** Of the view shown. While its still is on the way the other view's one stands in. */
+		media(id: string): Media {
+			const mine = media.get(at(id)) ?? {}, other = media.get(at(id, view === "wide" ? "compact" : "wide"));
+			return mine.still || !other?.still ? mine : { ...mine, still: other.still };
+		},
 		onChange(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
 		reload: read,
 		change,
 		ask: (text: string, source: AskSource, more: { about?: string; fresh?: boolean } = {}) =>
-			change(() => api.call("board.ask", { scope, text, source, ...more })),
+			change(() => api.call("board.ask", { scope, text, source, view, ...more })),
 	};
 }
 export type BoardStore = ReturnType<typeof openBoardStore>;

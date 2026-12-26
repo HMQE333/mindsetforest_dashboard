@@ -113,8 +113,10 @@ export function sureButton(life: Life, options: ButtonOptions & { sure: string }
 }
 
 const FOCUSABLE = 'summary, button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [contenteditable="true"], [contenteditable="plaintext-only"], [tabindex="0"]';
+/** Chrome gives a control inside a closed <details> a box although nobody can see or focus it. */
+const reachable = (node: HTMLElement) => node.getClientRects().length > 0 && (node.checkVisibility?.({ visibilityProperty: true, contentVisibilityAuto: true }) ?? true);
 export function focusables(root: HTMLElement): HTMLElement[] {
-	return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((node) => node.getClientRects().length > 0 && node.tabIndex >= 0 || node.isContentEditable && node.getClientRects().length > 0);
+	return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((node) => (node.tabIndex >= 0 || node.isContentEditable) && reachable(node));
 }
 const typing = (node: HTMLElement) => node.isContentEditable || node.tagName === "TEXTAREA" || (node.tagName === "INPUT" && !["range", "checkbox", "radio", "button"].includes((node as HTMLInputElement).type));
 
@@ -122,10 +124,15 @@ const typing = (node: HTMLElement) => node.isContentEditable || node.tagName ===
  * and Tab leaves a text field (the app lets an editor claim it). */
 export function walkWithKeys(root: HTMLElement, ui: PluginUi, life: Life): void {
 	const step = (from: HTMLElement, by: number) => {
-		const all = focusables(root), at = all.indexOf(from), next = all[at + by];
-		if (at === -1 || !next) return false;
-		next.focus(); next.scrollIntoView({ block: "nearest" });
-		return true;
+		const all = focusables(root), at = all.indexOf(from);
+		if (at === -1) return false;
+		// Whatever refuses the focus (inert, covered) must not stop the walk.
+		for (let i = at + by; all[i]; i += by) {
+			all[i]!.focus();
+			if (document.activeElement === all[i]) { all[i]!.scrollIntoView({ block: "nearest" }); return true; }
+		}
+		from.focus();
+		return false;
 	};
 	root.addEventListener("keydown", (event) => {
 		if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;

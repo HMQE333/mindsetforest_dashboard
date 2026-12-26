@@ -5,11 +5,11 @@ import { openBoardStore } from "./board-store.ts";
 import { button, fill, h, icon, Life } from "./dom.ts";
 import type { IconName } from "./icons.ts";
 import { t, type WordKey } from "./i18n.ts";
-import { mountStage } from "./stage.ts";
+import { mountPlayer } from "./player.ts";
 import { problemCard, type Shell } from "./ui.ts";
 
 /** How our tools look inside the lesson. `openBoard` shows the board beside it. */
-export function registerToolCards(ctx: PluginFrontendContext, api: Api, shell: Shell, openBoard: () => void): void {
+export function registerToolCards(ctx: PluginFrontendContext, api: Api, shell: Shell, openBoard: (big?: boolean) => void): void {
 	const register = <K extends ToolName>(toolName: K, sign: IconName, name: WordKey, draw: (body: HTMLElement, out: ToolDetails[K], life: Life, headline: (text: string) => void) => void) => {
 		ctx.registerToolRenderer({ toolName, mount(container, tool) {
 			const life = new Life(tool.signal), input = (tool.input ?? {}) as Record<string, unknown>;
@@ -36,14 +36,15 @@ export function registerToolCards(ctx: PluginFrontendContext, api: Api, shell: S
 
 	register(TOOL.show, "board", "toolShow", (body, out, life, headline) => {
 		headline(out.title);
-		const stageSlot = h("div", { class: "mfc-stage" }), row = h("div", { class: "mfc-row" });
-		fill(body, out.say && h("p", { class: "mfc-say" }, out.say), stageSlot, row);
+		const stageSlot = h("div", { class: "mfc-picture" }), wrong = h("div"), row = h("div", { class: "mfc-row" });
+		if (out.boardId) stageSlot.dataset.showsBoard = out.boardId;
+		fill(body, stageSlot, wrong, out.say && h("p", { class: "mfc-say" }, out.say), row);
 		const store = openBoardStore(api, out.scope, life);
 		let stage: Life | undefined;
 		const paint = () => {
 			// The board has moved on since: this card keeps its words and offers the picture back.
 			const mine = !!store.board && store.board.id === out.boardId;
-			if (mine && !stage) { stage = life.child(); mountStage(stageSlot, store, stage); }
+			if (mine && !stage) { stage = life.child(); mountPlayer(stageSlot, { api, ui: ctx.ui, store, problem: (problem) => fill(wrong, problem && problemCard(shell, problem)) }, stage); }
 			if (!mine && stage) { stage.end(); stage = undefined; fill(stageSlot); }
 			stageSlot.hidden = !mine;
 			fill(row, button({ label: t(mine ? "openBoard" : "bringBack"), icon: "board", kind: "plain", async run() {
