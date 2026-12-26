@@ -95,7 +95,7 @@ def main() -> int:
             with tempfile.TemporaryDirectory(prefix="lh-check-") as folder:
                 seconds, _ = studio.film(cls, cls.manifest["example"], os.path.join(folder, "check.mp4"),
                                          "draft", True, on_kill)
-            return {"manifest": {**cls.manifest, "origin": "user"}, "jpeg": studio.jpeg(image), "seconds": round(seconds, 3)}
+            return {"manifest": {**studio.manifest_of(cls), "origin": "user"}, "jpeg": studio.jpeg(image), "seconds": round(seconds, 3)}
         except (Exception, fence.FenceTimeout) as err:
             return {"ok": False, "error": studio.explain(err), "stage": stage}
 

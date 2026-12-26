@@ -21,6 +21,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import ctypes
+import json
 import math
 import os
 import random
@@ -221,6 +222,11 @@ class _Guard(ast.NodeTransformer):
         node.value = self.visit(base)
         return node
 
+    def visit_comprehension(self, node):
+        if node.is_async:
+            self.stop(node.target, "async is not allowed")
+        return self.generic_visit(node)
+
     def visit_keyword(self, node):
         if node.arg is None:
             self.stop(node.value, "** in a call is not allowed: write the arguments out")
@@ -412,7 +418,7 @@ def namespace() -> dict:
         n: getattr(np.random.RandomState(7), n) for n in ("rand", "randn", "randint", "uniform", "normal", "choice", "permutation")})
     names = {n: getattr(manimlib, n) for n in MANIM if hasattr(manimlib, n)}
     hidden = {"Box", "check_manifest", "normalize", "picture_problems", "Params", "ITEM_CHARS", "np", "math", "re",
-              "BASE", "compile_expression", "Mobject"}
+              "compile_expression", "number", "integer", "choice", "words", "items", "switch", "TITLE"}
     names.update({n: getattr(kit, n) for n in kit.__all__ if n not in hidden and not isinstance(getattr(kit, n), types.ModuleType)})
     names["Tex"] = names["MathTex"] = kit.formula
     # Constants are copied: UP += 1 in one box must not move every other box.
@@ -437,9 +443,14 @@ def load(source: str):
     kit.check_manifest(manifest)
     scope = {**names, "__name__": "generated_box", "_pow": _pow, "_mul": _mul, "_mod": _mod,
              "__builtins__": {"__build_class__": BUILTINS_BUILD_CLASS}}
-    exec(compile(tree, "<generated box>", "exec"), scope)
+    try:
+        code = compile(tree, "<generated box>", "exec")
+    except (SyntaxError, ValueError, RecursionError) as err:  # legal tree, illegal program: return outside a function
+        raise FenceError(f"syntax error: {err}") from None
+    exec(code, scope)
     cls = scope[class_name]
     cls.manifest = manifest
+    cls.sealed = json.dumps(manifest)  # a box can change its own dict while it runs; this copy it cannot
     return cls
 
 

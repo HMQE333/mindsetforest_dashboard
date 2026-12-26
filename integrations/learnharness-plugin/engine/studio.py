@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import importlib.util
 import io
+import json
 import os
 import sys
 import time
@@ -62,7 +63,12 @@ class Shelf:
 
     def catalog(self) -> list[dict]:
         return ([{**c.manifest, "origin": "builtin"} for c in self.builtin.values()]
-                + [{**c.manifest, "origin": "user"} for c in self.user.values()])
+                + [{**manifest_of(c), "origin": "user"} for c in self.user.values()])
+
+
+def manifest_of(cls) -> dict:
+    """The manifest as it was checked, whatever a generated box has done to its own copy since."""
+    return json.loads(cls.sealed) if hasattr(cls, "sealed") else cls.manifest
 
 
 def _module_boxes(path: str):
@@ -109,7 +115,7 @@ class _Guarded:
 
 def picture(cls, params, width=854, generated=False, strict=False, on_kill=None):
     """(PIL image, normalized params) of the box's final state. `strict` refuses a poor layout."""
-    p = kit.normalize(cls.manifest, params)
+    p = kit.normalize(manifest_of(cls), params)
     width = min(max(int(width or 854), 160), 1920) // 2 * 2
     height = round(width * 9 / 16) // 2 * 2
     with _Guarded(generated, GENERATED_SECONDS["frame"], on_kill):
@@ -142,7 +148,7 @@ def film(cls, params, out, quality="draft", generated=False, on_kill=None):
         raise ValueError("out must be a path ending in .mp4")
     if not os.path.isabs(out):
         raise ValueError("out must be an absolute path")
-    p = kit.normalize(cls.manifest, params)
+    p = kit.normalize(manifest_of(cls), params)
     width, height, fps, preset, crf = headless.QUALITY[quality]
     with _Guarded(generated, GENERATED_SECONDS["render"], on_kill):
         writer = headless.MovieWriter(out, width, height, fps, preset, crf)
