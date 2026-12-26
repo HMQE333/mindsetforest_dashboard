@@ -1,0 +1,4 @@
+/* Scoped to our own mounts: this sheet is loaded into the whole app. Colours come from the app's
+ * theme variables so that every theme works. Owned by FRONT. */
+.mfc { color: var(--foreground); font: inherit; padding: 16px; }
+.mfc-problem { color: var(--destructive, #b91c1c); }

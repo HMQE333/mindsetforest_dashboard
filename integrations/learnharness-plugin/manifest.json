@@ -1,0 +1,13 @@
+{
+  "apiVersion": 1,
+  "id": "mindsetforest-companion",
+  "name": "MindsetForest Companion",
+  "icon": "trees",
+  "version": "0.1.0",
+  "minAppVersion": "0.9.3",
+  "description": "Ties lessons to your goals and to what you already know, quietly collects ideas while you learn, and draws what you describe with manim.",
+  "author": "MindsetForest",
+  "main": "main.js",
+  "backend": "backend.cjs",
+  "styles": "styles.css"
+}

@@ -1,0 +1,25 @@
+{
+  "rules": [
+    { "name": "say 'draw: X' to make the tutor use the board", "when": { "user": "draw:", "tool": "show_on_board", "toolsRun": 0 }, "reply": { "tool": "show_on_board", "args": { "request": "{{user}}" } } },
+    { "name": "say 'archive: X' to make the tutor search the Archive", "when": { "user": "archive:", "tool": "archive_search", "toolsRun": 0 }, "reply": { "tool": "archive_search", "args": { "question": "{{user}}" } } },
+    { "name": "say 'context: X' to make the tutor look into the context", "when": { "user": "context:", "tool": "context_lookup", "toolsRun": 0 }, "reply": { "tool": "context_lookup", "args": { "query": "{{user}}" } } },
+    { "name": "any of our tools has answered", "when": { "user": "/^(draw|archive|context):/i", "after": "" }, "reply": { "text": "Here is what I found for you. Look at it and tell me what surprises you." } },
+
+    {
+      "name": "prober hands over at once",
+      "when": { "tool": "probe_done", "toolsRun": 0 },
+      "reply": { "tool": "probe_done", "args": { "assessment": { "strands": [{ "strand": "Feedback", "assessment": "Knows what a thermostat does; has not connected it to the body." }], "summary": "Wants to understand how blood sugar stays level." } } }
+    },
+    {
+      "name": "teacher presents a plan",
+      "when": { "tool": "plan_init", "user": "call plan_init and present the plan", "toolsRun": 0 },
+      "reply": { "text": "This is the way I suggest.", "tool": "plan_init", "args": { "mermaid": "graph TD\n  glucose[Sugar in the blood] --> insulin[What insulin does] --> feedback[A loop that corrects itself]" } }
+    },
+    { "name": "after the plan", "when": { "tool": "plan_init", "user": "call plan_init and present the plan" }, "reply": { "text": "Shall we start with sugar in the blood?" } },
+    {
+      "name": "lesson text, long enough for the byproduct",
+      "when": { "tool": "plan_init" },
+      "reply": { "text": "After a meal the amount of sugar in the blood rises. Cells in the pancreas notice the rise and release insulin into the blood.\n\nInsulin does not destroy sugar. It works like a key: it opens channels in muscle and fat cells, and sugar moves inside, where it is burned or stored. Because sugar leaves the blood, its level falls again.\n\nNow comes the interesting part. The falling level is itself the signal to stop. As sugar comes down, the pancreas releases less insulin, so fewer channels stay open and the fall slows. The result of the action weakens the action. This is called negative feedback, and it is why the level settles near one value instead of racing to zero.\n\nThe loop has a delay. Insulin that is already in the blood keeps working for a while after the pancreas has gone quiet, so the level dips slightly below its resting value before it comes back. A loop with a longer delay would swing more widely, and one with a very long delay might never settle.\n\nBefore we go on: what would happen to the level if cells stopped reacting to insulin although the pancreas released plenty of it?" }
+    }
+  ]
+}

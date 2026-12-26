@@ -1,0 +1,18 @@
+node_modules/
+.sdk/
+dist/
+release/
+data/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# manim output and rendered media
+media/
+videos/
+*.mp4
+# local runs
+.app/
+*.log
+.build-*/
