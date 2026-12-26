@@ -123,7 +123,7 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 			const box = boxes[0];
 			if (!box) throw new Error("the engine has no boxes");
 			await engine().frame(box.id, box.example, 640, signal);
-			const version = (await run(python(), ["-c", "import sys; print(sys.version.split()[0])"], { signal, timeoutMs: 30_000 })).trim();
+			const version = /\d+\.\d+\.\d+/.exec(await run(python(), ["--version"], { signal, timeoutMs: 30_000 }))?.[0] ?? "?";
 			const marker: Marker = { python: python(), origin: chosen() ? "chosen" : "private", version, manim: started.manim, boxes: boxes.length, packages: packages() };
 			markers = await store.update((all) => ({ ...all, [marker.python]: marker }));
 			say(look());

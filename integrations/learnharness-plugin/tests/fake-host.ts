@@ -19,7 +19,9 @@ import type { Envelope, OpIn, OpName, OpOut } from "../src/shared/types.ts";
 
 export interface HostOptions {
 	/** Answers ctx.inference. Throw to fail. */
-	ask?: (request: PluginInferenceRequest) => string | Promise<string>;
+	ask?: (request: PluginInferenceRequest) => Answer | Promise<Answer>;
+	/** Context size of the model in the host's catalog; null = the app does not know it. */
+	window?: number | null;
 	/** Answers ctx.workers: the value given to submit_result. Throw to fail the task. */
 	work?: (definition: PluginWorkerDefinition, options: PluginWorkerStartOptions) => unknown;
 	/** false = no model configured. */
@@ -29,6 +31,8 @@ export interface HostOptions {
 	/** Keep using an existing data folder, to test a restart. */
 	dataDirectory?: string;
 }
+/** Text, or pieces that arrive one after another, or an answer that was cut off at a length limit. */
+export type Answer = string | AsyncIterable<string> | { cut: string };
 const json = <T>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T));
 
 export async function createHost(options: HostOptions = {}) {
@@ -88,14 +92,27 @@ export async function createHost(options: HostOptions = {}) {
 			getSession: (id: string) => (options.sessions?.[id] ? json({ id, ...options.sessions[id] }) : null),
 		},
 		inference: {
-			catalog: async () => ({ models: [], defaults: null, providers: [], rolePins: {}, slots: { strong: slot, cheap: slot, vision: null } }),
-			async complete(request: PluginInferenceRequest) {
+			catalog: async () => ({ models: slot ? [{ ...slot.model, contextWindow: options.window === undefined ? 200_000 : options.window, maxTokens: 32_000 }] : [], defaults: null, providers: [], rolePins: {}, slots: { strong: slot, cheap: slot, vision: null } }),
+			/** Like the app: ends the wait at once when the signal aborts, whatever `ask` is doing. */
+			async *stream(request: PluginInferenceRequest) {
 				requests.push(request);
-				const base = { role: "assistant", usage: {}, timestamp: Date.now() };
+				let text = "";
+				const message = (stopReason: string, more = {}) => ({ role: "assistant", usage: {}, timestamp: Date.now(), content: text ? [{ type: "text", text }] : [], stopReason, ...more });
+				const aborted = new Promise<never>((_ok, no) => { const stop = () => no(new DOMException("aborted", "AbortError")); if (request.signal?.aborted) stop(); else request.signal?.addEventListener("abort", stop, { once: true }); });
+				aborted.catch(() => {});
+				const wait = <T>(value: T | Promise<T>) => Promise.race([value, aborted]);
 				try {
-					const text = await (options.ask ?? (() => { throw new Error("this test has no `ask`"); }))(request);
-					return request.signal?.aborted ? { ...base, content: [], stopReason: "aborted" } : { ...base, content: [{ type: "text", text }], stopReason: "stop" };
-				} catch (error) { return { ...base, content: [], stopReason: "error", errorMessage: (error as Error).message }; }
+					yield { type: "start", partial: message("stop") };
+					const answer = await wait((options.ask ?? (() => { throw new Error("this test has no `ask`"); }))(request));
+					if (typeof answer === "string") text = answer;
+					else if ("cut" in answer) { text = answer.cut; yield { type: "done", reason: "length", message: message("length") }; return; }
+					else for (const pieces = answer[Symbol.asyncIterator](); ;) { const next = await wait(pieces.next()); if (next.done) break; text += next.value; yield { type: "text_delta", delta: next.value, partial: message("stop") }; }
+					yield request.signal?.aborted ? { type: "error", reason: "aborted", error: message("aborted") } : { type: "done", reason: "stop", message: message("stop") };
+				} catch (error) { yield { type: "error", reason: "error", error: message(request.signal?.aborted ? "aborted" : "error", { errorMessage: (error as Error).message }) }; }
+			},
+			async complete(request: PluginInferenceRequest) {
+				for await (const event of this.stream(request) as AsyncIterable<any>) if (event.type === "done" || event.type === "error") return event.message ?? event.error;
+				throw new Error("ended without a message");
 			},
 		},
 		workers: {

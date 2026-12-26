@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { isProblem } from "../src/shared/problem.ts";
@@ -11,9 +12,8 @@ import { workerEnv } from "../src/backend/board/worker-process.ts";
 import { boardHost, plan } from "./board-kit.ts";
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const skip = process.platform === "win32" ? "the fake Python is a shell script" : false;
 
-test("an ask becomes a plan, stills and films; the same idea needs no model again", { skip }, async () => {
+test("an ask becomes a plan, stills and films; the same idea needs no model again", async () => {
 	const host = await boardHost({ ask: () => plan() });
 	const first = await host.call("board.ask", { scope: "chat_1", text: "Pokaż mi, jak insulina obniża cukier", source: "typed" });
 	assert.equal(first.phase, "thinking");
@@ -37,7 +37,7 @@ test("an ask becomes a plan, stills and films; the same idea needs no model agai
 	await host.close();
 });
 
-test("a rejected picture is not reused and the planner is told; a kept one keeps its numbers", { skip }, async () => {
+test("a rejected picture is not reused and the planner is told; a kept one keeps its numbers", async () => {
 	const host = await boardHost({ ask: () => plan() });
 	await host.call("board.ask", { scope: "home", text: "insulin", source: "typed" });
 	let board = await host.settled("home");
@@ -57,7 +57,7 @@ test("a rejected picture is not reused and the planner is told; a kept one keeps
 	await host.close();
 });
 
-test("a change moves parameters on the same board and is not remembered as a wording", { skip }, async () => {
+test("a change moves parameters on the same board and is not remembered as a wording", async () => {
 	const answers = [plan(), plan({ mode: "change", steps: [{ box: "feedback_loop", params: { gain: 0.5 }, caption: "" }] })];
 	const host = await boardHost({ ask: () => answers.shift()! });
 	await host.call("board.ask", { scope: "home", text: "insulin", source: "typed" });
@@ -74,7 +74,7 @@ test("a change moves parameters on the same board and is not remembered as a wor
 	await host.close();
 });
 
-test("a wrong answer gets one correction that names every fault, then what is usable is used", { skip }, async () => {
+test("a wrong answer gets one correction that names every fault, then what is usable is used", async () => {
 	const wrong = plan({ steps: [{ box: "feedback_loops", params: {}, caption: "" }, { box: "growth_curve", params: { rate: "fast", colour: 1 }, caption: "" }] });
 	const host = await boardHost({ ask: () => wrong });
 	await host.call("board.ask", { scope: "home", text: "insulin", source: "typed" });
@@ -94,7 +94,7 @@ test("a wrong answer gets one correction that names every fault, then what is us
 	await hopeless.close();
 });
 
-test("what the engine cannot draw goes back to the planner once; a failed change gives the old picture back", { skip }, async () => {
+test("what the engine cannot draw goes back to the planner once; a failed change gives the old picture back", async () => {
 	const bad = plan({ steps: [{ box: "growth_curve", params: { title: "refuse", name: "x" }, caption: "" }] });
 	const answers = [bad, plan(), plan({ mode: "change", steps: [{ box: "feedback_loop", params: { title: "refuse" }, caption: "" }] }), "nonsense"];
 	const host = await boardHost({ ask: () => answers.shift()! });
@@ -111,7 +111,7 @@ test("what the engine cannot draw goes back to the planner once; a failed change
 	await host.close();
 });
 
-test("a newer ask replaces a running one, and nothing of the old one arrives", { skip }, async () => {
+test("a newer ask replaces a running one, and nothing of the old one arrives", async () => {
 	let release!: () => void;
 	const held = new Promise<void>((ok) => { release = ok; });
 	const host = await boardHost({ ask: async (r) => { if (JSON.stringify(r.context.messages).includes("first thing")) { await held; return plan({ title: "OLD", concept: "old" }); } return plan({ title: "NEW" }); } });
@@ -127,7 +127,7 @@ test("a newer ask replaces a running one, and nothing of the old one arrives", {
 	await host.close();
 });
 
-test("nothing fits: the nearest box now, a new one written behind, repaired, saved, offered and reused", { skip }, async () => {
+test("nothing fits: the nearest box now, a new one written behind, repaired, saved, offered and reused", async () => {
 	let written = 0;
 	const host = await boardHost({ ask: (r) => (r.context.systemPrompt!.includes("You write one new box")
 		? ++written === 1 ? "```python\nimport os\nclass A(Box):\n    manifest = {\"id\": \"kidney_filter\"}\n```" : "Here:\n```python\nclass A(Box):\n    manifest = {\"id\": \"kidney_filter\"}\n```"
@@ -154,7 +154,7 @@ test("nothing fits: the nearest box now, a new one written behind, repaired, sav
 	await host.close();
 });
 
-test("four failed attempts end the author and do not start it again by itself", { skip }, async () => {
+test("four failed attempts end the author and do not start it again by itself", async () => {
 	let written = 0;
 	const host = await boardHost({ ask: (r) => (r.context.systemPrompt!.includes("You write one new box") ? (written++, "import os") : plan({ fit: "none", missing: "x" })) });
 	await host.call("board.ask", { scope: "home", text: "insulin", source: "typed" });
@@ -168,7 +168,7 @@ test("four failed attempts end the author and do not start it again by itself", 
 	await host.close();
 });
 
-test("sliders: latest wins, nothing queues, letting go saves and films the last value", { skip }, async () => {
+test("sliders: latest wins, nothing queues, letting go saves and films the last value", async () => {
 	const host = await boardHost({ ask: () => plan() });
 	await host.call("board.show", { scope: "home", steps: [{ box: "growth_curve", params: { title: "slow" } }] });
 	const board = await host.settled("home");
@@ -189,7 +189,7 @@ test("sliders: latest wins, nothing queues, letting go saves and films the last 
 	await host.close();
 });
 
-test("a crashing worker is replaced; a disable leaves no process", { skip }, async () => {
+test("a crashing worker is replaced; a disable leaves no process", async () => {
 	const host = await boardHost();
 	await host.call("board.show", { scope: "home", steps: [{ box: "growth_curve", params: { title: "crash" } }] });
 	assert.equal((await host.settled("home")).problem?.code, "engine-failed");
@@ -202,9 +202,9 @@ test("a crashing worker is replaced; a disable leaves no process", { skip }, asy
 	assert.deepEqual(pids.filter(alive), []);
 });
 
-test("an engine that hangs is stopped after its time, and an idle one goes away", { skip }, async () => {
+test("an engine that hangs is stopped after its time, and an idle one goes away", async () => {
 	const host = await boardHost();
-	const engine = new Engine(() => ({ command: host.shim, args: ["worker.py", "--user-boxes", host.work], cwd: host.work, env: workerEnv() }), 60);
+	const engine = new Engine(host.launch, 60);
 	await engine.catalog();
 	const [pid] = engine.pids();
 	await host.until(() => !alive(pid!));
@@ -213,7 +213,7 @@ test("an engine that hangs is stopped after its time, and an idle one goes away"
 	await host.close();
 });
 
-test("without an engine every op says what is missing and where to go", { skip }, async () => {
+test("without an engine every op says what is missing and where to go", async () => {
 	const host = await boardHost({ ready: false });
 	await host.call("settings.save", { patch: { language: "pl" } });
 	assert.equal((await host.call("setup.status")).state, "missing");
@@ -232,8 +232,8 @@ test("without an engine every op says what is missing and where to go", { skip }
 	await host.close();
 });
 
-test("boards survive a restart; one that was thinking does not think for ever", { skip }, async () => {
-	const dataDirectory = fs.mkdtempSync(path.join("/tmp", "mfc-keep-"));
+test("boards survive a restart; one that was thinking does not think for ever", async () => {
+	const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-keep-"));
 	const one = await boardHost({ ask: () => plan(), dataDirectory });
 	await one.call("board.ask", { scope: "home", text: "insulin", source: "typed" });
 	const board = await one.settled("home");
@@ -253,7 +253,7 @@ test("boards survive a restart; one that was thinking does not think for ever", 
 	fs.rmSync(dataDirectory, { recursive: true, force: true });
 });
 
-test("the tutor's tool says what is really shown, yields to the learner, and can be switched off", { skip }, async () => {
+test("the tutor's tool says what is really shown, yields to the learner, and can be switched off", async () => {
 	let held: Promise<void> | undefined;
 	const host = await boardHost({ ask: async () => { await held; return plan({ fit: "stretch", missing: "the liver" }); }, release: true });
 	await host.call("settings.save", { patch: { language: "en", board: { growLibrary: false } } });
@@ -279,7 +279,7 @@ test("the tutor's tool says what is really shown, yields to the learner, and can
 	await host.close();
 });
 
-test("pruning removes the idea and its links; ids go back as they came", { skip }, async () => {
+test("pruning removes the idea and its links; ids go back as they came", async () => {
 	const host = await boardHost({ ask: () => plan() });
 	await host.call("board.ask", { scope: "home", text: "insulin", source: "typed" });
 	await host.settled("home");
@@ -295,7 +295,7 @@ test("pruning removes the idea and its links; ids go back as they came", { skip 
 	await host.close();
 });
 
-test("a box's gallery picture is drawn once", { skip }, async () => {
+test("a box's gallery picture is drawn once", async () => {
 	const host = await boardHost();
 	await host.call("board.thumb", { box: "growth_curve" });
 	const n = host.sent("frame").length;
