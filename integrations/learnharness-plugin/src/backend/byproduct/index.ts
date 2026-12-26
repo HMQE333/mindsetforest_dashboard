@@ -12,7 +12,7 @@ import type { JsonStore } from "../services/store.ts";
 import { jsonIn } from "../services/models.ts";
 import { tokens } from "../context/instructions.ts";
 import type { ContextWithVaults } from "../context/index.ts";
-import { checkItems, type Checked } from "./check.ts";
+import { checkItems, spotOf, type Checked } from "./check.ts";
 import { byproductPrompt, byproductSystem, correction, KINDS, pickKnown, RESULT_SCHEMA, type Taste } from "./prompt.ts";
 import { pruneTasks } from "./tasks.ts";
 
@@ -169,7 +169,10 @@ export const byproduct: BackendModule<"byproduct", ByproductApi> = {
 				tell(chatId, chat);
 				const { spec } = await s.models.resolve("byproduct");
 				const context = wishes.useContext ? s.peers.context : undefined, known = pickKnown(aliases(context?.anchors() ?? []), passage, chat.passes ?? 0);
-				const taste = await tasteStore.read(), walk = (await walkStore.read()).spots.filter((x) => !x.free).map((x) => x.place);
+				const taste = await tasteStore.read(), { spots } = await walkStore.read();
+				// Pictures collected before spots were kept have theirs in the first words.
+				const older = chat.items.filter((i) => i.kind === "memory-palace" && i.state !== "dismissed" && !spots.some((x) => x.id === i.id)).map((i) => spotOf(i.body)).reverse();
+				const walk = [...older, ...spots.filter((x) => !x.free).map((x) => x.place)];
 				const by: Rules = { passage, kinds, known, earlier: chat.items.map(({ title, body }) => ({ title, body })), walk, foreign: FOREIGN.test(wishes.text) };
 				const prompt = byproductPrompt({ wishes, kinds, title: lesson.title, passage, packs: context?.active() ?? [], known, collected: chat.items, pinned: taste.pinned.slice(0, 4), dismissed: taste.dismissed.slice(0, 12), walk: walk.slice(-30) });
 				const result = spec.provider === WORKERS_ONLY ? await byWorker(prompt, by, asked, signal) : await byAsking(kinds, prompt, by, asked, signal);
@@ -188,8 +191,8 @@ export const byproduct: BackendModule<"byproduct", ByproductApi> = {
 					d.lastPassAt = at;
 					d.passes = (d.passes ?? 0) + 1;
 				});
-				const spots = added.flatMap(({ id, checked }) => (checked.place ? [{ id, place: checked.place }] : []));
-				if (spots.length) await walkStore.update((d) => { d.spots = [...d.spots, ...spots].slice(-WALK); });
+				const taken = added.flatMap(({ id, checked }) => (checked.place ? [{ id, place: checked.place }] : []));
+				if (taken.length) await walkStore.update((d) => { d.spots = [...d.spots, ...taken].slice(-WALK); });
 				failures.delete(chatId);
 			} catch (error) {
 				if (signal.aborted) return;

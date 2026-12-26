@@ -42,6 +42,8 @@ function mnemonicFault(raw: Record<string, unknown>, said: string, passage: stri
 	}
 	return undefined;
 }
+/** The body of a memory palace starts with its spot. */
+export const spotOf = (body: string): string => body.split(/[.,:;!?\n]/)[0]!.trim().slice(0, 60);
 /** Two names of one spot: "lustro w przedpokoju" and "przedpokój, lustro". "Kitchen table" and "kitchen window" are two spots. */
 export function sameSpot(a: string, b: string): boolean {
 	const x = wordsOf(a), y = wordsOf(b);
@@ -68,7 +70,7 @@ export function checkItems(result: unknown, by: {
 		// Real items share nine words and more with their passage; "make a video about this topic" shares none.
 		if (kind !== "custom" && !by.foreign && sharedWords(`${title} ${body}`, passage) < 2) { refuse("nothing in it comes from this passage; it would fit any lesson."); continue; }
 		if (kind === "mnemonic") { const why = mnemonicFault(raw, flat(`${title} ${body}`), by.foreign ? `${passage}${flat(body)}` : passage); if (why) { refuse(why); continue; } }
-		const place = kind === "memory-palace" ? (text(raw.place, 80) || body.split(/[.,:;!?\n]/)[0]!.trim().slice(0, 60)).replace(/\s+/g, " ") : "";
+		const place = kind === "memory-palace" ? (text(raw.place, 80) || spotOf(body)).replace(/\s+/g, " ") : "";
 		if (place && [...(by.walk ?? []), ...items.flatMap((i) => i.place ?? [])].some((w) => sameSpot(w, place))) { refuse(`the spot "${place}" is taken by another picture; go on to the next one.`); continue; }
 		if (looksLikeCredential({ text: `${title}\n${body}` })) continue;
 		const draft: Draft = { kind, title, body, quote, ...(anchor ? { anchorId: anchor.id, anchorName: anchor.name } : {}) };
