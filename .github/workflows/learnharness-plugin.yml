@@ -33,34 +33,168 @@ defaults:
     shell: bash
 
 jobs:
-  diagnose:
-    name: Missing labels on macOS
+  engine:
+    name: Engine (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-latest]
+        os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
+      - run: git config --global core.autocrlf false # releases are packed with plain line ends
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: |
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: ${{ env.PLUGIN }}/package-lock.json
+      - run: npm ci
+        working-directory: ${{ env.PLUGIN }}
+        timeout-minutes: 5
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        working-directory: ${{ env.PLUGIN }}
+        timeout-minutes: 5
+        run: npm test
+      - name: Pack
+        id: pack
+        if: ${{ !cancelled() }}
+        working-directory: ${{ env.PLUGIN }}
+        run: npm run pack
+      - name: Software OpenGL for this machine
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 3
+        run: |
           set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/uv" && "$RUNNER_TEMP/uv/bin/pip" install -q uv==0.14.0
-          uv="$RUNNER_TEMP/uv/bin/uv"
-          "$uv" venv -q --python 3.12 "$RUNNER_TEMP/env"
-          cd "$PLUGIN/engine"
-          "$uv" pip install -q --python "$RUNNER_TEMP/env/bin/python" --only-binary :all: --find-links wheels -r requirements.txt
-          mkdir -p "$RUNNER_TEMP/wrong"
-          for round in 1 2 3; do for mode in none canvas draw all warm; do
-            began=$SECONDS
-            for k in 1 2 3; do "$RUNNER_TEMP/env/bin/python" tests/diag_sync.py $mode "$RUNNER_TEMP/wrong" & done; wait
-            echo "$mode: $((SECONDS - began)) s"
-          done; done
+          cd "$(cygpath -u "$RUNNER_TEMP")"
+          curl -fsSL --retry 3 --max-time 150 -o mesa.7z "https://github.com/pal1000/mesa-dist-win/releases/download/$MESA/mesa3d-$MESA-release-msvc.7z"
+          echo "$MESA_SHA256  mesa.7z" | sha256sum -c -
+          7z l mesa.7z x64 | grep -iE 'opengl32|gallium|glapi|dxil' || true
+          7z e -y -bso0 -omesa mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll x64/libglapi.dll
+          ls -l mesa
+          echo "MFC_TEST_OPENGL=$(cygpath -w "$PWD/mesa")" >> "$GITHUB_ENV"
+          echo "GALLIUM_DRIVER=llvmpipe" >> "$GITHUB_ENV"
+      # A runner is better equipped than a learner's Windows. Hide its Pythons, so that the button
+      # fetches one; put the limit of 260 characters for a path back; take the Visual C++ runtime away.
+      # 20 characters, some of them Polish, are the longest user name there is.
+      - name: The setup button's route, every box, nothing left behind
+        id: setup
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        working-directory: ${{ env.PLUGIN }}
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          node="$(command -v node)"
+          if [ "$RUNNER_OS" = Windows ]; then
+            [ ! -e /c/Windows/py.exe ] || mv /c/Windows/py.exe /c/Windows/py.hidden
+            reg.exe add 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem' //v LongPathsEnabled //t REG_DWORD //d 0 //f
+            hidden=()
+            for dll in msvcp140 msvcp140_1 msvcp140_2 vcruntime140 vcruntime140_1; do
+              if mv "/c/Windows/System32/$dll.dll" "/c/Windows/System32/$dll.hidden"; then hidden+=("$dll"); fi
+            done
+            echo "Visual C++ files taken away: ${hidden[*]:-none}"
+            trap 'for dll in "${hidden[@]}"; do /usr/bin/mv "/c/Windows/System32/$dll.hidden" "/c/Windows/System32/$dll.dll"; done' EXIT
+            PATH="/c/Windows/System32:/c/Windows:/c/Windows/System32/Wbem:/c/Windows/System32/WindowsPowerShell/v1.0"
+            home='C:\Users\Łukasz Żółć-Kowalski'
+            /usr/bin/mkdir -p "/c/Users/Łukasz Żółć-Kowalski/AppData/Local/Temp"
+            export TEMP="$home\\AppData\\Local\\Temp" TMP="$home\\AppData\\Local\\Temp"
+            out="$RUNNER_TEMP\\engine"
+          else
+            PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+            home="$RUNNER_TEMP/Łukasz Żółć"
+            out="$RUNNER_TEMP/engine"
+          fi
+          "$node" tests/real-engine.mjs --home "$home" --out "$out"
+      - name: Engine tests (without the slow ones)
+        if: ${{ !cancelled() && steps.setup.outcome != 'skipped' }}
+        working-directory: ${{ env.PLUGIN }}
+        timeout-minutes: 8
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONUTF8: "1"
+        run: |
+          set -euo pipefail
+          python="$(cat "$RUNNER_TEMP/engine/python.txt")"
+          uv="$(dirname "$(dirname "$(dirname "$python")")")/uv/uv"
+          "$uv" pip install --quiet --python "$python" pytest==8.4.2
+          "$python" -m pytest -q -p no:cacheprovider -m "not slow" engine/tests
+          BOARD_PYTHON="$python" node --test tests/board-engine.test.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: wrong-${{ matrix.os }}
-          path: ${{ runner.temp }}/wrong
-          retention-days: 3
+          name: engine-${{ runner.os }}
+          path: ${{ runner.temp }}/engine
+          retention-days: 7
+
+  app:
+    name: Real app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - run: git config --global core.autocrlf false # releases are packed with plain line ends
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: amosblomqvist/learnharness
+          ref: ${{ env.LEARNHARNESS_COMMIT }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: |
+            ${{ env.PLUGIN }}/package-lock.json
+            upstream/package-lock.json
+      - name: Build LearnHarness
+        working-directory: upstream
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run plugins:setup
+          npm run build
+      - name: Typecheck against its plugin API
+        working-directory: ${{ env.PLUGIN }}
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          npm ci
+          LEARNHARNESS_DIR="$GITHUB_WORKSPACE/upstream" npm run sdk
+          npm run typecheck
+      - name: Software OpenGL for this machine
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          cd "$(cygpath -u "$RUNNER_TEMP")"
+          curl -fsSL --retry 3 --max-time 150 -o mesa.7z "https://github.com/pal1000/mesa-dist-win/releases/download/$MESA/mesa3d-$MESA-release-msvc.7z"
+          echo "$MESA_SHA256  mesa.7z" | sha256sum -c -
+          7z e -y -bso0 -omesa mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll x64/libglapi.dll
+          echo "MFC_TEST_OPENGL=$(cygpath -w "$PWD/mesa")" >> "$GITHUB_ENV"
+          echo "GALLIUM_DRIVER=llvmpipe" >> "$GITHUB_ENV"
+      - name: The walk through the real app
+        if: ${{ !cancelled() }}
+        working-directory: ${{ env.PLUGIN }}
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          LEARNHARNESS_DIR="$GITHUB_WORKSPACE/upstream" node tests/e2e.mjs --profile "$RUNNER_TEMP/walk" --shots "$RUNNER_TEMP/shots" --quick
+      - name: Logs
+        if: ${{ !cancelled() }}
+        run: cp "$RUNNER_TEMP"/walk/*.log "$RUNNER_TEMP/shots/" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: walk-${{ runner.os }}
+          path: ${{ runner.temp }}/shots
+          retention-days: 7

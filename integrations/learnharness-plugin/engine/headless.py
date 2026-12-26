@@ -136,14 +136,6 @@ def _fill_canvas(ctx):
 VShaderWrapper.get_fill_canvas = staticmethod(_fill_canvas)
 
 
-def _drawn():
-    """The shared fill canvas is complete and about to be read."""
-
-
-def _shown():
-    """The fill canvas was read and may be cleared for the next shapes."""
-
-
 class _Batch:
     """Consecutive vector shapes that one draw call can paint without changing what covers what."""
 
@@ -317,13 +309,11 @@ class BoardCamera(Camera):
             gl.glBlendFunc(gl.GL_ONE, gl.GL_ONE)
             gl.glBlendEquation(gl.GL_MAX)
             wrapper.fill_border_vao.render()
-        _drawn()
         self.fbo.scissor = region
         self.fbo.use()
         gl.glBlendFunc(gl.GL_ONE, gl.GL_ONE_MINUS_SRC_ALPHA)
         gl.glBlendEquation(gl.GL_FUNC_ADD)
         composite.render()
-        _shown()
         gl.glBlendFunc(gl.GL_SRC_ALPHA, gl.GL_ONE_MINUS_SRC_ALPHA)
         self.fbo.scissor = None
         self.fbo.use()
