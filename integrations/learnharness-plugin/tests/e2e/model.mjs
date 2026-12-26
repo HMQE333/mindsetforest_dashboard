@@ -1,0 +1,117 @@
+/** What the scripted model answers in tests/e2e.mjs. Written the way a real model would write it,
+ * mistakes included: an analogy to something the learner never named, a quote that is not in the
+ * lesson, an anchor from nowhere, a generated box that imports a module. The plugin must catch them. */
+import fs from "node:fs";
+
+const PLANNER = "You run the board beside a lesson", AUTHOR = "You write one new box", DIGEST = "[context digest]", BRIEFING = "[context briefing]", BYPRODUCT = "[byproduct collector]";
+
+export const LESSON = [
+	`Po posiłku ilość cukru we krwi rośnie. Komórki w trzustce zauważają ten wzrost i wypuszczają do krwi insulinę.
+
+Insulina nie niszczy cukru. Działa jak klucz: otwiera kanały w komórkach mięśni i tłuszczu, a cukier wchodzi do środka, gdzie jest spalany albo odkładany. Skoro cukier znika z krwi, jego poziom spada.
+
+I tu jest sedno. Spadający poziom sam jest sygnałem, żeby przestać. Im mniej cukru, tym mniej insuliny wypuszcza trzustka, więc mniej kanałów stoi otworem i spadek zwalnia. Skutek działania osłabia samo działanie. To się nazywa sprzężenie zwrotne ujemne i dlatego poziom osiada blisko jednej wartości, zamiast lecieć do zera.
+
+Pętla ma opóźnienie. Insulina, która już krąży, działa jeszcze przez chwilę po tym, jak trzustka ucichła, więc poziom schodzi trochę poniżej wartości spoczynkowej, zanim wróci. Jak myślisz, co by się stało, gdyby to opóźnienie było dwa razy dłuższe?`,
+	`Zostańmy przy opóźnieniu. Gdy reakcja przychodzi późno, organizm odpowiada na wczorajszy stan, a nie na dzisiejszy. Poziom przestrzeliwuje cel w dół, potem w górę, i kołysze się, zanim się uspokoi.
+
+Teraz druga strona pętli. Gdy cukru jest za mało, trzustka wypuszcza glukagon, a wątroba oddaje cukier, który wcześniej odłożyła. Dwa hormony ciągną więc w przeciwne strony, jak dwie osoby trzymające linę: żadna nie wygrywa, a lina stoi prawie w miejscu.
+
+Zdarza się, że komórki przestają reagować na insulinę, choć jest jej pod dostatkiem. Klucz pasuje, ale zamek się zaciął. Trzustka odpowiada wypuszczaniem coraz większej ilości, więc na wyniku badania cukier długo wygląda dobrze, a wysoki jest dopiero poziom insuliny. Kłopot widać z opóźnieniem liczonym w latach.`,
+	`Podsumujmy to jednym obrazem i idźmy dalej: poziom, czujnik, reakcja, a potem powrót. Co w tej pętli jest czujnikiem?`,
+];
+
+const feedback = { title: "", steps: ["cukier we krwi", "trzustka", "insulina"], kind: "balancing", gain: 0.9, delay: 1.2, level_name: "cukier we krwi", target_name: "norma", x_label: "godziny" };
+/** A plan as the prompt asks for it. */
+const plan = (concept, steps, more = {}) => ({ see: "The level is pushed back towards its target by its own rise.", mode: "new", fit: "exact", missing: "", steps, concept, title: "Cukier wraca do normy", say: "Im wyżej cukier, tym mocniej insulina go ściąga. Przesuń opóźnienie i zobacz, kiedy zaczyna się kołysać.", also: [], ...more });
+export const ASKS = {
+	insulin: "pokaż, jak insulina trzyma cukier w ryzach",
+	insulinAgain: "Pokaż mi proszę, jak insulina trzyma cukier w ryzach?",
+	delay: "a gdyby trzustka reagowała dwa razy później",
+	burnout: "jak dochodzi do wypalenia",
+	dna: "jak nić DNA robi swoją kopię",
+	broken: "pokaż coś, czego model nie dowiezie",
+	teacher: "Pętla z opóźnieniem na przykładzie cukru we krwi: reakcja przychodzi za późno i poziom przestrzeliwuje cel.",
+};
+export const DNA_CONCEPT = "DNA replication from two templates";
+export const SECRET_LINE = "Hasło do banku: Kotek!4471x";
+export const VAULT = {
+	"Wystawianie opcji.md": "Wystawianie opcji: sprzedający bierze opłatę za to, że niesie cudzą niepewność. Cena rośnie ze zmiennością i z czasem. Robię to od trzech lat, zawsze z wyjściem ustalonym przed wejściem. #umiem\n\nPowiązane: [[Zmienność]]",
+	"Zmienność.md": "Zmienność mówi, jak szeroko waha się cena, nie w którą stronę pójdzie.",
+	"Prysznic w starej kamienicy.md": "Kręcisz kurkiem, a woda zmienia się dopiero po chwili, więc kręcisz za daleko i raz parzy, raz mrozi. Nauczyłem się kręcić o połowę mniej i czekać. #umiem",
+	"Hasła.md": SECRET_LINE,
+	".obsidian/app.json": "{}",
+};
+export const GOAL = "Nagrywać krótkie filmy, które tłumaczą ciało ludziom, którzy nie znoszą biologii", BECOMING = "Kimś, po czyim filmie widz mówi: wreszcie rozumiem";
+
+const item = (kind, title, body, quote, known = "") => ({ kind, title, body, quote, known });
+export const FINDS = {
+	video: "Trzustka ucichła, a ty dalej spadasz",
+	metaphor: "Kaloryfer, który grzeje po wyłączeniu",
+	invented: "Insulina jako strażnik bramy",
+	repeat: "Grzejnik grzeje, choć jest wyłączony",
+	later: "Badanie, które długo kłamie",
+};
+const first = [
+	item("video-idea", FINDS.video, "Pierwsze ujęcie: pusta miska po płatkach i zegar, godzina później. Widz myśli, że głód po słodkim to brak jedzenia. Zwrot: cukier spadł poniżej normy, bo insulina wypuszczona na szczycie działa dalej, choć trzustka już ucichła. Widz wychodzi z jednym zdaniem: głód po słodkim to spóźniony hamulec, nie pusty żołądek.", "Insulina, która już krąży, działa jeszcze przez chwilę po tym, jak trzustka ucichła"),
+	item("metaphor", FINDS.metaphor, "Termostat wyłącza piec, ale kaloryfer jest pełen gorącej wody i grzeje jeszcze pół godziny, więc w pokoju robi się za ciepło. Termostat to trzustka, woda w kaloryferze to insulina już krążąca we krwi, temperatura to cukier, tyle że w drugą stronę. Podobieństwo kończy się na tym, że kaloryfer tylko grzeje, a organizm ma też drugi hormon, który ciągnie z powrotem.", "Pętla ma opóźnienie.  Insulina, która już krąży, działa jeszcze przez chwilę", "K1"),
+	item("metaphor", FINDS.invented, "Insulina stoi przy bramie komórki jak strażnik i sprawdza, kto może wejść, a kto musi zaczekać na zewnątrz. Gdy strażnik zaśnie, przed bramą robi się tłok i wszyscy stoją we krwi zamiast być w środku.", "insulina jest strażnikiem, który pilnuje bramy do komórki"),
+];
+const second = [
+	item("metaphor", FINDS.repeat, "Termostat wyłącza piec, ale kaloryfer pełen gorącej wody grzeje jeszcze pół godziny i w pokoju robi się za ciepło. Woda w kaloryferze to insulina krążąca we krwi, a termostat to trzustka. Kaloryfer umie tylko grzać, organizm umie ciągnąć w obie strony.", "Gdy reakcja przychodzi późno, organizm odpowiada na wczorajszy stan"),
+	item("video-idea", FINDS.later, "Pierwsze ujęcie: wynik badania z zieloną ramką i napis: norma. Widz myśli, że zielone znaczy zdrowe. Zwrot: cukier jest w normie tylko dlatego, że trzustka od lat pracuje coraz mocniej, a tego na tej kartce nie ma. Widz zostaje z pytaniem, o co jeszcze zapytać przy następnym badaniu.", "na wyniku badania cukier długo wygląda dobrze, a wysoki jest dopiero poziom insuliny"),
+];
+
+const asked = (words) => `/(?:LEARNER SAYS|FOR THE LEARNER):\\n"""[^"]*${words}/i`;
+const box = fs.readFileSync(new URL("./split_and_copy.py", import.meta.url), "utf8");
+const code = (source) => `\`\`\`python\n${source}\`\`\``;
+
+/** `think`: how long the model takes for a plan. */
+export function rules({ think = 1500 } = {}) {
+	const planner = (name, words, answer) => ({ name: `planner: ${name}`, when: { system: PLANNER, user: asked(words) }, delayMs: think, reply: { json: answer } });
+	const tool = (word, name, args) => ({ name: `tutor calls ${name}`, when: { user: `/^${word}/i`, tool: name, toolsRun: 0 }, reply: { tool: name, args } });
+	return [
+		planner("insulin", "jak insulina trzyma", plan("insulin feedback loop", [{ box: "feedback_loop", params: feedback, caption: "Reakcja słabnie, gdy poziom wraca" }], { also: ["insulina a cukier we krwi", "regulacja cukru", "dlaczego cukier wraca do normy"] })),
+		planner("change", "dwa razy później", plan("insulin feedback loop", [{ box: "feedback_loop", params: { delay: 2.4 }, caption: "Spóźniona reakcja przestrzeliwuje cel" }], { mode: "change", title: "Cukier, gdy trzustka się spóźnia" })),
+		planner("chain", "do wypalenia", plan("burnout as accumulated strain", [
+			{ box: "stock_and_flow", params: { title: "", stock_name: "zmęczenie", in_name: "obciążenie dnia", out_name: "odpoczynek", inflow: 9, drain: 10, start: 5, steps: 40, x_label: "dni" }, caption: "Odpoczynek zabiera mniej, niż dokłada każdy dzień" },
+			{ box: "tipping_point", params: { title: "", push: 0.75, push_name: "zmęczenie", before_name: "daję radę", after_name: "wypalenie", threshold_name: "próg" }, caption: "Długo prawie nic, a za progiem nagła zmiana" },
+		], { title: "Wypalenie: zbiera się, potem przechyla", say: "Długo nic nie widać, bo poziom rośnie powoli. Potem jeden zwykły dzień przechyla całość." })),
+		planner("nothing fits", "robi swoją kopię", plan(DNA_CONCEPT, [{ box: "tree", params: {}, caption: "Z jednej nici powstają dwie" }], {
+			fit: "none", missing: "A double chain that opens from one end like a zip; each opened half gets new partners, so that two double chains stand where one was. Parameters: number of pairs, how far it is open, names of the old and the new half.",
+			title: "Z jednej nici dwie", say: "Każda połowa starej nici jest wzorem dla nowej. Ten obraz pokazuje tylko, że z jednej robią się dwie.", also: ["replikacja DNA", "kopiowanie DNA"],
+		})),
+		planner("teacher", "Pętla z opóźnieniem", plan("delayed insulin loop", [{ box: "feedback_loop", params: { ...feedback, delay: 2 }, caption: "Reakcja przychodzi, gdy poziom już spadł" }], { title: "Reakcja, która się spóźnia" })),
+		{ name: "planner: the model is down", when: { system: PLANNER, user: asked("nie dowiezie") }, reply: { error: { status: 400, message: "model overloaded" } } },
+		{ name: "author", when: { system: AUTHOR }, delayMs: think, replies: [{ text: code(`import numpy as np\nimport os\n\n${box}`) }, { text: code(box) }] },
+
+		{ name: "digest", when: { system: DIGEST }, delayMs: 300, reply: { json: { goal: GOAL, becoming: BECOMING, season: "", anchors: [
+			{ name: "Termostat", what: "porównuje temperaturę z ustawioną i popycha w przeciwną stronę; reaguje z opóźnieniem, więc przegrzewa, zanim osiądzie", source: "S1" },
+			{ name: "Wystawianie opcji", what: "sprzedający bierze opłatę za cudzą niepewność; cena rośnie ze zmiennością i czasem", source: "S2" },
+			{ name: "Prysznic w starej kamienicy", what: "kręcisz, a woda zmienia się po chwili, więc przekręcasz i raz parzy, raz mrozi", source: "S3" },
+			{ name: "Nurkowanie głębinowe", what: "im głębiej, tym większe ciśnienie i tym wolniej trzeba wracać", source: "S2" },
+		] } } },
+		{ name: "briefing", when: { system: BRIEFING }, delayMs: 500, reply: { json: {
+			why: "Insulina działa dalej, gdy trzustka już ucichła, i to dlatego godzinę po słodkim bywa się głodnym. Ta godzina to twój film: widz zna uczucie, a nie zna przyczyny.",
+			analogies: [
+				{ known: "K1", maps: [{ known: "czujnik temperatury", fresh: "komórki trzustki" }, { known: "piec", fresh: "insulina" }, { known: "ustawione 21 stopni", fresh: "norma cukru" }], text: "Termostat włącza piec, gdy robi się zimno, a ciepło samo go wyłącza. Trzustka robi to samo z cukrem, tylko w dół. Skoro kaloryfer grzeje jeszcze po wyłączeniu, spodziewaj się, że cukier zejdzie trochę za nisko.", breaks: "Termostat umie tylko grzać. Organizm ma dwa hormony, jeden ściąga cukier, drugi go oddaje." },
+				{ known: "K9", maps: [{ known: "zanurzenie", fresh: "posiłek" }, { known: "dekompresja", fresh: "trawienie" }], text: "Nurkowanie uczy, że powrót musi być powolny, i tak samo jest z cukrem po posiłku.", breaks: "Pod wodą to ty decydujesz o tempie, a tu decyduje organizm." },
+				{ known: "K3", maps: [{ known: "kurek", fresh: "insulina" }, { known: "rura między kurkiem a wodą", fresh: "czas działania insuliny" }], text: "Prysznic w starej kamienicy parzy i mrozi, bo reagujesz na wodę sprzed kilku sekund. Trzustka też widzi stan sprzed chwili, więc im dłuższa rura, tym większe wahania.", breaks: "Ty uczysz się kręcić mniej. Trzustka się nie uczy, jej czułość zmienia się latami." },
+			],
+			tips: ["Gdy padnie słowo opóźnienie, zapytaj, co w tej pętli jest rurą."],
+		} } },
+		{ name: "byproduct", when: { system: BYPRODUCT }, delayMs: 300, replies: [{ result: { items: first } }, { result: { items: second } }, { result: { items: [] } }] },
+
+		tool("pokaż mi to", "show_on_board", { request: ASKS.teacher }),
+		tool("na podstawie mojego archiwum", "archive_search", { question: "{{user}}" }),
+		tool("sprawdź w moich notatkach", "context_lookup", { query: "prysznic, który raz parzy, raz mrozi" }),
+		{ name: "after our tools", when: { user: "/^(pokaż mi to|na podstawie|sprawdź w moich)/i", after: "" }, reply: { text: "Spójrz na to i powiedz, co cię zaskakuje." } },
+
+		{ name: "prober hands over", when: { tool: "probe_done", toolsRun: 0 }, reply: { tool: "probe_done", args: { assessment: { strands: [{ strand: "Sprzężenie", assessment: "Zna termostat, nie łączy go z ciałem." }], summary: "Chce zrozumieć, jak organizm trzyma poziom cukru." } } } },
+		{ name: "plan", when: { tool: "plan_init", user: "call plan_init and present the plan", toolsRun: 0 }, reply: { text: "Proponuję taką drogę.", tool: "plan_init", args: { mermaid: "graph TD\n  glukoza[Cukier we krwi] --> insulina[Co robi insulina] --> petla[Pętla, która sama się poprawia]" } } },
+		{ name: "after the plan", when: { tool: "plan_init", user: "call plan_init and present the plan" }, reply: { text: "Zaczynamy od cukru we krwi?" } },
+		{ name: "lesson 2", when: { user: "/^a co z drugą stroną/i" }, reply: { text: LESSON[1] } },
+		{ name: "lesson 1", when: { user: "/^tak, zaczynajmy/i" }, reply: { text: LESSON[0] } },
+		{ name: "lesson, short", when: {}, reply: { text: LESSON[2] } },
+	];
+}

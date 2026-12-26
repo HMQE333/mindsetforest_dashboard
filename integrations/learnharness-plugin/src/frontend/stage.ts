@@ -69,6 +69,8 @@ export function mountStage(root: HTMLElement, store: BoardStore, life: Life, opt
 		const ask = board ? `${board.id}/${board.asked}` : "", isNew = ask !== asked;
 		asked = ask;
 		if (!steps.some((s) => s.id === current)) {
+			// Another picture took the place of this one without a new ask: a new box was accepted.
+			if (current && steps[0] && !calm()) { wants = steps[0].id; quiet = false; }
 			current = steps[0]?.id ?? ""; dropLive(); video.pause(); video.removeAttribute("src"); delete video.dataset.key; image.removeAttribute("src"); showFilm(false);
 			options.onStep?.(step());
 		}

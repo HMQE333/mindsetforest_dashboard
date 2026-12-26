@@ -6,6 +6,7 @@ import { isObject } from "../input.ts";
 import type { Services } from "../services/index.ts";
 import { MAX_ATTEMPTS, writeBox } from "./author.ts";
 import type { Engine, FrameResult } from "./engine.ts";
+import { exampleOf } from "./examples-pl.ts";
 import type { Memory } from "./graph.ts";
 import { Media } from "./media.ts";
 import { complete, sameParams } from "./params.ts";
@@ -326,7 +327,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 				change({ state: "ready", box, params });
 				s.emit("board.library", { reason: "box-added" });
 				// From now on this idea is shown with its own box, whether or not this board is switched.
-				if (board.concept) await memory.record({ plan: { concept: board.concept, title: board.title, say: board.say, fit: "exact", steps: [{ box: box.id, params, caption: box.says[lang] }] }, wordings: [] });
+				if (board.concept) await memory.record({ plan: { concept: board.concept, title: board.title, say: box.says[lang], fit: "exact", steps: [{ box: box.id, params, caption: "" }] }, wordings: [] });
 			} catch (error) {
 				if (signal.aborted) { job.state = "cancelled"; if (!s.signal.aborted) touch(board); return; }
 				change({ state: "failed", error: asProblem(error).problem.message });
@@ -339,6 +340,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		if (job?.state !== "ready" || !job.box) throw s.problem("not-found", { en: "There is no new box to use yet.", pl: "Nowa wizualizacja nie jest jeszcze gotowa." });
 		const step = stepOf({ box: job.box.id, params: job.params ?? {}, caption: job.box.says[s.lang()] }, job.box);
 		board.steps = [step];
+		board.say = step.caption; // the old words apologised for the old picture
+		step.caption = "";
 		board.fit = "exact";
 		board.phase = "drawing";
 		delete board.author;
@@ -367,7 +370,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			const steps = wanted.map(({ box, params, caption }) => {
 				const manifest = boxes.find((m) => m.id === box);
 				if (!manifest) throw s.problem("not-found", { en: "There is no box called {box}.", pl: "Nie ma wizualizacji {box}." }, { values: { box } });
-				return stepOf({ box, params: params ?? manifest.example, caption: caption ?? "" }, manifest);
+				return stepOf({ box, params: params ?? exampleOf(manifest, s.lang()), caption: caption ?? "" }, manifest);
 			});
 			const board = blank(scope, title || steps[0]!.manifest.title[s.lang()], source);
 			Object.assign(board, { phase: "drawing", planBy: "learner", title: title || steps.map((step) => step.manifest.title[s.lang()]).join(" + "), say: steps.length === 1 ? steps[0]!.manifest.says[s.lang()] : "", steps });
@@ -473,11 +476,11 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			const boxes = await catalog().catch((error) => { throw asProblem(error); });
 			const manifest = boxes.find((m) => m.id === box);
 			if (!manifest) throw s.problem("not-found", { en: "There is no box called {box}.", pl: "Nie ma wizualizacji {box}." }, { values: { box } });
-			const version = createHash("sha256").update(JSON.stringify([s.ctx.manifest.version, manifest])).digest("hex").slice(0, 10);
+			const version = createHash("sha256").update(JSON.stringify([s.ctx.manifest.version, manifest, exampleOf(manifest, s.lang())])).digest("hex").slice(0, 10);
 			const file = media.thumbFile(box, version);
 			const ready = await media.read(file);
 			if (ready) return ready.toString("base64");
-			const { jpeg } = await engine.frame(box, manifest.example, 320).catch((error) => { throw asProblem(error); });
+			const { jpeg } = await engine.frame(box, exampleOf(manifest, s.lang()), 320).catch((error) => { throw asProblem(error); });
 			await media.write(file, Buffer.from(jpeg, "base64"));
 			return jpeg;
 		},

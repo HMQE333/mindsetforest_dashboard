@@ -181,7 +181,8 @@ export interface BoxInfo extends Manifest { uses: number; kept: number; rejected
 
 // ------------------------------------------------------------------ graph of understanding
 export type GraphNode =
-	| { id: string; kind: "concept"; label: string; wordings: string[]; uses: number; lastUsed: Iso }
+	/** `label` is the canonical English name, `title` what the learner saw above the picture. */
+	| { id: string; kind: "concept"; label: string; title?: string; wordings: string[]; uses: number; lastUsed: Iso }
 	| { id: string; kind: "box"; label: Bilingual; boxId: string; origin: Manifest["origin"]; uses: number; lastUsed: Iso };
 /** concept -> box: this concept was shown with this box, and how that went. */
 export interface GraphEdge {
@@ -425,7 +426,7 @@ export interface Ops {
 	"board.open": { in: { boardId: string; scope: BoardScope }; out: Board };
 	"board.delete": { in: { boardId: string }; out: { ok: true } };
 	"board.boxes": { in: Record<string, never>; out: { boxes: BoxInfo[] } };
-	/** Gallery picture: the box drawn once with its `example`, about 320 px wide. Cache it on disk
+	/** Gallery picture: the box drawn once with its `example` (words in our language), about 320 px wide. Cache it on disk
 	 * (it only changes with the engine or the box). The frontend asks for one at a time, for cards
 	 * on screen, and shows a plain glyph when this fails. */
 	"board.thumb": { in: { box: string }; out: { jpeg: string } };

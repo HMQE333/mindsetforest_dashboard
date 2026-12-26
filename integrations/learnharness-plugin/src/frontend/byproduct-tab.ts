@@ -91,7 +91,7 @@ export function mountByproduct(root: HTMLElement, deps: { api: Api; ui: PluginUi
 		try {
 			const next = await api.call("byproduct.mark", { chatId: item.chatId, itemId: item.id, as });
 			undo = as === "dismissed" ? item : undefined;
-			if (chatId) accept(next, true); else await read();
+			if (chatId) { accept(next, true); void look(); } else await read(); // all is on screen now, so all is seen
 			if (undo) life.after(8000, () => { if (undo === item) { undo = undefined; paint(); } });
 		} catch (error) { trouble = asProblem(error); }
 		paint();

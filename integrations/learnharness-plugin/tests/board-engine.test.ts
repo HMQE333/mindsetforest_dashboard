@@ -12,6 +12,8 @@ import { Engine } from "../src/backend/board/engine.ts";
 import { checkPlan, systemPrompt } from "../src/backend/board/planner.ts";
 import { EXAMPLES as PLANS } from "../src/backend/board/planner-examples.ts";
 import { complete } from "../src/backend/board/params.ts";
+import { EXAMPLES_PL, exampleOf } from "../src/backend/board/examples-pl.ts";
+import { knownOptions } from "../src/frontend/i18n.ts";
 import { workerEnv } from "../src/backend/board/worker-process.ts";
 import { boardHost, plan } from "./board-kit.ts";
 
@@ -39,6 +41,23 @@ test("the planner's worked examples are valid answers and can be drawn", { skip 
 
 test("both boxes in the author's brief pass the engine's own check", { skip }, async () => {
 	for (const source of Object.values(BOXES)) assert.equal((await engine.check(source)).manifest.origin, "user");
+});
+
+test("Polish words for the examples and choices of every built-in box, and they fit", { skip }, async () => {
+	const builtin = boxes.filter((m) => m.origin === "builtin");
+	for (const id of Object.keys(EXAMPLES_PL)) assert.ok(builtin.some((m) => m.id === id), id);
+	for (const m of builtin) {
+		const mine = EXAMPLES_PL[m.id] ?? {}, pl = exampleOf(m, "pl");
+		for (const [name, value] of Object.entries(mine)) {
+			const spec = m.params[name];
+			assert.ok(spec && (spec.type === "text" || spec.type === "list"), `${m.id}.${name}`);
+			if (Array.isArray(m.example[name])) assert.equal((value as string[]).length, (m.example[name] as string[]).length, `${m.id}.${name}`);
+		}
+		// Every wording of the example has a Polish one, unless it is a name, a number or a formula.
+		for (const [name, value] of Object.entries(m.example)) if (m.params[name]!.type === "text" && /[a-z]{4}/.test(String(value)) && !/[*^(]/.test(String(value))) assert.ok(name in mine, `${m.id}.${name} is still English: ${value}`);
+		assert.deepEqual((await engine.frame(m.id, pl, 320)).params, complete(m, pl), m.id);
+		for (const spec of Object.values(m.params)) if (spec.type === "choice") for (const option of spec.options) assert.ok(knownOptions.includes(option), `${m.id}: ${option}`);
+	}
 });
 
 test("this side reads parameters the way the engine does", { skip }, async () => {

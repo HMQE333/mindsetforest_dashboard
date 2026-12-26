@@ -142,19 +142,21 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 			: [{ key: "none", label: t("noEarlier"), disabled: true, onSelect() {} }] }, { signal: life.signal });
 	}
 
+	/** The order to the model that writes the box: English and long, so it waits behind one line. */
+	const spec = (missing: string) => h("details", { class: "mfc-details" }, h("summary", {}, t("missingIs")), h("p", { class: "mfc-hint" }, missing));
 	function paintAuthor(board: Board | null) {
 		const job = board?.author;
 		if (!board || !job || job.state === "cancelled") {
 			// "cancelled" also means: what is missing is known, and nobody has started on it.
 			fill(author, board && board.fit !== "exact" && board.phase === "ready" && board.steps.length > 0 && h("div", { class: "mfc-notice" }, h("p", {}, t(board.fit === "none" ? "fitNone" : "fitStretch")),
-				job && h("p", { class: "mfc-hint" }, t("missingIs", { missing: job.missing })), job && h("div", { class: "mfc-row" }, button({ label: t("makeBox"), kind: "quiet", icon: "box", id: "make-box", run: () => act("start") }))));
+				job && spec(job.missing), job && h("div", { class: "mfc-row" }, button({ label: t("makeBox"), kind: "quiet", icon: "box", id: "make-box", run: () => act("start") }))));
 			return;
 		}
 		const offer = (label: WordKey, action: AuthorAction, kind: "primary" | "quiet") => button({ label: t(label), kind, id: `author-${action}`, run: () => act(action) });
 		if (job.state === "ready" && job.box) fill(author, h("div", { class: "mfc-notice mfc-notice-ready" }, h("p", {}, h("strong", {}, t("boxReady", { box: pick(job.box.title) })), ` ${pick(job.box.says)}`), h("div", { class: "mfc-row" }, offer("showBox", "accept", "primary"), offer("notNow", "cancel", "quiet"))));
 		else if (job.state === "failed") fill(author, h("div", { class: "mfc-notice" }, h("p", {}, t("boxFailed")), job.error && h("p", { class: "mfc-hint" }, job.error), h("div", { class: "mfc-row" }, offer("tryAgain", "start", "quiet"))));
 		else if (job.state === "ready") fill(author);
-		else fill(author, h("div", { class: "mfc-notice mfc-working", role: "status" }, h("p", {}, t("boxMaking", { missing: job.missing })), h("p", { class: "mfc-hint" }, t(`box-${job.state}`, { n: job.attempt })), h("div", { class: "mfc-row" }, offer("cancel", "cancel", "quiet"))));
+		else fill(author, h("div", { class: "mfc-notice mfc-working", role: "status" }, h("p", {}, t("boxMaking")), h("p", { class: "mfc-hint" }, t(`box-${job.state}`, { n: job.attempt })), spec(job.missing), h("div", { class: "mfc-row" }, offer("cancel", "cancel", "quiet"))));
 	}
 	function act(action: AuthorAction) { const board = store.board; if (board) return change(() => api.call("board.author", { boardId: board.id, action })); }
 

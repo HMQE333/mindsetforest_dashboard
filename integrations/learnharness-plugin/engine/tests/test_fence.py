@@ -224,6 +224,19 @@ def test_absurd_sizes_are_refused_quickly(code):
     assert time.time() - start < 1
 
 
+@pytest.mark.parametrize("line", ["import os", "import numpy", "import numpy as np, os", "import math as m", "from os import path", "from manimlib import os"])
+def test_imports_at_the_top_are_refused(line):
+    with pytest.raises(fence.FenceError, match="line 1: imports are not allowed"):
+        fence.load(f"{line}\n{source('return dot((0, 0), 1, BLUE)')}")
+
+
+def test_habitual_imports_are_dropped_not_run():
+    cls = fence.load("import numpy as np\nimport math\nimport random\nfrom manimlib import *\n" + source("return dot((np.cos(0), math.pi), 1, BLUE)"))
+    assert cls().build({}) is not None
+    with pytest.raises(fence.FenceError):
+        fence.load("import numpy as np\n" + source('return np.fromfile("/etc/passwd")'))
+
+
 def test_errors_name_the_line():
     with pytest.raises(fence.FenceError, match=r"line \d+: imports are not allowed"):
         fence.load(source("import os"))

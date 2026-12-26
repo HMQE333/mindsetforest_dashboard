@@ -122,7 +122,7 @@ export function mountContext(root: HTMLElement, deps: { api: Api; ui: PluginUi; 
 		};
 		async function save(turnOn: boolean) {
 			fill(wrong);
-			if (!draft.name.trim()) draft.name = (draft.becoming || draft.goal).trim().slice(0, 40) || t("myContext");
+			if (!draft.name.trim()) draft.name = shortName(draft.becoming || draft.goal) || t("myContext");
 			try {
 				let saved = await api.call("context.save", { ...(pack ? { id: pack.id } : {}), pack: draft });
 				if (turnOn && !saved.on) saved = await api.call("context.toggle", { id: saved.id, on: true, ...(chatId ? { chatId } : {}) });
@@ -165,6 +165,12 @@ export function mountContext(root: HTMLElement, deps: { api: Api; ui: PluginUi; 
 		api.call("forest.status").then((s) => { forest = s; if (!mine.over && !sources.contains(document.activeElement) && draft.sources.some((x) => x.kind === "mindsetforest")) paintSources(); }, () => {});
 	}
 	return { edit: () => edit(), anyOn: () => !!packs?.some((p) => p.on) };
+}
+
+/** The first words, never cut inside one. */
+export function shortName(text: string, max = 40): string {
+	const line = text.trim().split("\n")[0]!.trim();
+	return line.length <= max ? line : `${line.slice(0, max).replace(/[\s,.:;]+\S*$/, "")}…`;
 }
 
 /** A folder path with the vaults this computer knows and a check that shows what is inside. */

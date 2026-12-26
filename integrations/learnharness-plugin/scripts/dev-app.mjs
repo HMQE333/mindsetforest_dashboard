@@ -2,6 +2,7 @@
  *
  *   LEARNHARNESS_DIR=<checkout> node scripts/dev-app.mjs start --profile <folder> [--port 3111]
  *        [--rules tests/fixtures/rules.json] [--no-provider] [--no-enable] [--keep]
+ *        [--zip release/<id>-<version>.zip]              install this release instead of building
  *   node scripts/dev-app.mjs reload --profile <folder>     rebuild the plugin, restart the app
  *   node scripts/dev-app.mjs stop   --profile <folder>
  *
@@ -15,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readRules, startFakeProvider } from "../tests/fake-provider.mjs";
+import { readZip } from "./pack.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const { id } = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
@@ -49,7 +51,14 @@ async function start() {
 	fs.mkdirSync(path.join(data, "plugins"), { recursive: true });
 	if (!fs.existsSync(path.join(profile, "auth.json")) || !has("keep")) fs.writeFileSync(path.join(profile, "auth.json"), "{}", { mode: 0o600 });
 
-	const buildPlugin = () => spawnSync(process.execPath, [path.join(root, "scripts/build.mjs"), path.join(data, "plugins", id, "dist")], { stdio: "inherit" }).status === 0;
+	/** What a learner does by hand: the ZIP's contents become <plugins>/<id>/dist. */
+	function unpack(zip) {
+		const dist = path.join(data, "plugins", id, "dist");
+		fs.rmSync(dist, { recursive: true, force: true });
+		for (const [name, bytes] of readZip(fs.readFileSync(zip))) { const file = path.join(dist, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, bytes); }
+		return true;
+	}
+	const buildPlugin = () => flag("zip") ? unpack(path.resolve(flag("zip"))) : spawnSync(process.execPath, [path.join(root, "scripts/build.mjs"), path.join(data, "plugins", id, "dist")], { stdio: "inherit" }).status === 0;
 	if (!buildPlugin()) die("the plugin did not build");
 	const providerLog = fs.createWriteStream(path.join(profile, "provider.log"), { flags: "a" });
 	const provider = has("no-provider") ? undefined : await startFakeProvider({

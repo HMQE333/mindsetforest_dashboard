@@ -23,7 +23,7 @@ export function mountHome(root: HTMLElement, deps: { api: Api; ui: PluginUi; she
 	walkWithKeys(page, ui, life);
 	const board = mountBoard(boardSlot, { api, ui, shell, scope: HOME_SCOPE }, life);
 	const toBoard = () => boardSlot.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-	const gallery = mountGallery(pages.boxes, { api, shell, show(box) { toBoard(); void board.show([{ box: box.id, params: box.example, caption: "" }], pick(box.title)); } }, life);
+	const gallery = mountGallery(pages.boxes, { api, shell, show(box) { toBoard(); void board.show([{ box: box.id }], pick(box.title)); } }, life);
 	const graph = mountGraph(pages.graph, { api, shell, draw(concept) { toBoard(); void board.ask(concept, "typed"); } }, life);
 	const earlier = mountEarlier(pages.earlier, { api, shell, open(id) { toBoard(); void board.store.change(() => api.call("board.open", { boardId: id, scope: HOME_SCOPE })).catch(() => {}); } }, life);
 	function choose(key: Shelf) {

@@ -74,9 +74,9 @@ const words = {
 	// board: a new box
 	fitStretch: { en: "This is the nearest picture, not an exact one.", pl: "To najbliższy obraz, nie dokładny." },
 	fitNone: { en: "Nothing in the library shows this. Here is the nearest picture.", pl: "Nic w bibliotece tego nie pokazuje. Oto najbliższy obraz." },
-	missingIs: { en: "Missing: {missing}", pl: "Brakuje: {missing}" },
+	missingIs: { en: "What is missing", pl: "Czego brakuje" },
 	makeBox: { en: "Make a new box for it", pl: "Zrób do tego nowy klocek" },
-	boxMaking: { en: "A new box is being made for: {missing}", pl: "Powstaje nowy klocek: {missing}" },
+	boxMaking: { en: "This picture comes only close. A box made for this idea is on its way.", pl: "Ten obraz tylko się zbliża. Powstaje klocek zrobiony właśnie do tego." },
 	"box-writing": { en: "Writing it. You can keep working with this picture.", pl: "Piszę go. Możesz dalej używać tego obrazu." },
 	"box-checking": { en: "Checking that it draws (try {n} of 4).", pl: "Sprawdzam, czy rysuje (próba {n} z 4)." },
 	"box-repairing": { en: "It did not draw yet, repairing (try {n} of 4).", pl: "Jeszcze nie rysuje, poprawiam (próba {n} z 4)." },
@@ -92,7 +92,7 @@ const words = {
 	setupRunning: { en: "Preparing the board", pl: "Przygotowuję tablicę" },
 	setupKeepLearning: { en: "You can close this and keep learning.", pl: "Możesz to zamknąć i uczyć się dalej." },
 	setupFailed: { en: "The board could not be prepared", pl: "Nie udało się przygotować tablicy" },
-	setupReady: { en: "Ready: manim {manim}, {boxes:box|boxes|boxes}.", pl: "Gotowe: manim {manim}, {boxes:klocek|klocki|klocków}." },
+	setupReady: { en: "Ready: manim {manim}.", pl: "Gotowe: manim {manim}." },
 	"setup-find-python": { en: "Look for Python", pl: "Szukanie Pythona" },
 	"setup-download-python": { en: "Download Python", pl: "Pobieranie Pythona" },
 	"setup-create-env": { en: "Make a private environment", pl: "Tworzenie prywatnego środowiska" },
@@ -163,7 +163,7 @@ const words = {
 	textBody: { en: "Paste notes, a profile, a CV...", pl: "Wklej notatki, opis siebie, CV..." },
 	folder: { en: "Folder", pl: "Folder" },
 	folderExample: { en: "C:\\Users\\me\\Documents\\My vault", pl: "C:\\Users\\ja\\Dokumenty\\Moje notatki" },
-	folderVault: { en: "Obsidian vault with {n:note|notes|notes}.", pl: "Magazyn Obsidiana, {n:notatka|notatki|notatek}." },
+	folderVault: { en: "Obsidian vault with {n:note|notes|notes}.", pl: "Sejf Obsidiana, {n:notatka|notatki|notatek}." },
 	folderPlain: { en: "Folder with {n:note|notes|notes}.", pl: "Folder, {n:notatka|notatki|notatek}." },
 	folderSkipped: { en: "{n} skipped (too big or look like passwords).", pl: "Pominięte: {n} (za duże albo wyglądają na hasła)." },
 	saveOn: { en: "Save and turn on", pl: "Zapisz i włącz" },
@@ -248,7 +248,7 @@ const words = {
 	tutorDraws: { en: "The tutor may draw", pl: "Nauczyciel może rysować" },
 	tutorDrawsWhat: { en: "It puts a picture on the board when that explains more than words.", pl: "Pokazuje obraz na tablicy, gdy wyjaśnia on więcej niż słowa." },
 	growLibrary: { en: "Make new boxes", pl: "Twórz nowe klocki" },
-	growLibraryWhat: { en: "When nothing fits, a strong model writes a new box in the background. That costs one longer call.", pl: "Gdy nic nie pasuje, mocny model pisze w tle nowy klocek. To jedno dłuższe zapytanie." },
+	growLibraryWhat: { en: "When nothing fits, a strong model writes a new box in the background. That costs one longer call, at most four.", pl: "Gdy nic nie pasuje, mocny model pisze w tle nowy klocek. To jedno dłuższe zapytanie, najwyżej cztery." },
 	quality: { en: "Always in high quality", pl: "Zawsze w wysokiej jakości" },
 	qualityWhat: { en: "Animations take longer to appear. Without this, one picture can still be rendered sharper.", pl: "Animacje pojawiają się później. Bez tego nadal można wyostrzyć pojedynczy obraz." },
 	python: { en: "Own Python", pl: "Własny Python" },
@@ -263,7 +263,7 @@ const words = {
 	replaceKey: { en: "Replace the key", pl: "Zmień klucz" },
 	removeKey: { en: "Remove the key", pl: "Usuń klucz" },
 	vaultWhat: { en: "Where finds are saved. Reading notes is set up in each context.", pl: "Gdzie zapisywać znaleziska. Czytanie notatek ustawia się w każdym kontekście." },
-	vaultFolder: { en: "Folder inside the vault", pl: "Folder w magazynie" },
+	vaultFolder: { en: "Folder inside the vault", pl: "Folder w sejfie" },
 	models: { en: "Models", pl: "Modele" },
 	modelsWhat: { en: "Without a choice here the app's own strong and cheap models are used.", pl: "Bez wyboru używane są mocny i tani model ustawione w aplikacji." },
 	modelNone: { en: "No model is set up. Choose one here or in the app's settings.", pl: "Brak modelu. Wybierz go tutaj albo w ustawieniach aplikacji." },
@@ -312,6 +312,16 @@ export function format(text: string, values: Record<string, string | number>, la
 	});
 }
 export const t = (key: WordKey, values: Record<string, string | number> = {}): string => format(words[key][lang], values, lang);
+/** Choices of the built-in boxes. The engine knows them by these English words; others are shown as they are. */
+const options: Record<string, Bilingual> = {
+	above: { en: "above", pl: "powyżej" }, below: { en: "below", pl: "poniżej" }, within: { en: "within", pl: "pomiędzy" },
+	even: { en: "even", pl: "równy" }, skewed: { en: "skewed", pl: "skośny" }, two_peaks: { en: "two peaks", pl: "dwa szczyty" }, dice: { en: "dice", pl: "kostka do gry" },
+	rotation: { en: "rotation", pl: "obrót" }, source: { en: "source", pl: "źródło" }, sink: { en: "sink", pl: "odpływ" }, saddle: { en: "saddle", pl: "siodło" }, spiral: { en: "spiral", pl: "spirala" }, shear: { en: "shear", pl: "ścinanie" }, waves: { en: "waves", pl: "fale" }, custom: { en: "custom", pl: "własny wzór" },
+	bubble: { en: "bubble", pl: "bąbelkowe" }, insertion: { en: "insertion", pl: "przez wstawianie" }, selection: { en: "selection", pl: "przez wybieranie" },
+	stack: { en: "stack", pl: "stos" }, queue: { en: "queue", pl: "kolejka" }, reinforcing: { en: "reinforcing", pl: "wzmacniająca" }, balancing: { en: "balancing", pl: "równoważąca" },
+};
+export const knownOptions = Object.keys(options);
+export const optionName = (option: string): string => Object.hasOwn(options, option) ? pick(options[option]!) : option.replaceAll("_", " ");
 export const quoted = (text: string): string => lang === "pl" ? `\u201e${text}\u201d` : `\u201c${text}\u201d`;
 /** For the test that checks both languages. */
 export const allWords: Record<string, Bilingual> = words;

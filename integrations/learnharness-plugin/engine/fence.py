@@ -129,6 +129,9 @@ _WHY = {
     ast.Try: "try is not allowed: let an error show", ast.With: "with is not allowed",
     ast.Raise: "raise is not allowed", ast.Global: "global is not allowed", ast.Delete: "del is not allowed",
 }
+# Models write these out of habit. They bind only names a box has anyway (our np, not numpy), and
+# they are dropped, never run. Saves a round of repairs.
+_IDLE_IMPORTS = {"import numpy as np", "import math", "import random", "from manimlib import *", "from box import *"}
 
 
 # --- Checking ----------------------------------------------------------------------------------
@@ -299,7 +302,8 @@ def check(source: str, names) -> tuple[ast.Module, str, dict]:
         raise FenceError(f"syntax error: {err}") from None
     if sum(1 for _ in ast.walk(tree)) > MAX_NODES:
         raise FenceError("the source is too long")
-    body = [n for n in tree.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
+    body = [n for n in tree.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))
+            and not (isinstance(n, (ast.Import, ast.ImportFrom)) and ast.unparse(n) in _IDLE_IMPORTS)]
     classes = [n for n in body if isinstance(n, ast.ClassDef)]
     if len(classes) != 1:
         raise FenceError("the source must define exactly one class, class Name(Box)")
@@ -350,7 +354,8 @@ def check(source: str, names) -> tuple[ast.Module, str, dict]:
         elif isinstance(node, ast.Assign) or isinstance(node, ast.FunctionDef):
             new_body.append(guard.visit(node))
         else:
-            raise FenceError(f"line {node.lineno}: at the top level only functions, constants and the class are allowed")
+            why = _WHY.get(type(node), "at the top level only functions, constants and the class are allowed")
+            raise FenceError(f"line {node.lineno}: {why}")
     tree.body = new_body
     return ast.fix_missing_locations(tree), box.name, manifest
 

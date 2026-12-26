@@ -56,7 +56,7 @@ export function createModels(inference: PluginInference, settings: SettingsServi
 			const cancelled = () => speaker.problem("cancelled", { en: "Stopped.", pl: "Zatrzymano." });
 			const failed = (why: string) => speaker.problem("model-failed",
 				{ en: "The model {model} did not answer: {why}", pl: "Model {model} nie odpowiedział: {why}" },
-				{ fix: { en: "Try again, or choose another model in this plugin's settings.", pl: "Spróbuj ponownie albo wybierz inny model w ustawieniach tej wtyczki." }, goTo: "models", values: { model: spec.id, why: why.slice(0, 300) } });
+				{ fix: { en: "Try again, or choose another model in this plugin's settings.", pl: "Spróbuj ponownie albo wybierz inny model w ustawieniach tej wtyczki." }, goTo: "models", values: { model: spec.id, why: plainly(why) } });
 			let message;
 			try {
 				message = await inference.complete({
@@ -75,6 +75,13 @@ export function createModels(inference: PluginInference, settings: SettingsServi
 			return text;
 		},
 	};
+}
+
+/** Providers answer with JSON: '400: {"message":"..."}'. People need the sentence in it. */
+export function plainly(why: string): string {
+	const said = /"message"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(why)?.[1];
+	const status = /^\s*(\d{3})\b/.exec(why)?.[1];
+	return (said ? `${said.replace(/\\(["\\/])/g, "$1").replace(/\\[nrt]/g, " ")}${status ? ` (${status})` : ""}` : why).slice(0, 300);
 }
 
 /** The first complete JSON object or array in a model's answer, with or without a code fence.

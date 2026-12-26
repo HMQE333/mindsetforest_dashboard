@@ -97,9 +97,10 @@ export const byproduct: BackendModule<"byproduct", ByproductApi> = {
 			try {
 				const chat = await store.read(), done = new Set(chat.done);
 				const news = lesson.tutor.filter((t) => !done.has(t.id));
-				if (!asked && (news.reduce((n, t) => n + t.text.length, 0) < ENOUGH || fresh(chat) >= UNREAD)) return;
-				// "Look now" may go over the last pages again; what is there already is refused as a duplicate.
-				const read = asked && !news.length ? lesson.tutor : news;
+				const size = news.reduce((n, t) => n + t.text.length, 0);
+				if (!asked && (size < ENOUGH || fresh(chat) >= UNREAD)) return;
+				// "Look now" with little or nothing new goes over the last pages again; what is there already is refused as a duplicate.
+				const read = asked && size < ENOUGH ? lesson.tutor : news;
 				const passage = tail(read.map((t) => t.text).join("\n\n"), WINDOW);
 				if (!passage.trim()) throw s.problem("bad-input", { en: "There is nothing to collect from yet: the lesson has not begun.", pl: "Nie ma jeszcze z czego zbierać: lekcja się nie zaczęła." });
 				started = true;

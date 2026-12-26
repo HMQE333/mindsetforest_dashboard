@@ -1,7 +1,7 @@
 import type { PluginUi } from "learnharness-plugin-api";
 import type { Manifest, Param, Params, ParamValue } from "../shared/types.ts";
 import { h, type Life } from "./dom.ts";
-import { pick, t } from "./i18n.ts";
+import { optionName, pick, t } from "./i18n.ts";
 
 type Range = Extract<Param, { min: number }> & { type: "number" | "int" };
 /** The app's slider refuses a value that is not on its grid, and a plan can hold any number. */
@@ -61,7 +61,7 @@ export function mountParams(root: HTMLElement, ui: PluginUi, life: Life, manifes
 			const slot = h("span");
 			field.classList.add("mfc-param-row"); field.append(h("span", { class: "mfc-param-name" }, label), slot);
 			const known = (v: unknown) => p.options.includes(String(v)) ? String(v) : p.default;
-			const handle = ui.mountSelect(slot, { label, value: known(initial), options: p.options.map((o) => ({ value: o, label: o.replaceAll("_", " ") })), onChange(next) { handle.update({ value: next }); change(key, next, 120); } }, { signal: life.signal });
+			const handle = ui.mountSelect(slot, { label, value: known(initial), options: p.options.map((o) => ({ value: o, label: optionName(o) })), onChange(next) { handle.update({ value: next }); change(key, next, 120); } }, { signal: life.signal });
 			updates.set(key, (v) => handle.update({ value: known(v) }));
 			movers.append(field);
 		} else if (p.type === "text") {

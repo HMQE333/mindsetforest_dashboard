@@ -46,7 +46,7 @@ export function mountSetup(root: HTMLElement, setup: Setup, shell: Shell, life: 
 		const log = () => h("details", { class: "mfc-details", open: logOpen, on: { toggle: (e: Event) => { logOpen = (e.currentTarget as HTMLDetailsElement).open; } } },
 			h("summary", {}, t("installerLog")), h("pre", { class: "mfc-log" }, s.log.join("\n")));
 		if (s.state === "ready") {
-			box.replaceChildren(h("p", { class: "mfc-ok" }, icon("keep"), h("span", {}, t("setupReady", { manim: s.manim ?? "", boxes: s.boxes ?? 0 }))),
+			box.replaceChildren(h("p", { class: "mfc-ok" }, icon("keep"), h("span", {}, t("setupReady", { manim: s.manim ?? "" }))),
 				...(s.python ? [h("p", { class: "mfc-hint mfc-path" }, `Python ${s.python.version} · ${s.python.path}`)] : []),
 				h("div", { class: "mfc-row" }, button({ label: t("checkAgain"), icon: "refresh", kind: "quiet", run: setup.recheck }),
 					s.python?.origin === "private" && sureButton(life, { label: t("removeEngine"), sure: t("removeEngineSure"), icon: "trash", kind: "quiet", run: setup.remove })));

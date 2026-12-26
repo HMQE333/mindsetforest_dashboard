@@ -197,7 +197,7 @@ export async function openMemory(s: Services): Promise<Memory> {
 			const used = new Set(Object.values(now.edges).map((edge) => edge.box));
 			return {
 				nodes: [
-					...Object.entries(now.concepts).map(([id, c]) => ({ id: `concept.${id}`, kind: "concept" as const, label: c.label, wordings: c.wordings, uses: c.uses, lastUsed: c.lastUsed })),
+					...Object.entries(now.concepts).map(([id, c]) => ({ id: `concept.${id}`, kind: "concept" as const, label: c.label, ...(c.plan?.title ? { title: c.plan.title } : {}), wordings: c.wordings, uses: c.uses, lastUsed: c.lastUsed })),
 					...[...used].map((box) => { const m = known.get(box), t = now.boxes[box]; return { id: boxNode(box), kind: "box" as const, boxId: box, label: m?.title ?? { en: box, pl: box }, origin: m?.origin ?? "user" as const, uses: t?.uses ?? 0, lastUsed: t?.lastUsed ?? new Date(0).toISOString() }; }),
 				],
 				edges: Object.entries(now.edges).map(([id, { concept, box, ...edge }]) => ({ id, from: `concept.${concept}`, to: boxNode(box), ...edge })),

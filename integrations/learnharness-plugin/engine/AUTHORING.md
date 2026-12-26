@@ -100,7 +100,7 @@ Colors: `INK MUTED FAINT PANEL BG BLUE YELLOW GREEN RED PURPLE TEAL ORANGE PINK`
 
 ## Not allowed
 
-Imports, names or attributes with a leading underscore, `try`, `with`, `raise`, `global`, `del`, decorators, `match`,
+Imports (everything above is already there), names or attributes with a leading underscore, `try`, `with`, `raise`, `global`, `del`, decorators, `match`,
 `yield`, `*=` and `**=`, `**kwargs` in a call, `"...".format()` (use f-strings), setting attributes on anything but `self`,
 `self` or `p` as anything but a method's own. A method is reached as `self.name`, and its name may not be the
 name of a helper above. Helpers may be plain functions next to the class. 20,000 characters, 10 s for a frame, 12 s of film.

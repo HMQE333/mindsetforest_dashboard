@@ -10,10 +10,13 @@ type Concept = Extract<GraphNode, { kind: "concept" }>;
 type Box = Extract<GraphNode, { kind: "box" }>;
 export interface Layout { concepts: Concept[]; boxes: Box[]; edges: GraphEdge[]; hidden: number }
 
+/** The learner's own language where there is one; the canonical English name is for the planner. */
+const nameOf = (n: GraphNode) => n.kind === "concept" ? n.title || n.label : pick(n.label);
+
 /** Concepts by last use; boxes placed near the middle of the concepts that use them, so lines cross little. */
 export function layout(graph: Graph, filter: string, limit = 40): Layout {
 	const wanted = filter.trim().toLowerCase();
-	const label = (n: GraphNode) => n.kind === "concept" ? [n.label, ...n.wordings].join("\n") : `${n.label.en}\n${n.label.pl}`;
+	const label = (n: GraphNode) => n.kind === "concept" ? [n.label, n.title ?? "", ...n.wordings].join("\n") : `${n.label.en}\n${n.label.pl}`;
 	const all = graph.nodes.filter((n): n is Concept => n.kind === "concept").sort((a, b) => b.lastUsed.localeCompare(a.lastUsed));
 	const byId = new Map(graph.nodes.map((n) => [n.id, n]));
 	const matching = !wanted ? all : all.filter((c) => label(c).toLowerCase().includes(wanted) || graph.edges.some((e) => e.from === c.id && byId.has(e.to) && label(byId.get(e.to)!).toLowerCase().includes(wanted)));
@@ -48,8 +51,8 @@ export function mountGraph(root: HTMLElement, deps: { api: Api; shell: Shell; dr
 		const height = Math.max(concepts.length, boxes.length) * ROW, top0 = (n: number) => (height - n * ROW) / 2;
 		const lit = (id: string) => !chosen || id === chosen || edges.some((e) => (e.from === chosen && e.to === id) || (e.to === chosen && e.from === id));
 		const node = (n: Concept | Box, i: number, count: number) => {
-			const el = h("button", { type: "button", class: `mfc-node mfc-node-${n.kind}${lit(n.id) ? "" : " mfc-dim"}`, title: n.kind === "concept" ? n.label : pick(n.label), data: { node: n.id }, aria: { pressed: String(chosen === n.id) }, on: { click: () => { chosen = chosen === n.id ? "" : n.id; paint(); map.querySelector<HTMLElement>(`[data-node="${CSS.escape(n.id)}"]`)?.focus(); } } },
-				h("span", {}, n.kind === "concept" ? n.label : pick(n.label)), h("small", {}, String(n.uses)));
+			const el = h("button", { type: "button", class: `mfc-node mfc-node-${n.kind}${lit(n.id) ? "" : " mfc-dim"}`, title: nameOf(n), data: { node: n.id }, aria: { pressed: String(chosen === n.id) }, on: { click: () => { chosen = chosen === n.id ? "" : n.id; paint(); map.querySelector<HTMLElement>(`[data-node="${CSS.escape(n.id)}"]`)?.focus(); } } },
+				h("span", {}, nameOf(n)), h("small", {}, String(n.uses)));
 			el.style.top = `${top0(count) + i * ROW + 3}px`;
 			return el;
 		};
@@ -75,8 +78,8 @@ export function mountGraph(root: HTMLElement, deps: { api: Api; shell: Shell; dr
 		const n = g.nodes.find((x) => x.id === chosen);
 		if (!n) { fill(detail, h("p", { class: "mfc-hint" }, t("graphChoose"))); return; }
 		const links = g.edges.filter((e) => n.kind === "concept" ? e.from === n.id : e.to === n.id).sort((a, b) => a.order - b.order || b.uses - a.uses);
-		const other = (e: GraphEdge) => { const o = g.nodes.find((x) => x.id === (n.kind === "concept" ? e.to : e.from)); return !o ? "" : o.kind === "concept" ? o.label : pick(o.label); };
-		fill(detail, h("h3", {}, n.kind === "concept" ? n.label : pick(n.label)),
+		const other = (e: GraphEdge) => { const o = g.nodes.find((x) => x.id === (n.kind === "concept" ? e.to : e.from)); return o ? nameOf(o) : ""; };
+		fill(detail, h("h3", {}, nameOf(n)),
 			n.kind === "concept" && n.wordings.length > 0 && h("p", { class: "mfc-hint" }, `${t("askedAs")} ${n.wordings.slice(0, 5).map((w) => quoted(w)).join(", ")}`),
 			h("ul", { class: "mfc-links" }, ...links.map((e) => h("li", {}, h("div", {}, h("strong", {}, other(e)), e.caption && h("p", { class: "mfc-hint" }, e.caption)),
 				h("span", { class: "mfc-row" }, chip(t("usedN", { n: e.uses })), e.kept > 0 && chip(t("keptN", { n: e.kept })), e.rejected > 0 && chip(t("rejectedN", { n: e.rejected })), sureButton(life, { label: t("forgetLink"), sure: t("forgetSure"), icon: "close", iconOnly: true, kind: "quiet", run: () => prune({ edges: [e.id] }) }))))),
