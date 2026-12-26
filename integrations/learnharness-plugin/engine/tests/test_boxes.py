@@ -266,3 +266,13 @@ def test_timeline_distances():
     assert b.spots[1] - b.spots[0] == pytest.approx(b.spots[2] - b.spots[1])
     b, _ = ready("timeline", dates=["500 BC", "0", "1000"], events=["a", "b", "c"])
     assert (b.spots[2] - b.spots[1]) == pytest.approx(2 * (b.spots[1] - b.spots[0]))
+
+
+def test_clipping_a_pass_to_its_shapes_changes_nothing(shelf, monkeypatch):
+    """Every pass draws only the region it touches. On a graphics driver that gets this wrong (macOS did)
+    labels vanish without any error, so the pictures are compared with ones drawn without that shortcut."""
+    clipped = {i: np.asarray(studio.picture(c, c.manifest["example"])[0]).astype(int) for i, c in shelf.builtin.items()}
+    monkeypatch.setattr(headless.BoardCamera, "_scissor", lambda self, box, width, height: (0, 0, width, height))
+    wrong = [i for i, c in shelf.builtin.items()
+             if (np.abs(clipped[i] - np.asarray(studio.picture(c, c.manifest["example"])[0])).max(2) > 90).sum() > 60]
+    assert not wrong

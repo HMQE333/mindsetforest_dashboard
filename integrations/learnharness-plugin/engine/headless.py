@@ -258,7 +258,8 @@ class BoardCamera(Camera):
     def _scissor(self, box, width, height):
         """Pixels a batch can touch, or None when the view is turned and the simple sum is wrong."""
         frame = self.frame
-        if not np.allclose(frame.uniforms["orientation"], (0, 0, 0, 1), atol=1e-6):
+        # macOS loses pieces of shapes at the edge of such a region: half a label, or all of it.
+        if sys.platform == "darwin" or not np.allclose(frame.uniforms["orientation"], (0, 0, 0, 1), atol=1e-6):
             return (0, 0, width, height)
         cx, cy = frame.get_center()[:2]
         sx, sy = width / frame.get_width(), height / frame.get_height()
