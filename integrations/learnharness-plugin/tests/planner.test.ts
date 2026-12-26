@@ -45,7 +45,7 @@ test("a slider gets the subject's name and unit; a sloppy list of controls costs
 });
 
 test("a contrast becomes two sides on the board", async () => {
-	for (const said of ["czemu huśtawka staje i co by było bez tarcia", "why do some videos explode and others die", "with and without friction", "a jakby opóźnienie było dwa razy większe", "co mi da osiem zamiast sześciu, w porównaniu z tym co teraz", "insulina zdrowa kontra oporna", "what if I drink half as much", "dlaczego jedne filmy wybuchają a inne umierają"]) assert.ok(holdsContrast(said), said);
+	for (const said of ["czemu huśtawka staje i co by było bez tarcia", "why do some videos explode and others die", "with and without friction", "kawa o szesnastej, a jakbym wypił rano", "przy 15 procent, a przy 3", "a jakby opóźnienie było dwa razy większe", "co mi da osiem zamiast sześciu, w porównaniu z tym co teraz", "insulina zdrowa kontra oporna", "what if I drink half as much", "dlaczego jedne filmy wybuchają a inne umierają"]) assert.ok(holdsContrast(said), said);
 	for (const said of ["pokaż insulinę", "jak działa huśtawka", "show me a wave", "chcę widzieć te wywołania", "pierwszy raz w życiu widzę całkę"]) assert.ok(!holdsContrast(said), said);
 	assert.match(userPrompt(request({ text: "huśtawka z tarciem i bez tarcia" })), /one side against another/);
 	const good = checkPlan(answer({}, { compare: { params: { gain: 0.1, delay: 1 }, name: "zdrowo", other: "insulinooporność i jeszcze coś" } }), shelf, undefined, { text: "", lang: "pl" });
@@ -97,6 +97,8 @@ test("a claim the numbers contradict is corrected once, and never shown", async 
 	const limit = facts((step) => ({ warnings: step.params.delay === 4 ? ["time_at_limit is 0.6: the curve is cut flat"] : [] }));
 	const sides = await planned([answer({}, { compare: { params: { delay: 4 }, name: "szybko", other: "późno" } }), answer()], { facts: limit });
 	assert.match(sides.asked[1]!.prompt, /the side "późno": time_at_limit is 0\.6/);
+	const same = await planned([answer({}, { compare: { params: { gain: 2 }, name: "a", other: "b" } }), answer()], { facts: facts(() => ({ facts: { peak: 3 } })) });
+	assert.match(same.asked[1]!.prompt, /both sides of the comparison come out the same/);
 	// No engine yet, or one that does not answer: the plan goes on.
 	for (const facts of [async () => { throw new Error("starting"); }, async () => []]) assert.equal((await planned([claims], { facts })).asked.length, 1);
 });

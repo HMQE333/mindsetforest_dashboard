@@ -6,12 +6,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test, { after, before } from "node:test";
-import type { Manifest } from "../src/shared/types.ts";
+import type { FactRow, Manifest } from "../src/shared/types.ts";
 import { EXAMPLES as BOXES } from "../src/backend/board/author-brief.ts";
 import { Engine } from "../src/backend/board/engine.ts";
-import { checkPlan, systemPrompt } from "../src/backend/board/planner.ts";
+import { againstFacts, checkPlan, systemPrompt } from "../src/backend/board/planner.ts";
 import { EXAMPLES as PLANS } from "../src/backend/board/planner-examples.ts";
-import { complete } from "../src/backend/board/params.ts";
+import { carriesWords, complete } from "../src/backend/board/params.ts";
 import { EXAMPLES_PL, exampleOf } from "../src/backend/board/examples-pl.ts";
 import { knownOptions } from "../src/frontend/i18n.ts";
 import { workerEnv } from "../src/backend/board/worker-process.ts";
@@ -29,14 +29,18 @@ after(async () => { await engine.stop(); fs.rmSync(work, { recursive: true, forc
 test("the planner's worked examples are valid answers and can be drawn", { skip }, async () => {
 	for (const { says, answer, board, onBoard } of PLANS) {
 		const now = onBoard && { title: board!, concept: "x", steps: onBoard.map((step, i) => ({ id: `s${i}`, ...step, params: complete(boxes.find((m) => m.id === step.box)!, step.params), caption: "", manifest: boxes.find((m) => m.id === step.box)!, still: 1, films: { wide: { state: "none" as const }, compact: { state: "none" as const } } })) };
-		const { problems, plan: read, mode } = checkPlan(answer, boxes, now, { text: says, lang: languageOf(says) });
-		assert.deepEqual(problems, [], says);
+		const { problems, remarks, expects, plan: read, mode } = checkPlan(answer, boxes, now, { text: says, lang: languageOf(says) });
+		assert.deepEqual([...problems, ...remarks], [], says);
 		assert.equal(mode, answer.mode);
+		const rows: FactRow[] = [];
+		for (const { box, params, compare } of read!.steps) rows.push(...(await engine.facts(box, compare ? [params, { ...params, ...compare.params }] : [params])));
+		assert.deepEqual(againstFacts(read!.steps, expects, rows).flat(), [], says);
 		for (const step of read!.steps) assert.ok((await engine.frame(step.box, step.params, 320)).jpeg.length > 1000);
 	}
 	const prompt = systemPrompt(boxes);
-	assert.match(prompt, /Four decisions/);
-	assert.ok(prompt.length < 60_000, `${prompt.length} characters`);
+	assert.match(prompt, /# Decisions, worked out/);
+	// Three quarters of it is the shelf: what each box claims, where it changes and which numbers can be checked.
+	assert.ok(prompt.length <= 28_000, `${prompt.length} characters for ${boxes.length} boxes`);
 	assert.ok(boxes.length >= 20);
 });
 
@@ -56,6 +60,8 @@ test("Polish words for the examples and choices of every built-in box, and they 
 		}
 		// Every wording of the example has a Polish one, unless it is a name, a number or a formula.
 		for (const [name, value] of Object.entries(m.example)) if (m.params[name]!.type === "text" && /[a-z]{4}/.test(String(value)) && !/[*^(]/.test(String(value))) assert.ok(name in mine, `${m.id}.${name} is still English: ${value}`);
+		// Nor does a word the box came with stay English beside them. "x" and formulas are not words.
+		for (const [name, spec] of Object.entries(m.params)) if (spec.type === "text" && carriesWords(spec)) assert.ok(name in mine, `${m.id}.${name} would show "${spec.default}"`);
 		assert.deepEqual((await engine.frame(m.id, pl, 320)).params, complete(m, pl), m.id);
 		for (const spec of Object.values(m.params)) if (spec.type === "choice") for (const option of spec.options) assert.ok(knownOptions.includes(option), `${m.id}: ${option}`);
 	}
@@ -71,7 +77,8 @@ test("this side reads parameters the way the engine does", { skip }, async () =>
 test("from an accepted plan to a frame and a film, and a box written, repaired and used", { skip }, async () => {
 	const broken = BOXES.plot.replace("def build(self, p):", "def build(self, p):\n        import os");
 	let written = 0;
-	const host = await boardHost({ python, ask: (r) => (r.context.systemPrompt!.includes("You write one new box") ? `\`\`\`python\n${++written === 1 ? broken : BOXES.plot}\`\`\``
+	const truth = (messages: unknown) => JSON.stringify(messages).includes("Read every sentence of the request");
+	const host = await boardHost({ python, ask: (r) => (r.context.systemPrompt!.includes("You write one new box") ? truth(r.context.messages) ? "OK" : `\`\`\`python\n${++written === 1 ? broken : BOXES.plot}\`\`\``
 		: plan({ fit: "none", missing: "two corrections, prompt and late", steps: [{ box: "feedback_loop", params: { steps: ["sugar", "pancreas", "insulin"], level_name: "sugar", target_name: "normal", x_label: "hours", gain: 0.8 }, caption: "" }] })) });
 	await host.call("board.boxes");
 	await new Promise((ok) => setTimeout(ok, 3000)); // both workers warm, as with an open board
@@ -84,7 +91,8 @@ test("from an accepted plan to a frame and a film, and a box written, repaired a
 	assert.equal(film.toString("latin1", 4, 8), "ftyp");
 	const done = await host.until(async () => { const b = await host.board("home"); return b.author?.state === "ready" && b; }, 60_000);
 	assert.equal(done.author!.attempt, 2);
-	assert.match(JSON.stringify(host.requests.at(-1)!.context.messages), /imports are not allowed/);
+	assert.match(JSON.stringify(host.requests.at(-2)!.context.messages), /imports are not allowed/);
+	assert.match(JSON.stringify(host.requests.at(-1)!.context.messages), /delay = 0: peak = 38, overshoot = 0, settles = true/); // the request is read against real numbers
 	await host.call("board.author", { boardId: board.id, action: "accept" });
 	assert.equal((await host.settled("home", 30_000)).steps[0]!.box, "late_correction");
 	await host.close();
