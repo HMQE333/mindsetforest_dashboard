@@ -14,10 +14,23 @@ python -m venv venv && venv/bin/pip install --only-binary :all: -r requirements.
 venv/bin/python -m pytest tests -n 4          # everything
 venv/bin/python -m pytest tests -m "not slow" # without the films
 venv/bin/python tools/look.py /tmp/look orbit --film   # pictures to look at
+venv/bin/python tools/look.py /tmp/look orbit --view compact --small   # as they are seen in a narrow panel
 ```
+
+Every picture exists in two views, wide (16:9) and compact (6:5, for the side panel). `studio.py` sets the view before a box
+draws; `label` then makes words 15% larger and never smaller than 11 px where that view is shown. `tests/test_view.py` measures
+this on every box: example, extremes and long Polish words, in both views. A generated box from before the compact view is drawn
+in it when it fits, otherwise its wide picture is shown whole inside the compact frame.
+
+Drawing happens in the main thread, requests are read in another one, so `{"op": "cancel", "target": id}` stops a film at its
+next frame (about 20 ms, 70 at worst) and the worker lives on. Closing its input ends it after what is running.
 
 pip reads `--find-links ./wheels` relative to `requirements.txt`. uv does not: give it `--find-links <engine>/wheels`
 and a copy of the file without that line. Python 3.10 to 3.13, 64-bit, OpenGL 3.3 (software rendering is enough).
 
-The fence is a fence, not a sandbox: an allow-list over the syntax tree, a separate process, time limits everywhere, and a
-memory limit that only Linux enforces (elsewhere a thread watches the process size when psutil is there).
+On Windows without OpenGL 3.3, `LH_SOFTWARE_GL=<folder>` names a folder with Mesa's `opengl32.dll` and `libgallium_wgl.dll`;
+`headless.py` loads them by path before anything else touches OpenGL.
+
+The fence is a fence, not a sandbox: an allow-list over the syntax tree, a separate process, time limits everywhere, arrays of at
+most 5 million numbers checked before they are allocated, and a memory limit that only Linux enforces (elsewhere a thread watches
+the process size when psutil is there).

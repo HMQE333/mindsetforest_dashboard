@@ -740,7 +740,7 @@ class Plot:
         across, up = (1.5, 0.95) if narrow() else (1.1, 0.7)    # room for one tick number
         x_label, room_for_y = clean(x_label), bool(y_label)     # " " keeps the place free for a label the box draws itself
         y_label = clean(y_label)
-        bottom = (small + 0.17 if x_ticks else 0.12) + (named + 0.1 if x_label else 0)
+        bottom = (small + 0.21 if x_ticks else 0.12) + (named + 0.1 if x_label else 0)
         top = named + 0.2 if room_for_y else 0.12
         ys = _ticks(*self.y, area.h - bottom - top, up, None) if y_ticks else []
         widest = max([text_width(t, 0.25) for t in tick_words(ys)], default=-0.1) if y_ticks else -0.1
@@ -760,7 +760,7 @@ class Plot:
         self.mob.add(segments([[(inner.x0, zero_y), (inner.x1, zero_y)], [(zero_x, inner.y0), (zero_x, inner.y1)]],
                               MUTED, 2.5))
         for v, word in zip(xs, tick_words(xs)):
-            self.mob.add(label(word, 0.25, MUTED, at=(self.px(v), inner.y0 - 0.11 - small * 0.55), width=inner.w / len(xs)))
+            self.mob.add(label(word, 0.25, MUTED, at=(self.px(v), inner.y0 - 0.15 - small * 0.55), width=inner.w / len(xs)))
         for v, word in zip(ys, tick_words(ys)):
             self.mob.add(label(word, 0.25, MUTED, at=(inner.x0 - 0.14, self.py(v)), width=left - 0.16, align="right"))
         if x_label:
