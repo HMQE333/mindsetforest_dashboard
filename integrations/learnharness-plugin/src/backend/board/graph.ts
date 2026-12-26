@@ -1,7 +1,7 @@
 import type { BoxInfo, Graph, Iso, Manifest, Params, Plan, PlanStep } from "../../shared/types.ts";
 import type { Services } from "../services/index.ts";
 import { isObject } from "../input.ts";
-import { keyOf, overlap, slug, subject } from "./words.ts";
+import { goesOn, keyOf, overlap, slug, subject } from "./words.ts";
 
 /** The board's memory: which idea was shown with which boxes, with which numbers, and how that went.
  * It answers a known wording without a model, and gives the planner evidence for the rest. */
@@ -22,6 +22,28 @@ interface Saved { concepts: Record<string, Concept>; edges: Record<string, Edge>
 const MAX_CONCEPTS = 500, MAX_WORDINGS = 14;
 const tally = (at: Iso): Tally => ({ uses: 0, kept: 0, rejected: 0, lastUsed: at });
 const edgeId = (concept: string, order: number, box: string) => `${concept}.${order}.${box}`;
+/** Below this a box is not worth naming to the planner: about one telling word, or a good past. */
+const MATCH = 0.75;
+/** Boxes of the learner's own that the planner's prompt describes in full. */
+export const IN_FULL = 20;
+const boxWords = (m: Manifest) => new Set([m.title.en, m.title.pl, ...m.good_for, ...m.shape].flatMap((text) => text.split(/\s+/).length > 6 ? [] : subject(text)));
+
+/** Said beside a picture, does this still mean the stored idea? "Bez tarcia" does not, whatever idea once had
+ * those words: it needs three words of its own, or to be the name of the idea. A miss costs one model call. */
+const isFormula = (key: string) => key.split(" ").length >= 5 && key.split("=").length === 2;
+function standsAlone(text: string, concept: Pick<Concept, "label" | "plan">): boolean {
+	if (goesOn(text)) return false;
+	const key = keyOf(text), names = [concept.label, concept.plan?.title ?? ""];
+	return names.some((name) => keyOf(name) === key) || isFormula(key) || subject(text).length >= 3 || names.some((name) => named(text, name));
+}
+/** The words of the text are most of the name. */
+const named = (text: string, name: string): boolean => { const words = subject(name); return words.length > 0 && overlap(subject(text), new Set(words)) === 1 && overlap(words, new Set(subject(text))) >= 0.5; };
+/** A wording that came up beside another picture is worth remembering only if it says by itself what it is about. */
+function namesItself(text: string, plan: Pick<Plan, "concept" | "title">, others: readonly string[]): boolean {
+	if (goesOn(text)) return false;
+	if (others.some((other) => keyOf(other) === keyOf(text)) || standsAlone(text, { label: plan.concept, plan: { title: plan.title } as Concept["plan"] & {} }) && subject(text).length < 3) return true;
+	return subject(text).length >= 3 && overlap(subject(text), new Set([plan.concept, plan.title].flatMap(subject))) > 0;
+}
 const boxNode = (box: string) => `box.${box}`;
 
 /** Weight of the past: a kept picture counts for much more than one that merely appeared. */
@@ -39,6 +61,8 @@ export interface Memory {
 	/** Boxes that fit the words of a request or did well for ideas like it, best first. Often none: a box
 	 * without a real match is not listed. */
 	rank(text: string, boxes: readonly Manifest[]): Manifest[];
+	/** The learner's own boxes the planner sees in full, most used first, then the newest; the rest it sees by name. */
+	inFull(boxes: readonly Manifest[]): string[];
 	/** Never replaces a plan the learner kept, nor its verdict. `followUp`: said about a picture already there,
 	 * so the wording is stored only if it names the subject itself. */
 	record(entry: { plan: Pick<Plan, "concept" | "title" | "say" | "fit" | "steps">; wordings: string[]; followUp?: boolean }): Promise<string>;
@@ -77,6 +101,16 @@ export async function openMemory(s: Services): Promise<Memory> {
 		index();
 		s.emit("board.library", { reason: "graph" });
 	};
+	/** The id of an idea: the one it has, or a new one. Two ideas never share one, however alike they spell. */
+	const idOf = (label: string): string => {
+		const key = keyOf(label), known = key ? byKey.get(key) : undefined;
+		if (known) return known;
+		const plain = slug(label), other = now.concepts[plain];
+		if (!other || keyOf(other.label) === key) return plain;
+		let n = 2;
+		while (now.concepts[`${plain}-${n}`] && keyOf(now.concepts[`${plain}-${n}`]!.label) !== key) n++;
+		return `${plain}-${n}`;
+	};
 	const edgesOf = (id: string) => Object.entries(now.edges).filter(([, edge]) => edge.concept === id);
 	const add = (record: Record<string, Tally>, box: string, at: Iso, change: Partial<Record<"uses" | "kept" | "rejected", number>>) => {
 		const t = (record[box] ??= tally(at));
@@ -85,8 +119,9 @@ export async function openMemory(s: Services): Promise<Memory> {
 	};
 
 	return {
-		recall(text) {
-			const id = byKey.get(keyOf(text)), concept = id ? now.concepts[id] : undefined;
+		recall(text, showing) {
+			const key = keyOf(text), id = byKey.get(key), concept = id ? now.concepts[id] : undefined;
+			if (showing && concept && !standsAlone(text, concept)) return undefined;
 			// "none" was a stopgap picture: ask again, the library may have grown.
 			if (!id || !concept?.plan || concept.plan.fit === "none" || concept.rejected > concept.kept) return undefined;
 			return { conceptId: id, label: concept.label, plan: structuredClone(concept.plan) };
@@ -95,7 +130,9 @@ export async function openMemory(s: Services): Promise<Memory> {
 			const wanted = subject(text);
 			return Object.entries(now.concepts).map(([id, concept]) => {
 				const known = new Set([concept.label, ...concept.wordings].flatMap(subject));
-				return { id, concept, score: overlap(wanted, known) * 3 + worth(concept) * 0.15 };
+				const likeness = overlap(wanted, known);
+				// A good past makes a similar idea count for more; it does not make a stranger similar.
+				return { id, concept, score: likeness && likeness * 3 + worth(concept) * 0.15 };
 			}).filter(({ score }) => score > 0.1).sort((a, b) => b.score - a.score || b.concept.lastUsed.localeCompare(a.concept.lastUsed)).slice(0, limit).map(({ id, concept }) => {
 				const edges = edgesOf(id).map(([, edge]) => edge).sort((a, b) => a.order - b.order);
 				const last = concept.plan?.steps ?? edges;
@@ -110,36 +147,45 @@ export async function openMemory(s: Services): Promise<Memory> {
 				const likeness = overlap(wanted, new Set([concept.label, ...concept.wordings].flatMap(subject)));
 				if (likeness > 0) for (const [, edge] of edgesOf(id)) past.set(edge.box, (past.get(edge.box) ?? 0) + likeness * (0.5 + worth(edge)));
 			}
-			const score = (m: Manifest) => {
-				const strong = new Set([m.title.en, m.title.pl, ...m.good_for, ...m.shape].flatMap(subject));
-				const weak = new Set([m.says.en, m.says.pl].flatMap(subject));
-				return overlap(wanted, strong) * 2 + overlap(wanted, weak) * 0.7 + Math.max(-2, Math.min(2.5, past.get(m.id) ?? 0)) + Math.max(-0.3, worth(now.boxes[m.id]) * 0.05);
-			};
-			return boxes.map((m) => ({ m, score: score(m) })).sort((a, b) => b.score - a.score).map(({ m }) => m);
+			// A word that many boxes share ("time", "change") says nothing about any of them.
+			const shelf = boxes.map((m) => ({ m, words: boxWords(m) }));
+			const rare = (word: string) => { let n = 0; for (const { words } of shelf) if (words.has(word)) n++; return n ? Math.max(0, 1 - (n - 1) / 4) : 0; };
+			const telling = [...new Set(wanted)].filter((word) => word.length >= 3).map((word) => ({ word, weight: rare(word) })).filter(({ weight }) => weight > 0);
+			const scored = shelf.map(({ m, words }) => {
+				const said = telling.reduce((sum, { word, weight }) => sum + (words.has(word) ? weight : 0), 0);
+				return { m, score: said + Math.max(-2, Math.min(2.5, past.get(m.id) ?? 0)) };
+			}).sort((a, b) => b.score - a.score);
+			return scored.filter(({ score }) => score >= MATCH && score >= scored[0]!.score / 2).map(({ m }) => m);
 		},
-		async record({ plan, wordings }) {
-			const key = keyOf(plan.concept);
-			const id = (key && byKey.get(key)) || slug(plan.concept);
+		inFull(boxes) {
+			const own = boxes.filter((m) => m.origin === "user");
+			return own.map((m, age) => ({ id: m.id, uses: now.boxes[m.id]?.uses ?? 0, age })).sort((a, b) => b.uses - a.uses || b.age - a.age).slice(0, IN_FULL).map(({ id }) => id);
+		},
+		async record({ plan, wordings, followUp }) {
+			const id = idOf(plan.concept);
 			const at = new Date().toISOString();
 			await write((draft) => {
 				const concept = (draft.concepts[id] ??= { ...tally(at), label: plan.concept.slice(0, 120), wordings: [] });
 				concept.uses++;
 				concept.lastUsed = at;
 				const seen = new Set([concept.label, ...concept.wordings].map(keyOf));
-				for (const wording of wordings.map((w) => w.trim().slice(0, 160))) {
+				for (const wording of (followUp ? wordings.filter((w, i) => namesItself(w, plan, wordings.filter((_, j) => j !== i))) : wordings).map((w) => w.trim().slice(0, 160))) {
 					const k = keyOf(wording);
 					if (k && !seen.has(k)) { seen.add(k); concept.wordings.push(wording); }
 				}
 				concept.wordings = concept.wordings.slice(-MAX_WORDINGS);
-				// Another set of boxes is a new attempt: the verdict on the old one does not hang over it.
-				const same = concept.plan && concept.plan.steps.map((x) => x.box).join() === plan.steps.map((x) => x.box).join();
-				if (!same) { concept.kept = 0; concept.rejected = 0; }
-				concept.plan = structuredClone({ title: plan.title, say: plan.say, fit: plan.fit, steps: plan.steps });
+				// What the learner kept stays the picture of this idea until they keep another one.
+				if (!(concept.kept > 0 && concept.plan)) {
+					// Another set of boxes is a new attempt: the verdict on the old one does not hang over it.
+					const same = concept.plan && concept.plan.steps.map((x) => x.box).join() === plan.steps.map((x) => x.box).join();
+					if (!same) { concept.kept = 0; concept.rejected = 0; }
+					concept.plan = structuredClone({ title: plan.title, say: plan.say, fit: plan.fit, steps: plan.steps });
+				}
 				if (plan.fit === "exact") delete concept.authorFailedAt;
 				plan.steps.forEach((step, order) => {
 					const edge = (draft.edges[edgeId(id, order, step.box)] ??= { ...tally(at), concept: id, box: step.box, order, params: step.params, caption: step.caption });
 					edge.uses++;
-					Object.assign(edge, { lastUsed: at, params: step.params, caption: step.caption });
+					Object.assign(edge, { lastUsed: at, ...(edge.kept > 0 ? {} : { params: step.params, caption: step.caption }) });
 				});
 				for (const box of new Set(plan.steps.map((step) => step.box))) add(draft.boxes, box, at, { uses: 1 });
 				const over = Object.entries(draft.concepts).sort((a, b) => a[1].kept - b[1].kept || a[1].lastUsed.localeCompare(b[1].lastUsed)).slice(0, Math.max(0, Object.keys(draft.concepts).length - MAX_CONCEPTS));
@@ -152,7 +198,7 @@ export async function openMemory(s: Services): Promise<Memory> {
 			await write((draft) => { for (const box of new Set(boxes)) add(draft.boxes, box, at, { uses: 1 }); });
 		},
 		async judge({ concept: label, steps, from, to, title, say, fit }) {
-			const id = label ? byKey.get(keyOf(label)) ?? slug(label) : "";
+			const id = label ? idOf(label) : "";
 			const at = new Date().toISOString();
 			await write((draft) => {
 				const change: Partial<Record<"kept" | "rejected", number>> = {};
@@ -174,11 +220,11 @@ export async function openMemory(s: Services): Promise<Memory> {
 			});
 		},
 		async authorFailed(label) {
-			const id = byKey.get(keyOf(label)) ?? slug(label);
+			const id = idOf(label);
 			if (now.concepts[id]) await write((draft) => { const c = draft.concepts[id]; if (c) c.authorFailedAt = new Date().toISOString(); });
 		},
 		mayAuthor(label) {
-			const at = now.concepts[byKey.get(keyOf(label)) ?? slug(label)]?.authorFailedAt;
+			const at = now.concepts[idOf(label)]?.authorFailedAt;
 			return !at || Date.now() - Date.parse(at) > 7 * 24 * 3600_000;
 		},
 		async forgetBox(box) {
