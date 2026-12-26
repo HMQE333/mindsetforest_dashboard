@@ -11,15 +11,16 @@ import type { Shell } from "./ui.ts";
 export type PanelTab = "board" | "context" | "byproduct";
 export interface Panel { open(tab: PanelTab, focus?: boolean): void; board?: BoardView; pageKey: string }
 
-/** What is known about the lesson, drawn by the box made for it. */
-export function analogyText(a: Analogy): string {
-	return `${a.anchorName}: ${a.text} ${a.maps.map((m) => `${m.known} -> ${m.fresh}`).join("; ")}. ${t("breaks")} ${a.breaks}`.slice(0, 2000);
-}
+/** The built-in box made for analogies. Its parameters are known, so drawing one needs no model. */
+export const bridge = (a: Analogy, lesson: string) => ({ box: "analogy_bridge", caption: a.text, params: {
+	title: "", known: a.anchorName, new: lesson, known_parts: a.maps.map((m) => m.known), new_parts: a.maps.map((m) => m.fresh), links: a.maps.map(() => t("likeness")), break_at: 0, breaks: a.breaks,
+} });
 
 const remembered = new Map<string, PanelTab>(); // per page, for this window only
 export function mountPanel(root: HTMLElement, deps: { api: Api; ui: PluginUi; context: PluginSidePanelContext; openSettings(place?: Problem["goTo"]): void }, life: Life): Panel {
 	const { api, ui, context } = deps;
 	const chatId = context.surface === "session" ? context.sessionId : undefined, pageKey = chatId ?? context.surface;
+	const lesson = context.surface === "session" && context.view.title.trim() || t("newThing");
 	const names: { key: PanelTab; label: string }[] = [...(chatId ? [{ key: "board" as const, label: t("board") }] : []), { key: "context", label: t("context") }, { key: "byproduct", label: t("byproduct") }];
 	let now: PanelTab = remembered.get(pageKey) ?? names[0]!.key;
 	const shell: Shell = { goTo(place) { if (place === "context" || place === "byproduct") open(place); else deps.openSettings(place); } };
@@ -29,7 +30,7 @@ export function mountPanel(root: HTMLElement, deps: { api: Api; ui: PluginUi; co
 	walkWithKeys(root, ui, life);
 
 	const board = chatId ? mountBoard(pages.board, { api, ui, shell, scope: chatId }, life) : undefined;
-	mountContext(pages.context, { api, ui, shell, chatId, ...(board ? { showAnalogy: (a: Analogy) => { open("board"); void board.ask(t("drawAnalogy", { known: a.anchorName }), "analogy", { about: analogyText(a) }); } } : {}) }, life);
+	mountContext(pages.context, { api, ui, shell, chatId, ...(board ? { showAnalogy: (a: Analogy) => { open("board"); void board.show([bridge(a, lesson)], a.anchorName, "analogy"); } } : {}) }, life);
 	const byproduct = mountByproduct(pages.byproduct, { api, ui, shell, chatId, looking: () => now === "byproduct" && root.isConnected && !document.hidden && root.getClientRects().length > 0 }, life);
 
 	// Signs on the tabs: a number for finds, a dot while a context is on.

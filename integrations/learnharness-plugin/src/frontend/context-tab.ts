@@ -104,7 +104,7 @@ export function mountContext(root: HTMLElement, deps: { api: Api; ui: PluginUi; 
 				h("h4", {}, a.anchorName), h("p", {}, a.text),
 				a.maps.length > 0 && h("div", { class: "mfc-maps", role: "table", aria: { label: t("whatMatches") } }, ...a.maps.map((m) => h("div", { class: "mfc-map", role: "row" }, h("span", { role: "cell" }, m.known), h("span", { class: "mfc-arrow", aria: { hidden: "true" } }, icon("next")), h("span", { role: "cell" }, m.fresh)))),
 				h("p", { class: "mfc-breaks" }, h("strong", {}, t("breaks")), ` ${a.breaks}`),
-				deps.showAnalogy && h("div", { class: "mfc-row" }, button({ label: t("drawIt"), icon: "board", kind: "quiet", run: () => deps.showAnalogy!(a) })))),
+				deps.showAnalogy && a.maps.length > 1 && h("div", { class: "mfc-row" }, button({ label: t("drawIt"), icon: "board", kind: "quiet", run: () => deps.showAnalogy!(a) })))),
 			!!b.tips?.length && h("div", {}, h("h4", {}, t("tips")), h("ul", { class: "mfc-tips" }, ...b.tips.map((tip) => h("li", {}, tip)))),
 			b.packs.length > 0 && h("p", { class: "mfc-hint" }, t("basedOn", { packs: b.packs.map((p) => p.name).join(", ") })));
 	}

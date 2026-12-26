@@ -45,7 +45,8 @@ const words = {
 	example1: { en: "How a thermostat keeps the temperature steady", pl: "Jak termostat utrzymuje stałą temperaturę" },
 	example2: { en: "Why compound interest beats simple interest", pl: "Dlaczego procent składany wygrywa ze zwykłym" },
 	example3: { en: "How a wave is built from simple waves", pl: "Jak złożyć falę z prostych fal" },
-	drawAnalogy: { en: "Draw this analogy: {known}", pl: "Narysuj tę analogię: {known}" },
+	likeness: { en: "is like", pl: "jest jak" },
+	newThing: { en: "New to you", pl: "Nowe dla ciebie" },
 	// board: picture
 	thinking: { en: "Choosing how to show it...", pl: "Wybieram, jak to pokazać..." },
 	drawing: { en: "Drawing the first picture...", pl: "Rysuję pierwszy obraz..." },
@@ -73,6 +74,7 @@ const words = {
 	// board: a new box
 	fitStretch: { en: "This is the nearest picture, not an exact one.", pl: "To najbliższy obraz, nie dokładny." },
 	fitNone: { en: "Nothing in the library shows this. Here is the nearest picture.", pl: "Nic w bibliotece tego nie pokazuje. Oto najbliższy obraz." },
+	missingIs: { en: "Missing: {missing}", pl: "Brakuje: {missing}" },
 	makeBox: { en: "Make a new box for it", pl: "Zrób do tego nowy klocek" },
 	boxMaking: { en: "A new box is being made for: {missing}", pl: "Powstaje nowy klocek: {missing}" },
 	"box-writing": { en: "Writing it. You can keep working with this picture.", pl: "Piszę go. Możesz dalej używać tego obrazu." },

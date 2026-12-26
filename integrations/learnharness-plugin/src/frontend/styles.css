@@ -74,7 +74,7 @@ textarea.mfc-input { resize: vertical; field-sizing: content; max-height: 40vh; 
 .mfc-tab-count.mfc-dot { display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--lh-success); vertical-align: middle; }
 
 /* side panel */
-.mfc-panel { height: 100%; display: flex; flex-direction: column; }
+.mfc-panel { height: 100%; display: flex; flex-direction: column; container: mfc-panel / inline-size; }
 .mfc-panel > .mfc-tabs { flex: none; padding: 0 8px; }
 .mfc-page { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
 .mfc-page-board { padding: 0; overflow: hidden; }
@@ -267,5 +267,10 @@ label.mfc-param-name { display: flex; flex-direction: column; gap: 4px; }
 .mfc-top { display: flex; align-items: center; gap: 2px; width: 100%; }
 .mfc-top .mfc-button { width: 32px; height: 32px; color: var(--foreground); } .mfc-top .mfc-button svg { width: 16px; height: 16px; }
 .mfc-top-count { font-size: 11px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+
+@container mfc-panel (max-width: 300px) {
+	.mfc-panel > .mfc-tabs { gap: 0; padding: 0 4px; } .mfc-panel .mfc-tab { padding: 8px 6px; font-size: 11px; } .mfc-panel .mfc-tab-count.mfc-dot, .mfc-panel .mfc-tab-count:not(:empty) { margin-left: 4px; }
+	.mfc-actions { gap: 0; }
+}
 
 @media (prefers-reduced-motion: reduce) { .mfc *, .mfc *::before { animation: none !important; transition: none !important; } }

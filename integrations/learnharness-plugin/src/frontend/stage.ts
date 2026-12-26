@@ -1,5 +1,5 @@
 import type { BoardStep } from "../shared/types.ts";
-import { videoIsOld, type BoardStore } from "./board-store.ts";
+import { videoIsOld, videoKey, type BoardStore } from "./board-store.ts";
 import { button, h, type Life } from "./dom.ts";
 import { pick, t } from "./i18n.ts";
 
@@ -83,7 +83,7 @@ export function mountStage(root: HTMLElement, store: BoardStore, life: Life, opt
 			const picture = live && liveFor === now.id ? live : media.still?.url;
 			if (picture && image.getAttribute("src") !== picture) image.src = picture;
 			image.alt = `${pick(now.manifest.title)}. ${now.caption || pick(now.manifest.says)}`;
-			const film = media.video, fresh = film && !videoIsOld(now) && now.video.state === "ready";
+			const film = media.video, fresh = film && film.key === videoKey(now) && !videoIsOld(now); // not the film of a moment ago
 			if (film && fresh && video.dataset.key !== `${now.id}${film.url}`) {
 				video.dataset.key = `${now.id}${film.url}`; video.src = film.url; line.value = "0"; line.style.setProperty("--at", "0%");
 				if (wants === now.id && !live) { wants = ""; showFilm(true); void start(); }
