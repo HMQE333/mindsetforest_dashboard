@@ -15,7 +15,7 @@ export function createCatalog(s: Services, engine: Engine, boxFolder: string): (
 		for (const folder of [s.engineDirectory, path.join(s.engineDirectory, "boxes"), boxFolder]) {
 			let names: string[] = [];
 			try { names = fs.readdirSync(folder).filter((name) => name.endsWith(".py")).sort(); } catch { /* none yet */ }
-			for (const name of names) { const stat = fs.statSync(path.join(folder, name)); hash.update(`${folder}/${name}:${stat.size}:${stat.mtimeMs}\n`); }
+			for (const name of names) { const stat = fs.statSync(path.join(folder, name)); hash.update(`${name}:${stat.size}:${stat.mtimeMs}\n`); }
 		}
 		return hash.digest("hex");
 	};
