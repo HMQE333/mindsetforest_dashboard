@@ -33,7 +33,7 @@ export async function boardHost(options: HostOptions & { python?: string; ready?
 		...host, work, shim, log, until,
 		sent: (op?: string): any[] => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)).filter((r) => !op || r.op === op) : []),
 		board: (scope: string) => host.call("board.get", { scope }) as Promise<Board>,
-		settled: (scope: string, ms = 10_000) => until(async () => { const b = await host.call("board.get", { scope }); return b && (b.phase === "failed" || (b.phase === "ready" && b.steps.every((step) => !["queued", "rendering"].includes(step.video.state)))) && b; }, ms) as Promise<Board>,
+		settled: (scope: string, ms = 10_000) => until(async () => { const b = await host.call("board.get", { scope }); return b && (b.phase === "failed" || (b.phase === "ready" && b.steps.every((step) => !["queued", "rendering"].includes(step.films.wide.state)))) && b; }, ms) as Promise<Board>,
 		async close() { await host.close(); fs.rmSync(work, { recursive: true, force: true }); },
 	};
 }

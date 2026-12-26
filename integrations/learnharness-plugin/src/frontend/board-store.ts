@@ -9,10 +9,10 @@ export const asProblem = (error: unknown): Problem =>
 	isProblem(error) ? error.problem : { code: "internal", message: t("lostBackend"), fix: t("lostBackendFix") };
 
 /** Which video a step has: a new key means "fetch it again". */
-export const videoKey = (step: BoardStep): string => step.video.state === "ready" ? JSON.stringify([step.video.params ?? null, step.video.seconds ?? 0]) : "";
+export const videoKey = (step: BoardStep): string => step.films.wide.state === "ready" ? JSON.stringify([step.films.wide.params ?? null, step.films.wide.seconds ?? 0]) : "";
 /** The animation shows other values than the sliders. */
 export const videoIsOld = (step: BoardStep): boolean => {
-	const shown = step.video.params;
+	const shown = step.films.wide.params;
 	return !!shown && Object.keys(step.params).some((key) => JSON.stringify(shown[key]) !== JSON.stringify(step.params[key]));
 };
 

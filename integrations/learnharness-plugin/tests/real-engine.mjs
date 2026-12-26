@@ -30,7 +30,7 @@ async function open(plugin) {
 }
 const show = async (host, box) => {
 	const asked = await host.call("board.show", { scope: "home", steps: [{ box }] });
-	return until(box, async () => { const b = await host.call("board.get", { scope: "home" }); return b.id === asked.id && (b.phase === "failed" || ["ready", "failed"].includes(b.steps[0].video.state)) && b; }, 60_000, 20);
+	return until(box, async () => { const b = await host.call("board.get", { scope: "home" }); return b.id === asked.id && (b.phase === "failed" || ["ready", "failed"].includes(b.steps[0].films.wide.state)) && b; }, 60_000, 20);
 };
 
 // The other half of the hard-kill check: an "app" that starts a long film and is then killed.
@@ -86,7 +86,7 @@ await wait(3000);
 const first = [], film = [], drags = [], bad = [];
 for (const box of boxes) {
 	const b = await show(host, box.id), step = b.steps[0];
-	if (b.phase === "failed" || step.video.state !== "ready") { bad.push(`${box.id}: ${b.problem?.message ?? step.video.error}`); continue; }
+	if (b.phase === "failed" || step.films.wide.state !== "ready") { bad.push(`${box.id}: ${b.problem?.message ?? step.films.wide.error}`); continue; }
 	first.push(b.timing.firstFrame); film.push(b.timing.video);
 	fs.writeFileSync(path.join(out, `${box.id}.jpg`), Buffer.from((await host.call("board.still", { boardId: b.id, stepId: step.id })).jpeg, "base64"));
 	fs.writeFileSync(path.join(out, `${box.id}.mp4`), Buffer.from((await host.call("board.video", { boardId: b.id, stepId: step.id })).mp4, "base64"));

@@ -140,7 +140,7 @@ const marks = () => page.evaluate(() => window.mfcMarks);
 const ready = (scope, about, ms = 30_000) => until(`the board to show "${about}"`, async () => {
 	const b = await app.op("board.get", { scope });
 	if (b?.asked === about && b.phase === "failed") throw new Error(`the board failed: ${b.problem?.message}`);
-	return b?.asked === about && b.phase === "ready" && b.steps.length && b.steps.every((s) => s.video.state === "ready") && b.timing.video ? b : undefined;
+	return b?.asked === about && b.phase === "ready" && b.steps.length && b.steps.every((s) => s.films.wide.state === "ready") && b.timing.video ? b : undefined;
 }, ms, 80);
 /** Say it to the board the way a person does: type into the composer, press Enter. */
 async function ask(scope, chat, text) {
@@ -263,7 +263,7 @@ async function walk() {
 		note("O15", `ready in ${seconds.toFixed(1)} s, ${Math.round(size)} MB, no LaTeX, no system ffmpeg used`);
 		await visible(`${PANEL} .mfc-composer-shell`);
 		const { board } = await ask(PANEL, chat, ASKS.insulin);
-		check("O15", "the freshly prepared engine draws and films", board.steps[0].video.state === "ready", `film ${board.timing.video} ms after the ask`);
+		check("O15", "the freshly prepared engine draws and films", board.steps[0].films.wide.state === "ready", `film ${board.timing.video} ms after the ask`);
 		await app.op("board.delete", { boardId: board.id });
 		await app.op("board.prune", { nodes: (await app.op("board.graph")).nodes.map((n) => n.id) });
 	});
@@ -363,7 +363,7 @@ async function walk() {
 		await letGo();
 		check("O8", "drag to new frame p50 at most 150 ms", frames.length > 10 && quantile(frames, 0.5) <= 150, `p50 ${quantile(frames, 0.5)}, p95 ${quantile(frames, 0.95)}, ${frames.length} frames in 90 moves`);
 		note("O8", `real drag in the page: p50 ${quantile(frames, 0.5)} ms, p95 ${quantile(frames, 0.95)} ms`);
-		await until("the film of the new values", async () => { const b = await app.op("board.get", { scope: chat }); return b.steps[0].params.gain > 1.2 && b.steps[0].video.state === "ready" && b.steps[0].video.params.gain === b.steps[0].params.gain; });
+		await until("the film of the new values", async () => { const b = await app.op("board.get", { scope: chat }); return b.steps[0].params.gain > 1.2 && b.steps[0].films.wide.state === "ready" && b.steps[0].films.wide.params.gain === b.steps[0].params.gain; });
 		check("O8", "letting go keeps the value and films it again", true);
 
 		await app.forget();
@@ -450,7 +450,7 @@ async function walk() {
 	await chapter("The tutor draws", ["O9"], async () => {
 		await app.forget();
 		await app.say(chat, "Pokaż mi to na tablicy");
-		const board = await until("the tutor's picture", async () => { const b = await app.op("board.get", { scope: chat }); return b.source === "teacher" && b.steps.every((s) => s.video.state === "ready") && b; });
+		const board = await until("the tutor's picture", async () => { const b = await app.op("board.get", { scope: chat }); return b.source === "teacher" && b.steps.every((s) => s.films.wide.state === "ready") && b; });
 		await visible('[data-tool="show_on_board"] .mfc-stage :is(.mfc-still, .mfc-film)');
 		await page.$eval('[data-tool="show_on_board"]', (n) => n.scrollIntoView({ block: "center" })); await wait(500);
 		await shot("15-tutor-draws");
@@ -567,8 +567,8 @@ async function walk() {
 		const first = [], film = [], drags = [], bad = [];
 		for (const box of some) {
 			const asked = await app.op("board.show", { scope: "home", steps: [{ box: box.id }] });
-			const b = await until(`${box.id}`, async () => { const x = await app.op("board.get", { scope: "home" }); return x.id === asked.id && (x.phase === "failed" || ["ready", "failed"].includes(x.steps[0].video.state)) && x; }, 30_000, 40);
-			if (b.steps[0].video.state !== "ready" || !b.timing.firstFrame) { bad.push(`${box.id}: ${b.problem?.message ?? b.steps[0].video.error}`); continue; }
+			const b = await until(`${box.id}`, async () => { const x = await app.op("board.get", { scope: "home" }); return x.id === asked.id && (x.phase === "failed" || ["ready", "failed"].includes(x.steps[0].films.wide.state)) && x; }, 30_000, 40);
+			if (b.steps[0].films.wide.state !== "ready" || !b.timing.firstFrame) { bad.push(`${box.id}: ${b.problem?.message ?? b.steps[0].films.wide.error}`); continue; }
 			first.push(b.timing.firstFrame); film.push([b.timing.video, box.id]);
 			const slider = Object.entries(box.params).find(([, p]) => p.type === "number") ?? Object.entries(box.params).find(([, p]) => p.type === "int");
 			if (slider) for (let i = 1; i <= 5; i++) {

@@ -31,13 +31,17 @@ export interface Known { conceptId: string; label: string; plan: NonNullable<Con
 export interface Evidence { concept: string; boxes: string[]; captions: string[]; uses: number; kept: number; rejected: number }
 
 export interface Memory {
-	/** A wording we have already drawn and the learner did not reject. */
-	recall(text: string): Known | undefined;
+	/** A wording we have already drawn and the learner did not reject. With a picture `showing`, a short
+	 * follow-up ("without friction") is about that picture and must not recall another idea. */
+	recall(text: string, showing?: { concept: string; title: string }): Known | undefined;
 	/** Past ideas near this request, best first, for the planner. */
 	near(text: string, limit?: number): Evidence[];
-	/** Boxes in the order in which they fit the words of a request, helped or hurt by their past. */
+	/** Boxes that fit the words of a request or did well for ideas like it, best first. Often none: a box
+	 * without a real match is not listed. */
 	rank(text: string, boxes: readonly Manifest[]): Manifest[];
-	record(entry: { plan: Pick<Plan, "concept" | "title" | "say" | "fit" | "steps">; wordings: string[] }): Promise<string>;
+	/** Never replaces a plan the learner kept, nor its verdict. `followUp`: said about a picture already there,
+	 * so the wording is stored only if it names the subject itself. */
+	record(entry: { plan: Pick<Plan, "concept" | "title" | "say" | "fit" | "steps">; wordings: string[]; followUp?: boolean }): Promise<string>;
 	/** Boxes put up by hand have no idea attached, but count as used. */
 	touch(boxes: string[]): Promise<void>;
 	judge(entry: { concept: string; steps: PlanStep[]; from?: "kept" | "rejected" | undefined; to: "kept" | "rejected" | null; title: string; say: string; fit: Plan["fit"] }): Promise<void>;

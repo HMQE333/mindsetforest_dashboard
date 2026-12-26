@@ -37,6 +37,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		migrate(data) {
 			const d = isObject(data) ? data : {};
 			const boards = (Array.isArray(d.boards) ? d.boards : []).filter((b): b is Board => isObject(b) && typeof b.id === "string" && typeof b.scope === "string" && Array.isArray(b.steps));
+			// Until 0.1.0 a step had one film, always wide.
+			for (const board of boards) for (const step of board.steps as (BoardStep & { video?: BoardStep["films"]["wide"] })[]) { step.films ??= { wide: step.video ?? { state: "none" }, compact: { state: "none" } }; delete step.video; }
 			const ids = new Set(boards.map((b) => b.id));
 			return { boards, current: Object.fromEntries(Object.entries(isObject(d.current) ? d.current : {}).filter(([, id]) => ids.has(id as string))) as Record<string, string> };
 		},
@@ -56,8 +58,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		if (board.author && !["ready", "failed", "cancelled"].includes(board.author.state)) board.author.state = "cancelled";
 		for (const step of board.steps) {
 			if (step.still && !media.has(media.stillFile(board.id, step.id))) step.still = 0;
-			if (step.video.state !== "ready" && step.video.state !== "failed") step.video = { state: "none" };
-			else if (step.video.state === "ready" && !media.has(media.filmFile(board.id, step.id))) step.video = { state: "none" };
+			if (step.films.wide.state !== "ready" && step.films.wide.state !== "failed") step.films.wide = { state: "none" };
+			else if (step.films.wide.state === "ready" && !media.has(media.filmFile(board.id, step.id))) step.films.wide = { state: "none" };
 		}
 	}
 	void media.sweep(new Set(boards.keys()));
@@ -106,7 +108,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		const at = new Date().toISOString();
 		return { id: randomUUID(), scope, revision: 0, phase: "thinking", asked, source, planBy: "model", title: "", say: "", concept: "", fit: "exact", steps: [], timing: {}, createdAt: at, updatedAt: at };
 	};
-	const stepOf = (step: PlanStep, manifest: Manifest): BoardStep => ({ id: randomUUID().slice(0, 8), box: step.box, params: complete(manifest, step.params), caption: step.caption, manifest, still: 0, video: { state: "none" } });
+	const stepOf = (step: PlanStep, manifest: Manifest): BoardStep => ({ id: randomUUID().slice(0, 8), box: step.box, params: complete(manifest, step.params), caption: step.caption, manifest, still: 0, films: { wide: { state: "none" }, compact: { state: "none" } } });
 
 	/** What the learner reads when something goes wrong. Engine trouble also reaches the setup page. */
 	const asProblem = (error: unknown): ProblemError => {
@@ -131,8 +133,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	function film(board: Board, step: BoardStep, quality: Quality, first = false) {
 		const at = films.findIndex((f) => f.stepId === step.id);
 		if (at !== -1) films.splice(at, 1);
-		step.video = { ...step.video, state: "queued" };
-		delete step.video.error;
+		step.films.wide = { ...step.films.wide, state: "queued" };
+		delete step.films.wide.error;
 		const entry = { boardId: board.id, stepId: step.id, quality };
 		if (first) films.unshift(entry); else films.push(entry);
 		void roll();
@@ -144,10 +146,10 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		for (let next = films.shift(); next && !s.signal.aborted; next = films.shift()) {
 			const { boardId, stepId } = next;
 			const board = boards.get(boardId), step = board?.steps.find((item) => item.id === stepId);
-			if (!board || !step || step.video.state !== "queued") continue;
-			if (current.get(board.scope) !== board.id) { step.video = { state: "none" }; continue; } // nobody is looking
+			if (!board || !step || step.films.wide.state !== "queued") continue;
+			if (current.get(board.scope) !== board.id) { step.films.wide = { state: "none" }; continue; } // nobody is looking
 			const params = step.params, file = media.filmFile(boardId, stepId), fresh = file.replace(/\.mp4$/, ".new.mp4");
-			step.video = { ...step.video, state: "rendering" }; // the previous film stays available
+			step.films.wide = { ...step.films.wide, state: "rendering" }; // the previous film stays available
 			touch(board);
 			try {
 				let quality = next.quality;
@@ -158,12 +160,12 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 				fs.renameSync(fresh, file);
 				// Changed while we rendered: `set` has queued it again, and this film is still the best there is.
 				const stale = films.some((f) => f.stepId === stepId);
-				step.video = { state: stale ? "queued" : "ready", params, seconds: film.seconds };
+				step.films.wide = { state: stale ? "queued" : "ready", params, seconds: film.seconds };
 				board.timing.video ??= Date.now() - (started.get(board.id) ?? Date.now());
 			} catch (error) {
 				fs.rmSync(fresh, { force: true });
 				if (s.signal.aborted) break;
-				if (!films.some((f) => f.stepId === stepId)) step.video = { state: "failed", error: asProblem(error).problem.message };
+				if (!films.some((f) => f.stepId === stepId)) step.films.wide = { state: "failed", error: asProblem(error).problem.message };
 			}
 			touch(board);
 			save();
@@ -188,7 +190,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			} catch (error) {
 				signal?.throwIfAborted();
 				failure ??= error;
-				step.video = { state: "failed", error: asProblem(error).problem.message };
+				step.films.wide = { state: "failed", error: asProblem(error).problem.message };
 			}
 		}
 		if (failure && !drawn) throw failure;
@@ -390,8 +392,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		},
 		async readFilm(boardId: string, stepId: string) {
 			const step = needStep(need(boardId), stepId);
-			if (!step.video.params) return null;
-			const { params, seconds = 0 } = step.video;
+			if (!step.films.wide.params) return null;
+			const { params, seconds = 0 } = step.films.wide;
 			const bytes = await media.read(media.filmFile(boardId, stepId));
 			return bytes ? { mp4: bytes.toString("base64"), seconds, params } : null;
 		},
@@ -461,7 +463,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			const holder = shown(scope);
 			if (holder && holder !== board) { if (holder.steps.length) { if (holder.phase === "thinking" || holder.phase === "drawing") holder.phase = "ready"; } else remove(holder); }
 			put(board);
-			const lost = board.steps.filter((step) => !media.has(media.stillFile(board.id, step.id)) || step.video.state === "none");
+			const lost = board.steps.filter((step) => !media.has(media.stillFile(board.id, step.id)) || step.films.wide.state === "none");
 			if (lost.length && setup.ready()) { board.phase = "drawing"; redraw(board, lost); } else { board.phase = "ready"; touch(board); save(); }
 			return board;
 		},

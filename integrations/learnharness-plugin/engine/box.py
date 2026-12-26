@@ -237,6 +237,12 @@ class Area:
             return Area(a.x0, a.y0, a.x0 + size, a.y1), Area(a.x0 + size + gap, a.y0, a.x1, a.y1)
         return Area(a.x1 - size, a.y0, a.x1, a.y1), Area(a.x0, a.y0, a.x1 - size - gap, a.y1)
 
+    def split(self, share: float = 0.5, gap: float = 0.35):
+        """Two parts: left and right in the wide view, top and bottom in the compact one. `share` is the first one's."""
+        if narrow():
+            return self.cut("top", (self.h - gap) * share, gap)
+        return self.cut("left", (self.w - gap) * share, gap)
+
     def columns(self, n: int, gap: float = 0.0) -> list:
         w = (self.w - gap * (n - 1)) / n
         return [Area(self.x0 + i * (w + gap), self.y0, self.x0 + i * (w + gap) + w, self.y1) for i in range(n)]
@@ -248,6 +254,26 @@ class Area:
 
 
 BODY = Area(-6.7, -3.7, 6.7, 2.95)
+
+# The same numbers as FRAMES in src/shared/picture.ts. A picture is made for one view at a time.
+FRAMES = {"wide": (128 / 9, 8.0), "compact": (9.6, 8.0)}
+_view = "wide"
+
+
+def set_view(name: str) -> None:
+    """Chooses the frame for the pictures that follow. BODY changes in place: boxes hold on to it."""
+    global _view, FRAME_X, FRAME_Y
+    if name not in FRAMES:
+        raise ValueError(f"unknown view {name!r}")
+    _view = name
+    FRAME_X, FRAME_Y = FRAMES[name][0] / 2, FRAMES[name][1] / 2
+    side = 6.7 if name == "wide" else FRAME_X - 0.35
+    BODY.x0, BODY.x1 = -side, side
+
+
+def narrow() -> bool:
+    """True in the compact view: 9.6 wide, words 15% larger, parts one under another."""
+    return _view == "compact"
 
 
 def body(p) -> Area:
@@ -768,10 +794,25 @@ def reveal(picture, run_time=0.8, lag=0.15) -> Animation:
     return LaggedStart(*(FadeIn(m) for m in parts), lag_ratio=lag, run_time=run_time)
 
 
+class Versus:
+    """The other side of a comparison: its parameters `p`, its name `other`, and `name` of the box's own side.
+    `halves`: the other side has a picture of its own; only use `p` to give both the same scale."""
+
+    def __init__(self, p: Params, name: str, other: str, halves: bool = False):
+        self.p, self.name, self.other, self.halves = p, name, other, halves
+
+
 class Box:
     """One visualization with parameters. Subclasses set `manifest` and `build`, usually `animate` too."""
 
     manifest: dict = {}
+    # The other side of a comparison, or None. A box with a "ghost" list draws it faint, still, from the
+    # first frame, and writes both names, unless versus.halves.
+    versus: "Versus | None" = None
+
+    def facts(self, p) -> dict:
+        """Numbers of the final picture, by the names in manifest["facts"]: number, bool, text or None."""
+        return {}
 
     def build(self, p):
         """The final state: a mobject, or a list of them from back to front."""

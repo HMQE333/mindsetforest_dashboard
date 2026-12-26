@@ -25,6 +25,10 @@ export const MAX_JPEG_BYTES = 1024 * 1024; // raw, before base64
 export const MAX_VIDEO_BYTES = 8 * 1024 * 1024; // raw, before base64; a 3 s draft is well under 1 MiB
 export const MAX_STEPS = 3; // boxes in one plan
 export const MAX_ANCHORS = 24; // in one digest
+export const MAX_CONTROLS = 3; // sliders a plan puts in front; the rest fold away
+export const MAX_CONTROL_LABEL = 28; // characters; a unit has at most 12
+export const MAX_VERSIONS = 20; // of one board; kept ones and the one shown are never dropped
+export const MAX_ANALOGIES = 3; // in one briefing; none is a normal answer
 
 // ------------------------------------------------------------------ basics
 export type Lang = "pl" | "en";
@@ -49,11 +53,20 @@ export interface Problem {
 	message: string;
 	/** What the learner can do about it. */
 	fix?: string;
+	/** The raw technical text (a provider's English error), for a folded "details" line. Never a secret. */
+	detail?: string;
 	/** Where the UI should offer to go. */
-	goTo?: "setup" | "models" | "forest" | "context" | "byproduct";
+	goTo?: "setup" | "models" | "forest" | "context" | "byproduct"
+		| "obsidian"; // this plugin's settings, at "where finds are saved"
 }
 
+// ------------------------------------------------------------------ how a picture is framed
+/** "wide" 16:9 for the lesson card, a big window and full screen; "compact" 6:5 with larger words and
+ * parts one under another, for the side panel. Sizes and the rule that picks one: picture.ts. */
+export type View = "wide" | "compact";
+
 // ------------------------------------------------------------------ boxes (engine contract)
+/** A label may name text parameters: "{in_name} per step" reads "coffee per step". See labelOf in picture.ts. */
 interface ParamBase { label: Bilingual }
 export type Param =
 	| (ParamBase & { type: "number" | "int"; min: number; max: number; step: number; default: number })
@@ -75,31 +88,86 @@ export interface Manifest {
 	params: Record<string, Param>;
 	example: Params;
 	origin: "builtin" | "user";
+	// The rest is required of every built-in box and every new one. It is optional here only because
+	// boxes and boards saved before it existed do not have it.
+	/** What the fixed parts of the picture claim whatever the words are: "always shows the sum of both
+	 * waves". A planner must not use the box where this would be false. English at most 110 characters. */
+	always?: Bilingual;
+	/** For the planner: where in the numbers the behaviour changes. "gain x delay: under 0.4 calm, about 1 overshoots". */
+	regime?: string;
+	/** What `facts` returns for this box, 1 to 6 of them. */
+	facts?: Record<string, FactSpec>;
+	/** Parameters, 0 to 3, worth moving first when a plan names no controls. */
+	main?: string[];
+	/** Parameters whose other value this box can show as a ghost in the same picture. A comparison that
+	 * differs only in these is a ghost, any other one is two halves: compareMode in picture.ts. */
+	ghost?: string[];
+}
+
+/** null = the thing does not happen ("time until it settles" of a loop that never does). */
+export type FactValue = number | string | boolean | null;
+export interface FactSpec {
+	label: Bilingual;
+	unit?: string;
+	/** Outside these the picture misleads, whatever it is about; the row then carries `why` as a warning. */
+	min?: number; max?: number; is?: boolean;
+	/** English, for the planner: what is wrong and which number to move. */
+	why?: string;
+}
+/** Numbers of the final picture for one set of parameters, computed by the box, not read off by a model. */
+export interface FactRow { params: Params; facts: Record<string, FactValue>; /** English, for the model. Empty = fine. */ warnings: string[] }
+/** What a planner says the picture must show: a value, or a range [from, to] with null for an open end. */
+export type Expect = Record<string, FactValue | [number | null, number | null]>;
+
+/** The same box again, one or two parameters different. The step's own params are "this", `params` is
+ * laid over them for "that". Names stand in the picture, at most 24 characters each. */
+export interface Compare {
+	params: Params;
+	/** Of the step itself: "z tarciem". */
+	name: string;
+	/** Of the other one: "bez tarcia". */
+	other: string;
 }
 
 export type Quality = "draft" | "good";
 export type EngineRequest = { id: number } & (
 	| { op: "catalog" }
-	| { op: "frame"; box: string; params: Params; width: number }
-	| { op: "render"; box: string; params: Params; quality: Quality; out: string }
+	/** `view` is "wide" when absent. `width` in pixels of the whole picture; the height follows the view. */
+	| { op: "frame"; box: string; params: Params; width: number; view?: View; compare?: Compare }
+	| { op: "render"; box: string; params: Params; quality: Quality; out: string; view?: View; compare?: Compare }
+	/** One row per entry of `params`, in order. No drawing: a few milliseconds each. */
+	| { op: "facts"; box: string; params: Params[] }
+	/** Draws the example and the extremes in both views. */
 	| { op: "check"; source: string }
 	| { op: "reload" }
 );
+/** No id and no reply of its own: the request `target` answers `{ok: false, cancelled: true}` within
+ * about 100 ms, running or still waiting. Unknown and finished targets are ignored. */
+export interface EngineCancel { op: "cancel"; target: number }
 export interface EngineReady { ready: true; manim: string; boxes: number }
 export interface EngineResults {
 	catalog: { boxes: Manifest[] };
-	frame: { jpeg: string; params: Params; ms: number };
-	render: { path: string; seconds: number; ms: number };
-	check: { manifest: Manifest; jpeg: string };
+	frame: { jpeg: string; params: Params; ms: number; width?: number; height?: number };
+	render: { path: string; seconds: number; ms: number; width?: number; height?: number };
+	facts: { rows: FactRow[] };
+	/** `table`: the example, then each number alone at its lowest and at its highest. For the truth round. */
+	check: { manifest: Manifest; jpeg: string; table?: FactRow[] };
 	reload: { boxes?: number };
 }
-export type CheckStage = "fence" | "load" | "frame" | "render";
+export type CheckStage = "fence" | "load" | "facts" | "frame" | "render";
 export type EngineReply<K extends keyof EngineResults = keyof EngineResults> =
 	| ({ id: number; ok: true } & EngineResults[K])
-	| { id: number; ok: false; error: string; stage?: CheckStage };
+	| { id: number; ok: false; error: string; stage?: CheckStage; cancelled?: true };
 
 // ------------------------------------------------------------------ board
-export interface PlanStep { box: string; params: Params; caption: string }
+/** A slider in the words of the subject: "kawa na godzinę", "mg". In the language of the request. */
+export interface Control { param: string; label: string; unit?: string }
+export interface PlanStep {
+	box: string; params: Params; caption: string;
+	/** 1 to MAX_CONTROLS, in the order to show. Absent: the box's `main`. */
+	controls?: Control[];
+	compare?: Compare;
+}
 /** What the planner model must return. Validated against manifests before use. */
 export interface Plan {
 	title: string;
@@ -116,6 +184,8 @@ export interface Plan {
 /** Where a board belongs: a session id, or HOME_SCOPE for the plugin's own view. */
 export type BoardScope = string;
 export const HOME_SCOPE = "home";
+/** Where the tutor draws while the learner has a picture of their own on the session's board. */
+export const tutorScope = (chatId: string): BoardScope => `${chatId}.tutor`;
 
 export type AskSource = "typed" | "dictated" | "selection" | "example" | "analogy" | "teacher";
 export type BoardPhase =
@@ -128,20 +198,30 @@ export interface BoardStep extends PlanStep {
 	id: string;
 	/** Copied so that a removed user box still has a name and sliders. */
 	manifest: Manifest;
-	/** Changes with every new final-state picture; 0 = none yet. Fetch with `board.still`. */
+	/** Changes with every new final state, 0 = none yet. One number for both views: `board.still` draws
+	 * the view you ask for when it is not there yet. */
 	still: number;
-	video: {
-		state: "none" | "queued" | "rendering" | "ready" | "failed";
-		/** The params this video shows. Compare with `params` to know that it is out of date. */
-		params?: Params;
-		seconds?: number;
-		error?: string;
-	};
+	/** One film per view, made only for a view somebody looks at. */
+	films: Record<View, Film>;
+	/** The same box, still on the board in the version before this one, had other values: "compare with before" works. */
+	comparable?: boolean;
+	/** Who asked for `compare`: the plan, or the learner with "compare with before". */
+	comparedBy?: "plan" | "learner";
+	/** Facts of this final state, for the tutor and for tests. */
+	facts?: Record<string, FactValue>;
+}
+export interface Film {
+	state: "none" | "queued" | "rendering" | "ready" | "failed";
+	/** What this film shows. Compare with the step's `params` and `compare` to know that it is out of date. */
+	params?: Params;
+	compare?: Compare;
+	seconds?: number;
+	error?: string;
 }
 /** A new box being written in the background because nothing fitted. */
 export interface AuthorJob {
 	missing: string;
-	state: "writing" | "checking" | "repairing" | "ready" | "failed" | "cancelled";
+	state: "waiting" /* others are written first */ | "writing" | "checking" | "repairing" | "ready" | "failed" | "cancelled";
 	/** 1..4: the first try and up to three repairs. */
 	attempt: number;
 	/** Set when ready: offer it, do not swap the picture by itself. */
@@ -155,7 +235,8 @@ export interface Board {
 	/** Grows with every change; drop anything older than what you show. */
 	revision: number;
 	phase: BoardPhase;
-	/** What the learner said last. */
+	/** What the learner said last. While "thinking" about a change it is the new words; the title, say and
+	 * steps are still those of the picture shown, and the sliders stay usable. */
 	asked: string;
 	source: AskSource;
 	/** "graph" = the concept was known, no model was called. */
@@ -166,8 +247,20 @@ export interface Board {
 	fit: Plan["fit"];
 	steps: BoardStep[];
 	author?: AuthorJob;
+	/** Of the version shown. */
 	verdict?: "kept" | "rejected";
 	problem?: Problem;
+	/** While "thinking": when it began. Show the seconds after 5, and `nearby` after 15. */
+	since?: Iso;
+	/** While "thinking": up to 2 boxes that fit by words and past use, to put up at once with board.show. Often empty. */
+	nearby?: { box: string; title: Bilingual }[];
+	/** Every change by words or slider is a new version; nothing shown is lost. Absent = 1. */
+	version?: number;
+	/** There is something to go back to (board.back) or forward to again (board.forward). */
+	back?: boolean;
+	forward?: boolean;
+	/** A slider was moved after `say` and the captions were written: show them as "about the first setting". */
+	moved?: boolean;
 	/** Milliseconds from the ask; absent until reached. For O7. */
 	timing: { plan?: number; firstFrame?: number; video?: number };
 	createdAt: Iso;
@@ -176,6 +269,8 @@ export interface Board {
 export interface BoardSummary {
 	id: string; scope: BoardScope; title: string; concept: string; asked: string;
 	boxes: string[]; verdict?: Board["verdict"]; updatedAt: Iso;
+	/** For a thumbnail through board.still: the first step that has a picture. */
+	stepId?: string; still?: number;
 }
 export interface BoxInfo extends Manifest { uses: number; kept: number; rejected: number; lastUsed?: Iso }
 
@@ -204,7 +299,7 @@ export interface Graph { nodes: GraphNode[]; edges: GraphEdge[] }
 export interface SetupStatus {
 	state: "unknown" | "missing" | "installing" | "ready" | "failed";
 	/** Finished or current step, for a progress list. */
-	step?: "find-python" | "download-python" | "create-env" | "install-packages" | "check-draw";
+	step?: "find-python" | "download-python" | "create-env" | "install-packages" | "download-gl" | "check-draw";
 	/** 0..1 when known. */
 	progress?: number;
 	python?: { path: string; version: string; origin: "private" | "chosen" };
@@ -213,6 +308,9 @@ export interface SetupStatus {
 	/** The last lines of the installer, without paths to secrets. */
 	log: string[];
 	problem?: Problem;
+	/** Drawing without a graphics driver, Windows only. "offered" only after the check found no OpenGL 3.3:
+	 * show the size, the two sources and a button; nothing is fetched without that click ("setup.softwareGl"). */
+	softwareGl?: { state: "offered" | "on"; megabytes: number; from: string[] };
 }
 
 // ------------------------------------------------------------------ context
@@ -275,10 +373,11 @@ export interface Analogy {
 	/** Always an id from an active digest; anything else is dropped by code (O4). */
 	anchorId: string;
 	anchorName: string;
-	/** Part of the known thing -> part of the new one. */
-	maps: { known: string; fresh: string }[];
+	/** Part of the known thing -> part of the new one. `link`: what the two do alike, 1 to 3 words; it
+	 * becomes the `links` of analogy_bridge. */
+	maps: { known: string; fresh: string; link?: string }[];
 	text: string;
-	/** Where it stops being true. Required. */
+	/** Where it stops being true, and what is true there instead. Required, at most 240 characters. */
 	breaks: string;
 }
 export interface Briefing {
@@ -286,7 +385,7 @@ export interface Briefing {
 	state: "none" | "making" | "ready" | "failed";
 	/** Why this lesson matters for the learner's own goal. */
 	why?: string;
-	analogies: Analogy[]; // 2..4 when ready
+	analogies: Analogy[]; // 0..MAX_ANALOGIES when ready, best first; `why` can be missing too
 	/** Useful right away: things to watch for or to try. */
 	tips?: string[];
 	packs: { id: string; name: string }[];
@@ -331,6 +430,10 @@ export interface ByproductState {
 	/** Shown quietly in the panel only; a failure never pops up. */
 	problem?: Problem;
 	lastPassAt?: Iso;
+	/** What an hour of lesson costs with these wishes, roughly, for the line beside the switch. */
+	hourly?: { passes: number; tokens: number };
+	/** Vaults of the contexts, to offer "save to <name>" while none is chosen in settings. */
+	vaults?: { name: string; folder: string }[];
 }
 
 // ------------------------------------------------------------------ MindsetForest
@@ -379,6 +482,10 @@ export interface SettingsView {
 	lang: Lang;
 	/** What each use resolves to now; null = nothing configured. */
 	models: Record<ModelUse, ResolvedModel | null>;
+	/** A model that will not work well as it is set up, for example with a context that is too small. */
+	modelNotes?: Partial<Record<ModelUse, Problem>>;
+	/** New boxes written today without being asked for, and the most a day allows. */
+	authored?: { today: number; limit: number };
 	version: string;
 }
 
@@ -397,33 +504,45 @@ export interface Ops {
 	/** Starts and returns; follow "setup.changed". Calling it again while running changes nothing. */
 	"setup.install": { in: Record<string, never>; out: SetupStatus };
 	"setup.cancel": { in: Record<string, never>; out: SetupStatus };
+	/** The learner clicked "draw without a graphics driver": fetch it, keep it, check again. Returns at once. */
+	"setup.softwareGl": { in: Record<string, never>; out: SetupStatus };
 	/** Deletes the private environment. Boxes and history stay. */
 	"setup.remove": { in: Record<string, never>; out: SetupStatus };
 
-	// board
-	"board.get": { in: { scope: BoardScope }; out: Board | null };
+	// board. `view` everywhere: what the caller can show now, "wide" when absent. It decides which films are made.
+	/** "I am looking at this in this view." A finished board that lacks a still or a film in it gets them
+	 * made (interrupted boards recover here); a failed film is not tried again. */
+	"board.get": { in: { scope: BoardScope; view?: View }; out: Board | null };
 	/** Say anything: a new picture, or a change to the one shown. Returns at once, in most cases
 	 * with phase "thinking". A newer ask in the same scope replaces a running one. */
-	"board.ask": { in: { scope: BoardScope; text: string; source: AskSource; /** Selected lesson text it refers to. */ about?: string; /** Skip the graph and plan again. */ fresh?: boolean }; out: Board };
+	"board.ask": { in: { scope: BoardScope; text: string; source: AskSource; /** Selected lesson text it refers to. */ about?: string; /** Skip the graph and plan again. */ fresh?: boolean; view?: View }; out: Board };
+	/** Stop thinking or drawing. The picture shown before stays as it was, with no problem set. */
+	"board.cancel": { in: { scope: BoardScope }; out: Board | null };
 	/** Put a box up directly. No model call. */
-	"board.show": { in: { scope: BoardScope; steps: { box: string; params?: Params; caption?: string }[]; title?: string; source?: AskSource }; out: Board };
+	"board.show": { in: { scope: BoardScope; steps: { box: string; params?: Params; caption?: string }[]; title?: string; source?: AskSource; view?: View }; out: Board };
 	/** The final state of a step, as shown last. */
-	"board.still": { in: { boardId: string; stepId: string }; out: { still: number; jpeg: string } };
+	"board.still": { in: { boardId: string; stepId: string; view?: View }; out: { still: number; jpeg: string } };
 	/** Slider drag. Latest wins: an overtaken call gets `overtaken`. Changes nothing saved. */
-	"board.frame": { in: { boardId: string; stepId: string; params: Params; width?: number }; out: { jpeg: string; params: Params; ms: number } | { overtaken: true } };
-	/** Slider let go: store the params, refresh the still, queue the video. */
-	"board.set": { in: { boardId: string; stepId: string; params: Params }; out: Board };
-	/** Queue a video again, for example in "good" quality. */
-	"board.render": { in: { boardId: string; stepId: string; quality?: Quality }; out: Board };
+	"board.frame": { in: { boardId: string; stepId: string; params: Params; width?: number; view?: View }; out: { jpeg: string; params: Params; ms: number } | { overtaken: true } };
+	/** Slider let go: a new version with these params, a new still, a new film. */
+	"board.set": { in: { boardId: string; stepId: string; params: Params; view?: View }; out: Board };
+	/** The version before, or the board this one took the place of; and forward again. The answer can be another board. */
+	"board.back": { in: { boardId: string; view?: View }; out: Board };
+	"board.forward": { in: { boardId: string; view?: View }; out: Board };
+	/** "Compare with before", and off again. Changes how the version shown is drawn, not the version. */
+	"board.compare": { in: { boardId: string; stepId: string; with: "before" | "nothing"; view?: View }; out: Board };
+	/** Queue a film again, for example in "good" quality. */
+	"board.render": { in: { boardId: string; stepId: string; quality?: Quality; view?: View }; out: Board };
 	/** The finished MP4 (H.264, plays in a <video> through a Blob URL). null = not ready. */
-	"board.video": { in: { boardId: string; stepId: string }; out: { mp4: string; seconds: number; params: Params } | null };
+	"board.video": { in: { boardId: string; stepId: string; view?: View }; out: { mp4: string; seconds: number; params: Params } | null };
 	/** Keep or reject: evidence for the next plan. null takes it back. */
 	"board.judge": { in: { boardId: string; verdict: "kept" | "rejected" | null }; out: Board };
 	/** Use, drop or start the box being written for this board. */
 	"board.author": { in: { boardId: string; action: "accept" | "cancel" | "start" }; out: Board };
-	"board.history": { in: { scope?: BoardScope; limit?: number }; out: { boards: BoardSummary[] } };
+	/** Kept ones first, then newest. `query` searches titles, words asked and concepts, whatever the accents. */
+	"board.history": { in: { scope?: BoardScope; limit?: number; offset?: number; query?: string }; out: { boards: BoardSummary[]; /** How many match in all. */ total?: number } };
 	/** Bring an old board back into a scope. */
-	"board.open": { in: { boardId: string; scope: BoardScope }; out: Board };
+	"board.open": { in: { boardId: string; scope: BoardScope; view?: View }; out: Board };
 	"board.delete": { in: { boardId: string }; out: { ok: true } };
 	"board.boxes": { in: Record<string, never>; out: { boxes: BoxInfo[] } };
 	/** Gallery picture: the box drawn once with its `example` (words in our language), about 320 px wide. Cache it on disk
@@ -457,7 +576,8 @@ export interface Ops {
 	"byproduct.seen": { in: { chatId: string }; out: ByproductState };
 	/** pin / unpin / dismiss / restore. */
 	"byproduct.mark": { in: { chatId: string; itemId: string; as: "pinned" | "seen" | "dismissed" }; out: ByproductState };
-	"byproduct.save": { in: { chatId: string; itemId: string; to: SaveTarget }; out: ByproductItem };
+	/** `vault`: one of ByproductState.vaults; it is stored as the choice in settings, then the find is saved. */
+	"byproduct.save": { in: { chatId: string; itemId: string; to: SaveTarget; vault?: string }; out: ByproductItem };
 	/** Pinned items of all sessions, newest first. */
 	"byproduct.pinned": { in: { limit?: number }; out: { items: ByproductItem[] } };
 	/** "Look now": one pass asked for by the learner. Returns at once. */
@@ -482,7 +602,7 @@ export type Envelope<T> = { ok: true; value: T } | { ok: false; problem: Problem
 // ------------------------------------------------------------------ live topics
 /** `ctx.events.emit(topic, payload)`. Hints: re-read with the named op, also after `onResync`. */
 export interface Topics {
-	/** -> board.get(scope); then board.still / board.video for steps whose `still` or video changed. */
+	/** -> board.get(scope); then board.still / board.video for steps whose `still` or film changed. */
 	"board.changed": { scope: BoardScope; boardId: string; revision: number; phase: BoardPhase };
 	/** -> board.boxes / board.graph. */
 	"board.library": { reason: "box-added" | "box-removed" | "graph" };

@@ -36,6 +36,8 @@ const words = {
 	"goTo-models": { en: "Choose a model", pl: "Wybierz model" },
 	"goTo-forest": { en: "Connect MindsetForest", pl: "Połącz MindsetForest" },
 	"goTo-context": { en: "Open Context", pl: "Otwórz Kontekst" },
+	"goTo-obsidian": { en: "Choose the vault", pl: "Wybierz sejf" },
+	"box-waiting": { en: "Waiting for its turn", pl: "Czeka na swoją kolej" },
 	"goTo-byproduct": { en: "Open Byproduct", pl: "Otwórz Przy okazji" },
 	// board: asking
 	boardAsk: { en: "What do you want to see?", pl: "Co chcesz zobaczyć?" },

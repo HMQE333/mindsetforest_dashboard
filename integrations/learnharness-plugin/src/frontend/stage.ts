@@ -95,13 +95,13 @@ export function mountStage(root: HTMLElement, store: BoardStore, life: Life, opt
 		}
 		const has = !!video.src && !!video.dataset.key;
 		play.set({ disabled: !has }); line.disabled = !has;
-		const state = now?.video.state;
+		const state = now?.films.wide.state;
 		note.textContent = !board ? "" : board.phase === "thinking" ? t("thinking")
 			: now && !media.still && !live && board.phase !== "failed" ? t("drawing")
 			: "";
 		// Below the picture, not over it: the picture is already there to be read.
 		progress.textContent = note.textContent || !now ? "" : state === "queued" || state === "rendering" ? t("animating") : state === "failed" ? t("filmFailed") : "";
-		progress.title = now?.video.error ?? "";
+		progress.title = now?.films.wide.error ?? "";
 		progress.classList.toggle("mfc-working", state !== "failed");
 		progress.hidden = !progress.textContent; line.hidden = !progress.hidden;
 		caption.textContent = board?.phase === "thinking" ? "" : now?.caption ?? "";

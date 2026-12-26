@@ -5,7 +5,7 @@ import { EngineGone, WorkerProcess, type EngineCall, type EngineOp, type Launch 
  * new boxes, so that a film never makes a slider wait. Each does one thing at a time. */
 
 type LaneName = "frames" | "films";
-const TIMEOUT: Record<EngineOp, number> = { catalog: 30_000, reload: 60_000, frame: 25_000, render: 75_000, check: 150_000 };
+const TIMEOUT: Record<EngineOp, number> = { catalog: 30_000, reload: 60_000, frame: 25_000, facts: 15_000, render: 75_000, check: 150_000 };
 /** The first start after an install compiles thousands of files, on Windows under a virus scanner. */
 const START_MS = 150_000;
 const IDLE_MS = 15 * 60_000;

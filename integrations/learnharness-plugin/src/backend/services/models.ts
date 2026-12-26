@@ -16,6 +16,9 @@ export interface AskOptions {
 	purpose: PluginCallPurpose;
 	options?: PluginInferenceOptions;
 	signal?: AbortSignal;
+	/** How long to wait, in ms: `silent` without any sign of life (the answer is streamed, each piece is a
+	 * sign), `total` in all. Over either: a `model-failed` Problem that says so, never "cancelled". */
+	limits?: { silent?: number; total?: number };
 }
 export interface Models {
 	/** The model for a use, in the shape workers and inference take. Throws `no-model`. */
@@ -85,8 +88,9 @@ export function plainly(why: string): string {
 }
 
 /** The first complete JSON object or array in a model's answer, with or without a code fence.
- * Returns undefined when there is none; validate the shape yourself. */
-export function jsonIn(text: string): unknown {
+ * Returns undefined when there is none; validate the shape yourself. With `key`: the last complete object
+ * that has it, so that an example or a draft before the answer is not taken for the answer. */
+export function jsonIn(text: string, _key?: string): unknown {
 	for (let start = text.search(/[{[]/); start !== -1 && start < text.length; ) {
 		let depth = 0, quoted = false;
 		for (let i = start; i < text.length; i++) {

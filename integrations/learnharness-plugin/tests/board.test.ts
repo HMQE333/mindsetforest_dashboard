@@ -20,7 +20,7 @@ test("an ask becomes a plan, stills and films; the same idea needs no model agai
 	const board = await host.settled("chat_1");
 	assert.equal(board.planBy, "model");
 	assert.deepEqual(board.steps[0]!.params, { title: "", parts: ["sugar", "pancreas", "insulin"], gain: 2, sign: "negative" });
-	assert.equal(board.steps[0]!.video.state, "ready");
+	assert.equal(board.steps[0]!.films.wide.state, "ready");
 	const step = board.steps[0]!.id;
 	assert.equal((await host.call("board.still", { boardId: board.id, stepId: step })).jpeg, "/9j/2Q==");
 	assert.match(Buffer.from((await host.call("board.video", { boardId: board.id, stepId: step }))!.mp4, "base64").toString(), /^film .*pancreas/);
@@ -68,7 +68,7 @@ test("a change moves parameters on the same board and is not remembered as a wor
 	assert.equal(after.steps[0]!.id, before.steps[0]!.id);
 	assert.deepEqual(after.steps[0]!.params, { ...before.steps[0]!.params, gain: 0.5 });
 	assert.ok(after.steps[0]!.still > before.steps[0]!.still && after.revision > before.revision);
-	assert.deepEqual(after.steps[0]!.video.params, after.steps[0]!.params);
+	assert.deepEqual(after.steps[0]!.films.wide.params, after.steps[0]!.params);
 	const words = JSON.stringify((await host.call("board.graph")).nodes);
 	assert.ok(!words.includes("weaker"));
 	await host.close();
@@ -242,7 +242,7 @@ test("boards survive a restart; one that was thinking does not think for ever", 
 	await one.close();
 	const two = await boardHost({ dataDirectory, ready: false });
 	const same = await two.board("home");
-	assert.deepEqual([same.id, same.steps[0]!.still, same.steps[0]!.video.state], [board.id, board.steps[0]!.still, "ready"]);
+	assert.deepEqual([same.id, same.steps[0]!.still, same.steps[0]!.films.wide.state], [board.id, board.steps[0]!.still, "ready"]);
 	assert.ok((await two.call("board.still", { boardId: same.id, stepId: same.steps[0]!.id })).jpeg);
 	assert.ok(python);
 	const copy = await two.call("board.open", { boardId: board.id, scope: "chat_5" });

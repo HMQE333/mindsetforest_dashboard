@@ -39,6 +39,9 @@ export const board: BackendModule<"board" | "setup", BoardApi> = {
 			return catalog().catch((error) => { throw setup.failedToStart(error); });
 		};
 
+		/** Contract round 2: BOARD-CORE replaces the five ops that use this, then this goes away. */
+		const notBuilt = () => s.problem("internal", { en: "This is not ready yet.", pl: "To nie jest jeszcze gotowe." });
+
 		return {
 			api: { ask: async (request) => boards.ask(request) && boards.get(request.scope)! },
 			ops: {
@@ -46,6 +49,7 @@ export const board: BackendModule<"board" | "setup", BoardApi> = {
 				"setup.install": () => setup.install(),
 				"setup.cancel": () => setup.cancel(),
 				"setup.remove": () => setup.remove(),
+				"setup.softwareGl": () => { throw notBuilt(); },
 
 				"board.get": ({ scope }) => { warm(); return boards.get(needId(scope, "scope")) ?? null; },
 				"board.ask"({ scope, text, source, about, fresh }) {
@@ -53,6 +57,10 @@ export const board: BackendModule<"board" | "setup", BoardApi> = {
 					boards.ask({ scope: place, text: needText(text, "text", 2000), source: oneOf(source, "source", SOURCES), about: optionalText(about, "about", 20_000), fresh: fresh === true });
 					return boards.get(place)!;
 				},
+				"board.cancel": () => { throw notBuilt(); },
+				"board.back": () => { throw notBuilt(); },
+				"board.forward": () => { throw notBuilt(); },
+				"board.compare": () => { throw notBuilt(); },
 				"board.show"({ scope, steps, title, source }) {
 					const list = Array.isArray(steps) ? steps.slice(0, MAX_STEPS) : [];
 					if (!list.length) throw s.problem("bad-input", { en: "Choose at least one box.", pl: "Wybierz przynajmniej jedną wizualizację." });

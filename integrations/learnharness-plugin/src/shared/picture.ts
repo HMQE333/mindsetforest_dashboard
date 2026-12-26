@@ -1,0 +1,46 @@
+import type { Compare, Control, Lang, Manifest, Params, View } from "./types.ts";
+
+/** Rules about a picture that the page, the backend and the tests must agree on. Pure functions.
+ * The engine has the same numbers in engine/box.py (FRAMES); tests compare them. */
+
+/** Units of the drawing: `h` is 8 in both, so a unit is the same height and compact is narrower. */
+export const FRAMES: Record<View, { w: number; h: number }> = { wide: { w: 128 / 9, h: 8 }, compact: { w: 9.6, h: 8 } };
+/** Two halves are two compact frames, each with a strip for its name above it. */
+export const NAME_STRIP = 0.8;
+/** CSS pixels from which the wide picture has words of at least 11 px; two halves side by side need more. */
+export const WIDE_FROM = 520, WIDE_FROM_HALVES = 680;
+
+export const viewFor = (cssWidth: number, halves = false): View => (cssWidth >= (halves ? WIDE_FROM_HALVES : WIDE_FROM) ? "wide" : "compact");
+
+/** Ghost: the other curve faint in the same picture. Halves: both pictures whole, side by side when
+ * wide, one under the other when compact. */
+export function compareMode(manifest: Pick<Manifest, "ghost">, compare: Pick<Compare, "params"> | undefined): "ghost" | "halves" | undefined {
+	if (!compare) return undefined;
+	const names = Object.keys(compare.params);
+	return names.length > 0 && names.every((name) => manifest.ghost?.includes(name)) ? "ghost" : "halves";
+}
+/** Width over height, for the place kept free before the picture is there. */
+export function aspectOf(view: View, halves = false): number {
+	const { w, h } = FRAMES[halves ? "compact" : view];
+	if (!halves) return w / h;
+	return view === "wide" ? 2 * w / (h + NAME_STRIP) : w / (2 * (h + NAME_STRIP));
+}
+
+const plain = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+/** The name of a control: the plan's own words, else the box's label with {text_param} filled in. */
+export function labelOf(manifest: Manifest, name: string, params: Params, lang: Lang, controls?: readonly Control[]): { label: string; unit: string } {
+	const own = controls?.find((control) => control.param === name);
+	if (own?.label.trim()) return { label: own.label.trim(), unit: own.unit?.trim() ?? "" };
+	const label = (manifest.params[name]?.label[lang] ?? name).replace(/\{([a-z][a-z0-9_]*)\}/g, (_all, key: string) =>
+		plain(params[key]) || plain(manifest.params[key]?.default) || (manifest.params[key]?.label[lang] ?? key).toLowerCase());
+	return { label: label.charAt(0).toUpperCase() + label.slice(1), unit: "" };
+}
+/** The one to three controls that stay in front, in order: the plan's, else the box's, else the first numbers. */
+export function frontControls(manifest: Manifest, controls: readonly Control[] | undefined, max = 3): string[] {
+	const movable = (name: string) => { const type = manifest.params[name]?.type; return type === "number" || type === "int" || type === "bool" || type === "choice"; };
+	for (const list of [controls?.map((control) => control.param), manifest.main]) {
+		const names = [...new Set(list ?? [])].filter(movable).slice(0, max);
+		if (names.length) return names;
+	}
+	return Object.keys(manifest.params).filter((name) => { const type = manifest.params[name]!.type; return type === "number" || type === "int"; }).slice(0, max);
+}

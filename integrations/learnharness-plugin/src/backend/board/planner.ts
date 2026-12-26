@@ -1,4 +1,4 @@
-import { MAX_STEPS, type Anchor, type Board, type Lang, type Manifest, type Param, type Params, type Plan, type PlanStep } from "../../shared/types.ts";
+import { MAX_STEPS, type Anchor, type Board, type FactRow, type Lang, type Manifest, type Param, type Params, type Plan, type PlanStep } from "../../shared/types.ts";
 import { isObject } from "../input.ts";
 import type { Services } from "../services/index.ts";
 import { jsonIn } from "../services/models.ts";
@@ -27,11 +27,17 @@ export interface PlanRequest {
 	/** The tutor asked, not the learner. */
 	byTutor: boolean;
 	signal: AbortSignal;
+	/** Facts of boxes with these parameters, one row per step, from the engine; a comparison adds a row for
+	 * its other side right after its step. Rejects when the engine is not ready yet: then plan without them. */
+	facts?: (steps: PlanStep[]) => Promise<FactRow[]>;
 }
 export interface Draft {
 	plan: Plan;
 	/** "change": the boxes on the board stay, their parameters move. */
 	mode: "new" | "change";
+	/** For "change": per step, the parameters whose value the answer changes against the board it was shown.
+	 * Only these are written over the step as it is by then (a slider may have moved meanwhile). */
+	named?: string[][];
 	/** Other ways to ask for the same picture. */
 	also: string[];
 	/** For another round when the engine cannot draw it. */

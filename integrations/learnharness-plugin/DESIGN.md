@@ -18,7 +18,7 @@ A community plugin (`apiVersion: 1`, id `mindsetforest-companion`) for
 |---|---|---|
 | O1 | Installs like any plugin | ZIP with built `dist/` passes the upstream layout rules; appears disabled; enables with no error; restart, disable, re-enable clean; no orphan python processes |
 | O2 | Context changes teaching | With a pack on, the exact system prompt of the next teacher/prober turn carries the goal, identity and anchors, and the teacher has a tool to look further. Off = byte-identical to no plugin contribution. Toggle takes effect on the next turn without restart |
-| O3 | Useful at once | Turning a pack on inside a session yields a briefing in the panel (why this matters for *your* goal, 2-4 analogies from *your* anchors, each saying where it breaks), without asking |
+| O3 | Useful at once | Turning a pack on inside a session yields a briefing in the panel (why this matters for *your* goal, 0-3 analogies from *your* anchors, each with a different idea of the lesson and where it breaks), without asking. When nothing fits it says so or stays silent: a forced analogy is a fail |
 | O4 | Analogies are grounded | Every analogy names an anchor that exists in the pack; unknown anchors are rejected by code, not by hope |
 | O5 | Byproduct never interrupts | No dialog, toast, sound, focus change, or transcript message. One count on a top-bar button. Runs only on new material, `purpose: "background"`, off by default until wishes are set; may return nothing |
 | O6 | Byproduct is worth reading | Items are specific to the lesson (cite the passage they came from), deduplicated against the session's earlier items, capped per pass; can be saved to Obsidian or the Archive |
@@ -32,6 +32,9 @@ A community plugin (`apiVersion: 1`, id `mindsetforest-companion`) for
 | O14 | Honest failure | Missing Python, manim, key, vault or model: the feature says what is missing and how to fix it in one place; everything else keeps working |
 | O15 | Setup without a terminal | One button prepares a private Python environment with manimgl, no LaTeX and no system ffmpeg needed; progress and errors are visible |
 | O16 | Polish and English | Every string of ours in both; model output follows the learner's language |
+| O17 | Readable where it is shown | At 326 px no word in any built-in or accepted box is under 11 px, in Polish; no word is cut in the box's own example; nothing overlaps |
+| O18 | The picture is true | What the fixed parts of a box claim holds for the subject; no shipped example or accepted plan contradicts the numbers the box computes; a generated box has passed a round in which the request was read against its numbers |
+| O19 | Nothing is lost | Every change can be taken back, a kept picture is never replaced, and any change can be compared with what was before |
 
 ## Layout
 
@@ -39,13 +42,14 @@ A community plugin (`apiVersion: 1`, id `mindsetforest-companion`) for
 integrations/learnharness-plugin/
   manifest.json package.json tsconfig.json README.md DESIGN.md LICENSE
   scripts/build.mjs scripts/pack.mjs     # dist/ and the release ZIP (python engine -> dist/assets/engine)
-  engine/                                # Python: owned by ENGINE
-    worker.py box.py fence.py formula.py boxes/*.py tests/ requirements.txt
+  engine/                                # Python: worker.py studio.py box.py text.py fence.py boxes/*.py tests/
   src/shared/types.ts                    # wire types, the contract below
+  src/shared/picture.ts                  # views, comparison, names of controls: one rule for page, backend, tests
+  src/shared/commands.ts                 # sentences that are a button ("wolniej", "cofnij")
   src/backend/main.ts                    # activation: wires the modules
-  src/backend/board/*.ts                 # planner, registry, graph, engine manager, setup, author: owned by BOARD
-  src/backend/context/*.ts src/backend/byproduct/*.ts src/backend/forest/*.ts   # owned by MIND
-  src/frontend/*.ts styles.css i18n.ts   # owned by FRONT
+  src/backend/board/*.ts                 # planner, registry, graph, engine manager, setup, author
+  src/backend/context/*.ts src/backend/byproduct/*.ts src/backend/forest/*.ts
+  src/frontend/*.ts styles.css i18n.ts
   tests/                                 # node --test
 ```
 
@@ -55,36 +59,205 @@ integrations/learnharness-plugin/
 Anything manim prints goes to stderr, never stdout.
 
 - `{id, op:"catalog"}` -> `{id, ok:true, boxes:[Manifest]}`
-- `{id, op:"frame", box, params, width}` -> `{id, ok:true, jpeg:<base64>, params:<normalized>, ms}` final state of the box
-- `{id, op:"render", box, params, quality:"draft"|"good", out:<abs mp4 path>}` -> `{id, ok:true, path, seconds, ms}`
-- `{id, op:"check", source}` -> fence + load + one frame + a draft render: `{id, ok:true, manifest, jpeg}` or `{id, ok:false, error, stage:"fence"|"load"|"frame"|"render"}`
+- `{id, op:"frame", box, params, width, view?, compare?}` -> `{id, ok:true, jpeg:<base64>, params:<normalized>, width, height, ms}` final state of the box
+- `{id, op:"render", box, params, quality:"draft"|"good", out:<abs mp4 path>, view?, compare?}` -> `{id, ok:true, path, seconds, width, height, ms}`
+- `{id, op:"facts", box, params:[Params]}` -> `{id, ok:true, rows:[{params, facts, warnings}]}`, no drawing, at most 200 rows
+- `{id, op:"check", source}` -> fence, load, facts, frames in both views, a draft render: `{id, ok:true, manifest, jpeg, table}` or `{id, ok:false, error, stage:"fence"|"load"|"facts"|"frame"|"render"}`
 - `{id, op:"reload"}` re-reads user boxes
+- `{op:"cancel", target:<id>}` has no id and no reply; the target answers `{id, ok:false, cancelled:true, error:"cancelled"}`
 - errors: `{id, ok:false, error}`; the worker survives them.
 
-`Manifest = {id, title:{en,pl}, says:{en,pl}, good_for:[string], shape:[string], params:{name:Param}, example:{...}, origin:"builtin"|"user"}`
+`Manifest = {id, title:{en,pl}, says:{en,pl}, always:{en,pl}, regime?, good_for:[string], shape:[string], params:{name:Param}, facts:{name:FactSpec}, main:[param], ghost:[param], example:{...}, origin:"builtin"|"user"}`
 `Param = {type:"number",min,max,step,default,label:{en,pl}} | {type:"int",...} | {type:"choice",options,default,label} | {type:"text",max,default,label} | {type:"list",item:"text"|"number",minItems,maxItems,default,label} | {type:"bool",default,label}`
 Out-of-range numbers clamp, unknown params drop, missing take defaults: a sloppy plan still draws.
+`always`, `facts` and `main` are required of built-in boxes and of anything that passes `check`; a user box saved
+earlier without them still loads (`always` = `says`, `facts` = {}). `good_for` may hold Polish words too: they are
+for matching and never go into the prompt.
 
 Every box is **re-skinnable**: all wording inside it is a `text`/`list` param, so one feedback loop can be
 insulin, thermostats or a trading habit. A box is `class X(Box)` with `manifest`, `build(p) -> Mobject`
-(the final state, used by `frame`) and `animate(scene, p)`. Colors come from one dark palette in `box.py`.
+(the final state, used by `frame`), `animate(scene, p)` and `facts(p)`. Colors come from one dark palette in `box.py`.
 Formulas go through `formula.py` (matplotlib mathtext -> SVG), never LaTeX.
+
+### Views
+
+| | units | body | draft film | good film | words |
+|---|---|---|---|---|---|
+| wide | 14.22 x 8 | 13.4 wide | 854x480, 24 fps | 1280x720, 30 fps | x1 |
+| compact | 9.6 x 8 (6:5) | 8.9 wide | 720x600, 24 fps | 1080x900, 30 fps | x1.15, never under 0.33 units |
+
+0.33 units is what 11 px takes at 326 px. `kit.set_view(name)` switches the frame; `BODY` changes in place, so boxes
+that hold it follow. Five places must agree: `box.FRAME_X`, `headless.FRAME_W`, `manimlib.camera.camera.FRAME_WIDTH`,
+`camera.frame.set_shape`, and the aspect of the pixels. `label()` scales by itself. A box stacks with
+`area.split(share, gap)` (side by side when wide, one under the other when compact) and asks `narrow()` where that is
+not enough. `Plot` draws fewer ticks when compact. `picture_problems` uses the current frame and, in a strict check,
+also refuses compact words under 0.33 units and wide words under 0.30 (11 px at 520). User boxes made before this are drawn in
+the compact view as well; if that has problems, `frame` and `render` draw the wide picture into the compact frame
+(full width, centred, nothing cut) rather than a broken one.
+
+The page picks with `viewFor(css width of the stage, halves)`: compact under 520 px, under 680 px for two halves.
+It sends `view` with every board op that draws, and calls `board.get` again when the answer changes. Until the
+picture is there the stage keeps `aspectOf(view, halves)` free.
+
+### Comparison
+
+`compare = {params, name, other}`: the step's own params are "this" (`name`), `params` laid over them are "that"
+(`other`). `compareMode(manifest, compare)` decides, in TypeScript and with the same rule in Python:
+
+- **ghost** when every compared param is in `manifest.ghost`: the engine sets `box.versus = Versus(p, name, other)`.
+  The box draws the other curve faint and still, from the first frame, with both names; axes must fit both.
+- **halves** otherwise: two whole compact pictures, each under a 0.8-unit strip with its name; side by side
+  (19.2 x 8.8) when wide, one under the other (9.6 x 17.6) when compact. "This" is second (right / below). Both films
+  run together; the shorter one holds its last picture. Axes: a box whose range depends on the numbers sees
+  the other half as `versus` here too, so that both have the same scale; it draws no ghost then (`versus.halves` is True).
+  Halves in draft are at least 540 px wide each; a halves film may take 9 s instead of 6.
+
+A slider moves "this" only. `width` is always that of the whole picture.
+
+### Facts
+
+`facts(p)` returns 1 to 6 numbers, booleans, short texts or None ("never happens") **of the final picture**, by the
+names in `manifest.facts`, computed from the same functions that draw it. `FactSpec = {label, unit?, min?, max?, is?,
+why?}`: outside `min`/`max`/`is` the picture misleads whatever it is about, and the row gets a warning
+`"<fact> is <value>: <why>"`. Example: `time_at_limit: {max: 0.05, why: "the curve is cut flat at its limit; lower gain or delay"}`.
+Facts do not depend on the view or the words. `check` refuses a box whose `facts` raises, returns other names, or is
+if every fact is the same in every row. The table: the example, then each number param alone at its min and at its max.
+No shipped example, English or Polish, may give a warning.
+
+### Cancel
+
+A thread reads stdin into a queue; `cancel` marks its target at once. `BoardScene.update_frame` and the stages of
+`check` look at the mark and raise `Cancelled(BaseException)`; the film writer aborts and removes its part file. No
+restart. Trap: on Windows a child must not inherit stdin while the thread reads it, so every `Popen` keeps
+`stdin=PIPE` or `DEVNULL`. End of input still ends the worker, after the running request. The Node side sends
+`cancel` when a signal aborts and kills the worker only if no answer came for 3 s.
+
+### New boxes, fixed names
+
+Params as `name: kind range = default`; `title` is in all. Percentages are 0..100.
+
+| id | claims always (`always`) | params | facts |
+|---|---|---|---|
+| `population_grid` | every figure is one of the same group; the ringed ones are then gathered | `total: int 50..1000=1000`, `share: number 0..100=1` (have it), `hit_rate: number 0..100=90` (of those, ringed), `false_alarm: number 0..100=9` (of the others, ringed), `people_name=people`, `trait_name=sick`, `other_name=healthy`, `flag_name=positive` | `have_it`, `rightly_flagged`, `wrongly_flagged`, `flagged`, `missed` (whole numbers), `share_right` (% of the ringed who have it, None if nobody is ringed) |
+| `moving_source` | one source moves at a steady speed; its waves all spread equally fast from where they were sent out | `speed: number 0..2=0.5` (share of the wave speed), `waves: int 4..16=9`, `source_name=ambulance`, `front_name=ahead: closer together`, `behind_name=behind: further apart` | `ahead_times` (1/(1-v), None from 1 up), `behind_times` (1/(1+v)), `shock` (bool: v >= 1) |
+| `values_mean_median` | every value is one mark on the same scale; the mean is where they balance, the median has as many below as above | `values: list number 3..20=[4,5,5,6,7]`, `extra_times: number 0..50=10` (the added value, as multiples of the median of the others; 0 adds none), `extra_name=new one`, `mean_name=mean`, `median_name=median`, `unit=""` | `mean_before`, `median_before`, `mean`, `median`, `below_mean` (% of values under the mean) |
+| `call_stack` | each call waits until the one it made returns; results come back in reverse order | `calls: list text 2..8` (outermost first), `results: list text 2..8` (result of the call at the same place), `moment: int 0..16=16` (how many calls and returns have happened), `waiting_name=waiting`, `returns_name=returns` | `depth`, `waiting`, `returned`, `finished` (bool). The final picture shows every call with its result and the way back |
+| `template_copy` | two strands part; each old one gets a new partner, piece by piece, by one fixed rule of what fits what | `template: list text 3..12=[A,T,G,C,T,A]`, `pairs: list text 1..8=[A-T,G-C]` (both ways), `progress: number 0..100=100`, `wrong: int 0..12=0` (place of a wrong piece, 0 = none), `old_name=old strand`, `new_name=new strand` | `copied`, `complete` (bool), `mismatches`, `without_partner` (`max: 0`) |
+| `selection_pressure` | nobody changes; those who bear the pressure better are left over in larger share | `tough_start: number 0..50=2` (%), `pressure: number 0..1=0.7` (dies per round), `resist: number 0..1=0.6` (share of the pressure the tough are spared), `growth: number 0..1=0.2` (regrowth per round), `rounds: int 0..30=12` (with pressure), `after: int 0..30=0` (without), `ordinary_name=ordinary`, `tough_name=tough`, `pressure_name=pressure`, `x_label=rounds` | `ordinary_left`, `tough_left`, `total_left` (of 100 at the start), `tough_share`, `both_shrink` (bool) |
+| `disturbance_response` | one push from outside, then an answer that grows with the distance from normal | `push: number 5..100=60`, `strength: number 0..1=0.5`, `delay: number 0.2..10=1`, `normal: number 0..200=100`, `span: int 5..60=20`, `event_name=event`, `level_name=level`, `answer_name=response`, `normal_name=normal`, `x_label=time` | `peak`, `lowest_after`, `back_at` (time from which it stays within 5% of the push, None = not within the span), `dips_below` (bool) |
+| `process_steps` | one thing passes every stage once, in this order, and nothing comes back | `stages: list text 2..6`, `changes: list text 2..6` (what each stage does to it), `start_name=before`, `end_name=after`, `moment: int 0..6=6` (stages passed) | `stages`, `passed`, `finished` (bool) |
+
+Rules behind them. `selection_pressure`, one round: ordinary x (1 - pressure), tough x (1 - pressure x (1 - resist)), then
+both x (1 + growth), together at most 100; it starts full. `disturbance_response`: `x' = -strength * y`, `y' = (x - y) / delay`,
+level = normal + x, x(0) = push; it always settles for strength > 0 and dips below normal when strength x delay > 0.25.
+`regime` says these in one line each.
+
+Changes to existing boxes: `bars` + `marks: choice none|mean|median|both=none`, `mean_name`, `median_name`;
+`stack_or_queue` + `results: list text 0..8=[]`; `network_spread` + `draw: int 1..20=1`; `stock_and_flow` `start` to 1000,
+`inflow` to 200, + `unit`; `balance_point` slopes 0.1..10; `wave_sum` waves to 40; `orbit` + `pull_name=pull`;
+`analogy_bridge` `breaks` max 240. Minimum `ghost` lists: feedback_loop `gain delay`, oscillator `damping frequency
+height`, stock_and_flow `inflow drain start`, compound_growth `rate start`, bell_curve `mean spread`, function_plot `a b c`,
+disturbance_response `push strength delay`, balance_point the four shift/slope ones. New choice values need a Polish
+name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
 
 ## Board flow
 
-1. Utterance (typed, dictated, or from the teacher's `show_on_board` tool) -> normalize -> graph lookup.
-   Known concept and wording -> plan reused, no model call.
+1. Utterance (typed, dictated, or from the teacher's `show_on_board` tool). A whole sentence that is a button
+   (`commandIn`) costs nothing: the page handles the film ones, back, forward and compare; "another" plans afresh.
+   Otherwise normalize -> graph lookup. Known concept and wording -> plan reused, no model call.
+   Formulas and signs are part of the key; a short follow-up to the picture shown is never a known idea of its own.
 2. Otherwise one model call: compact catalog, evidence (past concept -> box), the current board, active
    context anchors, utterance -> `Plan`:
-   `{title, say, concept, fit:"exact"|"stretch"|"none", steps:[{box, params, caption}], missing?:string}`
-   with 1-3 steps. Validated against manifests; one correction round, then a plain error.
-   A change request ("slower", "what if friction is zero") returns the same boxes with patched params.
-3. Frames first (every step), then renders in order. Two warm workers: one for live frames, one for renders.
+   `{title, say, concept, fit:"exact"|"stretch"|"none", steps:[{box, params, caption, controls, compare?, expect?}], missing?:string}`
+   with 1-3 steps. Validated against manifests **and facts**; one correction round for both together, then see below.
+   A change request ("what if friction is zero") returns the same boxes with patched params.
+3. Frames first (every step), then renders. Two warm workers: one for live frames, one for renders.
 4. `fit` not "exact" and `missing` set -> author a new box in the background; when it passes, offer it in place.
 5. Record concept -> box -> params with uses / kept / rejected in `graph.json`.
 
+**The prompt.** One system prompt of at most 20,000 characters with 40 boxes, byte-stable, built-in boxes first, user
+boxes by date after them; everything about the moment is in the user message. One box is one line, plus one for its
+facts, about 320 characters on average: `id - says. ALWAYS always. (regime) | param min..max=default "label"; ... | facts: name, name`. User boxes past
+the 20 most used are id and says only; the correction round sends the full line of one that was picked. A hint line of
+likely boxes appears only when something really matches.
+
+**Truth.** The planner is told: every `always` must be true in this subject, otherwise the box is no candidate however
+near it looks; a contrast in the request ("with and without") is a `compare`, not a caption. `expect` says what the
+picture must show, by fact name: `{"dips_below": true, "back_at": [null, 10]}`. The backend asks the engine for the facts of the plan
+(`PlanRequest.facts`; 3 s limit, planning goes on without them) and corrects once when a warning or an `expect`
+does not hold. If it still does not hold: an "exact" becomes "stretch", and `say` and that caption are replaced by the
+box's own `says`: a sentence the numbers contradict is never shown. `expect` is not stored; facts are, on the step, and the
+tutor's tool reports them so that the tutor speaks about real numbers.
+
+**Controls.** `controls: [{param, label, unit?}]`, 1 to 3, number/int/bool/choice only, label at most 28 characters in the
+subject's words and the language of the request, unit at most 12. Labels in manifests may hold `{text_param}`.
+`frontControls` and `labelOf` give what is shown; the rest stands under "more settings". In a change the old
+controls stay unless new ones are given. Nothing disappears while the model thinks.
+
+**Time.** `Models.ask` takes `limits {silent, total}` and streams, so each piece is a sign of life. Planner 25 s silent, 60 s in
+all, no retry; its correction 20 / 40. Digest, briefing, byproduct 60 / 180. Author 120 / 420. Over the limit is
+`model-failed`, "did not answer within N s", with what to do. `board.cancel` ends thinking or drawing. While
+thinking the board carries `since` and, when something really matches, `nearby`.
+
+**Views and films.** `view` on an op says what the caller can show; a film is made only for views asked for. Without one
+the backend uses the view last seen in that scope, else wide. Stills of the other view are drawn on demand. A
+finished board that lacks a picture gets it at the next `board.get`, once per activation. Queue: the films of the newest
+ask first, in step order; then other boards on screen; a new-box check last, and it gives way (cancel, run again).
+A film that is no longer wanted (step changed, board replaced, view no longer looked at) is cancelled at once.
+
+**Versions.** Every change by words, by an accepted box or by slider makes a new version; slider moves within a minute
+on one unkept slider version go on in it. A version holds title, say, concept, fit, asked, steps, verdict, and which one it was made from.
+`board.back` goes to that one; from the first version, to the board this one replaced in the scope. `board.forward`
+goes to the newest one made from here. A change after going back starts a new branch, the old one stays. At most 20;
+the oldest unkept go first. Files are named by what they show (box, params, compare, view, quality), so going back
+is instant. `kept` belongs to a version, and changing a kept one makes a new, unkept version. In the graph a kept
+plan is never overwritten and never loses its verdict; a new box becomes the plan of a concept only on "accept".
+A failed change leaves the good picture current, with the problem beside it.
+"Compare with before" sets `compare` on the step from the version it was made from (names: "teraz" / "przed",
+"now" / "before") and does not make a version.
+
+**Tutor and learner.** While the learner has a picture of their own on the session's board, the tutor draws in
+`tutorScope(chatId)`: the lesson card shows it with sliders, the panel shows one line, "the teacher drew: ... Show here"
+(`board.open` into the session). Without one the tutor draws on the session's board. A change the tutor asks for starts from the picture
+touched last. History of a session includes both scopes.
+
+**New boxes.** One is written at a time, three wait at most, joined by concept. By itself only for "none", or for "stretch"
+after 20 s on screen, at most 5 a day (`SettingsView.authored`). After `check` one truth round: the request and the
+table go to the model, "Does every sentence hold in these numbers? OK, or the corrected source"; a correction is
+checked again and counts as one of the three repairs. The film starts before the event it explains.
+
+**Engine that does not start.** One failed start is tried again after 2 s, then by the next request after 20 s, 60 s and 5
+min; the marker stays, the tutor's tool is withdrawn only after the second failure. The films worker failing marks films, not the board.
+Disable stops the engine first and then waits for the rest, under 5 s always.
+
+**No OpenGL 3.3 (Windows).** Feasible and offered. When `check-draw` finds none, `SetupStatus.softwareGl = {state:"offered",
+megabytes: 67, from:["github.com/pal1000/mesa-dist-win","github.com/ip7z/7zip"]}`. Only the button calls `setup.softwareGl`, which runs the
+step `download-gl`:
+- `https://github.com/pal1000/mesa-dist-win/releases/download/26.3.3/mesa3d-26.3.3-release-msvc.7z`, 66,311,245 bytes, sha256
+  `13e1eac06eae95235d9fc539479e76249aae620073db2a9f3724c25a4d92f48c` (Mesa: MIT; its LLVM: Apache-2.0 with exception);
+- `https://github.com/ip7z/7zip/releases/download/26.02/7zr.exe`, 602,112 bytes, sha256
+  `56b8cc9f4971cef253644fafe54063ed7fdca551d4dee0f8c6baa81b855acd72` (LGPL; the archive uses BCJ2, which no Python package and
+  not every Windows `tar` can read). Neither is in our ZIP; both come from their makers.
+- `7zr e -y -o<data>/engine/gl mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll`; archive and 7zr are deleted after.
+The worker gets `LH_SOFTWARE_GL=<that folder>` and `GALLIUM_DRIVER=llvmpipe`, and loads `opengl32.dll` from there by full path
+(altered search path) before anything else touches OpenGL: a system Python is never written to. The setting lives in
+the engine marker (`state:"on"`) and goes away with `setup.remove`. The download and the hashes were checked here on Linux; that Windows then uses
+this DLL must be proven on the Windows CI job before a release. If loading by path does not win there, copy the two files beside the
+base interpreter when that one is private, and do not offer it otherwise.
+
+## Page
+
+- **Bigger**: a "Powiększ" button opens the same live board in `ctx.registerPageWindow({id:"board-window", presentation:"floating",
+  dockable:true})`: the host gives move, resize, pin and a remembered size, and the lesson stays usable behind it. The host opens it at
+  480 x 360 and a plugin cannot choose another size, so it starts compact and turns wide when resized past 520 px. It holds the picture, transport, front
+  controls and one line to speak or type. While it is open the panel says so in one line instead of showing a second copy.
+- **Full screen** takes a wrapper with picture, transport, front controls and microphone.
+- **Speed** 0.5x / 1x / 2x is `video.playbackRate`, remembered for the page, never a parameter.
+- Order in the panel: picture, transport, front controls, one line of explanation, actions. The size of the smallest text is 12 px.
+
 `analogy_bridge` is a built-in box: known structure on the left, new one on the right, matched parts linked,
-and the place it breaks marked. It is how Context meets the Board.
+and the place it breaks marked. It is how Context meets the Board. It compares; it never stands in for a process
+(`process_steps`, `cycle`, `timeline`, `call_stack`, `template_copy` do). A true statement is never crossed out.
 
 ## Context
 
@@ -101,6 +274,9 @@ where it carries structure, say where it breaks, and never to recite the profile
 Wishes: free text plus ready kinds. After `turn-settled`, when enough new tutor text has accumulated, one worker
 task with `{kind, title, body, quote, anchor?}` results; quotes must occur in the lesson text (code check).
 Kept per session; pin, dismiss, copy, save to Obsidian / Archive. Dismissals teach the next pass.
+A pass goes through `Models.ask` and our own checks (`ctx.workers` only for the provider that refuses raw calls: its task
+files are never pruned). It runs after about 3,000 new characters and 5 minutes, or a pause of 3 minutes with at least 900.
+Taken places of memory palaces are shared by all sessions.
 
 ## MindsetForest
 

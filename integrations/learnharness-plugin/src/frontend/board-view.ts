@@ -185,7 +185,7 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 		again.hidden = !done || board?.verdict !== "rejected";
 		keep.set({ pressed: board?.verdict === "kept", label: t(board?.verdict === "kept" ? "kept" : "keep") });
 		reject.set({ pressed: board?.verdict === "rejected" });
-		sharper.hidden = !done || !stage.step || stage.step.video.state !== "ready" || videoIsOld(stage.step);
+		sharper.hidden = !done || !stage.step || stage.step.films.wide.state !== "ready" || videoIsOld(stage.step);
 		facts.replaceChildren(...(done ? [board.planBy === "graph" ? chip(t("fromMemory"), t("fromMemoryMore")) : "", ...board.steps.map((s) => chip(pick(s.manifest.title), pick(s.manifest.says)))].filter(Boolean) : []));
 		const jobShape = JSON.stringify([board?.id, board?.author, board?.fit, board?.phase]);
 		if (jobShape !== authorShape) { authorShape = jobShape; paintAuthor(board); }

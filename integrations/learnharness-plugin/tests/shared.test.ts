@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { commandIn, nextSpeed } from "../src/shared/commands.ts";
+import { aspectOf, compareMode, frontControls, labelOf, viewFor } from "../src/shared/picture.ts";
+import type { Manifest } from "../src/shared/types.ts";
+
+test("a whole sentence can be a command; the same word about the subject is not", () => {
+	for (const [said, command] of [["Wolniej.", "slower"], ["trochę wolniej, proszę", "slower"], ["Szybciej!", "faster"], ["jeszcze raz", "replay"], ["Pokaż to inaczej", "another"], ["Nie rozumiem tego obrazka", "another"],
+		["I don't understand this picture", "another"], ["wróć", "back"], ["Cofnij to", "back"], ["porównaj z tym, co było", "compare"], ["stop", "stop"], ["powiększ", "bigger"]] as const) assert.equal(commandIn(said), command, said);
+	for (const said of ["niech cząsteczki poruszają się wolniej", "a gdyby trzustka reagowała wolniej", "dlaczego spadek jest szybszy", "pokaż insulinę", "y = x + 2", "", "porównaj insulinę z termostatem", "jeszcze raz o insulinie"]) assert.equal(commandIn(said), undefined, said);
+	assert.deepEqual([nextSpeed(1, "slower"), nextSpeed(0.5, "slower"), nextSpeed(1, "faster"), nextSpeed(2, "faster")], [0.5, 0.5, 2, 2]);
+});
+
+const words = (en: string, pl: string) => ({ en, pl });
+const box: Manifest = { id: "stock", title: words("a", "a"), says: words("a", "a"), good_for: ["x"], shape: ["x"], example: {}, origin: "builtin", ghost: ["inflow"], params: {
+	title: { type: "text", max: 70, default: "", label: words("Title", "Tytuł") },
+	in_name: { type: "text", max: 40, default: "inflow", label: words("Name of the inflow", "Nazwa dopływu") },
+	inflow: { type: "number", min: 0, max: 20, step: 1, default: 8, label: words("{in_name} per step", "{in_name} na krok") },
+	drain: { type: "number", min: 0, max: 20, step: 1, default: 8, label: words("Drain", "Ubywa") },
+} };
+test("which view, how a comparison is drawn, and what a slider is called", () => {
+	assert.deepEqual([viewFor(326), viewFor(519), viewFor(520), viewFor(600, true), viewFor(700, true)], ["compact", "compact", "wide", "compact", "wide"]);
+	assert.deepEqual([compareMode(box, undefined), compareMode(box, { params: { inflow: 2 } }), compareMode(box, { params: { inflow: 2, drain: 1 } }), compareMode({}, { params: { inflow: 2 } })], [undefined, "ghost", "halves", "halves"]);
+	assert.ok(Math.abs(aspectOf("compact") - 1.2) < 1e-9 && aspectOf("compact", true) < 1 && aspectOf("wide", true) > 2);
+	assert.deepEqual(labelOf(box, "inflow", { in_name: "kawa" }, "pl"), { label: "Kawa na krok", unit: "" });
+	assert.deepEqual(labelOf(box, "inflow", {}, "en"), { label: "Inflow per step", unit: "" });
+	assert.deepEqual(labelOf(box, "inflow", {}, "pl", [{ param: "inflow", label: "kawa na godzinę", unit: "mg" }]), { label: "kawa na godzinę", unit: "mg" });
+	assert.deepEqual([frontControls(box, undefined), frontControls(box, [{ param: "drain", label: "x" }, { param: "gone", label: "x" }]), frontControls({ ...box, main: ["drain"] }, [])], [["inflow", "drain"], ["drain"], ["drain"]]);
+});
