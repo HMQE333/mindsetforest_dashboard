@@ -8,7 +8,8 @@
  * --python      use this engine for most of the walk. The private one is still installed once, by the button.
  * --no-install  skip that installation (needs --python, and O15 then counts as not checked).
  * --quick       time 6 boxes instead of all.
- * Needs: Linux or macOS, Chrome (CHROME_PATH), network for the installation. Three to five minutes. */
+ * Needs: Chrome (CHROME_PATH), network for the installation. Three to five minutes; more on Windows.
+ * MFC_TEST_OPENGL=<folder of DLLs>  this machine has no OpenGL 3.3: check what the learner is told, then lend one. */
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -19,6 +20,7 @@ import { connect } from "./app-client.mjs";
 import { ASKS, BECOMING, DNA_CONCEPT, FINDS, GOAL, rules, SECRET_LINE, VAULT } from "./e2e/model.mjs";
 import { DEMO_NOTES } from "./fixtures/forest-notes.ts";
 import { startMockForest } from "./mock-forest.ts";
+import { engines, envPython, files, lendOpenGL, megabytes } from "./platform.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const flag = (name) => { const at = process.argv.indexOf(`--${name}`); return at === -1 ? undefined : process.argv[at + 1]; };
@@ -78,7 +80,7 @@ const devApp = (command) => new Promise((done, failed) => {
 	child.once("close", (code) => code === 0 ? done(said) : failed(new Error(said.trim())));
 });
 /** Python processes of this profile's engine, whoever their parent is now. */
-const pythons = () => execFileSync("ps", ["-axww", "-o", "pid=,args="], { encoding: "utf8" }).split("\n").filter((l) => l.includes(path.join(profile, "data")) && l.includes("worker.py"));
+const pythons = () => engines(path.join(profile, "data"));
 
 let app, chrome, page, forest, pageProblems = [];
 const allProblems = [];
@@ -232,17 +234,27 @@ async function walk() {
 		const start = Date.now(), steps = new Set(); let bar = false;
 		await click(`${PANEL} .mfc-setup .mfc-primary`);
 		let status, snapped = false;
-		await until("the engine", async () => {
+		const settled = () => until("the engine", async () => {
 			status = await app.op("setup.status");
 			if (status.step) steps.add(status.step);
 			if (status.progress !== undefined) bar = true;
 			if (!snapped && status.step === "install-packages") { snapped = true; await shot("02-setup-running"); }
 			return status.state === "ready" || status.state === "failed";
 		}, 600_000, 150);
+		await settled();
+		if (process.env.MFC_TEST_OPENGL) {
+			await wait(500); await shot("02b-no-opengl");
+			const words = await page.$eval(`${PANEL} .mfc-setup`, (n) => n.innerText);
+			check("O14", "a computer without OpenGL 3.3 is told so, with something to do", status.state === "failed" && /OpenGL 3\.3/.test(words) && /sterownik/.test(words), status.problem?.message);
+			lendOpenGL(path.join(app.run.data, "plugins", id, "data"));
+			await click(`${PANEL} .mfc-setup .mfc-primary`);
+			await until("the second try", async () => (await app.op("setup.status")).state === "installing", 5000, 20);
+			await settled();
+		}
 		const seconds = (Date.now() - start) / 1000;
 		if (!check("O15", "the button leaves a working private engine", status.state === "ready" && status.python?.origin === "private", status.problem?.message ?? `Python ${status.python?.version}, manimgl ${status.manim}, ${status.boxes} boxes`)) console.log(status.log.join("\n"));
 		check("O15", "progress is visible", steps.size >= 3, `${[...steps].join(" > ")}${bar ? ", with a bar" : ""}`);
-		const home = path.join(app.run.data, "plugins", id, "data", "engine"), size = Number(execFileSync("du", ["-sk", home], { encoding: "utf8" }).split(/\s/)[0]) / 1024;
+		const home = path.join(app.run.data, "plugins", id, "data", "engine"), size = megabytes(home);
 		note("O15", `ready in ${seconds.toFixed(1)} s, ${Math.round(size)} MB, no LaTeX, no system ffmpeg used`);
 		await visible(`${PANEL} .mfc-composer-shell`);
 		const { board } = await ask(PANEL, chat, ASKS.insulin);
@@ -404,7 +416,7 @@ async function walk() {
 	});
 
 	await chapter("The fence itself", ["O11"], async () => {
-		const python = flag("python") ?? path.join(app.run.data, "plugins", id, "data", "engine", "env", "bin", "python");
+		const python = flag("python") ?? envPython(path.join(app.run.data, "plugins", id, "data"));
 		const good = fs.readFileSync(path.join(root, "tests/e2e/split_and_copy.py"), "utf8");
 		const inBuild = (line) => good.replace("        return self.picture(p, p.opened)\n", `        ${line}\n        return self.picture(p, p.opened)\n`);
 		const attacks = {
@@ -603,11 +615,11 @@ async function walk() {
 		const graph = JSON.stringify((await app.op("board.graph")).nodes.map((n) => n.id).sort());
 		await app.op("board.frame", { boardId: b.id, stepId: b.steps[0].id, params: b.steps[0].params });
 		await chrome.close(); chrome = undefined; page = undefined;
-		const old = pythons().map((l) => l.trim().split(" ")[0]);
+		const old = pythons().map((p) => p.pid);
 		await devApp("reload");
 		app = connect(profile);
 		check("O1", "active after a restart of the app", (await app.plugin()).status === "active" && !(await app.plugin()).error);
-		check("O1", "the old engine is gone", old.length > 0 && !pythons().some((l) => old.includes(l.trim().split(" ")[0])));
+		check("O1", "the old engine is gone", old.length > 0 && !pythons().some((p) => old.includes(p.pid)));
 		check("O12", "graph, boards, contexts and finds are still there", JSON.stringify((await app.op("board.graph")).nodes.map((n) => n.id).sort()) === graph && (await app.op("board.get", { scope: chat }))?.id === b.id && (await app.op("context.list")).packs[0]?.on && (await app.op("byproduct.pinned")).items.length === 1);
 		await app.op("board.ask", { scope: "home", text: ASKS.dna, source: "typed" });
 		const drawn = await ready("home", ASKS.dna);
@@ -618,15 +630,14 @@ async function walk() {
 
 	await chapter("What was left behind", ["O1", "O13"], async () => {
 		const log = fs.readFileSync(path.join(profile, "app.log"), "utf8"), ours = log.split("\n").filter((l) => l.includes(id));
-		check("O13", "the key is in one file only", !log.includes(forest.key) && execFileSync("grep", ["-rl", forest.key, app.run.data], { encoding: "utf8" }).trim().split("\n").every((f) => f.endsWith("credentials.json")));
-		check("O1", "nothing written into the installed package", !execFileSync("find", [path.join(app.run.data, "plugins", id, "dist"), "-newer", path.join(profile, "run-start"), "-name", "*.pyc"], { encoding: "utf8" }).trim());
+		check("O13", "the key is in one file only", !log.includes(forest.key) && files(app.run.data).filter((f) => fs.readFileSync(f).includes(forest.key)).every((f) => f.endsWith("credentials.json")));
+		check("O1", "nothing written into the installed package", !files(path.join(app.run.data, "plugins", id, "dist")).some((f) => f.endsWith(".pyc")));
 		console.log(ours.length ? `  our lines in the app's log:\n${ours.map((l) => `    ${l.slice(0, 200)}`).join("\n")}` : "  no lines of ours in the app's log");
 	});
 }
 
 try {
 	await begin();
-	fs.writeFileSync(path.join(profile, "run-start"), "");
 	await walk();
 	allProblems.push(...pageProblems);
 	check("O1", "no errors in the browser's console", !allProblems.length, [...new Set(allProblems)].slice(0, 4).join(" | ") || undefined);
@@ -635,7 +646,7 @@ try {
 	try { await devApp("stop"); } catch (error) { console.error("stop:", error.message); }
 	await forest?.close();
 	await wait(500);
-	if (app) check("O1", "no process left after the app has stopped", pythons().length === 0, pythons().join() || undefined);
+	if (app) check("O1", "no process left after the app has stopped", pythons().length === 0, pythons().map((p) => p.line).join() || undefined);
 }
 if (has("no-install")) score.O15.facts.push("the installation was skipped");
 console.log(`\n${"=".repeat(78)}\n${id} ${version}, ${os.platform()} ${os.arch()}, ${os.cpus().length} cores, ${Math.round((Date.now() - began) / 1000)} s, scripted model\n`);

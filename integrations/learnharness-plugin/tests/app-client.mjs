@@ -11,6 +11,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { ProblemError } from "../src/shared/problem.ts";
+import { chromePath } from "./platform.mjs";
 
 const { id } = JSON.parse(fs.readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -51,7 +52,7 @@ export function connect(profile) {
 		rules: async (rules) => { await fetch(`${run.provider}/__rules`, { method: "POST", body: JSON.stringify({ rules }) }); },
 		async browser(where = "/", { width = 1400, height = 900, lang = "en-US" } = {}) {
 			const puppeteer = createRequire(path.join(process.env.LEARNHARNESS_DIR ?? "", "package.json"))("puppeteer-core");
-			const chrome = await puppeteer.launch({ executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome", args: ["--no-sandbox", `--lang=${lang}`, `--accept-lang=${lang}`], defaultViewport: { width, height } });
+			const chrome = await puppeteer.launch({ executablePath: chromePath(), args: ["--no-sandbox", `--lang=${lang}`, `--accept-lang=${lang}`], defaultViewport: { width, height } });
 			const page = await chrome.newPage(), problems = [];
 			page.on("pageerror", (e) => problems.push(`error: ${e.message}`));
 			page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()}`); });

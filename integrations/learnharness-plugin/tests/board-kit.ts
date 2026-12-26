@@ -9,7 +9,7 @@ export async function boardHost(options: HostOptions & { python?: string; ready?
 	const work = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-board-"));
 	const root = path.join(import.meta.dirname, "..");
 	fs.mkdirSync(path.join(work, "dist", "assets"), { recursive: true });
-	fs.symlinkSync(path.join(root, "engine"), path.join(work, "dist", "assets", "engine"));
+	fs.symlinkSync(path.join(root, "engine"), path.join(work, "dist", "assets", "engine"), "junction");
 	const log = path.join(work, "engine.log"), shim = path.join(work, "python");
 	fs.writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${path.join(import.meta.dirname, "fake-engine.mjs")}" --log "${log}" "$@"\n`, { mode: 0o755 });
 	const dataDirectory = options.dataDirectory ?? path.join(work, "data");

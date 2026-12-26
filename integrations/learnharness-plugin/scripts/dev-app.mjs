@@ -33,7 +33,9 @@ else if (command === "stop" || command === "reload") {
 	if (!fs.existsSync(runFile)) die("nothing is running for this profile");
 	const { pid, reloads } = JSON.parse(fs.readFileSync(runFile, "utf8"));
 	if (!alive(pid)) { fs.rmSync(runFile); die("it had already ended"); }
-	process.kill(pid, command === "stop" ? "SIGTERM" : "SIGUSR2");
+	// Windows has no signals: there the running half looks for a file.
+	if (process.platform === "win32") { fs.writeFileSync(path.join(profile, "do.new"), command); fs.renameSync(path.join(profile, "do.new"), path.join(profile, "do")); }
+	else process.kill(pid, command === "stop" ? "SIGTERM" : "SIGUSR2");
 	for (let i = 0; i < 600; i++) {
 		await new Promise((r) => setTimeout(r, 100));
 		if (command === "stop" ? !alive(pid) : JSON.parse(fs.readFileSync(runFile, "utf8")).reloads > reloads) { console.log(`[dev-app] ${command} done`); process.exit(0); }
@@ -95,10 +97,17 @@ async function start() {
 		process.exit(code);
 	}
 	process.on("SIGINT", () => void stop()); process.on("SIGTERM", () => void stop());
-	process.on("SIGUSR2", async () => { // Loaded backend code stays cached, so new code needs a new process.
+	const again = async () => { // Loaded backend code stays cached, so new code needs a new process.
 		if (buildPlugin()) { await halt(); await boot(); console.log("[dev-app] reloaded"); } else console.error("[dev-app] build failed; the old version keeps running");
 		reloads++; save();
-	});
+	};
+	if (process.platform !== "win32") process.on("SIGUSR2", () => void again());
+	else setInterval(() => {
+		const file = path.join(profile, "do");
+		if (!fs.existsSync(file)) return;
+		const what = fs.readFileSync(file, "utf8"); fs.rmSync(file);
+		void (what === "stop" ? stop() : what === "reload" ? again() : undefined);
+	}, 200);
 
 	await boot(); save();
 	const api = async (method, where, body, headers = {}) => {
