@@ -39,7 +39,7 @@ try {
 	const files = readTree(stage);
 	const problems = packageProblems(files);
 	if (problems.length) throw new Error(`The build breaks the package rules:\n  ${problems.join("\n  ")}`);
-	fs.rmSync(dist, { recursive: true, force: true });
+	fs.rmSync(dist, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 	fs.renameSync(stage, dist);
 	for (const name of ["main.js", "backend.cjs", "styles.css"]) console.log(`[build] ${name}: ${files.get(name).length} bytes`);
 	console.log(`[build] assets/engine: ${[...files.keys()].filter((f) => f.startsWith("assets/engine/")).length} files`);

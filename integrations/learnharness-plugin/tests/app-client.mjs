@@ -56,6 +56,8 @@ export function connect(profile) {
 			const page = await chrome.newPage(), problems = [];
 			page.on("pageerror", (e) => problems.push(`error: ${e.message}`));
 			page.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()}`); });
+			// Windows servers have animations switched off, and then a film rightly waits for the play button.
+			await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]);
 			await page.goto(run.url + where, { waitUntil: "load" });
 			return { page, problems, close: () => chrome.close() };
 		},

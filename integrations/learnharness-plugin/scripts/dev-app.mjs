@@ -56,7 +56,7 @@ async function start() {
 	/** What a learner does by hand: the ZIP's contents become <plugins>/<id>/dist. */
 	function unpack(zip) {
 		const dist = path.join(data, "plugins", id, "dist");
-		fs.rmSync(dist, { recursive: true, force: true });
+		fs.rmSync(dist, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 		for (const [name, bytes] of readZip(fs.readFileSync(zip))) { const file = path.join(dist, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, bytes); }
 		return true;
 	}
@@ -98,7 +98,10 @@ async function start() {
 	}
 	process.on("SIGINT", () => void stop()); process.on("SIGTERM", () => void stop());
 	const again = async () => { // Loaded backend code stays cached, so new code needs a new process.
-		if (buildPlugin()) { await halt(); await boot(); console.log("[dev-app] reloaded"); } else console.error("[dev-app] build failed; the old version keeps running");
+		if (process.platform === "win32") await halt(); // Windows does not replace a folder in use.
+		const built = buildPlugin();
+		if (built || !server) { await halt(); await boot(); }
+		if (built) console.log("[dev-app] reloaded"); else console.error("[dev-app] build failed; the old version keeps running");
 		reloads++; save();
 	};
 	if (process.platform !== "win32") process.on("SIGUSR2", () => void again());

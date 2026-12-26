@@ -42,6 +42,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
+      - run: git config --global core.autocrlf false # releases are packed with plain line ends
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -78,6 +79,7 @@ jobs:
           echo "GALLIUM_DRIVER=llvmpipe" >> "$GITHUB_ENV"
       # A runner is better equipped than a learner's Windows. Hide its Pythons, so that the button
       # fetches one; put the limit of 260 characters for a path back; take the Visual C++ runtime away.
+      # 20 characters, some of them Polish, are the longest user name there is.
       - name: The setup button's route, every box, nothing left behind
         id: setup
         if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
@@ -96,8 +98,8 @@ jobs:
             echo "Visual C++ files taken away: ${hidden[*]:-none}"
             trap 'for dll in "${hidden[@]}"; do /usr/bin/mv "/c/Windows/System32/$dll.hidden" "/c/Windows/System32/$dll.dll"; done' EXIT
             PATH="/c/Windows/System32:/c/Windows:/c/Windows/System32/Wbem:/c/Windows/System32/WindowsPowerShell/v1.0"
-            home='C:\Users\Łukasz Żółć'
-            /usr/bin/mkdir -p "/c/Users/Łukasz Żółć/AppData/Local/Temp"
+            home='C:\Users\Łukasz Żółć-Kowalski'
+            /usr/bin/mkdir -p "/c/Users/Łukasz Żółć-Kowalski/AppData/Local/Temp"
             export TEMP="$home\\AppData\\Local\\Temp" TMP="$home\\AppData\\Local\\Temp"
             out="$RUNNER_TEMP\\engine"
           else
@@ -136,6 +138,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
+      - run: git config --global core.autocrlf false # releases are packed with plain line ends
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

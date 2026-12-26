@@ -109,6 +109,8 @@ check("the engine runs", engines(data).length > 0, `${engines(data).length} proc
 await host.close();
 check("switched off in the middle of a film: no Python left", await until("", () => engines(data).length === 0, 6000).catch(() => false), JSON.stringify(engines(data)));
 
+fs.renameSync(path.join(plugin, "dist"), path.join(plugin, "dist.old")); fs.renameSync(path.join(plugin, "dist.old"), path.join(plugin, "dist"));
+check("switched off, the installed package can be replaced", true); // Windows refuses that while a file is open
 const again = Date.now();
 host = await open(plugin);
 const cold = await show(host, "orbit");
