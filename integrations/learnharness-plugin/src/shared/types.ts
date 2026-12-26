@@ -38,7 +38,6 @@ export type Iso = string;
 export type ProblemCode =
 	| "bad-input" // the caller sent something invalid
 	| "not-found"
-	| "not-built" // scaffold placeholder; must not exist in a release
 	| "no-python" | "no-manim" | "engine-failed" | "installing" | "install-failed"
 	| "no-model" | "model-failed" | "bad-plan"
 	| "no-vault" | "vault-unreadable" | "looks-secret"
