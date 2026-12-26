@@ -426,6 +426,10 @@ export interface Ops {
 	"board.open": { in: { boardId: string; scope: BoardScope }; out: Board };
 	"board.delete": { in: { boardId: string }; out: { ok: true } };
 	"board.boxes": { in: Record<string, never>; out: { boxes: BoxInfo[] } };
+	/** Gallery picture: the box drawn once with its `example`, about 320 px wide. Cache it on disk
+	 * (it only changes with the engine or the box). The frontend asks for one at a time, for cards
+	 * on screen, and shows a plain glyph when this fails. */
+	"board.thumb": { in: { box: string }; out: { jpeg: string } };
 	/** Only boxes with origin "user". */
 	"board.removeBox": { in: { box: string }; out: { ok: true } };
 	"board.graph": { in: Record<string, never>; out: Graph };
