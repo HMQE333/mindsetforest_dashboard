@@ -1,0 +1,71 @@
+/** The board with the real Python engine. Needs an interpreter with manimgl:
+ *   BOARD_PYTHON=/path/to/python node --test tests/board-engine.test.ts
+ * Without one these tests are skipped, and say so. */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test, { after, before } from "node:test";
+import type { Manifest } from "../src/shared/types.ts";
+import { EXAMPLES as BOXES } from "../src/backend/board/author-brief.ts";
+import { Engine } from "../src/backend/board/engine.ts";
+import { checkPlan, systemPrompt } from "../src/backend/board/planner.ts";
+import { EXAMPLES as PLANS } from "../src/backend/board/planner-examples.ts";
+import { complete } from "../src/backend/board/params.ts";
+import { workerEnv } from "../src/backend/board/worker-process.ts";
+import { boardHost, plan } from "./board-kit.ts";
+
+const python = process.env.BOARD_PYTHON ?? "";
+const skip = fs.existsSync(python) ? false : "BOARD_PYTHON is not set";
+const work = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-engine-"));
+const engine = new Engine(() => ({ command: python, args: [path.join(import.meta.dirname, "../engine/worker.py"), "--user-boxes", path.join(work, "boxes")], cwd: work, env: workerEnv(path.join(work, "pyc")) }));
+let boxes: Manifest[] = [];
+before(async () => { if (!skip) boxes = await engine.catalog(); });
+after(async () => { await engine.stop(); fs.rmSync(work, { recursive: true, force: true }); });
+
+test("the planner's worked examples are valid answers and can be drawn", { skip }, async () => {
+	for (const { says, answer, board, onBoard } of PLANS) {
+		const now = onBoard && { title: board!, concept: "x", steps: onBoard.map((step, i) => ({ id: `s${i}`, ...step, params: complete(boxes.find((m) => m.id === step.box)!, step.params), caption: "", manifest: boxes.find((m) => m.id === step.box)!, still: 1, video: { state: "none" as const } })) };
+		const { problems, plan: read, mode } = checkPlan(answer, boxes, now, says, false);
+		assert.deepEqual(problems, [], says);
+		assert.equal(mode, answer.mode);
+		for (const step of read!.steps) assert.ok((await engine.frame(step.box, step.params, 320)).jpeg.length > 1000);
+	}
+	const prompt = systemPrompt(boxes);
+	assert.match(prompt, /Four decisions/);
+	assert.ok(prompt.length < 60_000, `${prompt.length} characters`);
+	assert.ok(boxes.length >= 20);
+});
+
+test("both boxes in the author's brief pass the engine's own check", { skip }, async () => {
+	for (const source of Object.values(BOXES)) assert.equal((await engine.check(source)).manifest.origin, "user");
+});
+
+test("this side reads parameters the way the engine does", { skip }, async () => {
+	const wild = { title: 5, steps: ["a", "", " b ", 7, "c", "d", "e", "f"], gain: "1,5", delay: 99, kind: "BALANCING", level_name: "  x  ", unknown: 1 };
+	const loop = boxes.find((m) => m.id === "feedback_loop")!;
+	assert.deepEqual((await engine.frame("feedback_loop", wild as never, 320)).params, complete(loop, wild));
+	for (const m of boxes) assert.deepEqual((await engine.frame(m.id, m.example, 160)).params, complete(m, m.example), m.id);
+});
+
+test("from an accepted plan to a frame and a film, and a box written, repaired and used", { skip }, async () => {
+	const broken = BOXES.plot.replace("def build(self, p):", "def build(self, p):\n        import os");
+	let written = 0;
+	const host = await boardHost({ python, ask: (r) => (r.context.systemPrompt!.includes("You write one new box") ? `\`\`\`python\n${++written === 1 ? broken : BOXES.plot}\`\`\``
+		: plan({ fit: "none", missing: "two corrections, prompt and late", steps: [{ box: "feedback_loop", params: { steps: ["sugar", "pancreas", "insulin"], level_name: "sugar", target_name: "normal", x_label: "hours", gain: 0.8 }, caption: "" }] })) });
+	await host.call("board.boxes");
+	await new Promise((ok) => setTimeout(ok, 3000)); // both workers warm, as with an open board
+	await host.call("board.ask", { scope: "home", text: "insulin", source: "typed" });
+	const board = await host.settled("home", 30_000);
+	const { plan: planned, firstFrame, video } = board.timing;
+	console.log(`plan ${planned} ms, first frame ${firstFrame} ms, film ${video} ms after the ask`);
+	assert.ok(firstFrame! - planned! <= 1000 && video! - planned! <= 6000);
+	const film = Buffer.from((await host.call("board.video", { boardId: board.id, stepId: board.steps[0]!.id }))!.mp4, "base64");
+	assert.equal(film.toString("latin1", 4, 8), "ftyp");
+	const done = await host.until(async () => { const b = await host.board("home"); return b.author?.state === "ready" && b; }, 60_000);
+	assert.equal(done.author!.attempt, 2);
+	assert.match(JSON.stringify(host.requests.at(-1)!.context.messages), /imports are not allowed/);
+	await host.call("board.author", { boardId: board.id, action: "accept" });
+	assert.equal((await host.settled("home", 30_000)).steps[0]!.box, "late_correction");
+	await host.close();
+});

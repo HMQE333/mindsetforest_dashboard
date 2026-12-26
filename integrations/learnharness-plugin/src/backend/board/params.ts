@@ -49,9 +49,9 @@ export function complete(manifest: Manifest, given: unknown, base: Params = {}):
 		return [name, defaultOf(spec)];
 	}));
 }
-/** Holds words the box came with ("Insulin", "Thermostat"): must be replaced for another subject. */
+/** Holds words the box came with ("sensor", "time"). Formulas and one-letter names are not words. */
 export const carriesWords = (spec: Param): boolean =>
-	(spec.type === "text" && !!spec.default.trim()) || (spec.type === "list" && spec.item === "text");
+	(spec.type === "text" && /\p{L}{3}/u.test(spec.default) && !/[*^()/]/.test(spec.default)) || (spec.type === "list" && spec.item === "text");
 
 export const sameParams = (a: Params | undefined, b: Params | undefined): boolean => {
 	if (!a || !b) return a === b;

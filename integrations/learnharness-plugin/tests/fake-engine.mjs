@@ -15,7 +15,7 @@ const box = (id, shape, params, example) => ({ id, title: both(id.replaceAll("_"
 const number = (min, max, value) => ({ type: "number", min, max, step: 0.1, default: value, label: both("Number") });
 const boxes = [
 	box("feedback_loop", ["feedback", "thermostat"], { parts: { type: "list", item: "text", minItems: 3, maxItems: 5, default: ["heat", "sensor", "heater"], label: both("Parts") }, gain: number(0, 5, 1), sign: { type: "choice", options: ["negative", "positive"], default: "negative", label: both("Sign") } }, { parts: ["a", "b", "c"], gain: 1 }),
-	box("growth_curve", ["growth", "exponential"], { rate: number(0, 1, 0.1), name: { type: "text", max: 20, default: "money", label: both("Name") } }, { rate: 0.2 }),
+	box("growth_curve", ["growth", "exponential"], { rate: number(0, 1, 0.1), name: { type: "text", max: 20, default: "money", label: both("Name") } }, { rate: 0.2, name: "money" }),
 	box("plain_steps", ["sequence"], { items: { type: "list", item: "text", minItems: 2, maxItems: 6, default: ["one", "two"], label: both("Steps") } }, { items: ["x", "y"] }),
 ];
 const user = () => (fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.endsWith(".py")).map((f) => made(fs.readFileSync(path.join(folder, f), "utf8"))) : []);
