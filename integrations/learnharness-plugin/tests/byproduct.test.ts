@@ -3,42 +3,55 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { occurs } from "../src/backend/byproduct/check.ts";
+import { checkItems, occurs, sameSpot } from "../src/backend/byproduct/check.ts";
+import { PACE } from "../src/backend/byproduct/index.ts";
+import { byproductSystem, KINDS, pickKnown } from "../src/backend/byproduct/prompt.ts";
+import { pruneTasks } from "../src/backend/byproduct/tasks.ts";
+import { aliases } from "../src/backend/context/briefing.ts";
 import { isProblem } from "../src/shared/problem.ts";
 import { createHost, type HostOptions } from "./fake-host.ts";
 import { INSULIN, lesson, tutor, until } from "./lesson.ts";
 import { startMockForest } from "./mock-forest.ts";
 
-const item = (title: string, body: string, quote: string, more: object = {}) => ({ kind: "metaphor", title, body, quote, known: "", ...more });
+const item = (title: string, body: string, quote: string, more: Record<string, unknown> = {}) => ({ kind: "metaphor", title, body, quote, known: "", ...more });
 const KEY = item("The key that vanishes", "Insulin is a key cut for one night: it opens the cell door, then melts in the lock, so the door shuts by itself. A real key would stay in your pocket.", "it opens channels in muscle and fat cells");
 const DIP = item("The swing that goes past", "The level is a swing pushed a moment too long: the push has stopped, yet it still travels past the middle before it returns. A swing stores the push; blood only stores the insulin.", "the level dips slightly below its resting value");
-type Work = NonNullable<HostOptions["work"]>;
-async function collecting(work: Work, options: HostOptions = {}) {
+// Most tests are about what is collected; when, has its own tests below.
+const REAL = { ...PACE }, AT_ONCE = { enough: 900, gap: 0, pause: 60_000, least: 900 };
+Object.assign(PACE, AT_ONCE);
+/** The answers to the byproduct's requests; `requests` are only those. */
+type Answer = (prompt: string, system: string) => unknown;
+const promptOf = (r: { context: { messages: { content: unknown }[] } } | undefined) => String(r!.context.messages[0]!.content);
+async function collecting(answer: Answer, options: HostOptions = {}) {
 	const sessions = { chat_1: lesson() };
-	const host = await createHost({ sessions, work, ...options });
+	const host = await createHost({ sessions, ...options, async ask(r) {
+		if (!r.context.systemPrompt!.startsWith("[byproduct collector]")) throw new Error("no");
+		return JSON.stringify(await answer(promptOf(r), r.context.systemPrompt!) ?? {});
+	} });
+	const passes = () => host.requests.filter((r) => r.context.systemPrompt!.startsWith("[byproduct collector]"));
 	await host.activate();
 	await host.call("byproduct.wishes", { wishes: { on: true, kinds: ["metaphor", "video-idea"], text: "for people who hate biology" } });
 	const get = () => host.call("byproduct.get", { chatId: "chat_1" });
-	return { host, sessions, get, async settled(n: number) { host.turnSettled("chat_1"); await until(() => host.tasks.length === n); return until(async () => { const v = await get(); return !v.working && v; }); } };
+	return { host, sessions, get, passes, async settled(n: number) { host.turnSettled("chat_1"); await until(() => passes().length === n); return until(async () => { const v = await get(); return !v.working && v; }); } };
 }
 
 test("off until wishes are set, and only on new material (O5)", async () => {
-	const host = await createHost({ sessions: { chat_1: lesson() }, work: () => ({ items: [] }) });
+	const host = await createHost({ sessions: { chat_1: lesson() }, ask: () => '{"items":[]}' });
 	await host.activate();
 	host.turnSettled("chat_1"); await new Promise((r) => setTimeout(r, 30));
 	assert.equal((await host.call("byproduct.wishes")).on, false);
 	await host.call("byproduct.wishes", { wishes: { on: true } }); // on, but nothing wished for
 	host.turnSettled("chat_1"); await new Promise((r) => setTimeout(r, 30));
-	assert.equal(host.tasks.length, 0);
+	assert.equal(host.requests.length, 0);
 	await assert.rejects(host.call("byproduct.run", { chatId: "chat_1" }), (e) => isProblem(e, "bad-input"));
 	await host.call("byproduct.wishes", { wishes: { text: "ideas for shorts" } }); // free words alone are a wish
 	host.turnSettled("chat_1"); host.turnSettled("chat_1");
-	await until(() => host.tasks.length === 1);
-	assert.deepEqual((host.tasks[0]!.options.input as any).kinds, ["custom"]);
-	assert.equal(host.tasks[0]!.options.purpose, "background");
+	await until(() => host.requests.length === 1);
+	assert.match(promptOf(host.requests[0]), /Kinds: custom/);
+	assert.equal(host.requests[0]!.purpose, "background");
 	await until(async () => !(await host.call("byproduct.get", { chatId: "chat_1" })).working);
 	host.turnSettled("chat_1"); await new Promise((r) => setTimeout(r, 30));
-	assert.equal(host.tasks.length, 1, "nothing new was taught, and an empty answer was fine");
+	assert.equal(host.requests.length, 1, "nothing new was taught, and an empty answer was fine");
 	// The only trace is a number; topics that could interrupt do not exist.
 	const mine = host.events.filter((e) => e.topic.startsWith("byproduct"));
 	assert.ok(mine.length && mine.every((e) => Object.keys(e.data).sort().join() === "chatId,fresh,working"));
@@ -51,15 +64,15 @@ test("quotes, kinds and anchors are checked; repeats in other words are dropped 
 		{ items: [KEY, item("Made up", KEY.body.replace("key", "rope"), "the liver sings in the evening"), item("Not wished", DIP.body, DIP.quote, { kind: "story" }), item("Who", DIP.body, DIP.quote, { known: "K7" }), DIP] },
 		{ items: [again] },
 	];
-	const { host, sessions, get, settled } = await collecting(() => answers.shift());
+	const { host, sessions, get, passes, settled } = await collecting(() => answers.shift());
 	const first = await settled(1);
 	assert.deepEqual(first.items.map((i) => i.title), [KEY.title, DIP.title]);
 	assert.equal(first.fresh, 2);
-	const prompt = host.tasks[0]!.options.prompt;
+	const prompt = promptOf(passes()[0]);
 	assert.match(prompt, /for people who hate biology/); assert.ok(!prompt.includes("SECRET THOUGHT") && !prompt.includes("one question about thermostats"));
 	sessions.chat_1.messages!.push(tutor(`${INSULIN[2]} ${INSULIN[0]} ${INSULIN[1]}`) as never);
 	const second = await settled(2);
-	assert.match(host.tasks[1]!.options.prompt, /<collected>\n- metaphor: The key that vanishes/);
+	assert.match(promptOf(passes()[1]), /<collected>\n- metaphor: The key that vanishes/);
 	assert.equal(second.items.length, 2, "the melting key is the vanishing key");
 	assert.equal((await get()).problem, undefined);
 	await host.close();
@@ -73,7 +86,7 @@ test("quote comparison forgives typography, not invention", () => {
 
 test("seen, pinned, dismissed: they change the next prompt and never come back", async () => {
 	const answers = [{ items: [KEY, DIP] }, { items: [KEY] }];
-	const { host, sessions, get, settled } = await collecting(() => answers.shift());
+	const { host, sessions, get, passes, settled } = await collecting(() => answers.shift());
 	const { items } = await settled(1);
 	assert.equal((await host.call("byproduct.seen", { chatId: "chat_1" })).fresh, 0);
 	await host.call("byproduct.mark", { chatId: "chat_1", itemId: items[0]!.id, as: "dismissed" });
@@ -82,7 +95,7 @@ test("seen, pinned, dismissed: they change the next prompt and never come back",
 	assert.deepEqual((await host.call("byproduct.pinned")).items.map((i) => i.title), [DIP.title]);
 	sessions.chat_1.messages!.push(tutor(INSULIN.join("\n\n")) as never);
 	await settled(2);
-	assert.match(host.tasks[1]!.options.prompt, /Pinned:\n- metaphor: The swing[\s\S]*Dismissed:\n- metaphor: The key that vanishes/);
+	assert.match(promptOf(passes()[1]), /Pinned:\n- metaphor: The swing[\s\S]*Dismissed:\n- metaphor: The key that vanishes/);
 	assert.deepEqual((await get()).items.map((i) => i.title), [DIP.title], "a dismissed item is not offered again");
 	await host.close();
 });
@@ -90,31 +103,31 @@ test("seen, pinned, dismissed: they change the next prompt and never come back",
 test("anchors come from the active context; nobody reading means no more passes", async () => {
 	let n = 0;
 	const word = () => [...(1000 + 37 * n++).toString(26)].map((c) => "bcdfghjklmnpqrstvwxzaeiouy"[parseInt(c, 26)]).join("").repeat(2);
-	const { host, sessions, settled } = await collecting(() => ({ items: Array.from({ length: 3 }, () => item(`${word()} ${word()}`, Array.from({ length: 9 }, word).join(" "), "releases less insulin", { known: "K1" })) }), { ask: () => { throw new Error("no"); } });
+	const { host, sessions, passes, settled } = await collecting(() => ({ items: Array.from({ length: 3 }, () => item(`${word()} ${word()}`, `insulin sugar ${Array.from({ length: 26 }, word).join(" ")}`, "the pancreas releases less insulin", { known: "K1" })) }));
 	const { id } = await host.call("context.save", { pack: { name: "x", goal: "Explain the body", becoming: "", knows: "Thermostat", sources: [] } });
 	await host.call("context.toggle", { id, on: true });
 	const { items } = await settled(1);
 	assert.equal(items[0]!.anchorName, "Thermostat"); assert.equal(items[0]!.anchorId, `${id}.a1`);
-	assert.match(host.tasks[0]!.options.prompt, /Goal: Explain the body[\s\S]*K1 Thermostat/);
+	assert.match(promptOf(passes()[0]), /Goal: Explain the body[\s\S]*K1 Thermostat/);
 	for (let i = 2; i <= 4; i++) { sessions.chat_1.messages!.push(tutor(INSULIN.join("\n\n")) as never); await settled(i); }
 	assert.equal((await host.call("byproduct.get", { chatId: "chat_1" })).fresh, 12);
 	sessions.chat_1.messages!.push(tutor(INSULIN.join("\n\n")) as never);
 	host.turnSettled("chat_1"); await new Promise((r) => setTimeout(r, 40));
-	assert.equal(host.tasks.length, 4);
+	assert.equal(passes().length, 4);
 	await host.close();
 });
 
 test("failures stay in the panel, stop after three, and lose no material", async () => {
 	let fail = true;
-	const { host, get } = await collecting(() => { if (fail) throw new Error("quota"); return { items: [KEY] }; });
+	const { host, get, passes } = await collecting(() => { if (fail) throw new Error("teapot 418"); return { items: [KEY] }; });
 	for (let i = 1; i <= 5; i++) { host.turnSettled("chat_1"); await new Promise((r) => setTimeout(r, 30)); }
-	assert.equal(host.tasks.length, 3);
-	assert.match((await get()).problem!.message, /quota/);
+	assert.equal(passes().length, 3);
+	assert.equal((await get()).problem!.code, "model-failed");
 	fail = false;
 	await host.call("byproduct.run", { chatId: "chat_1" });
 	const state = await until(async () => { const v = await get(); return v.items.length > 0 && v; });
-	assert.equal(host.tasks.at(-1)!.options.purpose, "user"); assert.equal(state.problem, undefined);
-	assert.ok((host.tasks.at(-1)!.options.input as any).passage.includes("pancreas"));
+	assert.equal(passes().at(-1)!.purpose, "user"); assert.equal(state.problem, undefined);
+	assert.ok(promptOf(passes().at(-1)).includes("pancreas"));
 	await host.close();
 });
 
@@ -141,4 +154,174 @@ test("saving: Obsidian appends to one file once per item, the Archive gets a tag
 	await save(1, "archive");
 	assert.deepEqual(forest.notes[0]!.tags, ["learnharness", "metaphor", "agent-result"]);
 	await host.close(); await forest.close(); fs.rmSync(vault, { recursive: true });
+});
+
+// ---------------------------------------------------------------- cost and timing (backend8, backend9)
+const paragraph = (n: number) => `Paragraph ${n}. ${INSULIN[n % 3]} ${INSULIN[(n + 1) % 3]}`.slice(0, 1000).padEnd(1000, ".");
+test("one pass reads several messages; a third of what is sent is the lesson, and an hour stays cheap", async (t) => {
+	Object.assign(PACE, REAL); t.after(() => Object.assign(PACE, AT_ONCE));
+	const { host, sessions, get, passes } = await collecting(() => ({ items: [] }));
+	const { id } = await host.call("context.save", { pack: { name: "x", goal: "g".repeat(200), becoming: "", knows: Array.from({ length: 16 }, (_, i) => `Craft ${"abcdefghijklmnop"[i]!.repeat(4)}: ${"it pushes against the difference and answers late. ".repeat(3).slice(0, 140)}`).join("\n"), sources: [] } });
+	await host.call("context.toggle", { id, on: true });
+	await host.call("byproduct.wishes", { wishes: { on: true, kinds: ["metaphor", "video-idea", "memory-palace"], text: "short films" } });
+	// An hour of the real clock, 24 messages, one every 2.5 minutes. Only the clock is made up.
+	const start = Date.now(); let now = start;
+	t.mock.method(Date, "now", () => now);
+	sessions.chat_1.messages = sessions.chat_1.messages!.slice(0, 4);
+	const file = path.join(host.dataDirectory, "byproduct/sessions/chat_1.json");
+	for (let i = 0; i < 24; i++) {
+		now = start + i * 150_000;
+		sessions.chat_1.messages!.push(tutor(paragraph(i)) as never);
+		const before = passes().length;
+		host.turnSettled("chat_1"); await new Promise((r) => setTimeout(r, 25));
+		await until(async () => !(await get()).working);
+		// `lastPassAt` is written with the real clock (new Date()); put the made-up one there.
+		if (passes().length > before) { const saved = JSON.parse(fs.readFileSync(file, "utf8")); saved.data.lastPassAt = new Date(now).toISOString(); fs.writeFileSync(file, JSON.stringify(saved)); }
+	}
+	const sent = passes().reduce((n, r) => n + r.context.systemPrompt!.length + promptOf(r).length, 0);
+	t.diagnostic(`${passes().length} passes, ${sent} characters for 24000 of lesson`);
+	assert.equal(passes().length, 8);
+	assert.ok(sent < 85_000, `${sent}`); // was 274,365 with a call per message
+	assert.ok(24_000 / sent > 0.3, `lesson share ${24_000 / sent}`);
+	const { hourly } = await get();
+	assert.equal(hourly!.passes, 8); assert.ok(hourly!.tokens >= 15_000 && hourly!.tokens <= 40_000, `${hourly!.tokens}`);
+	await host.close();
+});
+test("less than a pass is worth waits for a rest in the lesson; switching off forgets it", async (t) => {
+	Object.assign(PACE, { enough: 3000, gap: 60_000, pause: 120, least: 900 }); t.after(() => Object.assign(PACE, AT_ONCE));
+	const { host, sessions, passes } = await collecting(() => ({ items: [] }));
+	host.turnSettled("chat_1"); await new Promise((r) => setTimeout(r, 60));
+	assert.equal(passes().length, 0);
+	host.turnSettled("chat_1"); await new Promise((r) => setTimeout(r, 80));
+	assert.equal(passes().length, 0, "the lesson goes on, so the rest begins anew");
+	await until(() => passes().length === 1);
+	// Right after a pass the gap counts, also for a lot of text.
+	sessions.chat_1.messages!.push(tutor(INSULIN.join("\n\n").repeat(3)) as never);
+	host.turnSettled("chat_1"); await new Promise((r) => setTimeout(r, 200));
+	assert.equal(passes().length, 1);
+	await host.call("byproduct.wishes", { wishes: { on: false } });
+	await host.close();
+});
+test("a message that comes while a pass runs is read afterwards, also when it is the last one", async () => {
+	let go = () => {};
+	const { host, sessions, passes } = await collecting(async () => { await new Promise<void>((r) => { go = r; }); return { items: [] }; });
+	host.turnSettled("chat_1"); await until(() => passes().length === 1);
+	sessions.chat_1.messages!.push(tutor(`THE LAST WORDS. ${INSULIN.join("\n\n")}`) as never);
+	host.turnSettled("chat_1"); await new Promise((r) => setTimeout(r, 30));
+	assert.equal(passes().length, 1);
+	go(); await until(() => passes().length === 2);
+	assert.match(promptOf(passes()[1]), /THE LAST WORDS/); go();
+	await new Promise((r) => setTimeout(r, 40));
+	assert.equal(passes().length, 2);
+	await host.close();
+});
+test("switching the wishes off stops a running pass without a complaint", async () => {
+	const { host, get, passes } = await collecting(() => new Promise((r) => setTimeout(() => r({ items: [KEY] }), 80)));
+	host.turnSettled("chat_1"); await until(() => passes().length === 1);
+	await host.call("byproduct.wishes", { wishes: { on: false } });
+	const state = await until(async () => { const v = await get(); return !v.working && v; });
+	assert.equal(state.items.length, 0); assert.equal(state.problem, undefined);
+	await host.close();
+});
+test("nothing is written by the app per pass; ended task files of ours go, others stay (backend10)", async () => {
+	const { host, settled } = await collecting(() => ({ items: [KEY] }));
+	await settled(1);
+	assert.equal(host.tasks.length, 0, "no worker task, so no file");
+	const folder = path.join(host.dataDirectory, "tasks");
+	fs.mkdirSync(folder);
+	const put = (name: string, value: unknown) => fs.writeFileSync(path.join(folder, name), typeof value === "string" ? value : JSON.stringify(value));
+	put("a.json", { definitionId: "byproduct", status: "succeeded" }); put("b.json", { definitionId: "byproduct", status: "interrupted" });
+	put("c.json", { definitionId: "byproduct", status: "running" }); put("d.json", { definitionId: "other", status: "succeeded" }); put("e.json", "{broken"); put("note.txt", "x");
+	assert.equal(await pruneTasks(host.dataDirectory, "byproduct", new AbortController().signal), 2);
+	assert.deepEqual(fs.readdirSync(folder).sort(), ["c.json", "d.json", "e.json", "note.txt"]);
+	await host.close();
+});
+test("the provider that refuses plain requests goes through a worker, whose stored input holds no lesson", async () => {
+	const host = await createHost({ sessions: { chat_1: lesson() }, work: () => ({ items: [KEY, item("Made up", KEY.body, "the liver sings in the evening")] }) });
+	await host.activate();
+	await host.call("settings.save", { patch: { models: { byproduct: { provider: "antigravity", id: "x" } } } });
+	await host.call("byproduct.wishes", { wishes: { on: true, kinds: ["metaphor"] } });
+	host.turnSettled("chat_1");
+	const state = await until(async () => { const v = await host.call("byproduct.get", { chatId: "chat_1" }); return v.items.length > 0 && v; });
+	assert.deepEqual(state.items.map((i) => i.title), [KEY.title]);
+	assert.equal(host.requests.length, 0); assert.ok(!JSON.stringify(host.tasks[0]!.options.input).includes("pancreas"));
+	await host.close();
+});
+
+// ---------------------------------------------------------------- what is worth keeping (mind2, 8, 9, 10)
+const PASSAGE = "W całej krwi krąży wtedy około 5 gramów glukozy, czyli jedna płaska łyżeczka. Nerwy czaszkowe: I węchowy (zapachy), II wzrokowy (obraz z siatkówki), III okoruchowy, VI odwodzący oka. Numeruje się je cyframi rzymskimi od przodu do tyłu.";
+const check = (raw: object, more: object = {}) => checkItems({ items: [{ known: "", ...raw }] }, { passage: PASSAGE, kinds: [...KINDS], known: new Map(), earlier: [], ...more });
+test("a note about an item is not an item, and three words are not a quote", () => {
+	const advice = check({ kind: "memory-palace", title: "Pomysł na film", body: "Nagraj film o tym temacie i opowiedz widzom, dlaczego to takie ważne.", quote: "czyli jedna płaska łyżeczka" });
+	assert.equal(advice.items.length, 0); assert.match(advice.faults[0]!, /12 words|11 words/);
+	const long = "Nagraj film o tym temacie i opowiedz widzom, dlaczego to takie ważne, a potem zachęć ich, żeby sami spróbowali, bo praktyka daje najlepsze efekty i każdy może zacząć od małych kroków już dzisiaj.";
+	assert.match(check({ kind: "video-idea", title: "Pomysł na film", body: long, quote: "czyli jedna płaska łyżeczka" }).faults[0]!, /any lesson/);
+	assert.match(check({ kind: "metaphor", title: "Łyżeczka", body: `Cukier we krwi. ${long}`, quote: "jedna płaska łyżeczka" }).faults[0]!, /4 words/);
+	// One sentence is what this learner asked for; and items in another language when they asked for that.
+	assert.equal(check({ kind: "custom", title: "Zdanie", body: "W całej Twojej krwi krąży teraz jedna łyżeczka cukru.", quote: "czyli jedna płaska łyżeczka" }).items.length, 1);
+	const english = { kind: "metaphor", title: "One flat spoon", body: "Picture everything sweet inside your veins right now scraped together on the kitchen table: it fills one flat spoon, and dinner brings fourteen more, so somebody has to carry them away fast.", quote: "czyli jedna płaska łyżeczka" };
+	assert.equal(check(english).items.length, 0); assert.equal(check(english, { foreign: true }).items.length, 1);
+});
+test("a mnemonic must unpack into facts of the passage, one fact per part", () => {
+	const make = (unpack: object[] | undefined, title = "Wącham, widzę: dwa pierwsze nerwy") => check({ kind: "mnemonic", title, body: "„Wącham, zanim widzę, a Oko otwieram trzecie”: nos stoi z przodu, więc zapach ma numer jeden, obraz numer dwa.", quote: "Numeruje się je cyframi rzymskimi od przodu do tyłu", alone: "Najpierw jest węch, potem wzrok.", unpack });
+	assert.equal(make([{ part: "Wącham", means: "I węchowy" }, { part: "widzę", means: "II wzrokowy" }]).items.length, 1);
+	assert.match(make(undefined).faults[0]!, /unpack/);
+	assert.match(make([{ part: "Oko", means: "III okoruchowy" }, { part: "Oko", means: "VI odwodzący" }]).faults[0]!, /two different things/);
+	assert.match(make([{ part: "Wącham", means: "I węchowy" }, { part: "Język", means: "III okoruchowy" }]).faults[0]!, /not in the title/);
+	assert.match(make([{ part: "Wącham", means: "I węchowy" }, { part: "widzę", means: "wątroba magazynuje żelazo" }]).faults[0]!, /what was taught/);
+	assert.match(byproductSystem(["mnemonic"]), /Read the phrase alone/);
+});
+test("a memory palace goes on where the last lesson stopped; a dismissed picture frees its spot (mind10)", async () => {
+	const palace = (place: string, title: string, body: string) => item(title, `${place}. ${body}`, "it opens channels in muscle and fat cells", { kind: "memory-palace", place });
+	const NOSE = palace("front door", "The key that melts at home", "A key of ice sings in the lock and melts on your fingers: insulin opens the cells for one night, sugar runs inside past your legs, and the door slams shut by itself.");
+	const DOG = palace("the front door", "A dog that eats sugar", "A wet dog swallows cubes of sugar from a howling pipe: the muscle cells take the sugar in, the pancreas pours insulin on its fur, and the level in the bowl falls.");
+	const SWING = palace("hall mirror", "A swing past the middle", "In the glass a swing creaks past the lowest point although nobody pushes: insulin already in the blood goes on working, so the level dips under its resting value and returns.");
+	const answers = [{ items: [NOSE] }, { items: [DOG] }, { items: [SWING] }, { items: [DOG] }], sessions: any = { chat_1: lesson(), chat_2: lesson(), chat_3: lesson() };
+	const { host, passes } = await collecting(() => answers.shift(), { sessions });
+	await host.call("byproduct.wishes", { wishes: { kinds: ["memory-palace"] } });
+	const items = async (chatId: string, n: number) => { host.turnSettled(chatId); await until(() => passes().length === n); return (await until(async () => { const v = await host.call("byproduct.get", { chatId }); return !v.working && v; })).items; };
+	const [first] = await items("chat_1", 1);
+	assert.ok(!promptOf(passes()[0]).includes("<walk>"));
+	assert.deepEqual((await items("chat_2", 3)).map((i) => i.title), [SWING.title], "the taken spot is refused and asked for again");
+	assert.match(promptOf(passes()[1]), /<walk>\n- front door\n<\/walk>/); assert.match(promptOf(passes()[2]), /spot "the front door" is taken/);
+	await host.call("byproduct.mark", { chatId: "chat_1", itemId: first!.id, as: "dismissed" });
+	assert.deepEqual((await items("chat_3", 4)).map((i) => i.title), [DOG.title]);
+	assert.ok(sameSpot("Lustro w przedpokoju", "przedpokój, lustro")); assert.ok(!sameSpot("kitchen table", "kitchen window"));
+	await host.close();
+});
+test("every thing the learner holds gets its turn, those the passage touches come first (mind9)", () => {
+	const known = aliases(Array.from({ length: 20 }, (_, i) => ({ id: `a${i}`, name: i === 17 ? "Badanie krwi" : `Rzemiosło ${String.fromCharCode(97 + i).repeat(5)}`, what: "", from: "t" })));
+	const seen = new Set<string>();
+	for (let turn = 0; turn < 3; turn++) { const now = pickKnown(known, PASSAGE, turn); assert.equal(now.size, 8); assert.ok(now.has("K18")); for (const k of now.keys()) seen.add(k); }
+	assert.equal(seen.size, 20);
+	assert.match(byproductSystem(["metaphor"]), /first look there for something that works like/);
+});
+test("only the kinds asked for are explained, so nothing else is paid for", () => {
+	assert.ok(!byproductSystem(["metaphor"]).includes("mnemonic")); assert.ok(byproductSystem(["metaphor", "video-idea"]).length < 4300, `${byproductSystem(["metaphor", "video-idea"]).length}`);
+});
+
+test("no vault chosen: the vaults of the contexts are offered and one click saves (ux6)", async () => {
+	const vault = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-vault-"));
+	fs.mkdirSync(path.join(vault, ".obsidian")); fs.mkdirSync(path.join(vault, "Pojęcia")); fs.writeFileSync(path.join(vault, "Pojęcia", "a.md"), "Piekę chleb.");
+	const { host, get, settled } = await collecting(() => ({ items: [KEY] }));
+	const { items } = await settled(1);
+	await assert.rejects(host.call("byproduct.save", { chatId: "chat_1", itemId: items[0]!.id, to: "obsidian" }), (e) => isProblem(e, "no-vault") && e.problem.goTo === "obsidian");
+	await host.call("context.save", { pack: { name: "x", goal: "g", becoming: "", knows: "", sources: [{ id: "v", kind: "obsidian", folder: path.join(vault, "Pojęcia") }] } });
+	assert.deepEqual((await get()).vaults, [{ name: path.basename(vault), folder: vault }]);
+	await assert.rejects(host.call("byproduct.save", { chatId: "chat_1", itemId: items[0]!.id, to: "obsidian", vault: os.tmpdir() }), (e) => isProblem(e, "no-vault"));
+	const saved = await host.call("byproduct.save", { chatId: "chat_1", itemId: items[0]!.id, to: "obsidian", vault });
+	assert.ok(fs.existsSync(path.join(vault, saved.saved![0]!.where)));
+	assert.equal((await host.call("settings.get")).settings.obsidian.vault, vault); assert.equal((await get()).vaults, undefined);
+	await host.close(); fs.rmSync(vault, { recursive: true });
+});
+test("damaged entries are left out, the rest works (O14)", async () => {
+	const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-bad-"));
+	const put = (file: string, data: unknown) => { const f = path.join(dataDirectory, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ version: 1, data })); };
+	const good = { ...KEY, id: "i1", chatId: "chat_1", state: "new", createdAt: "2026-01-01" };
+	put("byproduct/sessions/chat_1.json", { items: [null, { id: "x" }, { ...good, state: "?" }, good], done: [1, "m1"] });
+	put("byproduct/taste.json", { pinned: [null, 3], dismissed: "no" }); put("byproduct/walk.json", { spots: [null, { id: 1 }] });
+	const { host, get, settled } = await collecting(() => ({ items: [DIP] }), { dataDirectory });
+	assert.deepEqual((await get()).items.map((i) => i.id), ["i1"]);
+	assert.equal((await settled(1)).items.length, 2);
+	await host.close(); fs.rmSync(dataDirectory, { recursive: true });
 });

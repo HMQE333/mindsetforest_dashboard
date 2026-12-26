@@ -5,12 +5,17 @@ import { TOOL, type Digest } from "../../shared/types.ts";
 
 export interface ActivePack { id: string; name: string; digest: Digest }
 
-/** Tokens, roughly: four letters of English, and nearer three where accents split words. */
+/** Tokens, roughly: four letters of English, and nearer three where accents split words. Counted line by
+ * line: a Polish profile does not make the English rules around it longer. */
 export function tokens(text: string): number {
-	const accents = (text.match(/[^\x00-\x7F]/g) ?? []).length;
-	return Math.ceil(text.length / (accents > text.length / 100 ? 3 : 4));
+	let sum = 0;
+	for (const line of text.split("\n")) {
+		const accents = (line.match(/[^\x00-\x7F]/g) ?? []).length;
+		sum += (line.length + 1) / (accents > line.length / 100 ? 3 : 4);
+	}
+	return Math.ceil(sum);
 }
-export const PROFILE_TOKENS = 420;
+export const PROFILE_TOKENS = 400;
 
 const OPEN = "<learner-context>", CLOSE = "</learner-context>";
 
@@ -46,7 +51,7 @@ ${CLOSE}
 
 - **Aim.** Where the subject leaves you a choice (which example, how deep, what next), choose what brings them closer to where they want to get. Say the link only where knowing it changes what they would notice or do, in a clause, inside the explanation.
 - **Carry over.** Before a new idea, ask yourself whether something they hold works the same way: the same causes, order, limits. If so, start from it. Call it by their name for it, match it part to part ("the tap is the interest rate, the pipe is..."), and let them predict the new thing from the old one before you confirm. Use only what is listed here or what they bring up themselves.
-- **Say where it breaks.** No analogy ends without the place where the likeness stops and what is true there instead. If you cannot name that place, you do not know the match well enough to use it.
+- **Say where it breaks.** No analogy ends without the place where the likeness stops and what is true there instead. Check the direction first: if more of one means less of the other, that is the break to name. If you cannot name the place, do not use the match.
 - **No match, no analogy.** A shared word or a similar look is not a match. Most steps need none; one worked through beats three mentioned.
 - **Listed is not proven.** The list says what they have met, not how firmly. Check it like anything else before a step rests on it.
 - **Do not recite.** No "since you are...", no "as your notes say", no list of what you know about them, no pep talk about the goal. They should notice that the lesson fits, not that you read a file.

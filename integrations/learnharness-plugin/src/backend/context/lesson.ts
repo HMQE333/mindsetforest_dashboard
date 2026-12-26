@@ -2,6 +2,7 @@
  * userFacingTextOf (upstream src/core/native-messages.ts): text blocks, and the message of a
  * successful send_to_user call, which some providers use instead of text. */
 import type { ChatRecord } from "learnharness-plugin-api";
+import { wordsOf } from "../forest/words.ts";
 
 export interface Said { id: string; text: string }
 export interface Lesson {
@@ -14,6 +15,8 @@ export interface Lesson {
 	plan: string[];
 	/** The app still measures what the learner knows; the lesson has not begun. */
 	probing: boolean;
+	/** While probing: the tutor's last words, usually a question that is still open. */
+	asking?: string;
 }
 type Block = { type?: string; text?: unknown; name?: unknown; id?: unknown; arguments?: { message?: unknown } };
 
@@ -38,8 +41,12 @@ export function readLesson(chat: ChatRecord): Lesson {
 		}
 	}
 	const probing = (chat.kind ?? "teach") === "teach" && !handedOver;
-	return { title: chat.title, learner, tutor: probing ? [] : tutor, probing, plan: (chat.tree?.nodes ?? []).map((n) => n.title).filter((t) => typeof t === "string") };
+	const asking = probing ? tutor.at(-1)?.text : undefined;
+	return { title: chat.title, learner, tutor: probing ? [] : tutor, probing, ...(asking ? { asking } : {}), plan: (chat.tree?.nodes ?? []).map((n) => n.title).filter((t) => typeof t === "string") };
 }
+const HELLO = /^(?:hello|hi|hey|yo|ok(?:ay|ej)?|cześć|czesc|hej(?:ka)?|siema|witaj|witam|dzień|dzien|dobry|dobra|start|zaczynamy|zaczynajmy|begin|ready|gotow[ya]?)$/i;
+/** The learner has named something to learn, not only said hello. */
+export const hasSubject = (lesson: Lesson): boolean => wordsOf(lesson.learner.join("\n")).some((w) => !HELLO.test(w.text));
 /** The last `max` characters, starting at a paragraph where possible. */
 export function tail(text: string, max: number): string {
 	if (text.length <= max) return text;

@@ -62,6 +62,9 @@ export function wordsOf(text: string): Word[] {
 export const holds = (flatText: string, word: Pick<Word, "plain">): boolean =>
 	flatText.includes(word.plain.length <= 2 ? ` ${word.plain} ` : ` ${word.plain}`);
 
+/** How many different words of `text` occur, in any form, in a text prepared with `flat`. */
+export const sharedWords = (text: string, flatText: string): number => wordsOf(text).filter((w) => holds(flatText, w)).length;
+
 /** The part of a text that says most about these words, cut at a paragraph or sentence. */
 export function passage(text: string, words: Pick<Word, "plain">[], size = 500): string {
 	const clean = text.replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim();

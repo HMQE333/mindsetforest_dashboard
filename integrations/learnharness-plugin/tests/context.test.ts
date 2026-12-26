@@ -3,14 +3,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { typedAnchors } from "../src/backend/context/digest.ts";
+import { aliases, readBriefing, worthAnotherTry } from "../src/backend/context/briefing.ts";
+import { DIGEST_SYSTEM, typedAnchors } from "../src/backend/context/digest.ts";
 import { tokens } from "../src/backend/context/instructions.ts";
 import { appendNote, fileName, knownVaults } from "../src/backend/context/vault.ts";
 import { isProblem } from "../src/shared/problem.ts";
 import type { PackInput } from "../src/shared/types.ts";
 import { createHost, type HostOptions } from "./fake-host.ts";
 import { DEMO_NOTES } from "./fixtures/forest-notes.ts";
-import { lesson, session, until, user } from "./lesson.ts";
+import { INSULIN, lesson, session, tutor, until, user } from "./lesson.ts";
 import { startMockForest } from "./mock-forest.ts";
 
 type Ask = NonNullable<HostOptions["ask"]>;
@@ -74,7 +75,7 @@ test("the block keeps to its budget with full packs, in both languages", async (
 	for (const name of ["a", "b", "c"]) {
 		const { id } = await host.call("context.save", { pack: { ...PACK, name, goal: "Chcę tłumaczyć ciało człowieka w krótkich filmach. ".repeat(20), knows: long } });
 		await host.call("context.toggle", { id, on: true });
-		assert.ok(tokens(host.instructions("teacher")[0]!) <= 1050, `${tokens(host.instructions("teacher")[0]!)}`);
+		assert.ok(tokens(host.instructions("teacher")[0]!) <= 900, `${tokens(host.instructions("teacher")[0]!)}`);
 	}
 	await host.close();
 });
@@ -139,7 +140,7 @@ test("MindsetForest as a source: profile and notes by tag; when it is away the r
 });
 
 test("a briefing without asking; analogies on things the learner does not hold are refused by code (O3, O4)", async () => {
-	const answers = [JSON.stringify(BRIEFING(["K9", "K2"])), JSON.stringify(BRIEFING(["K1", "K2", "K7"]))];
+	const answers = [JSON.stringify(BRIEFING(["K9"])), JSON.stringify(BRIEFING(["K1", "K2", "K7"]))];
 	const host = await createHost({ sessions: { chat_1: lesson(), chat_2: session("Empty", []) }, ask: (r) => (isDigest(r) ? JSON.stringify(DIGEST) : answers.shift()!) });
 	await host.activate();
 	const { id } = await host.call("context.save", { pack: PACK });
@@ -165,11 +166,11 @@ test("a briefing without asking; analogies on things the learner does not hold a
 
 test("a pack that is on before the lesson starts also gives a briefing; a failure is told, not repeated", async () => {
 	let ok = false;
-	const host = await createHost({ sessions: { chat_1: lesson(), chat_2: session("X", [user("hello there")]) }, ask: (r) => { if (isDigest(r)) return JSON.stringify(DIGEST); if (!ok) throw new Error("overloaded"); return JSON.stringify(BRIEFING(["K1"])); } });
+	const host = await createHost({ sessions: { chat_1: lesson(), chat_2: session("X", [user("hello there"), tutor("What would you like to learn?")]) }, ask: (r) => { if (isDigest(r)) return JSON.stringify(DIGEST); if (!ok) throw new Error("overloaded"); return JSON.stringify(BRIEFING(["K1"])); } });
 	await host.activate();
 	const { id } = await host.call("context.save", { pack: PACK });
 	await host.call("context.toggle", { id, on: true });
-	host.turnSettled("chat_2"); // still probing
+	host.turnSettled("chat_2"); // nothing named to learn yet
 	host.turnSettled("chat_1");
 	const state = (chatId: string) => host.call("context.briefing", { chatId });
 	await until(async () => (await state("chat_1")).state === "failed");
@@ -223,4 +224,107 @@ test("typed lists, file names, vault list, and appending that never rewrites", a
 		fs.mkdirSync(path.join(config, "obsidian")); fs.writeFileSync(path.join(config, "obsidian/obsidian.json"), JSON.stringify({ vaults: { a: { path: root, ts: 1 }, b: { path: "/no/such" } } }));
 		assert.deepEqual(await knownVaults({ XDG_CONFIG_HOME: config }, config), [{ name: path.basename(root), folder: root }]);
 	}
+});
+
+// ---------------------------------------------------------------- the gates of the briefing (mind0 to mind5)
+// Real answers of a model from the first critic round, letter for letter.
+const HELD = aliases([
+	{ id: "a1", name: "Cięcie straty", what: "", from: "t" }, { id: "a2", name: "żeglarstwo", what: "", from: "t" }, { id: "a3", name: "zakwas i fermentacja", what: "", from: "t" },
+	{ id: "a4", name: "Progresja na siłowni", what: "", from: "t" }, { id: "a5", name: "gra na gitarze", what: "", from: "t" },
+]);
+const GUITAR = { known: "K5", maps: [{ known: "dudnienie między strunami", fresh: "nadwyżka cukru ponad poziom wyjściowy" }, { known: "im bliżej dźwięki, tym wolniejsze dudnienie i delikatniejszy ruch kołkiem", fresh: "im mniej cukru, tym mniej insuliny" }], text: "Przy strojeniu po harmonicznych dudnienie samo mówi, ile jeszcze kręcić: słabnie błąd, słabnie korekta. Komórki beta robią to samo, bo im bliżej poziomu wyjściowego, tym mniej wypuszczają insuliny. Dlatego nie muszą dostać osobnego sygnału „stop”.", breaks: "Po puszczeniu kołka struna przestaje się zmieniać, a insulina, która już krąży, działa dalej i poziom może na chwilę zejść za nisko." };
+const BOAT = { known: "K2", maps: [{ known: "wychylony ster", fresh: "zmiana stopy" }, { known: "dziób reagujący z opóźnieniem", fresh: "inflacja reagująca po ponad roku" }, { known: "kontra, zanim dziób skończy się obracać", fresh: "obniżka, zanim inflacja dojdzie do celu" }], text: "Na dużej łodzi kontrujesz, zanim dziób skończy skręt, bo czekanie oznacza przestrzelenie kursu. Rada też musi zacząć luzować według tego, dokąd ceny zmierzają, a nie gdzie są dziś.", breaks: "Sternik po chwili widzi punkt na brzegu i poprawia w sekundach; Rada widzi dane sprzed miesiąca, a skutek własnego ruchu poznaje dopiero po kwartałach, zmieszany z innymi przyczynami." };
+const DOUGH = { known: "K3", maps: [{ known: "podkręcona temperatura", fresh: "podwyższona stopa" }, { known: "ciasto, które odpowiada po godzinach", fresh: "ceny, które reagują po 4–6 kwartałach" }], text: "Przy zakwasie znasz ten błąd: nic nie widać, więc dokręcasz, a potem wszystkie zmiany przychodzą naraz. Rada ma ten sam kłopot, tylko opóźnienie liczy w kwartałach.", breaks: "Zakwas w tej samej temperaturze zachowuje się podobnie za każdym razem i nie słucha Twoich zapowiedzi; ludzie zmieniają decyzje już na samą zapowiedź banku." };
+const read = (value: object, about = "") => readBriefing(JSON.stringify({ why: "", tips: [], ...value }), HELD, about)!;
+test("good Polish analogies pass in the first try, whatever word they use for the known thing", () => {
+	const w = read({ analogies: [GUITAR, BOAT] });
+	assert.deepEqual(w.analogies.map((a) => a.anchorName), ["gra na gitarze", "żeglarstwo"]); assert.deepEqual(w.faults, []);
+	assert.equal(worthAnotherTry(w), false);
+	// One that stands is enough; the learner does not wait for a second model call.
+	assert.equal(worthAnotherTry(read({ analogies: [GUITAR, { ...BOAT, known: "K9" }] })), false);
+	assert.equal(worthAnotherTry(read({ analogies: [] })), false, "none is an answer");
+	assert.equal(worthAnotherTry(read({ analogies: [{ ...BOAT, known: "K9" }] })), true);
+});
+test("filler is refused: empty breaks, repeated pairs, a why and tips that fit anything", () => {
+	for (const breaks of ["Żadna analogia nie jest doskonała, więc pamiętaj o tym.", "No analogy is perfect, and this one is not either.", "Każde porównanie ma swoje granice."]) assert.equal(read({ analogies: [{ ...BOAT, breaks }] }).analogies.length, 0, breaks);
+	assert.equal(read({ analogies: [{ ...BOAT, breaks: `Żadna analogia nie jest doskonała: ${BOAT.breaks.slice(0, 150)}` }] }).analogies.length, 1, "with a real break after it");
+	assert.match(read({ analogies: [{ ...BOAT, maps: [{ known: "król", fresh: "insulina" }, { known: "król", fresh: "insulina" }] }] }).faults[0]!, /different pairs/);
+	assert.match(read({ analogies: [{ ...BOAT, maps: [{ known: "opóźnienie", fresh: "Opóźnienie" }, { known: "ster", fresh: "stopa" }] }] }).faults[0]!, /different pairs/);
+	assert.equal(read({ why: "Zrozumienie insuliny pomoże Ci robić lepsze filmy." }).why, "");
+	const why = "Widz z dobrym wynikiem cukru uważa sprawę za zamkniętą. Regulacja pokazuje, że ten wynik może przez lata kosztować coraz więcej insuliny, więc Twój film może zmienić jedną decyzję.";
+	assert.equal(read({ why }).why, why);
+	const about = "Trzustka wypuszcza insulinę, gdy poziom cukru rośnie. Komórki beta mierzą poziom glukozy, a insulina na czczo i wyniki badań mówią, jak ciężko pracują. ".repeat(10);
+	const good = "Do filmu zapytaj, po czym poza insuliną na czczo widać, że komórki beta zbliżają się do granicy.";
+	assert.deepEqual(read({ why, tips: ["Rób regularne przerwy w nauce.", good] }, about).tips, [good]);
+	assert.match(read({ why, analogies: [{ ...GUITAR, maps: [{ known: "struna", fresh: "kwarki" }, { known: "kołek", fresh: "gluony" }] }] }, about).faults[0]!, /no part of this lesson/);
+	assert.deepEqual(read({ why: "The delay is your story.", tips: ["Watch for the delay after a snack."] }, about).tips.length, 1, "an answer in another language cannot be compared, so it stays");
+});
+test("a pair that pushes the opposite way must be named where it breaks (mind3)", () => {
+	const opposite = { ...DOUGH, maps: [{ ...DOUGH.maps[0]!, way: "opposite" }, { ...DOUGH.maps[1]!, way: "same" }] };
+	assert.match(read({ analogies: [{ ...opposite, breaks: "Rada widzi dane sprzed miesiąca, a skutek własnego ruchu poznaje dopiero po kwartałach." }] }).faults[0]!, /opposite way \(podkręcona temperatura/);
+	const honest = { ...opposite, breaks: "Wyższa temperatura przyspiesza ciasto, a wyższa stopa hamuje ceny: kręcisz w tę samą stronę, skutek jest odwrotny." };
+	assert.equal(read({ analogies: [honest] }).analogies.length, 1);
+});
+test("a break fits the picture, links come through, the same idea twice counts once, three at most", () => {
+	assert.match(read({ analogies: [{ ...BOAT, breaks: `${BOAT.breaks} ${BOAT.breaks}` }] }).faults[0]!, /the picture holds 240/);
+	const linked = read({ analogies: [{ ...BOAT, maps: BOAT.maps.map((m, i) => ({ ...m, link: ["skręca później", "reaguje późno", ""][i] })) }] }).analogies[0]!;
+	assert.deepEqual(linked.maps.map((m) => m.link), ["skręca później", "reaguje późno", undefined]);
+	const twice = read({ analogies: [{ ...DOUGH, point: "skutek przychodzi późno" }, { ...BOAT, point: "późny skutek decyzji" }, { ...GUITAR, point: "korekta słabnie z błędem" }] });
+	assert.deepEqual(twice.analogies.map((a) => a.anchorId), ["a3", "a5"]); assert.deepEqual(twice.faults, []);
+	assert.equal(read({ analogies: ["K1", "K2", "K3", "K4", "K5"].map((known) => ({ ...BOAT, known })) }).analogies.length, 3);
+});
+test("a context that is on: the first words of the learner are enough, and the open question is not given away (ux18)", async () => {
+	const sessions: any = { chat_1: session("Insulin", [user("Naucz mnie o insulinie"), tutor("Co się dzieje z cukrem po posiłku?")]) };
+	const said: object[] = [{ why: "", analogies: [], tips: [] }, BRIEFING(["K1"])];
+	const host = await createHost({ sessions, ask: (r) => JSON.stringify(isDigest(r) ? DIGEST : said.shift()) });
+	await host.activate();
+	const { id } = await host.call("context.save", { pack: PACK });
+	await host.call("context.toggle", { id, on: true });
+	const briefings = () => host.requests.filter((r) => !isDigest(r)), state = () => host.call("context.briefing", { chatId: "chat_1" });
+	host.turnSettled("chat_1");
+	await until(async () => (await state()).state === "ready");
+	assert.match(promptOf(briefings()[0]!), /neither answer it nor hint at it:\nCo się dzieje z cukrem/);
+	assert.deepEqual((await state()).analogies, [], "nothing fitted, and it says so by saying nothing");
+	host.turnSettled("chat_1"); await new Promise((r) => setTimeout(r, 30));
+	assert.equal(briefings().length, 1);
+	// The lesson itself gets one more look, once.
+	sessions.chat_1.messages.push(tutor("", { name: "probe_done" }), tutor(INSULIN.join("\n\n")));
+	host.turnSettled("chat_1");
+	await until(async () => (await state()).analogies.length === 1);
+	host.turnSettled("chat_1"); await new Promise((r) => setTimeout(r, 30));
+	assert.equal(briefings().length, 2);
+	await host.close();
+});
+
+// ---------------------------------------------------------------- the digest (mind6, mind7)
+test("one thing is one anchor: other words, shorter names and lines the model covers are not listed twice", async () => {
+	const knows = "segregacja pacjentów na SOR\npodawanie leków i karta zleceń\ndruty, żakardy\nogród, rozsada\nszachy: klub, około 1700, wolę końcówki\nrower";
+	const host = await createHost({ ask: () => JSON.stringify({ goal: "", becoming: "", anchors: [
+		{ name: "Segregacja", what: "Pacjentów układa się według tego, jak szybko stan może się pogorszyć na SOR", source: "S1", covers: ["segregacja pacjentów na SOR"] },
+		{ name: "karta zleceń", what: "Podawanie leków po kolei: kartę zleceń trzyma jeden, reszta czeka", source: "S1" },
+		{ name: "żakardy", what: "Na drutach oczka żakardu powtarzają się w kółko", source: "S1" }, { name: "rozsada", what: "Rozsadę wystawia się do ogrodu coraz dłużej", source: "S1" },
+		{ name: "szachy", what: "Rywalizacja z przeciwnikiem na ruchy; przy małej liczbie figur liczy się dokładny plan i kolejność posunięć", source: "S1" },
+	] }) });
+	await host.activate();
+	const { id } = await host.call("context.save", { pack: { name: "x", goal: "", becoming: "", knows, sources: [] } });
+	await host.call("context.toggle", { id, on: true });
+	const pack = await until(async () => { const p = (await host.call("context.list")).packs[0]!; return p.digestState === "ready" && p; });
+	assert.deepEqual(pack.digest!.anchors.map((a) => a.name), ["Segregacja", "karta zleceń", "żakardy", "rozsada", "szachy", "rower"]);
+	assert.equal(pack.digest!.anchors[4]!.what, "klub, około 1700, wolę końcówki", "the learner's own words, not the model's idea of chess");
+	assert.match(DIGEST_SYSTEM, /Never fill it from general knowledge/);
+	await host.close();
+});
+test("folder errors in the editor do not offer the way to the editor; damaged packs and notes are left out", async () => {
+	const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-ctx-"));
+	fs.mkdirSync(path.join(dataDirectory, "context"));
+	fs.writeFileSync(path.join(dataDirectory, "context/packs.json"), JSON.stringify({ version: 1, data: { packs: [null, { id: "p1" }, { ...PACK, id: "p2", on: true, digestState: "ready", updatedAt: "", digest: { goal: "g", anchors: [null, { id: "a1", name: "Chess" }] }, sources: [null, { id: "s", kind: "obsidian" }] }] } }));
+	fs.writeFileSync(path.join(dataDirectory, "context/briefings.json"), JSON.stringify({ version: 1, data: { chats: { chat_1: { key: "k", briefing: { chatId: "chat_1", packs: [{ id: "p2", name: "x" }], analogies: [null] } }, chat_2: 3 } } }));
+	const host = await createHost({ dataDirectory, model: false });
+	await host.activate();
+	assert.deepEqual((await host.call("context.list")).packs.map((p) => p.id), ["p1", "p2"]);
+	assert.match(host.instructions("teacher")[0]!, /Chess/);
+	assert.equal((await host.call("context.briefing", { chatId: "chat_1" })).state, "none");
+	for (const call of [host.call("context.testFolder", { folder: "/no/such" }), host.call("context.save", { pack: { ...PACK, sources: [{ id: "s", kind: "obsidian", folder: "/no/such" }] } })])
+		await assert.rejects(call, (e) => isProblem(e, "no-vault") && e.problem.goTo === undefined);
+	await host.close(); fs.rmSync(dataDirectory, { recursive: true });
 });

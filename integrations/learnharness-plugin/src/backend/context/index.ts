@@ -6,34 +6,60 @@ import { isProblem } from "../../shared/problem.ts";
 import { isObject, needId, needText, oneOf, optionalText } from "../input.ts";
 import type { BackendModule, ContextApi } from "../module.ts";
 import { aliases, briefingPrompt, BRIEFING_SYSTEM, correction, readBriefing, worthAnotherTry } from "./briefing.ts";
-import { digestPrompt, DIGEST_SYSTEM, gather, hashOf, readDigest, typedDigest } from "./digest.ts";
+import { digestPrompt, DIGEST_SYSTEM, gather, hashOf, readDigest, soundDigest, typedDigest } from "./digest.ts";
 import { profile, proberText, teacherText, type ActivePack } from "./instructions.ts";
-import { readLesson } from "./lesson.ts";
+import { hasSubject, readLesson } from "./lesson.ts";
 import { lookupTool } from "./lookup.ts";
-import { appendNote, checkFolder, createVaultReader, knownVaults } from "./vault.ts";
+import { appendNote, checkFolder, createVaultReader, knownVaults, vaultRoot } from "./vault.ts";
 
 const MAX_PACKS = 40, MAX_SOURCES = 12, MAX_BRIEFINGS = 200;
 const DAY = 24 * 3600_000;
 /** Enough of a lesson to say something about it without being asked. */
 const LESSON_BEGAN = 200;
+/** Enough of it to look once more when the first message alone gave no analogy. */
+const LESSON_ON_ITS_WAY = 1200;
+/** Nobody waits for these two; a model that says nothing for a minute will not. */
+const LIMITS = { silent: 60_000, total: 180_000 };
 
-interface Kept { key: string; briefing: Briefing }
+interface Kept { key: string; briefing: Briefing; /** Written before the tutor had taught anything. */ opening?: true }
+/** For the byproduct: where a find could be saved while no vault is chosen in settings. */
+export interface ContextWithVaults extends ContextApi { vaults(): Promise<{ name: string; folder: string }[]> }
 const sha = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 24);
 const inputOf = ({ name, goal, becoming, knows, sources }: PackInput): PackInput => ({ name, goal, becoming, knows, sources });
 /** The name of a pack says nothing about the learner. */
 const sameContent = (a: PackInput, b: PackInput) => JSON.stringify({ ...inputOf(a), name: "" }) === JSON.stringify({ ...inputOf(b), name: "" });
 
+/** Only what later code can rely on: one damaged entry must not stop the others (O14). */
+function soundPack(v: unknown): Pack[] {
+	if (!isObject(v) || typeof v.id !== "string" || !v.id) return [];
+	const text = (x: unknown) => (typeof x === "string" ? x : ""), { digest: raw, ...rest } = v, digest = soundDigest(raw);
+	const sources = (Array.isArray(v.sources) ? v.sources : []).filter((x) => isObject(x) && typeof x.id === "string"
+		&& (x.kind === "text" ? typeof x.title === "string" && typeof x.text === "string" : x.kind === "obsidian" ? typeof x.folder === "string" : x.kind === "mindsetforest")) as PackSource[];
+	const states: Pack["digestState"][] = ["none", "making", "ready", "failed", "stale"];
+	return [{
+		...(rest as unknown as Pack), name: text(v.name) || "?", goal: text(v.goal), becoming: text(v.becoming), knows: text(v.knows), sources, on: v.on === true,
+		digestState: states.includes(v.digestState as Pack["digestState"]) && (digest || v.digestState !== "ready") ? (v.digestState as Pack["digestState"]) : "none", ...(digest ? { digest } : {}),
+	}];
+}
+function soundBriefing(v: unknown): v is Kept {
+	if (!isObject(v) || !isObject(v.briefing)) return false;
+	const b = v.briefing, texts = (o: unknown, ...keys: string[]) => isObject(o) && keys.every((k) => typeof o[k] === "string");
+	return texts(b, "chatId", "state") && (b.why === undefined || typeof b.why === "string") && Array.isArray(b.packs) && b.packs.every((p) => texts(p, "id", "name"))
+		&& (b.tips === undefined || (Array.isArray(b.tips) && b.tips.every((t) => typeof t === "string")))
+		&& Array.isArray(b.analogies) && b.analogies.every((a) => texts(a, "anchorId", "anchorName", "text", "breaks") && Array.isArray(a.maps) && a.maps.every((m: unknown) => texts(m, "known", "fresh")));
+}
+
 /** Packs, sources, digests, tutor instructions, briefing. */
-export const context: BackendModule<"context", ContextApi> = {
+export const context: BackendModule<"context", ContextWithVaults> = {
 	async activate(s) {
 		const log = s.log.in("context");
 		const store = s.store<{ packs: Pack[] }>({
 			file: "context/packs.json", version: 1, empty: () => ({ packs: [] }),
-			migrate: (d) => ({ packs: isObject(d) && Array.isArray(d.packs) ? (d.packs as Pack[]).filter((p) => isObject(p) && typeof p.id === "string" && Array.isArray(p.sources)) : [] }),
+			migrate: (d) => ({ packs: isObject(d) && Array.isArray(d.packs) ? d.packs.flatMap(soundPack) : [] }),
 		});
 		const briefings = s.store<{ chats: Record<string, Kept> }>({
 			file: "context/briefings.json", version: 1, empty: () => ({ chats: {} }),
-			migrate: (d) => ({ chats: isObject(d) && isObject(d.chats) ? (d.chats as Record<string, Kept>) : {} }),
+			migrate: (d) => ({ chats: isObject(d) && isObject(d.chats) ? (Object.fromEntries(Object.entries(d.chats).filter(([, v]) => soundBriefing(v))) as Record<string, Kept>) : {} }),
 		});
 		let packs = (await store.read()).packs, kept = (await briefings.read()).chats;
 		const reader = createVaultReader();
@@ -95,7 +121,7 @@ export const context: BackendModule<"context", ContextApi> = {
 			if (!sources.length) { await settle(found.problem ? "failed" : "ready", typed, found.problem); return; }
 			if (pack.digestState !== "making") await settle("making", undefined, found.problem);
 			try {
-				const answer = await s.models.ask({ use: "digest", system: DIGEST_SYSTEM, prompt, purpose: "background", signal });
+				const answer = await s.models.ask({ use: "digest", system: DIGEST_SYSTEM, prompt, purpose: "background", signal, limits: LIMITS });
 				await settle("ready", readDigest(answer, input, sources, typed, contentHash), found.problem);
 			} catch (error) {
 				if (signal.aborted) return;
@@ -141,20 +167,21 @@ export const context: BackendModule<"context", ContextApi> = {
 			if (!on.length) return;
 			if (!chat) throw s.problem("not-found", { en: "This session does not exist.", pl: "Nie ma takiej sesji." });
 			const key = keyOf(on), before = kept[chatId];
-			if (!again && before?.key === key) return;
-			const known = aliases(anchors()), prompt = briefingPrompt(on, known, readLesson(chat));
-			const ask = (text: string) => s.models.ask({ use: "digest", system: BRIEFING_SYSTEM, prompt: text, purpose: again ? "user" : "background", signal });
-			let answer = await ask(prompt), written = readBriefing(answer, known);
+			const lesson = readLesson(chat), taught = lesson.tutor.reduce((n, t) => n + t.text.length, 0);
+			if (!again && before?.key === key && !(before.opening && !before.briefing.analogies.length && taught >= LESSON_ON_ITS_WAY)) return;
+			const known = aliases(anchors()), prompt = briefingPrompt(on, known, lesson), said = [lesson.title, ...lesson.learner, ...lesson.tutor.map((t) => t.text)].join("\n");
+			const ask = (text: string) => s.models.ask({ use: "digest", system: BRIEFING_SYSTEM, prompt: text, purpose: again ? "user" : "background", signal, limits: LIMITS });
+			let answer = await ask(prompt), written = readBriefing(answer, known, said);
 			if (worthAnotherTry(written)) {
 				answer = await ask(correction(prompt, answer, written));
-				const second = readBriefing(answer, known);
+				const second = readBriefing(answer, known, said);
 				if (second && (!written || second.analogies.length >= written.analogies.length)) written = second;
 			}
 			if (!written) throw s.problem("model-failed", { en: "The model's answer could not be used.", pl: "Odpowiedzi modelu nie dało się użyć." }, { goTo: "models" });
 			signal.throwIfAborted();
 			const made: Briefing = { chatId, state: "ready", ...(written.why ? { why: written.why } : {}), analogies: written.analogies, ...(written.tips.length ? { tips: written.tips } : {}), packs: on.map(({ id, name }) => ({ id, name })), madeAt: new Date().toISOString() };
 			kept = (await briefings.update((d) => {
-				d.chats[chatId] = { key, briefing: made };
+				d.chats[chatId] = { key, briefing: made, ...(taught < LESSON_BEGAN ? { opening: true as const } : {}) };
 				const old = Object.entries(d.chats).sort((a, b) => (b[1].briefing.madeAt ?? "").localeCompare(a[1].briefing.madeAt ?? "")).slice(MAX_BRIEFINGS);
 				for (const [id] of old) delete d.chats[id];
 			})).chats;
@@ -163,11 +190,17 @@ export const context: BackendModule<"context", ContextApi> = {
 		const offEvents = s.ctx.events.on((event) => {
 			if (event.type !== "turn-settled") return;
 			const on = active(), { chatId } = event;
-			if (!on.length || briefing.has(chatId) || (kept[chatId] && samePacks(kept[chatId].briefing, on))) return;
-			const attempt = `${chatId}:${on.map((p) => p.id).join()}`;
-			if (tried.has(attempt)) return;
+			if (!on.length || briefing.has(chatId)) return;
+			const before = kept[chatId] && samePacks(kept[chatId].briefing, on) ? kept[chatId] : undefined;
+			if (before && !(before.opening && !before.briefing.analogies.length)) return;
 			const chat = s.ctx.learning.getSession(chatId), lesson = chat && readLesson(chat);
-			if (!lesson || lesson.probing || lesson.tutor.reduce((n, t) => n + t.text.length, 0) < LESSON_BEGAN) return;
+			if (!lesson) return;
+			// The learner's first words name the subject: that is enough to begin with. If nothing fitted them, the
+			// lesson itself gets one more look; a note that already says something is never swapped under the reader.
+			const taught = lesson.tutor.reduce((n, t) => n + t.text.length, 0), began = taught >= LESSON_BEGAN;
+			if (before ? taught < LESSON_ON_ITS_WAY : !began && !hasSubject(lesson)) return;
+			const attempt = `${chatId}:${on.map((p) => p.id).join()}:${began ? "lesson" : "opening"}`;
+			if (tried.has(attempt)) return;
 			tried.add(attempt); // one try by itself; after a failure the learner decides
 			brief(chatId, false);
 		});
@@ -188,11 +221,12 @@ export const context: BackendModule<"context", ContextApi> = {
 		}
 		function readFolder(raw: unknown): string {
 			const folder = needText(raw, "folder", 1000).replace(/^"(.*)"$/, "$1");
-			if (!path.isAbsolute(folder)) throw s.problem("bad-input", { en: "Give the full path of the folder.", pl: "Podaj pełną ścieżkę do folderu." }, { goTo: "context" });
+			if (!path.isAbsolute(folder)) throw s.problem("bad-input", { en: "Give the full path of the folder.", pl: "Podaj pełną ścieżkę do folderu." });
 			return path.normalize(folder);
 		}
-		const noFolder = (folder: string) => s.problem("no-vault", { en: "There is no folder {folder}.", pl: "Nie ma folderu {folder}." },
-			{ fix: { en: "Choose your Obsidian vault, or a folder inside it.", pl: "Wybierz swój sejf Obsidiana albo folder wewnątrz niego." }, goTo: "context", values: { folder } });
+		/** In the editor of a context the folder field is right there, so no way to it is offered. */
+		const noFolder = (folder: string, goTo?: "obsidian") => s.problem("no-vault", { en: "There is no folder {folder}.", pl: "Nie ma folderu {folder}." },
+			{ fix: { en: "Choose your Obsidian vault, or a folder inside it.", pl: "Wybierz swój sejf Obsidiana albo folder wewnątrz niego." }, ...(goTo ? { goTo } : {}), values: { folder } });
 		const isFolder = (folder: string) => fs.stat(folder).then((x) => x.isDirectory(), () => false);
 		function readInput(raw: unknown): PackInput {
 			const v = isObject(raw) ? raw : {};
@@ -210,14 +244,23 @@ export const context: BackendModule<"context", ContextApi> = {
 		return {
 			api: {
 				active, anchors,
+				async vaults() {
+					const out = new Map<string, { name: string; folder: string }>();
+					for (const pack of [...packs].sort((a, b) => Number(b.on) - Number(a.on))) for (const x of pack.sources) {
+						if (x.kind !== "obsidian" || !(await isFolder(x.folder))) continue;
+						const folder = (await vaultRoot(x.folder)) ?? x.folder;
+						out.set(folder, { name: path.basename(folder) || folder, folder });
+					}
+					return [...out.values()].slice(0, 5);
+				},
 				saveToVault({ title, markdown }) {
 					const next = saving.catch(() => {}).then(async () => {
 						const { vault, folder } = s.settings.get().obsidian;
 						if (!vault) throw s.problem("no-vault", { en: "No Obsidian vault is chosen.", pl: "Nie wybrano sejfu Obsidiana." },
-							{ fix: { en: "Choose the vault to save to in this plugin's settings.", pl: "Wybierz sejf do zapisywania w ustawieniach tej wtyczki." }, goTo: "context" });
-						if (!path.isAbsolute(vault) || !(await isFolder(vault))) throw noFolder(vault);
+							{ fix: { en: "Choose the vault to save to in this plugin's settings.", pl: "Wybierz sejf do zapisywania w ustawieniach tej wtyczki." }, goTo: "obsidian" });
+						if (!path.isAbsolute(vault) || !(await isFolder(vault))) throw noFolder(vault, "obsidian");
 						try { return { where: await appendNote(vault, folder, title, markdown) }; }
-						catch (error) { throw s.problem("vault-unreadable", { en: "The vault could not be written to: {why}", pl: "Nie udało się zapisać w sejfie: {why}" }, { goTo: "context", values: { why: (error as Error).message.slice(0, 200) } }); }
+						catch (error) { throw s.problem("vault-unreadable", { en: "The vault could not be written to: {why}", pl: "Nie udało się zapisać w sejfie: {why}" }, { goTo: "obsidian", values: { why: (error as Error).message.slice(0, 200) } }); }
 					});
 					saving = next;
 					return next;
@@ -269,7 +312,7 @@ export const context: BackendModule<"context", ContextApi> = {
 					}
 					const next = await change(pack.id, (now) => (now.digest?.by === "model" && now.digestState !== "stale" ? { ...now, on: true } : { ...now, on: true, digest: typedDigest(s, now), digestState: "making" }));
 					void digest(pack.id);
-					if (chat) { tried.delete(`${chat}:${active().map((p) => p.id).join()}`); if (started(chat)) brief(chat, false); }
+					if (chat) { for (const x of [...tried]) if (x.startsWith(`${chat}:`)) tried.delete(x); if (started(chat)) brief(chat, false); }
 					return next;
 				},
 				async "context.redigest"({ id }) {
@@ -283,7 +326,7 @@ export const context: BackendModule<"context", ContextApi> = {
 					const where = readFolder(folder);
 					if (!(await isFolder(where))) throw noFolder(where);
 					try { return await checkFolder(createVaultReader(), where, s.signal); }
-					catch (error) { throw s.problem("vault-unreadable", { en: "The folder cannot be read: {why}", pl: "Nie da się odczytać folderu: {why}" }, { goTo: "context", values: { why: (error as Error).message.slice(0, 200) } }); }
+					catch (error) { throw s.problem("vault-unreadable", { en: "The folder cannot be read: {why}", pl: "Nie da się odczytać folderu: {why}" }, { values: { why: (error as Error).message.slice(0, 200) } }); }
 				},
 				"context.vaults": async () => ({ vaults: await knownVaults() }),
 				"context.briefing"({ chatId, make }) {
