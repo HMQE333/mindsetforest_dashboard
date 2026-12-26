@@ -139,7 +139,9 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 		const all = `${message}\n${lines.join("\n")}`;
 		const why = tidy(message);
 		if (/ENOSPC|No space left|not enough space|os error 112/i.test(all)) return s.problem("install-failed", { en: "The disk is full.", pl: "Dysk jest pełny." }, { goTo: "setup", fix: { en: "Free about 1.5 GB and press Prepare again.", pl: "Zwolnij około 1,5 GB i naciśnij Przygotuj jeszcze raz." } });
-		if (/OpenGL|GL context|libEGL|libGL|cannot create context/i.test(all)) return s.problem("engine-failed", { en: "This computer offers no OpenGL 3.3 for drawing: {why}", pl: "Ten komputer nie udostępnia OpenGL 3.3 do rysowania: {why}" }, { values: { why }, goTo: "setup", fix: { en: "Install the current driver of your graphics card. On Linux without one: install libegl1 and libgl1-mesa-dri.", pl: "Zainstaluj aktualny sterownik karty graficznej. Na Linuksie bez karty: zainstaluj libegl1 i libgl1-mesa-dri." } });
+		if (/OpenGL|GL context|libEGL|libGL|cannot create context/i.test(all)) return s.problem("engine-failed", { en: "This computer offers no OpenGL 3.3, which drawing needs.", pl: "Ten komputer nie udostępnia OpenGL 3.3, a bez tego nie da się rysować." }, { goTo: "setup", fix: process.platform === "linux"
+			? { en: "Install the current driver of your graphics card. Without one: install libegl1 and libgl1-mesa-dri.", pl: "Zainstaluj aktualny sterownik karty graficznej. Bez karty: zainstaluj libegl1 i libgl1-mesa-dri." }
+			: { en: "Install the current driver of your graphics card (NVIDIA, AMD or Intel) from its maker's page, restart the computer and press Try again. Over Remote Desktop or in a virtual machine it may not work at all: use the computer directly.", pl: "Zainstaluj aktualny sterownik karty graficznej (NVIDIA, AMD albo Intel) ze strony producenta, uruchom komputer ponownie i naciśnij Spróbuj ponownie. Przez Pulpit zdalny albo w maszynie wirtualnej może to nie działać: usiądź bezpośrednio przy komputerze." } });
 		if (/DLL load failed|vcruntime|msvcp/i.test(all)) return s.problem("engine-failed", { en: "Windows is missing the Visual C++ runtime.", pl: "W Windows brakuje bibliotek Visual C++." }, { goTo: "setup", fix: { en: "Install \"Microsoft Visual C++ Redistributable (x64)\" from microsoft.com and press Prepare again.", pl: "Zainstaluj „Microsoft Visual C++ Redistributable (x64)” z microsoft.com i naciśnij Przygotuj jeszcze raz." } });
 		if (/No module named/i.test(all)) return s.problem("no-manim", { en: "This Python has no manimgl: {why}", pl: "Ten Python nie ma manimgl: {why}" }, { values: { why }, goTo: "setup", fix: { en: "Clear the chosen Python in settings and press Prepare.", pl: "Wyczyść wybranego Pythona w ustawieniach i naciśnij Przygotuj." } });
 		if (/fetch failed|network|dns|resolve host|connect|timed out|ECONN|ENOTFOUND|certificate|TLS|proxy|403|error sending request/i.test(all)) return s.problem("install-failed", { en: "The download did not work: {why}", pl: "Pobieranie się nie udało: {why}" }, { values: { why }, goTo: "setup", fix: { en: "Check the internet connection (a company proxy or firewall may block pypi.org or github.com) and press Prepare again. It goes on where it stopped.", pl: "Sprawdź połączenie z internetem (firmowe proxy lub zapora może blokować pypi.org albo github.com) i naciśnij Przygotuj jeszcze raz. Praca ruszy od miejsca, w którym stanęła." } });
@@ -264,6 +266,7 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 			if (signal.aborted) { say({ ...look(), problem: s.problem("cancelled", { en: "Stopped. Press Prepare to go on from there.", pl: "Zatrzymano. Naciśnij Przygotuj, żeby pójść dalej od tego miejsca." }).problem }); return; }
 			s.log.warn("setup failed", error);
 			now.log = [...now.log, ...(error instanceof CommandFailed ? error.lines.slice(-10) : engine().tail()).map(tidy)].slice(-40);
+			if (error instanceof Error) now.log = [...now.log, tidy(error.message)].slice(-40);
 			say({ state: "failed", problem: explain(error).problem });
 		}).finally(() => { running = undefined; });
 		running = { stop, done };
@@ -303,7 +306,7 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 		},
 		failedToStart(error) {
 			const problem = explain(error);
-			if (!running) say({ state: "failed", problem: problem.problem, log: engine().tail().map(tidy) });
+			if (!running) say({ state: "failed", problem: problem.problem, log: [...engine().tail(), error instanceof Error ? error.message : String(error)].map(tidy) });
 			return problem;
 		},
 		async dispose() { running?.stop.abort(); await running?.done; },

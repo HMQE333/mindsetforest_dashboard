@@ -114,6 +114,11 @@ async function clickText(text, scope = "body") {
 	});
 	await found.evaluate((n) => n.scrollIntoView({ block: "center" })); await found.click();
 }
+/** On a slow machine the button is there before the page listens to it: press until the dialog opens. */
+async function hostSettings() {
+	const open = () => page.evaluate(() => [...document.querySelectorAll("button")].some((n) => n.getClientRects().length && n.textContent.trim() === "Community plugins"));
+	await until("the app's settings to open", async () => { if (await open()) return true; await clickText("Settings"); await wait(700); return open(); }, 30_000);
+}
 async function openPanel(tab) {
 	await visible('[data-id="companion"]');
 	if (!(await page.$(".mfc-panel"))) await click('[data-id="companion"]');
@@ -163,7 +168,7 @@ async function drag(scope, param, from, to, moves, pause = 25) {
 const plannerCalls = async () => (await app.requests()).filter((r) => r.system.includes("You run the board beside a lesson"));
 /** The tutor's request that answered this message. */
 const lessonCall = async (tool = "plan_init") => (await app.requests()).findLast((r) => r.tools.includes(tool));
-const openSettings = async (lang = "pl") => { await clickText("Settings"); await wait(500); await page.evaluate(() => [...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "MindsetForest Companion").at(-1)?.click()); await visible(".mfc-settings"); await wait(600); };
+const openSettings = async (lang = "pl") => { await hostSettings(); await wait(500); await page.evaluate(() => [...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "MindsetForest Companion").at(-1)?.click()); await visible(".mfc-settings"); await wait(600); };
 /** One text field of the host's settings rows. */
 async function setRow(label, value) {
 	const field = (await page.evaluateHandle((l) => {
@@ -204,7 +209,7 @@ async function walk() {
 		const plugin = await app.plugin();
 		check("O1", "it appears switched off", plugin.status === "disabled" && !plugin.error, plugin.status);
 		await openPage("/", "pl-PL");
-		await clickText("Settings"); await clickText("Community plugins"); await clickText("Enable MindsetForest Companion");
+		await hostSettings(); await clickText("Community plugins"); await clickText("Enable MindsetForest Companion");
 		const on = await until("the plugin to run", async () => { const p = await app.plugin(); return p.status !== "disabled" && p; });
 		check("O1", "switched on in the app's settings without an error", on.status === "active" && !on.error, on.error ?? on.status);
 		note("O1", `ZIP ${Math.round(bytes.length / 1024)} KiB`);
@@ -425,6 +430,7 @@ async function walk() {
 			"memory": inBuild("big = [0] * 10 ** 10"), "module level import": `import os\n${good}`,
 		};
 		const worker = spawn(python, [path.join(app.run.data, "plugins", id, "dist/assets/engine/worker.py"), "--user-boxes", path.join(profile, "none")], { env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" }, stdio: ["pipe", "pipe", "ignore"] });
+		worker.once("error", (error) => replies.push({ failed: error.message }));
 		const replies = []; let rest = "";
 		worker.stdout.setEncoding("utf8").on("data", (d) => { rest += d; const lines = rest.split("\n"); rest = lines.pop(); replies.push(...lines.map((l) => JSON.parse(l))); });
 		try {
@@ -584,7 +590,7 @@ async function walk() {
 		await app.op("settings.save", { patch: { language: "en" } });
 		await openPage(`/chat/${chat}`, "en-US");
 		for (const tab of ["board", "context", "byproduct"]) { await openPanel(tab); await wait(700); await shot(`22-en-${tab}`, "en"); }
-		await clickText("Settings"); await wait(500);
+		await hostSettings(); await wait(500);
 		await page.evaluate(() => [...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "MindsetForest Companion").at(-1)?.click()); await visible(".mfc-settings"); await wait(800);
 		await shot("23-en-settings", "en");
 		const missing = Object.entries(allWords).filter(([, w]) => !w.pl?.trim() || !w.en?.trim());

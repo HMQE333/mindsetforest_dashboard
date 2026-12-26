@@ -76,7 +76,8 @@ jobs:
           ls -l mesa
           echo "MFC_TEST_OPENGL=$(cygpath -w "$PWD/mesa")" >> "$GITHUB_ENV"
           echo "GALLIUM_DRIVER=llvmpipe" >> "$GITHUB_ENV"
-      # Most learners have no Python. A runner has several: hide them, so that the button fetches one.
+      # A runner is better equipped than a learner's Windows. Hide its Pythons, so that the button
+      # fetches one; put the limit of 260 characters for a path back; take the Visual C++ runtime away.
       - name: The setup button's route, every box, nothing left behind
         id: setup
         if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
@@ -87,6 +88,13 @@ jobs:
           node="$(command -v node)"
           if [ "$RUNNER_OS" = Windows ]; then
             [ ! -e /c/Windows/py.exe ] || mv /c/Windows/py.exe /c/Windows/py.hidden
+            reg.exe add 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem' //v LongPathsEnabled //t REG_DWORD //d 0 //f
+            hidden=()
+            for dll in msvcp140 msvcp140_1 msvcp140_2 vcruntime140 vcruntime140_1; do
+              if mv "/c/Windows/System32/$dll.dll" "/c/Windows/System32/$dll.hidden"; then hidden+=("$dll"); fi
+            done
+            echo "Visual C++ files taken away: ${hidden[*]:-none}"
+            trap 'for dll in "${hidden[@]}"; do /usr/bin/mv "/c/Windows/System32/$dll.hidden" "/c/Windows/System32/$dll.dll"; done' EXIT
             PATH="/c/Windows/System32:/c/Windows:/c/Windows/System32/Wbem:/c/Windows/System32/WindowsPowerShell/v1.0"
             home='C:\Users\Łukasz Żółć'
             /usr/bin/mkdir -p "/c/Users/Łukasz Żółć/AppData/Local/Temp"

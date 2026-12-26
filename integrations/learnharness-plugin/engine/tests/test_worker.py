@@ -84,7 +84,7 @@ def test_errors_do_not_kill_it(worker):
                           ({"op": "render", "box": "orbit", "out": "relative.mp4"}, "absolute"),
                           ({"op": "render", "box": "orbit", "out": "/tmp/x.exe"}, ".mp4"),
                           ({"op": "render", "box": "orbit", "quality": "huge", "out": "/tmp/x.mp4"}, "quality"),
-                          ({"op": "render", "box": "orbit", "out": "/proc/nope/x.mp4"}, ""),
+                          ({"op": "render", "box": "orbit", "out": os.path.join(ENGINE, "worker.py", "x.mp4")}, ""),
                           ({"op": "frame", "box": "function_plot", "params": {"expression": "import os"}}, "expression"),
                           ({"op": "check", "source": None}, "source")):
         reply = worker.ask(**request)
