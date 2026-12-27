@@ -12,6 +12,7 @@ import { contentKey, Media } from "./media.ts";
 import { openNewBoxes } from "./new-boxes.ts";
 import { complete, sameParams } from "./params.ts";
 import { makePlan, type Draft } from "./planner.ts";
+import { readyPlan } from "./ready-plans.ts";
 import type { Setup } from "./setup.ts";
 import { beginVersion, capture, childOf, compareWith, dropVersion, emptyPast, load, pack, parentOf, thin, unpack, versionNow, type Past, type Saved, type Step } from "./versions.ts";
 import { EngineGone, EngineRefusal } from "./worker-process.ts";
@@ -402,7 +403,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			const boxes = await catalog();
 			signal.throwIfAborted();
 			const manifestOf = (id: string) => boxes.find((m) => m.id === id);
-			const known = !another && subjectText && !(about && subjectText === text) ? memory.recall(subjectText, before) : undefined;
+			const known = !another && subjectText && !(about && subjectText === text) ? memory.recall(subjectText, before) ?? ready(text) : undefined;
 			const usable = known?.plan.steps.every((step) => manifestOf(step.box));
 			let draft: Draft | undefined;
 			if (!known || !usable) {
@@ -538,6 +539,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		}
 	}
 	const judged = (board: Board) => ({ concept: board.concept, steps: board.steps.map(planStep), title: board.title, say: board.say, fit: board.fit });
+	/** Our own picture for one of our own examples, unless the learner did not want it. */
+	const ready = (text: string) => { const plan = readyPlan(text); return plan && memory.near(text, 50).some((past) => past.concept === plan.label && past.rejected > past.kept) ? undefined : plan; };
 	/** Pictures for a board that needs no plan. */
 	function redraw(board: Board, undo?: Run["undo"]) {
 		board.phase = "drawing";

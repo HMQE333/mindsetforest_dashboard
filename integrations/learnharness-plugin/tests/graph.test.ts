@@ -88,7 +88,7 @@ test("a short question that got a picture of its own beside another one is known
 	// Without a word of the new idea it may have been about the picture that was there; so may one that goes on from it.
 	assert.equal(await asked("dlaczego spada", "inflation", "Ceny rosną"), undefined);
 	assert.equal(await asked("bez podatków", "taxes", "Bez podatków"), undefined);
-	assert.equal(await asked("n = 5", "queue", "n = 5"), undefined);
+	assert.equal(await asked("n = 5", "queue", "Kolejka", { also: ["kolejka, w której n = 5"] }), undefined);
 	// The same boxes again: a change of the picture, whatever the model calls it.
-	assert.equal(await asked("podatki", "tax flow", "Podatki", { other: false }), undefined);
+	assert.equal(await asked("podatki", "tax flow", "Podatki płyną do państwa", { other: false }), undefined);
 });
