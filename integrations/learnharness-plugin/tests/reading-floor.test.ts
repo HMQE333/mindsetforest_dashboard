@@ -133,6 +133,7 @@ test("each part of a correction is judged alone: a refused label takes no good t
 test("invented amounts may always leave the words of a sketch", async () => {
 	const first = answer([{ box: "bars", params: { names: ["studenci", "emeryci"], values: [15, 40], unit: "zł", sketch: true }, caption: "Studenci przy 15 zł, emeryci przy 40 zł" }], { say: "Razem to 2500 zł. Każdy ma swoją cenę." });
 	const { now, read } = await planned([first], [{ wrong: "The amounts are nobody's.", kind: "not there", fix: { say: "Każdy ma swoją cenę.", steps: [{ caption: "Studenci wcześniej, emeryci później" }] } }]);
+	assert.match(SIGHT_SYSTEM, /no amount that neither they nor the lesson gave, and it stays a sketch/);
 	assert.deepEqual([now.say, now.steps[0]!.caption, read.length], ["Każdy ma swoją cenę.", "Studenci wcześniej, emeryci później", 1]);
 });
 

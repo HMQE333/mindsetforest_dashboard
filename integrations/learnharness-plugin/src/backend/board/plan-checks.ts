@@ -1,6 +1,6 @@
 import type { Compare, FactRow, Manifest, Params, PlanStep } from "../../shared/types.ts";
 import { subject } from "./words.ts";
-import { alike, flat } from "./wording.ts";
+import { alike } from "./wording.ts";
 
 const brief = (value: unknown) => JSON.stringify(value);
 /** Faults of a plan that the program can be certain of before anything is drawn, and pictures of chance. */

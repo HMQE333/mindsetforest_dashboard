@@ -498,7 +498,7 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 	}
 	/** A plan without the sentences that are untrue, and nothing else gone from it. */
 	function without(plan: Plan, denied: Denied): Plan {
-		return { ...plan, title: denied.title ? wholeSentences(request.text, 80) || request.text.slice(0, 80) : plan.title, say: sentences(plan.say).filter((part) => !denied.say.includes(part)).join(" ") || (plan.say.trim() ? GONE[lang] : ""), steps: plan.steps.map((step, i) => (denied.captions.includes(i) ? { ...step, caption: "" } : step)) };
+		return { ...plan, title: denied.title ? short(request.text, 80) : plan.title, say: sentences(plan.say).filter((part) => !denied.say.includes(part)).join(" ") || (plan.say.trim() ? GONE[lang] : ""), steps: plan.steps.map((step, i) => (denied.captions.includes(i) ? { ...step, caption: "" } : step)) };
 	}
 
 	/** The learner chose a faster model for pictures, and it says itself that this one only half fits. When nothing of the thing is drawn, or the
@@ -568,7 +568,7 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 				const sentence = sentenceIn(await reader(at, `You noted: ${brief(verdict.why)}. Which sentence of TITLE, SAY or a caption is untrue? Copy that one sentence, word for word. Answer NO if none of them is.`, false));
 				if (sentence && sentence !== "NO") denied = deniedIn(plan, [sentence]);
 			}
-			s.log.info(`the plan stays, without what is untrue (${denied ? [...(denied.title ? ["title"] : []), ...denied.say.map(() => "sentence"), ...denied.captions.map(() => "caption")].join(", ") : "nothing"}): ${verdict.why}`);
+			if (was === at || denied) s.log.info(`the plan stays, without what is untrue (${denied ? [...(denied.title ? ["title"] : []), ...denied.say.map(() => "sentence"), ...denied.captions.map(() => "caption")].join(", ") : "nothing"}): ${verdict.why}`);
 			return done(at, denied ? without(plan, denied) : plan, was === at ? isGrave(verdict) : !!denied && (denied.title || denied.say.length + denied.captions.length > 0));
 		}
 		/** Nothing better came, or nobody has looked at it. */
