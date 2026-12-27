@@ -75,6 +75,19 @@ def test_what_flows_round_never_touches_and_what_is_stopped_ends_on_it():
     assert turn == pytest.approx(90) and out[0] == pytest.approx(0, abs=1e-6) and out[1] > 0
 
 
+@pytest.mark.parametrize("kind", ["repels", "flows_round", "stops", "bounces"])
+def test_a_way_is_drawn_through_few_points_and_looks_the_same(kind):
+    """With all its points the film of 31 ways took more than five seconds."""
+    box, p, _ = drawn(STREAM, "wide", kind=kind, size=20, count=31)
+    assert max(len(bends) for bends in box.bends) < 45
+    for (_, _, points, _), bends in zip(box.paths, box.bends):
+        kept = points[bends]
+        for a, b, first, last in zip(kept, kept[1:], bends, bends[1:]):
+            way, off = b - a, points[first:last + 1] - a
+            share = np.clip(off @ way / max(way @ way, 1e-12), 0, 1)
+            assert np.hypot(*(off - share[:, None] * way).T).max() < 0.0035
+
+
 def test_a_small_target_turns_back_one_and_lets_nearly_all_go_straight():
     got = facts(STREAM, kind="repels", size=1, count=31)
     assert got["back"] == 1 and got["straight"] >= 26 and got["straight"] + got["bent"] + got["back"] == 31

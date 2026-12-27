@@ -196,6 +196,23 @@ def plated(word):
     return [card(Area(x0 - 0.07, y0 - 0.05, x1 + 0.07, y1 + 0.05), BG, BG, 0.85, 0, 0.06), word]
 
 
+def _bends(points, off=0.003):
+    """Which points of a finely sampled path are needed so that the line through them is never further than `off` from it."""
+    keep, open_ = {0, len(points) - 1}, [(0, len(points) - 1)]
+    while open_:
+        a, b = open_.pop()
+        if b - a < 2:
+            continue
+        along_, away = points[b] - points[a], points[a + 1:b] - points[a]
+        length = math.hypot(*along_)
+        gap = np.abs(along_[0] * away[:, 1] - along_[1] * away[:, 0]) / length if length > 1e-9 else np.hypot(*away.T)
+        if gap.max() > off:
+            k = a + 1 + int(gap.argmax())
+            keep.add(k)
+            open_ += [(a, k), (k, b)]
+    return np.array(sorted(keep))
+
+
 class StreamPast(Box):
     manifest = {
         "id": "stream_past",
@@ -294,6 +311,8 @@ class StreamPast(Box):
         far = f.w / 2 / self.unit
         self.center = np.array([f.cx, f.cy])
         self.paths = self._paths(p, far)
+        # Most of a way is straight: drawn through its bends alone it looks the same and a film takes half as long.
+        self.bends = [_bends(points) for _, _, points, _ in self.paths]
         self.end = 2 * far + 0.6
         r = 2 * p.size / 100 / 2 * self.unit
         r = max(r * (0.5 if p.kind == "repels" else 1), 0.07)
@@ -314,17 +333,15 @@ class StreamPast(Box):
     def _draw(self, p, t):
         """The stream `t` after the first ones came in: the way they have made, and one after another along it."""
         f, lines, spots = self.field, {}, {}
-        for side, seconds, points, turn in self.paths:
+        for (side, seconds, points, turn), bends in zip(self.paths, self.bends):
             color = RED if turn is None or turn > 90 else YELLOW if turn >= 10 else BLUE
             seen = self.center + points * (1, side) * self.unit
             now = min(t, seconds[-1])
-            upto = seconds < now
+            upto = bends[seconds[bends] < now]
             where = lambda s: np.array([np.interp(s, seconds, seen[:, k]) for k in (0, 1)])         # noqa: E731
             way = np.array([*seen[upto], where(now)])
             inside = (np.abs(way[:, 0] - f.cx) <= f.w / 2 + 1e-6) & (np.abs(way[:, 1] - f.cy) <= f.h / 2)
-            pieces = [way[a:b + 1] for a, b in stretches(inside) if b > a]
-            if len(way) == 2 or len(points) <= 3:
-                pieces = [c for a, b in zip(way, way[1:]) if (c := clip_segment(tuple(a), tuple(b), f)) is not None]
+            pieces = [way] if inside.all() else [c for a, b in zip(way, way[1:]) if (c := clip_segment(tuple(a), tuple(b), f)) is not None]
             lines.setdefault(color, []).extend(pieces)
             for k in range(int(t / 0.75) + 1):
                 s = t - 0.75 * k
