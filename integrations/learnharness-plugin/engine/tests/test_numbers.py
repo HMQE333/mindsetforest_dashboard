@@ -5,6 +5,7 @@ import re
 import numpy as np
 import pytest
 from conftest import SHELF, source
+from test_theme import contrast
 
 import box as kit
 import fence
@@ -168,6 +169,19 @@ def test_stages_without_amounts_have_numbers_and_no_pies():
         assert discs and not filled
 
 
+@pytest.mark.parametrize("view", ["wide", "compact"])
+@pytest.mark.parametrize("count", [2, 4, 6])
+def test_what_loses_nothing_keeps_its_size(view, count):
+    """The size of the disc is what is left, so before and after are as large as in the stages."""
+    cls = SHELF.builtin["process_steps"]
+    for left in ([], [100] * count):
+        for moment in (0, count):
+            p = kit.normalize(cls.manifest, {"stages": list("abcdef"[:count]), "changes": list("uvwxyz"[:count]), "left": left, "moment": moment})
+            with studio.seen_in(cls, view):
+                sizes = {round(float(m.get_width()), 2) for m in kit.layers(cls().build(p)) if hasattr(m, "disc")}
+            assert len(sizes) == 1, (left, moment, sizes)
+
+
 # --- Chance --------------------------------------------------------------------------------------
 
 def test_the_first_draw_is_a_typical_one_in_which_something_happens():
@@ -195,3 +209,22 @@ def test_parts_add_up_and_the_narrow_one_keeps_its_number(view):
     f = cls().facts(kit.normalize(cls.manifest, given))
     assert f["totals"] == "zarobek 120 tys. 120000, zarobek 130 tys. 130000" and f["stressed"].endswith("130 tys. 3200") and f["missing"] == 0
     assert any("missing is 1" in w for w in warnings("parts_of_whole", **{**given, "values": given["values"][:5]}))
+
+
+@pytest.mark.parametrize("highlight", [0, 1, 3, 5])
+@pytest.mark.parametrize("params", [{}, {"wholes": ["old", "new"], "parts": ["waiting", "working"], "values": [8, 2, 1, 2]}])
+def test_the_number_of_every_part_can_be_read(params, highlight):
+    """Also where another part is stressed, and where the slider goes further than there are parts."""
+    cls = SHELF.builtin["parts_of_whole"]
+    p = kit.normalize(cls.manifest, {**cls.manifest["example"], **params, "highlight": highlight})
+    for view in ("wide", "compact"):
+        with studio.seen_in(cls, view):
+            drawn = cls()
+            drawn._setup(p)
+            for _, y, thick, pieces, _, _ in drawn.bars:
+                for _, _, color, word in pieces:
+                    if word is None:
+                        continue
+                    ink = next(m for m in word.get_family() if len(m.get_points())).get_fill_color()
+                    ground = color if word.get_center()[1] > y - thick else kit.BG
+                    assert contrast(str(ink), ground) >= 4.5, f"{word.text} at {highlight}: {ink} on {ground}"

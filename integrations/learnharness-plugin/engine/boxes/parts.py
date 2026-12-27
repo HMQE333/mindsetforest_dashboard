@@ -56,7 +56,9 @@ class PartsOfWhole(Box):
         colors = [SERIES[k] for k in range(len(p.parts))]
         wanted = sum(text_width(t, 0.32) + 0.75 for t in p.parts)
         top, area = area.cut("top", strip * min(max(int(wanted / area.w) + 1, 1), 3), 0.1)
-        self.colors = [c if not p.highlight or p.highlight > len(p.parts) or k + 1 == p.highlight else mix(c, PANEL, 0.62) for k, c in enumerate(colors)]
+        # The slider goes further than there are parts: then none is stressed and none stands back.
+        back = [0 < p.highlight <= len(p.parts) and k + 1 != p.highlight for k in range(len(colors))]
+        self.colors = [mix(c, PANEL, 0.62) if b else c for c, b in zip(colors, back)]
         self.base = [title(p.title), legend(list(zip(p.parts, self.colors)), top, 0.32)]
         most = max(max(sum(r) for q in same_scale(self, p) for r in self._rows(q)), 1e-12)
         above = narrow()        # the name over its row, or beside it
@@ -89,8 +91,7 @@ class PartsOfWhole(Box):
                 share = 100 * value / size if size else 0
                 text = f"{fmt(share)}%" if p.as_share else fmt(value, within=max(wide - 0.16, 0.1))
                 fits = value > 0 and text_width(text, 0.34) <= wide - 0.16 and thick > sized(0.34) * 1.2
-                stressed = k + 1 == p.highlight
-                pieces.append((x, wide, self.colors[k], label(text, 0.34, BG if stressed or not p.highlight else INK, at=(x + wide / 2, y - thick / 2), width=wide - 0.1, weight="SemiBold") if fits else None))
+                pieces.append((x, wide, self.colors[k], label(text, 0.34, INK if back[k] else BG, at=(x + wide / 2, y - thick / 2), width=wide - 0.1, weight="SemiBold") if fits else None))
                 if value > 0 and not fits and not p.as_share:
                     small.append((k, x + wide / 2, text))
                 x += wide
@@ -100,7 +101,7 @@ class PartsOfWhole(Box):
                 gap = max(text_width(w, 0.32) for w in words_) + 0.25
                 for (k, _, _), at, word in zip(small, spread([m for _, m, _ in small], gap, field.x0 + gap / 2, field.x1 - gap / 2), words_):
                     x0, wide, color, _ = pieces[k]
-                    under = label(word, 0.32, self.colors[k], at=(at, y - thick - 0.06 - sized(0.32) / 2), width=gap)
+                    under = label(word, 0.32, MUTED if back[k] else self.colors[k], at=(at, y - thick - 0.06 - sized(0.32) / 2), width=gap)
                     pieces[k] = (x0, wide, color, under)
             self.bars.append((field.x0, y, thick, pieces, end, size * scale))
         self.longest = max(b[-1] for b in self.bars)

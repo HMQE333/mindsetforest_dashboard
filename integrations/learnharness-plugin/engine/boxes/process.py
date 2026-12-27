@@ -359,7 +359,7 @@ class ProcessSteps(Box):
             road = area.x0 + side + 0.7
             strips = rest.rows(n)
             high = min(strips[0].h - 0.1, 1.15)
-            self.r = min(high * 0.42, 0.44)
+            self.r = min(high * 0.42, 0.42)
             self.stops = [(road, head.cy), *((road, s.cy) for s in strips), (road, foot.cy)]
             half = (area.x1 - road - 0.75) * 0.48
             for k, s in enumerate(strips):
@@ -409,6 +409,8 @@ class ProcessSteps(Box):
         parts = [ring(at, whole, MUTED, 1.5, 0.8)] if self.left[passed] < 99.9 else []
         if r < 0.03:
             return parts
+        if opacity < 1:
+            parts.append(dot(at, r, BG))     # the way does not shine through
         parts.append(dot(at, r, mix("#5B6675", YELLOW, passed / max(self.n, 1)), opacity))
         return [*parts, ring(at, r, INK, 3, opacity)]
 
@@ -441,16 +443,18 @@ class ProcessSteps(Box):
             if not self.measured and not (here and 0.2 < s < 0.8):      # nothing is measured: the stage only has its place in the order
                 parts.append(label(str(j + 1), min(0.7, 1.1 * gate.h), self.colors[j] if on else FAINT, at=gate.center, width=gate.w, weight="SemiBold"))
         parts.append(self.ends[0])
-        parts += self._thing(tuple(stops[0]), 0, min(self.r, 0.42), 0.6) if np.hypot(*(at - stops[0])) > 0.05 else []
+        parts += self._thing(tuple(stops[0]), 0, opacity=0.6) if np.hypot(*(at - stops[0])) > 0.05 else []
         if passed == n and s <= 1e-9:
             parts.append(self.ends[1])
         # On the road it is small enough to fit between two gates; inside one it grows, to be looked at.
-        small = min(self.r, 0.42 if t <= 0 else 0.27)
+        # At the start and at the end it is as large as in the gates: the size says how much there is.
+        near = max(1 - t / 0.15, 1 - (n - t) / 0.15, 0)
+        small = min(self.r, 0.27) + max(self.r - 0.27, 0) * min(near, 1)
         size = small + (self.r - small) * ease(min(s - 0.15, 0.85 - s) / 0.2)
         if t < n - 1e-9 or n == 0:
             moving = self._thing(tuple(at), passed, size)
         else:
-            moving = self._thing(tuple(stops[-1]), n, min(self.r, 0.42) if narrow() else self.r)
+            moving = self._thing(tuple(stops[-1]), n)
         return [*parts, *moving, *self.measure(self.left[passed])]
 
     def build(self, p):
