@@ -258,11 +258,12 @@ const TOOLS: Tool[] = [
     },
     run: async (ctx, a) => {
       const q = str(a.query, "query", 200, false);
-      const tag = str(a.tag, "tag", 60, false)?.replace(/^#/, "").toLowerCase();
+      const tag = str(a.tag, "tag", 60, false)?.replace(/^#/, "");
       const limit = Math.min(50, Math.max(1, Math.floor(Number(a.limit) || 10)));
       let req = ctx.db.from("archive_blocks").select("id,title,content,tags,source_url,created_at,updated_at")
         .eq("user_id", ctx.agent.userId).order("created_at", { ascending: false }).limit(limit);
-      if (tag) req = req.contains("tags", [tag]);
+      // Agents save tags in lower case, the app keeps them as typed: either spelling finds the note.
+      if (tag) req = req.overlaps("tags", [...new Set([tag, tag.toLowerCase()])]);
       if (q) {
         const safe = q.replace(/[%,()*]/g, " ");
         req = req.or(`title.ilike.%${safe}%,content.ilike.%${safe}%`);
