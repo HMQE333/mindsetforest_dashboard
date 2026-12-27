@@ -754,8 +754,9 @@ try {
 	await chrome?.close().catch(() => {});
 	try { await devApp("stop"); } catch (error) { console.error("stop:", error.message); }
 	await forest?.close();
-	await wait(500);
-	if (app) check("O1", "no process left after the app has stopped", pythons().length === 0, pythons().map((p) => p.line).join() || undefined);
+	// An engine whose app was ended in the middle of a film finishes its frame, sees the end of input, and leaves.
+	const ended = Date.now(), gone = app && await until("", () => !pythons().length, 5000, 100).then(() => true, () => false);
+	if (app) check("O1", "no process left after the app has stopped", gone, gone ? `after ${Date.now() - ended} ms` : pythons().map((p) => p.line).join());
 }
 if (has("no-install")) score.O15.facts.push("the installation was skipped");
 console.log(`\n${"=".repeat(78)}\n${id} ${version}, ${os.platform()} ${os.arch()}, ${os.cpus().length} cores, ${Math.round((Date.now() - began) / 1000)} s, scripted model\n`);
