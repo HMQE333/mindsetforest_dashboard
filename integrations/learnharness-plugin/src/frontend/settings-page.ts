@@ -124,7 +124,7 @@ function mountForest(root: HTMLElement, api: Api, shell: Shell, life: Life) {
 		const test = async () => { try { status = await api.call("forest.test"); } catch (error) { status = { ...s, problem: asProblem(error) }; } paint(); };
 		if (s.hasKey && !replacing) {
 			fill(root, s.problem ? problemCard(shell, { ...s.problem, goTo: undefined }) : h("p", { class: "mfc-ok" }, icon("keep"), h("span", {}, s.checkedAt ? t("forestWorks", { agent: s.agent ?? "" }) : t("forestSaved"))),
-				!!s.scopes?.length && h("div", { class: "mfc-row" }, ...s.scopes.map((scope) => chip(scope))), s.checkedAt && s.canSave === false && h("p", { class: "mfc-hint" }, t("forestReadOnly")),
+				!!s.scopes?.length && h("div", { class: "mfc-row" }, ...rights(s.scopes).map((right) => chip(right))), s.checkedAt && s.canSave === false && h("p", { class: "mfc-hint" }, t("forestReadOnly")),
 				h("div", { class: "mfc-row" }, button({ label: t("test"), icon: "refresh", kind: "plain", id: "test-key", run: test }), button({ label: t("replaceKey"), icon: "edit", kind: "quiet", run() { replacing = true; paint(); } }),
 					sureButton(life, { label: t("removeKey"), sure: t("deleteSure"), icon: "trash", kind: "quiet", async run() { try { status = await api.call("forest.clearKey"); } catch (error) { status = { ...s, problem: asProblem(error) }; } paint(); } })));
 			return;
@@ -155,6 +155,11 @@ function mountForest(root: HTMLElement, api: Api, shell: Shell, life: Life) {
 		fill(root, h("ol", { class: "mfc-numbered" }, h("li", {}, t("forestHow1")), h("li", {}, t("forestHow2")), h("li", {}, t("forestHow3"))), wrong, first && address, h("label", { class: "mfc-field" }, h("span", {}, t("forestKey")), h("div", { class: "mfc-joined" }, key, connect, replacing && button({ label: t("cancel"), kind: "quiet", run() { replacing = false; paint(); } }))),
 			!first && fold, h("p", { class: "mfc-hint" }, t("forestSafe")));
 	}
+}
+
+/** What a key may do here, in words. A key can have more rights; this plugin has no use for them. */
+export function rights(scopes: readonly string[]): string[] {
+	return [...new Set(scopes.map((scope) => /^(archive:)?read$/.test(scope) ? t("forestReads") : /^(notes|archive:write)$/.test(scope) ? t("forestWrites") : "").filter(Boolean))];
 }
 
 /** A pasted text that holds the key and the server's address, in any order and with words around them. */

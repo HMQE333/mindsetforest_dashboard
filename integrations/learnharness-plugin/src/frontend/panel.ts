@@ -1,12 +1,13 @@
 import type { PluginSidePanelContext, PluginUi } from "learnharness-plugin-api";
 import type { Analogy, Problem } from "../shared/types.ts";
 import type { Api } from "./api.ts";
-import { mountBoard, type BigWindow, type BoardView } from "./board-view.ts";
+import { mountBoard, type BoardView } from "./board-view.ts";
 import { mountByproduct } from "./byproduct-tab.ts";
 import { mountContext } from "./context-tab.ts";
-import { h, tabs, walkWithKeys, type Life } from "./dom.ts";
+import { h, holdEscape, tabs, walkWithKeys, type Life } from "./dom.ts";
 import { t } from "./i18n.ts";
 import type { Lesson } from "./lesson.ts";
+import { paper } from "./theme.ts";
 import type { Shell } from "./ui.ts";
 
 export type PanelTab = "board" | "context" | "byproduct";
@@ -18,7 +19,7 @@ export const bridge = (a: Analogy, lesson: string) => ({ box: "analogy_bridge", 
 } });
 
 const remembered = new Map<string, PanelTab>(); // per page, for this window only
-export function mountPanel(root: HTMLElement, deps: { api: Api; ui: PluginUi; context: PluginSidePanelContext; openSettings(place?: Problem["goTo"]): void; big: BigWindow; lesson(): Lesson | undefined }, life: Life): Panel {
+export function mountPanel(root: HTMLElement, deps: { api: Api; ui: PluginUi; context: PluginSidePanelContext; openSettings(place?: Problem["goTo"]): void; lesson(): Lesson | undefined }, life: Life): Panel {
 	const { api, ui, context } = deps;
 	const chatId = context.surface === "session" ? context.sessionId : undefined, pageKey = chatId ?? context.surface;
 	const lesson = context.surface === "session" && context.view.title.trim() || t("newThing");
@@ -27,10 +28,11 @@ export function mountPanel(root: HTMLElement, deps: { api: Api; ui: PluginUi; co
 	const shell: Shell = { goTo(place) { if (place === "context" || place === "byproduct") open(place); else deps.openSettings(place); } };
 	const bar = tabs(names, (key) => open(key));
 	const pages = Object.fromEntries(names.map(({ key, label }) => [key, h("div", { class: `mfc-page mfc-page-${key}`, role: "tabpanel", aria: { label }, hidden: true })])) as unknown as Record<PanelTab, HTMLElement>;
-	root.append(h("div", { class: "mfc mfc-panel" }, bar.bar, ...names.map(({ key }) => pages[key])));
-	walkWithKeys(root, ui, life);
+	const page = h("div", { class: "mfc mfc-panel" }, bar.bar, ...names.map(({ key }) => pages[key]));
+	root.append(page); paper(page, life);
+	walkWithKeys(root, ui, life); holdEscape(root, life, () => false);
 
-	const board = chatId ? mountBoard(pages.board, { api, ui, shell, scope: chatId, place: "panel", big: deps.big, lesson: deps.lesson }, life) : undefined;
+	const board = chatId ? mountBoard(pages.board, { api, ui, shell, scope: chatId, place: "panel", lesson: deps.lesson }, life) : undefined;
 	mountContext(pages.context, { api, ui, shell, chatId, ...(board ? { showAnalogy: (a: Analogy) => { open("board"); void board.show([bridge(a, lesson)], a.anchorName, "analogy"); } } : {}) }, life);
 	const byproduct = mountByproduct(pages.byproduct, { api, ui, shell, chatId, looking: () => now === "byproduct" && root.isConnected && !document.hidden && root.getClientRects().length > 0 }, life);
 

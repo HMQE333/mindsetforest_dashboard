@@ -3,7 +3,7 @@ import { commandIn } from "../shared/commands.ts";
 import { tutorScope, type AskSource, type Board, type Params, type Problem } from "../shared/types.ts";
 import type { Api } from "./api.ts";
 import { asProblem, filmOf, openBoardStore, videoIsOld } from "./board-store.ts";
-import { button, fill, h, icon, type Life } from "./dom.ts";
+import { button, fill, h, holdEscape, icon, rewriter, type Life } from "./dom.ts";
 import { mountHistory } from "./history.ts";
 import { pick, quoted, t, type WordKey } from "./i18n.ts";
 import type { Lesson } from "./lesson.ts";
@@ -13,10 +13,11 @@ import { mountSetup, openSetup } from "./setup.ts";
 import { waited } from "./stage.ts";
 import { chip, problemCard, type Shell } from "./ui.ts";
 import { mountVoice } from "./voice.ts";
+import { openWidePanel } from "./wide-panel.ts";
 
 type AuthorAction = "accept" | "cancel" | "start";
-/** The large window of one page, which shows the same board. */
-export interface BigWindow { open(): void; close(): void; readonly isOpen: boolean; onChange(listener: () => void): () => void }
+/** A failure from before this page was opened is history, not news. */
+const VISIT = new Date().toISOString();
 export interface BoardView {
 	focus(): void;
 	/** Start or stop talking to the board. */
@@ -26,11 +27,13 @@ export interface BoardView {
 	store: ReturnType<typeof openBoardStore>;
 	/** Undefined until the engine's state is known. */
 	readonly engineReady: boolean | undefined;
+	/** The backend can be asked for boxes and pictures. */
+	readonly shelvesReady: boolean;
 	onChange(listener: () => void): () => void;
 }
 
-export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; shell: Shell; scope: string; /** "window": only picture, controls and the line to speak. */ place: "panel" | "page" | "window"; big?: BigWindow; lesson?(): Lesson | undefined }, life: Life): BoardView {
-	const { api, ui, shell, scope, place, big } = deps, small = place === "window";
+export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; shell: Shell; scope: string; place: "panel" | "page"; lesson?(): Lesson | undefined }, life: Life): BoardView {
+	const { api, ui, shell, scope, place } = deps;
 	const store = openBoardStore(api, scope, life, { view: place === "page" ? "wide" : "compact" }), setup = openSetup(api, life);
 
 	// ---------------------------------------------------------------- say what you want to see
@@ -80,12 +83,10 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 	const show = (steps: { box: string; params?: Params; caption?: string }[], title: string, source: AskSource = "example") => { hideEarlier(); return change(() => api.call("board.show", { scope, steps, title, source, view: store.view })); };
 
 	// ---------------------------------------------------------------- the picture, its sliders, its words
-	const setupSlot = h("div"), trouble = h("div"), tutorLine = h("div"), empty = h("div", { class: "mfc-empty" }), away = h("div", { class: "mfc-away" }), nearby = h("div");
-	const title = h("h2", { class: "mfc-title mfc-title-small" }), say = h("p", { class: "mfc-say" }), asked = h("div"), author = h("div"), facts = h("span", { class: "mfc-facts" });
+	const setupSlot = h("div"), trouble = h("div"), tutorLine = h("div"), empty = h("div", { class: "mfc-empty" }), nearby = h("div");
+	const title = h("h2", { class: "mfc-title mfc-title-small" }), say = h("p", { class: "mfc-say" }), asked = h("div"), author = h("div"), facts = h("span", { class: "mfc-facts" }), about = h("p", { class: "mfc-hint", hidden: true }), corrected = h("p", { class: "mfc-hint mfc-corrected", role: "status", hidden: true }, t("wordsCorrected"));
 	const before = h("p", { class: "mfc-before", hidden: true }, t("pictureBefore"));
-	let long = place === "page";
-	const moreWords = h("button", { type: "button", class: "mfc-link", on: { click: () => { long = !long; paint(); } } });
-	const words = h("div", { class: "mfc-words" }, title, say, facts, moreWords);
+	const words = h("div", { class: "mfc-words" }, about, title, say, corrected, facts), rewrite = rewriter(words, life);
 	const keep = button({ label: t("good"), icon: "good", kind: "plain", id: "keep", title: t("goodMore"), run: () => judge("kept") });
 	const again = button({ label: t("anotherWay"), icon: "refresh", kind: "plain", id: "again", title: t("anotherWayMore"), run: otherWay });
 	const earlier = button({ label: t("earlier"), icon: "history", iconOnly: true, kind: "quiet", id: "history", run: () => { if (sheet.hidden) showEarlier(); else hideEarlier(); } });
@@ -94,14 +95,14 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 	const picture = h("div", { class: "mfc-picture" });
 	const side = h("div", { class: "mfc-side" }, author, words, asked, actions);
 	const body = h("div", { class: "mfc-board-body" }, h("div", { class: "mfc-main" }, before, picture, nearby), side);
-	const sheetList = h("div"), sheet = h("div", { class: "mfc-sheet", hidden: true, role: "region", aria: { label: t("earlier") } }, h("div", { class: "mfc-section-title" }, h("h3", {}, t("earlier")), button({ label: t("close"), icon: "close", iconOnly: true, kind: "quiet", id: "close-earlier", run: () => { hideEarlier(); earlier.focus(); } })), sheetList);
-	const scroll = h("div", { class: "mfc-board-scroll" }, setupSlot, trouble, tutorLine, away, empty, body);
+	const sheetList = h("div"), sheet = h("div", { class: "mfc-sheet", hidden: true, role: "region", aria: { label: t("earlier") } }, h("div", { class: "mfc-section-title" }, h("h3", {}, t("earlier")), button({ label: t("close"), icon: "close", iconOnly: true, kind: "quiet", id: "close-earlier", run: () => { closeEarlier(); } })), sheetList);
+	const scroll = h("div", { class: "mfc-board-scroll" }, setupSlot, trouble, tutorLine, empty, body);
 	root.append(h("div", { class: `mfc-board mfc-board-${place}` }, scroll, sheet, dock));
 
 	mountSetup(setupSlot, setup, shell, life);
 	/** The same picture runs in the lesson card already: one film at a time. */
 	const inLesson = () => store.board?.source === "teacher" && [...document.querySelectorAll<HTMLElement>("[data-shows-board]")].some((card) => card.dataset.showsBoard === store.board?.id && card.getClientRects().length > 0);
-	const player = mountPlayer(picture, { api, ui, store, fills: small, quiet: inLesson, ...(small ? { eager: () => true } : {}), companion: () => dock, problem: (next) => { problem = next; paint(); }, onStep: () => paint(), ...(big ? { bigger: () => big.open() } : {}) }, life);
+	const player = mountPlayer(picture, { api, ui, store, quiet: inLesson, companion: () => dock, problem: (next) => { problem = next; paint(); }, onStep: () => paint(), ...(place === "panel" ? { wide: openWidePanel(root, life) } : {}) }, life);
 
 	async function judge(verdict: "kept" | "rejected") {
 		const board = store.board;
@@ -124,6 +125,7 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 
 	const history = mountHistory(sheetList, { api, shell, scope, view: () => store.view, current: () => store.board?.id, open(id) { hideEarlier(); void change(() => api.call("board.open", { boardId: id, scope, view: store.view })); } }, life);
 	function showEarlier() { sheet.hidden = false; scroll.hidden = true; earlier.set({ pressed: true }); history.open(); history.focus(); }
+	function closeEarlier() { hideEarlier(); earlier.focus(); }
 	function hideEarlier() { if (sheet.hidden) return; sheet.hidden = true; scroll.hidden = false; earlier.set({ pressed: false }); }
 
 	/** The order to the model that writes the box: English and long, so it waits behind one line. */
@@ -152,7 +154,7 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 		offered = shape;
 		const example = (text: string, run: () => void) => h("button", { type: "button", class: "mfc-example", on: { click: run } }, text);
 		const generic = lesson && (lesson.now || topics.length) ? ["example1"] as const : ["example1", "example2", "example3"] as const;
-		fill(empty, h("h2", { class: "mfc-title" }, t("boardEmpty")), !small && h("p", { class: "mfc-hint" }, t("boardEmptyMore")),
+		fill(empty, h("h2", { class: "mfc-title" }, t("boardEmpty")), h("p", { class: "mfc-hint" }, t("boardEmptyMore")),
 			lesson?.now && button({ label: t("showLessonNow"), icon: "board", kind: "primary", id: "show-lesson", run: () => { const fresh = deps.lesson?.() ?? lesson; return ask(t("showLessonNow"), "selection", { about: fresh.now }); } }),
 			h("div", { class: "mfc-examples" }, ...topics.map((topic) => example(topic, () => void ask(topic, "example", { about: `${lesson!.title}: ${topic}`.slice(0, 150) }))), ...generic.map((key) => example(t(key), () => void ask(t(key), "example")))));
 	}
@@ -174,47 +176,50 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 		let shown = ""; life.own(store.onChange(() => { const now = `${store.board?.id}/${store.board?.updatedAt}`; if (now !== shown) { shown = now; paintTutor(); } }));
 		void look();
 	}
-	if (big) {
-		const paintAway = () => { fill(away, big.isOpen && h("p", {}, t("inWindow")), big.isOpen && h("div", { class: "mfc-row" }, button({ label: t("windowBack"), kind: "plain", icon: "board", id: "window-back", run: () => big.close() }), button({ label: t("windowShow"), kind: "quiet", run: () => big.open() }))); paint(); };
-		life.own(big.onChange(paintAway)); life.after(0, paintAway);
-	}
 
-	let authorShape = "", troubleShape = "", nearShape = "", askedShape = "", ticking = () => {};
+	let correctedIn = "", authorShape = "", troubleShape = "", nearShape = "", askedShape = "", ticking = () => {};
 	function paint() {
-		const board = store.board, ready = !setup.status || setup.status.state === "ready" || setup.status.state === "unknown", elsewhere = !!big?.isOpen;
+		const board = store.board, ready = !setup.status || setup.status.state === "ready" || setup.status.state === "unknown";
 		const thinking = board?.phase === "thinking", working = thinking || board?.phase === "drawing", has = !!board && (board.steps.length > 0 || working);
 		root.classList.toggle("mfc-has-board", has);
-		away.hidden = !elsewhere;
-		empty.hidden = has || !store.loaded || !ready || !!store.trouble || elsewhere;
-		if (!empty.hidden) paintEmpty();
-		body.hidden = !has || elsewhere; dock.hidden = !ready || elsewhere; if (elsewhere) hideEarlier();
+		body.hidden = !has; dock.hidden = !ready;
 		composer.update({ busy: working });
 
 		const wrong = problem ?? store.trouble ?? (working ? undefined : board?.problem), shape = JSON.stringify([wrong, board?.asked, board?.phase]), failedAsk = !!board?.problem && !working && !problem && !store.trouble;
+		if (failedAsk && board!.updatedAt < VISIT) hushed = shape;
 		if (shape !== troubleShape) {
 			troubleShape = shape;
-			const close = failedAsk && !!board?.steps.length || !!problem;
-			fill(trouble, wrong && shape !== hushed && !elsewhere && h("div", { class: "mfc-failed-ask" }, failedAsk && board!.asked && h("p", { class: "mfc-asked" }, quoted(board!.asked)),
+			const close = failedAsk || !!problem;
+			fill(trouble, wrong && shape !== hushed && h("div", { class: "mfc-failed-ask" }, failedAsk && board!.asked && h("p", { class: "mfc-asked" }, quoted(board!.asked)),
 				problemCard(shell, wrong, store.trouble && !problem ? store.reload : failedAsk && board!.asked ? () => ask(board!.asked, "typed") : undefined, close ? () => { hushed = shape; problem = undefined; troubleShape = ""; fill(trouble); paint(); } : undefined)));
 		}
 		if (shape === hushed) fill(trouble);
-		before.hidden = !(failedAsk && board?.steps.length);
+		before.hidden = !(failedAsk && board?.steps.length && shape !== hushed);
+		// One thing at a time: what went wrong, or how to begin.
+		empty.hidden = has || !store.loaded || !ready || !!store.trouble || !!trouble.childElementCount;
+		if (!empty.hidden) paintEmpty();
 
-		// The words of the picture shown. They stay while a change is thought about.
-		title.textContent = board?.steps.length ? board.title : ""; title.hidden = !title.textContent;
-		const only = board?.steps.length === 1 ? board.steps[0]!.caption : "", text = board?.steps.length ? board.say || only : "";
-		say.replaceChildren(...(text ? [board?.moved ? h("span", { class: "mfc-hint" }, `${t("firstSetting")} `) : "", text, long && only && only !== text ? h("span", { class: "mfc-only" }, only) : ""].filter(Boolean) : [])); say.hidden = !text;
-		words.classList.toggle("mfc-words-short", !long); words.hidden = title.hidden && say.hidden;
-		moreWords.textContent = t(long ? "less" : "moreWords"); moreWords.hidden = place === "page"; moreWords.setAttribute("aria-expanded", String(long));
-		facts.hidden = !long; if (long) facts.replaceChildren(...(board && !working ? [board.planBy === "graph" ? chip(t("fromMemory"), t("fromMemoryMore")) : "", ...board.steps.map((s) => chip(pick(s.manifest.title), pick(s.manifest.says)))].filter(Boolean) : []));
+		// The words of the picture shown. They stay while a change is thought about. After a slider was moved
+		// both the heading and the sentence are about a picture that is gone: one line above them says so.
+		const only = board?.steps.length === 1 ? board.steps[0]!.caption : "", heading = board?.steps.length ? board.title : "", text = board?.steps.length ? board.say || only : "", more = only !== text ? only : "";
+		const version = `${board?.id}/${board?.version ?? 1}`, moved = !!board?.moved && !!(heading || text);
+		const rewritten = rewrite(JSON.stringify([heading, text, more]), version, () => {
+			title.textContent = heading; title.hidden = !heading; say.hidden = !text;
+			say.replaceChildren(text, ...(more ? [h("span", { class: "mfc-only" }, more)] : []));
+		});
+		// Checked against the picture and put right while it was already there: said once, quietly, and it stays.
+		if (rewritten) correctedIn = version;
+		corrected.hidden = correctedIn !== version || moved;
+		about.textContent = moved ? t("firstSetting") : ""; about.hidden = !moved; words.classList.toggle("mfc-past", moved);
+		words.hidden = !heading && !text;
+		facts.hidden = place !== "page" || !board?.steps.length; if (!facts.hidden) facts.replaceChildren(...(working ? [] : [board!.planBy === "graph" ? chip(t("fromMemory"), t("fromMemoryMore")) : "", ...board!.steps.map((s) => chip(pick(s.manifest.title), pick(s.manifest.says)))].filter(Boolean)));
 		// The question itself: while it is worked on, and after dictation, where a word can be misheard.
 		const line = board?.asked && !failedAsk && (thinking || board.source === "dictated") ? board.asked : "";
 		if (line !== askedShape) { askedShape = line; fill(asked, !!line && h("button", { type: "button", class: "mfc-asked", title: t("wordsBack"), data: { id: "asked" }, on: { click: () => wordsBack(line) } }, h("span", {}, quoted(line)), icon("edit"))); }
 
 		const done = !!board?.steps.length;
-		words.inert = false; actions.hidden = !board || small; for (const node of [keep, again, menu]) node.hidden = !done; for (const node of [keep, again]) node.set({ disabled: working });
+		actions.hidden = !board; for (const node of [keep, again, menu]) node.hidden = !done; for (const node of [keep, again]) node.set({ disabled: working });
 		keep.set({ pressed: board?.verdict === "kept", label: t(board?.verdict === "kept" ? "kept" : "good") });
-		side.hidden = small && !author.childElementCount;
 		const seconds = thinking ? waited(board?.since) : 0, near = seconds >= 15 ? board?.nearby ?? [] : [], nearNow = JSON.stringify([near, thinking && !done]);
 		ticking(); if (thinking) ticking = life.after(1000, paint);
 		if (nearNow !== nearShape) {
@@ -226,6 +231,11 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 		for (const listener of [...listeners]) listener();
 	}
 	const listeners = new Set<() => void>();
+	holdEscape(root, life, () => {
+		if (voice.listening) { voice.cancel(); return true; }
+		if (sheet.hidden) return false;
+		closeEarlier(); return true;
+	});
 	life.own(store.onChange(paint));
 	life.own(setup.onChange(paint));
 	paint();
@@ -234,6 +244,7 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 	return {
 		store, ask, show, focus,
 		get engineReady() { const s = setup.status?.state; return s === undefined || s === "unknown" ? undefined : s === "ready"; },
+		get shelvesReady() { const s = setup.status?.state; return s === "ready" || s === "unknown"; },
 		onChange(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
 		talk() { voice.toggle(); },
 	};

@@ -15,13 +15,17 @@ export function grouped(items: readonly ByproductItem[]): { key: "pinned" | Wish
 	return [{ key: "pinned" as const, items: pinned }, ...KINDS.map((key) => ({ key, items: live.filter((i) => i.kind === key && i.state !== "pinned") }))].filter((g) => g.items.length);
 }
 
+const listeners = new Set<(wishes: Wishes) => void>();
+/** Saved anywhere on this page. The backend tells only lessons about it. */
+export const onWishes = (listener: (wishes: Wishes) => void): (() => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 /** What to collect. Used here and on the settings page. */
 export function mountWishes(root: HTMLElement, deps: { api: Api; shell: Shell }, life: Life, options: { first?: boolean; onSaved?(wishes: Wishes): void } = {}) {
 	const { api, shell } = deps;
-	let wishes: Wishes | undefined;
+	/** A choice made while an answer is on its way wins over that answer. */
+	let wishes: Wishes | undefined, edits = 0;
 	const wrong = h("div"), saved = h("span", { class: "mfc-hint", role: "status" });
 	async function save(change: Partial<Wishes>) {
-		try { wishes = await api.call("byproduct.wishes", { wishes: change }); fill(wrong); options.onSaved?.(wishes); saved.textContent = t("saved"); life.after(1500, () => { saved.textContent = ""; }); }
+		try { const edited = edits, next = await api.call("byproduct.wishes", { wishes: change }); if (edited === edits) apply(next); else wishes = next; fill(wrong); options.onSaved?.(wishes!); for (const listener of [...listeners]) listener(wishes!); saved.textContent = t("saved"); life.after(1500, () => { saved.textContent = ""; }); }
 		catch (error) { fill(wrong, problemCard(shell, asProblem(error))); }
 	}
 	const chosen = new Set<WishKind>();
@@ -34,7 +38,7 @@ export function mountWishes(root: HTMLElement, deps: { api: Api; shell: Shell },
 	const stop = button({ label: t("collectStop"), kind: "quiet", id: "collect-stop", run: () => save({ on: false }) });
 	const update = () => { start.set({ disabled: !chosen.size && !text.value.trim() }); };
 	const later = { stop: () => {} };
-	const changed = () => { update(); if (!wishes?.on) return; later.stop(); later.stop = life.after(600, () => void save(now())); };
+	const changed = () => { edits++; update(); if (!wishes?.on) return; later.stop(); later.stop = life.after(600, () => void save(now())); };
 	text.addEventListener("input", changed); context.addEventListener("change", changed);
 	for (const kind of KINDS.filter((k) => k !== "custom")) {
 		const node = h("button", { type: "button", class: "mfc-choice", aria: { pressed: "false" }, data: { kind }, on: { click: () => { if (!chosen.delete(kind)) chosen.add(kind); node.setAttribute("aria-pressed", String(chosen.has(kind))); changed(); } } }, h("span", {}, t(`kind-${kind}`)));

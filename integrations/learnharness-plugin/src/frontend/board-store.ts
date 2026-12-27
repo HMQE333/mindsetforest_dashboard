@@ -1,9 +1,10 @@
 import { isProblem } from "../shared/problem.ts";
-import type { AskSource, Board, BoardScope, BoardStep, Film, Problem, View } from "../shared/types.ts";
+import type { AskSource, Board, BoardScope, BoardStep, Film, Problem, Theme, View } from "../shared/types.ts";
 import { mediaUrl, type Api } from "./api.ts";
 import type { Life } from "./dom.ts";
 import { t } from "./i18n.ts";
 import { createReader } from "./pump.ts";
+import { onTheme } from "./theme.ts";
 
 export const asProblem = (error: unknown): Problem =>
 	isProblem(error) ? error.problem : { code: "internal", message: t("lostBackend"), fix: t("lostBackendFix") };
@@ -33,7 +34,9 @@ export function openBoardStore(api: Api, scope: BoardScope, life: Life, options:
 	let started = 0, accepted = 0;
 	/** By step and view: turning the panel wider and back needs nothing new. */
 	const media = new Map<string, Media>(), listeners = new Set<() => void>();
-	const at = (id: string, which = view) => `${id}|${which}`;
+	/** Pictures are drawn light on a light page. `drawn`: what the backend has been told by now. */
+	let theme: Theme = onTheme((next) => { theme = next; void read(); }, life), drawn = theme;
+	const at = (id: string, which = view) => `${id}|${drawn}|${which}`;
 	const failed = new Set<string>();
 	const tell = () => { if (!life.over) for (const listener of [...listeners]) listener(); };
 	life.own(() => { for (const m of media.values()) release(m); media.clear(); });
@@ -46,13 +49,13 @@ export function openBoardStore(api: Api, scope: BoardScope, life: Life, options:
 		accepted = Math.max(accepted, asked);
 		board = next; loaded = true; trouble = undefined;
 		const alive = new Set(next?.steps.map((step) => step.id));
-		for (const [key, m] of media) if (!alive.has(key.slice(0, key.lastIndexOf("|")))) { release(m); media.delete(key); }
+		for (const [key, m] of media) if (!alive.has(key.slice(0, key.indexOf("|")))) { release(m); media.delete(key); }
 		tell();
 		void fetchMedia();
 	}
 	const read = createReader(async () => {
-		const mine = ++started;
-		try { accept(await api.call("board.get", { scope, view }), mine); }
+		const mine = ++started, asked = theme;
+		try { const next = await api.call("board.get", { scope, view, theme: asked }); drawn = asked; accept(next, mine); }
 		catch (error) { trouble = asProblem(error); loaded = true; tell(); }
 	});
 	/** Every change answers with the board itself. */
@@ -65,14 +68,14 @@ export function openBoardStore(api: Api, scope: BoardScope, life: Life, options:
 	/** Pictures first, then videos in order, one at a time: the browser has few connections. */
 	const fetchMedia = createReader(async () => {
 		for (;;) {
-			const now = board, seen = view;
+			const now = board, seen = view, colours = drawn;
 			if (!now || life.over) return;
 			const step = now.steps.find((s) => s.still && media.get(at(s.id))?.still?.n !== s.still && !failed.has(`${at(s.id)}/${s.still}`));
 			if (step) {
 				try {
 					const { still, jpeg } = await api.call("board.still", { boardId: now.id, stepId: step.id, view: seen });
 					// The number we were told about may be older than the picture; both count as fetched.
-					set(step.id, seen, { still: { n: Math.max(still, step.still), url: mediaUrl(jpeg, "image/jpeg") } });
+					if (colours === drawn) set(step.id, seen, { still: { n: Math.max(still, step.still), url: mediaUrl(jpeg, "image/jpeg") } });
 				} catch { failed.add(`${at(step.id, seen)}/${step.still}`); }
 				continue;
 			}
@@ -81,6 +84,7 @@ export function openBoardStore(api: Api, scope: BoardScope, life: Life, options:
 			const key = videoKey(film, seen);
 			try {
 				const video = await api.call("board.video", { boardId: now.id, stepId: film.id, view: seen });
+				if (colours !== drawn) continue;
 				if (video) set(film.id, seen, { video: { key, url: mediaUrl(video.mp4, "video/mp4"), seconds: video.seconds } });
 				else failed.add(`${at(film.id, seen)}/${key}`);
 			} catch { failed.add(`${at(film.id, seen)}/${key}`); }
@@ -109,12 +113,14 @@ export function openBoardStore(api: Api, scope: BoardScope, life: Life, options:
 		/** The backend itself did not answer; `board.problem` is about the picture. */
 		get trouble() { return trouble; },
 		get view() { return view; },
+		get theme() { return theme; },
 		/** The place got wider or narrower: from now on everything is asked for in this view. */
 		setView(next: View) { if (next === view) return; view = next; tell(); void read(); },
-		/** Of the view shown. While its still is on the way the other view's one stands in. */
+		/** Of the view and colours shown. While its still is on the way another one stands in. */
 		media(id: string): Media {
-			const mine = media.get(at(id)) ?? {}, other = media.get(at(id, view === "wide" ? "compact" : "wide"));
-			return mine.still || !other?.still ? mine : { ...mine, still: other.still };
+			const mine = media.get(at(id)) ?? {}, other = view === "wide" ? "compact" : "wide";
+			const still = mine.still ?? media.get(at(id, other))?.still ?? media.get(`${id}|${drawn === "dark" ? "light" : "dark"}|${view}`)?.still;
+			return still ? { ...mine, still } : mine;
 		},
 		onChange(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
 		reload: read,

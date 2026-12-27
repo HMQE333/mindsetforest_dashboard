@@ -4,15 +4,16 @@ import type { BoardStep, ByproductItem, Graph, Manifest } from "../../src/shared
 import { videoIsOld, videoKey } from "../../src/frontend/board-store.ts";
 import { grouped } from "../../src/frontend/byproduct-tab.ts";
 import { layout } from "../../src/frontend/graph-view.ts";
-import { allWords, format } from "../../src/frontend/i18n.ts";
+import { allWords, format, setLang } from "../../src/frontend/i18n.ts";
 import { lessonNow } from "../../src/frontend/lesson.ts";
 import { bridge } from "../../src/frontend/panel.ts";
 import { onGrid, readList, showNumber } from "../../src/frontend/params.ts";
 import { createPump, createReader } from "../../src/frontend/pump.ts";
-import { keyAndAddress } from "../../src/frontend/settings-page.ts";
-import { waited } from "../../src/frontend/stage.ts";
+import { keyAndAddress, rights } from "../../src/frontend/settings-page.ts";
+import { viewIn, waited } from "../../src/frontend/stage.ts";
 import { createSilence, talkKeys, voiceTrouble } from "../../src/frontend/voice.ts";
-import { roomyFrame } from "../../src/frontend/window-size.ts";
+import { widthFor } from "../../src/frontend/wide-panel.ts";
+import { WIDE_FROM } from "../../src/shared/picture.ts";
 
 const later = () => { let done!: (value: string) => void; const promise = new Promise<string>((r) => { done = r; }); return { promise, done }; };
 const settle = () => new Promise((r) => setImmediate(r));
@@ -122,11 +123,25 @@ test("one paste may hold the key and the address in any order", () => {
 	const key = `mfa_${"9".repeat(48)}`, endpoint = "https://abc.supabase.co/functions/v1/mcp";
 	assert.deepEqual(keyAndAddress(`Adres: ${endpoint}, klucz: ${key}`), { key, endpoint }); assert.deepEqual(keyAndAddress(`${key}\n${endpoint}`), { key, endpoint }); assert.deepEqual(keyAndAddress("mfa_short"), {});
 });
-test("the large window fits the screen and holds the wide picture", () => {
-	for (const [width, height] of [[1280, 720], [1440, 900], [1920, 1080]] as const) {
-		const f = roomyFrame({ width, height });
-		assert.ok(f.width - 26 >= 520 && f.x >= 16 && f.x + f.width <= width - 8 && f.y >= 40 && f.y + f.height <= height - 8, JSON.stringify(f));
+test("bigger gives the wide picture its room and leaves the lesson enough", () => {
+	for (const [screen, sidebar] of [[1280, 288], [1440, 288], [1920, 288], [1280, 0]] as const) {
+		const total = screen - sidebar, width = widthFor(total)!;
+		assert.ok(width - 26 >= WIDE_FROM && total - width >= 400, `${total}: ${width}`);
 	}
+	assert.equal(widthFor(1024 - 288), undefined, "no room beside a lesson: the full screen then");
+});
+test("the view follows the place it really gets, height included", () => {
+	assert.equal(viewIn(326, Infinity), "compact"); assert.equal(viewIn(598, Infinity), "wide");
+	assert.equal(viewIn(701, 168), "wide", "low and wide: compact would only be a smaller picture with words of the same size");
+	assert.equal(viewIn(326, Infinity, true), "compact"); assert.equal(viewIn(326, 470, true), "compact");
+	assert.equal(viewIn(598, 650, true), "wide", "two halves stacked would push the sliders off the screen");
+});
+test("the rights of a key are said in words, once each, and only those used here", () => {
+	setLang("pl"); assert.deepEqual(rights(["read", "notes", "metrics"]), ["może czytać", "może zapisywać"]);
+	setLang("en"); assert.deepEqual(rights(["archive:read", "read", "archive:write"]), ["may read", "may save"]);
+});
+test("no two buttons are called the same", () => {
+	for (const lang of ["en", "pl"] as const) assert.ok(new Set(["moreSettings", "moreActions", "showMore", "missingIs"].map((key) => allWords[key]![lang])).size === 4 && !["moreSettings", "moreActions"].some((key) => /^(more|więcej)/i.test(allWords[key]![lang])));
 });
 test("seconds of waiting survive a wrong clock", () => {
 	const at = Date.parse("2026-01-01T00:00:10Z");

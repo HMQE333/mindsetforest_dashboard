@@ -103,13 +103,13 @@ export function mountVoice(deps: { ui: PluginUi; onText(text: string): void }, l
 				button({ label: t("tryAgain"), kind: "quiet", icon: "mic", run: toggle }), button({ label: t("close"), kind: "quiet", iconOnly: true, icon: "close", run: () => fill(card) }))));
 	}
 	function paint() {
-		root.classList.toggle("mfc-mic-on", state !== "idle");
-		const k = keys();
+		root.classList.toggle("mfc-mic-on", state !== "idle"); under.classList.toggle("mfc-voice-idle", state === "idle");
+		const k = keys(); speak.set({ title: k ? t("speakHint", { keys: k }) : t("speakHintNoKeys") });
 		fill(under, state === "idle" ? h("span", { class: "mfc-hint" }, k ? t("speakHint", { keys: k }) : t("speakHintNoKeys")) : state === "writing" ? h("span", { class: "mfc-hint mfc-working" }, t("speakWriting"))
 			: h("span", { class: "mfc-hint" }, t("speakNow", { keys: k || "Esc" })), state === "listening" && autoStop);
 	}
 	paint(); look();
-	return { root, under, card, toggle, finish: () => handle.finish(), get listening() { return state !== "idle"; } };
+	return { root, under, card, toggle, cancel: () => handle.cancel(), finish: () => handle.finish(), get listening() { return state !== "idle"; } };
 }
 export type Voice = ReturnType<typeof mountVoice>;
 

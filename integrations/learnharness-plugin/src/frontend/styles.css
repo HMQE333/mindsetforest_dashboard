@@ -2,6 +2,7 @@
  * from the app's theme variables, so every theme works. Host widgets inside are never restyled. */
 .mfc {
 	--mfc-soft: color-mix(in srgb, var(--foreground) 6%, transparent);
+	--mfc-rail: color-mix(in srgb, var(--foreground) 20%, transparent);
 	--mfc-line: color-mix(in srgb, var(--border) 70%, transparent);
 	/* Quiet, but text to be read: at least 4.5:1 in every theme of the app. Its own muted colour is not. */
 	--mfc-quiet: color-mix(in srgb, var(--foreground) 88%, var(--background));
@@ -12,8 +13,9 @@
 .mfc :is(h2, h3, h4, p, ul, ol, dl, dd, blockquote) { margin: 0; padding: 0; }
 .mfc :is(ul, ol) { list-style: none; }
 .mfc :is(button, summary, .mfc-choice):focus-visible:not([data-lh-mouse-focus]) { box-shadow: 0 0 0 2px var(--ring); }
-.mfc-hint { color: var(--mfc-quiet); font-size: 12.5px; }
-.mfc-path { overflow-wrap: anywhere; font-size: 12px; }
+/* One voice for everything that explains: the reading face, quiet, one size. Names of controls keep the app's face. */
+.mfc-hint { color: var(--mfc-quiet); font-family: var(--font-prose); font-size: 13px; line-height: 1.45; }
+.mfc-path { overflow-wrap: anywhere; }
 .mfc-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mfc-grow { flex: 1; }
 .mfc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -51,7 +53,9 @@ textarea.mfc-input { resize: vertical; field-sizing: content; max-height: 40vh; 
 .mfc-folder { display: flex; flex-direction: column; gap: 6px; }
 .mfc-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer; }
 .mfc-check input { accent-color: var(--primary); }
-.mfc-details > summary { width: fit-content; cursor: pointer; font-size: 12.5px; color: var(--mfc-quiet); border-radius: 4px; padding: 2px 4px 2px 0; }
+.mfc-details > summary { list-style: none; display: flex; align-items: center; gap: 6px; width: fit-content; cursor: pointer; font-size: 12.5px; color: var(--mfc-quiet); border-radius: 4px; padding: 2px 4px 2px 0; }
+.mfc-details > summary::-webkit-details-marker { display: none; }
+.mfc-details > summary::before { content: ""; width: 5px; height: 5px; margin: 0 1px 0 2px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .12s; } .mfc-details[open] > summary::before { transform: rotate(45deg); }
 .mfc-details > summary:hover { color: var(--foreground); }
 .mfc-details[open] > summary { margin-bottom: 8px; }
 
@@ -59,10 +63,9 @@ textarea.mfc-input { resize: vertical; field-sizing: content; max-height: 40vh; 
 .mfc-problem { display: flex; gap: 8px; padding: 10px; border: 1px solid var(--mfc-line); border-left: 2px solid var(--lh-warning); border-radius: 6px; }
 .mfc-problem > svg { flex: none; margin-top: 2px; color: var(--lh-warning); }
 .mfc-problem-text { min-width: 0; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; font-family: var(--font-prose); font-size: 14px; }
-.mfc-ok { display: flex; gap: 6px; font-size: 12.5px; }
+.mfc-ok { display: flex; gap: 6px; font-family: var(--font-prose); font-size: 13px; }
 .mfc-ok svg { flex: none; color: var(--lh-success); margin-top: 1px; }
 .mfc-empty { display: flex; flex-direction: column; gap: 10px; padding: 24px 0 12px; max-width: 46ch; }
-.mfc-empty .mfc-hint, .mfc-intro .mfc-hint { font-family: var(--font-prose); font-size: 14px; }
 .mfc-empty-small { padding: 12px 0; }
 .mfc-skeleton { height: 76px; border-radius: 8px; background: var(--mfc-soft); animation: mfc-breathe 2s ease-in-out infinite; margin-top: 8px; }
 
@@ -93,18 +96,19 @@ textarea.mfc-input { resize: vertical; field-sizing: content; max-height: 40vh; 
 .mfc-asked { color: var(--mfc-quiet); font-family: var(--font-prose); font-size: 14px; font-style: italic; overflow-wrap: anywhere; }
 button.mfc-asked { display: flex; gap: 6px; align-items: baseline; text-align: left; cursor: pointer; border-radius: 4px; } button.mfc-asked:hover { color: var(--foreground); } button.mfc-asked svg { width: 12px; height: 12px; flex: none; }
 .mfc-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.mfc-before { font-size: 12px; color: var(--mfc-quiet); }
+.mfc-before { color: var(--mfc-quiet); font-family: var(--font-prose); font-size: 13px; }
 .mfc-failed-ask { display: flex; flex-direction: column; gap: 6px; }
 .mfc-actions { gap: 4px 2px; } .mfc-actions .mfc-button:not(.mfc-icon-only) { padding-inline: 7px; white-space: nowrap; } .mfc-actions [data-id="history"] { margin-left: auto; }
 .mfc-problem > .mfc-button { align-self: flex-start; margin: -4px -4px 0 auto; }
-.mfc-tutor, .mfc-away { display: flex; align-items: center; gap: 4px; font-family: var(--font-prose); font-size: 14px; }
+.mfc-tutor { display: flex; align-items: center; gap: 4px; font-family: var(--font-prose); font-size: 14px; }
 .mfc-tutor { padding: 4px 4px 4px 10px; border-radius: 6px; background: var(--mfc-soft); } .mfc-tutor > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .mfc-tutor .mfc-button { flex: none; }
-.mfc-away { flex-direction: column; align-items: flex-start; gap: 10px; padding: 8px 0; }
 .mfc-words { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; min-width: 0; }
 .mfc-title-small { font-size: 16px; }
 .mfc-say { font-family: var(--font-prose); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .mfc-only { display: block; margin-top: 4px; }
-.mfc-words-short :is(.mfc-title, .mfc-say) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mfc-words > * { transition: opacity .22s; } .mfc-caption { transition: opacity .22s; }
+:is(.mfc-words.mfc-fading > :not(.mfc-hint), .mfc-caption.mfc-fading) { opacity: 0; }
+.mfc-past :is(.mfc-title, .mfc-say) { color: var(--mfc-quiet); } .mfc-past .mfc-title { font-weight: 500; }
 .mfc-words .mfc-facts { margin: 4px 0; }
 .mfc-dock { flex: none; padding: 8px 12px 10px; border-top: 1px solid var(--mfc-line); display: flex; flex-direction: column; gap: 6px; }
 .mfc-dock > div:empty { display: none; }
@@ -119,8 +123,10 @@ button.mfc-asked { display: flex; gap: 6px; align-items: baseline; text-align: l
 .mfc-section .mfc-numbered + .mfc-row { margin-top: 10px; }
 .mfc-mic-on, .mfc-mic-plain { flex: 1 1 100%; padding: 6px 0; } .mfc-dock-row:has(> :is(.mfc-mic-on, .mfc-mic-plain)) { flex-wrap: wrap; }
 :is(.mfc-mic-on, .mfc-mic-plain) > .mfc-button { display: none; } :is(.mfc-mic-on, .mfc-mic-plain) > .mfc-mic-host { position: static; width: 100%; height: auto; clip-path: none; overflow: visible; }
-.mfc-voice { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 12px; min-height: 18px; } .mfc-voice :is(.mfc-hint, .mfc-link) { font-size: 12px; }
-.mfc-echo { font-size: 12.5px; }
+.mfc-voice { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; min-height: 18px; }
+/* How to speak is said before the first picture; after that it stands on the button. */
+.mfc-has-board .mfc-voice-idle { display: none; }
+.mfc-echo { font-family: var(--font-prose); font-size: 13px; }
 .mfc-numbered { display: flex; flex-direction: column; gap: 6px; counter-reset: n; font-family: var(--font-prose); font-size: 14px; max-width: 70ch; }
 .mfc-numbered li { counter-increment: n; padding-left: 22px; position: relative; } .mfc-numbered li::before { content: counter(n) "."; position: absolute; left: 0; color: var(--mfc-quiet); font-variant-numeric: tabular-nums; }
 .mfc-voice-card { max-height: 50cqh; overflow-y: auto; }
@@ -128,24 +134,36 @@ button.mfc-asked { display: flex; gap: 6px; align-items: baseline; text-align: l
 .mfc-example { padding: 8px 10px; border: 1px solid var(--mfc-line); border-radius: 8px; text-align: left; font-family: var(--font-prose); font-size: 14px; cursor: pointer; }
 .mfc-example:hover { background: var(--accent); }
 
-/* The picture is drawn on manim's own dark ground in every theme. */
+/* The ground is the one the picture is drawn on, dark or light, so that nothing jumps when it comes. */
 .mfc-stage { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .mfc-screen { position: relative; width: 100%; aspect-ratio: var(--mfc-aspect, 1.7778); max-height: calc(100vh - 250px); border-radius: 8px; overflow: hidden; background: #101318; border: 1px solid var(--mfc-line); }
+.mfc-screen[data-paper="light"], .mfc[data-paper="light"] .mfc-thumb { background: #fbfaf6; }
 .mfc-screen :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
-.mfc-screen.mfc-halves[data-view="compact"] { max-height: none; } /* one under the other: smaller would not be readable */
+@container mfc-board (max-width: 480px) { .mfc-screen.mfc-halves[data-view="compact"] { max-height: none; } } /* one under the other: smaller would not be readable */
 .mfc-begin { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; padding: 8px 12px; border-radius: 8px; border: 1px solid rgb(255 255 255 / .25); background: rgb(12 15 20 / .88); color: #f2f4f7; font-size: 12.5px; text-align: left; cursor: pointer; }
 .mfc-begin strong { font-size: 14px; }
 .mfc-player { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .mfc-under { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .mfc-changes { gap: 2px 6px; }
 .mfc-stage-note { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 2px 8px; border-radius: 4px; background: rgb(0 0 0 / .62); color: #e6e6e6; font-size: 12px; }
-.mfc-stage-note:empty { display: none; }
-.mfc-stage-waiting .mfc-screen::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / .07) 50%, transparent 70%) 0 0 / 300% 100%; animation: mfc-sweep 1.8s linear infinite; }
+.mfc-screen[data-paper="light"] .mfc-stage-note { background: transparent; color: #4a4d52; } .mfc-stage-note:empty { display: none; }
+.mfc-stage-waiting .mfc-screen::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(100deg, transparent 30%, rgb(128 134 145 / .14) 50%, transparent 70%) 0 0 / 300% 100%; animation: mfc-sweep 1.8s linear infinite; }
 @keyframes mfc-sweep { from { background-position: 100% 0; } to { background-position: -50% 0; } }
 .mfc-transport { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .mfc-transport .mfc-button { padding-inline: 6px; } .mfc-transport .mfc-icon-only { padding: 0; } .mfc-transport [data-id="speed"] { min-width: 38px; font-variant-numeric: tabular-nums; }
-.mfc-scrub { flex: 1; min-width: 40px; height: 16px; accent-color: var(--primary); cursor: pointer; }
-.mfc-transport-note { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A setting has a knob to take hold of. The film has a thin line that fills; its knob comes under the mouse. */
+.mfc-slider { --knob: 16px; --rail: 4px; --fill: var(--foreground); --stop: calc(var(--knob) / 2 + (100% - var(--knob)) * var(--at, 0)); appearance: none; display: block; width: 100%; height: 20px; margin: 0; background: transparent; cursor: pointer; border-radius: 6px; }
+.mfc-slider::-webkit-slider-runnable-track { height: var(--rail); border-radius: 2px; background: linear-gradient(to right, var(--fill) var(--stop), var(--mfc-rail) var(--stop)); }
+.mfc-slider::-moz-range-track { height: var(--rail); border-radius: 2px; background: linear-gradient(to right, var(--fill) var(--stop), var(--mfc-rail) var(--stop)); }
+.mfc-slider::-webkit-slider-thumb { appearance: none; width: var(--knob); height: var(--knob); margin-top: calc((var(--rail) - var(--knob)) / 2); border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .14), 0 1px 4px rgb(0 0 0 / .3); }
+.mfc-slider::-moz-range-thumb { width: var(--knob); height: var(--knob); border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .14), 0 1px 4px rgb(0 0 0 / .3); }
+.mfc-slider:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.mfc-scrub { --knob: 10px; --rail: 3px; --fill: var(--mfc-quiet); flex: 1; min-width: 40px; height: 16px; }
+.mfc-scrub::-webkit-slider-thumb { background: var(--foreground); box-shadow: none; opacity: 0; transition: opacity .12s; }
+.mfc-scrub::-moz-range-thumb { background: var(--foreground); box-shadow: none; opacity: 0; }
+.mfc-scrub:is(:hover, :focus-visible, :active):not(:disabled)::-webkit-slider-thumb { opacity: 1; }
+.mfc-scrub:is(:hover, :focus-visible, :active):not(:disabled)::-moz-range-thumb { opacity: 1; }
+.mfc-transport-note { flex: 1; padding-left: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mfc-scrub:disabled { opacity: .3; cursor: default; }
 .mfc-dots { display: flex; gap: 4px; }
 .mfc-step { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); font-size: 12px; color: var(--mfc-quiet); cursor: pointer; }
@@ -159,7 +177,6 @@ button.mfc-asked { display: flex; gap: 6px; align-items: baseline; text-align: l
 .mfc-param { min-width: 0; }
 .mfc-param-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 2px; }
 .mfc-param-value { font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--foreground); }
-.mfc-range { display: block; width: 100%; height: 18px; accent-color: var(--primary); cursor: pointer; }
 .mfc-param-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mfc-param-name { font-size: 12.5px; color: var(--mfc-quiet); }
 label.mfc-param-name { display: flex; flex-direction: column; gap: 4px; }
@@ -225,12 +242,12 @@ label.mfc-param-name { display: flex; flex-direction: column; gap: 4px; }
 .mfc-find { padding: 8px 0; border-bottom: 1px solid var(--mfc-line); display: flex; flex-direction: column; gap: 6px; font-family: var(--font-prose); }
 .mfc-find h4 { font-size: 16px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .mfc-find-body { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.mfc-find blockquote { padding-left: 10px; border-left: 2px solid var(--mfc-line); color: var(--mfc-quiet); font-size: 12.5px; font-style: italic; overflow-wrap: anywhere; }
+.mfc-find blockquote { padding-left: 10px; border-left: 2px solid var(--mfc-line); color: var(--mfc-quiet); font-size: 13px; font-style: italic; overflow-wrap: anywhere; }
 .mfc-find-end { gap: 2px; } .mfc-find-end .mfc-chip { max-width: 45%; margin-right: 4px; }
 .mfc-new { display: inline-block; width: 6px; height: 6px; margin: 0 8px 2px 0; border-radius: 50%; background: var(--foreground); }
 .mfc-held { width: 100%; padding: 6px; border-radius: 6px; background: var(--mfc-soft); font-size: 12.5px; color: var(--mfc-quiet); cursor: pointer; }
 .mfc-held:hover { color: var(--foreground); }
-.mfc-undo { padding: 6px 0; font-size: 12.5px; color: var(--mfc-quiet); }
+.mfc-undo { padding: 6px 0; font-family: var(--font-prose); font-size: 13px; color: var(--mfc-quiet); }
 
 /* the board's own page */
 .mfc-home { width: 100%; max-width: 1240px; margin: 0 auto; padding: 16px 20px 48px; container: mfc-home / inline-size; }
@@ -270,15 +287,10 @@ label.mfc-param-name { display: flex; flex-direction: column; gap: 4px; }
 .mfc-shelf > .mfc-input { max-width: 360px; }
 .mfc-earlier-list > .mfc-row { margin-top: 12px; }
 
-/* the large window: the picture takes what the controls leave */
-.mfc-window { height: 100%; min-height: 0; }
-.mfc-board-window .mfc-board-scroll { padding: 0 0 6px; } .mfc-board-window .mfc-dock { padding: 6px 0 0; }
-.mfc-board-window .mfc-board-body, .mfc-board-window .mfc-main { flex: 1; max-width: none; min-height: 0; display: flex; flex-direction: column; }
-.mfc-board-window .mfc-picture { flex: 1; min-height: 0; } .mfc-board-window .mfc-words, .mfc-board-window .mfc-facts { display: none; }
-.mfc-fills { height: 100%; }
-:is(.mfc-fills, .mfc-full) > .mfc-stage { flex: 1; min-height: 120px; }
-:is(.mfc-fills, .mfc-full) .mfc-screen { flex: 1; min-height: 0; aspect-ratio: auto; max-height: none; }
-:is(.mfc-fills, .mfc-full) .mfc-front { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+/* full screen: the picture takes what the controls leave */
+.mfc-full > .mfc-stage { flex: 1; min-height: 120px; }
+.mfc-full .mfc-screen { flex: 1; min-height: 0; aspect-ratio: auto; max-height: none; }
+.mfc-full .mfc-front { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
 .mfc-player.mfc-full { width: 100vw; height: 100vh; padding: 12px 20px; gap: 8px; background: var(--background); }
 .mfc-full [data-id="bigger"] { display: none; }
 .mfc-full .mfc-under { flex: none; max-height: 45vh; overflow-y: auto; } .mfc-full .mfc-dock { padding: 0; border: 0; }
@@ -291,7 +303,7 @@ label.mfc-param-name { display: flex; flex-direction: column; gap: 4px; }
 .mfc-card:hover { border-color: var(--muted-foreground); }
 .mfc-card-main { flex: 1; width: 100%; display: flex; flex-direction: column; gap: 4px; padding: 0 0 10px; text-align: left; cursor: pointer; border-radius: 8px; }
 .mfc-card-main > strong { padding: 6px 10px 0; font-family: var(--font-prose); font-size: 14px; font-weight: 600; }
-.mfc-card-says { padding: 0 10px; font-family: var(--font-prose); font-size: 12.5px; color: var(--mfc-quiet); }
+.mfc-card-says { padding: 0 10px; font-family: var(--font-prose); font-size: 13px; color: var(--mfc-quiet); }
 .mfc-card-foot { padding: 0 10px 8px; }
 .mfc-thumb { aspect-ratio: 16 / 9; width: 100%; background: #101318; color: #8fa3b5; display: grid; place-items: center; overflow: hidden; }
 .mfc-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }

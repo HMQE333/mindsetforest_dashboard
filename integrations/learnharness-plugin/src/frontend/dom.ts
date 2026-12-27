@@ -112,6 +112,23 @@ export function sureButton(life: Life, options: ButtonOptions & { sure: string }
 	return node;
 }
 
+/** Words that change under the reader's eyes: the old ones fade out, the new ones fade in, and nothing blinks
+ * however often this is called. Words about something else (`of`) are simply put there.
+ * Returns true when words about the same thing were replaced. */
+export function rewriter(node: HTMLElement, life: Life): (words: string, of: string, put: () => void) => boolean {
+	let was: { words: string; of: string } | undefined, stop: (() => void) | undefined;
+	return (words, of, put) => {
+		const before = was; was = { words, of };
+		if (before?.words === words && before.of === of) return false;
+		const same = !!before?.words && before.of === of && !!words;
+		stop?.(); stop = undefined; node.classList.remove("mfc-fading");
+		if (!same || matchMedia("(prefers-reduced-motion: reduce)").matches) { put(); return same; }
+		node.classList.add("mfc-fading");
+		stop = life.after(220, () => { stop = undefined; put(); node.classList.remove("mfc-fading"); });
+		return true;
+	};
+}
+
 const FOCUSABLE = 'summary, button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [contenteditable="true"], [contenteditable="plaintext-only"], [tabindex="0"]';
 /** Chrome gives a control inside a closed <details> a box although nobody can see or focus it. */
 const reachable = (node: HTMLElement) => node.getClientRects().length > 0 && (node.checkVisibility?.({ visibilityProperty: true, contentVisibilityAuto: true }) ?? true);
@@ -149,6 +166,18 @@ export function walkWithKeys(root: HTMLElement, ui: PluginUi, life: Life): void 
 		claimed.add(target);
 		try { life.own(ui.registerEditorTabHandler(target, (key) => step(target, key.shiftKey ? -1 : 1), { signal: life.signal })); }
 		catch { /* An app without it: the arrows still work from every other control. */ }
+	}, { signal: life.signal });
+}
+
+/** Escape in a side panel closes the whole panel, and with it whatever was being typed. So in our fields it
+ * does only what it can do there: `inner` closes the one thing standing open, a search is cleared. */
+export function holdEscape(root: HTMLElement, life: Life, inner: () => boolean): void {
+	root.addEventListener("keydown", (event) => {
+		const target = event.target as HTMLElement;
+		if (event.key !== "Escape" || event.defaultPrevented || target.getAttribute("aria-expanded") === "true") return;
+		if (target instanceof HTMLInputElement && target.type === "search" && target.value) { target.value = ""; target.dispatchEvent(new Event("input", { bubbles: true })); }
+		else if (!inner() && !typing(target)) return;
+		event.preventDefault();
 	}, { signal: life.signal });
 }
 

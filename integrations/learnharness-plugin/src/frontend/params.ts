@@ -55,8 +55,8 @@ export function mountParams(root: HTMLElement, ui: PluginUi, life: Life, manifes
 			let value = onGrid(Number(initial), p);
 			// The app's own slider writes name and number small and pale; these are read at a glance.
 			const name = h("span", { class: "mfc-param-name" }, label), number = h("span", { class: "mfc-param-value", aria: { hidden: "true" } });
-			const line = h("input", { type: "range", class: "mfc-range", min: String(p.min), max: String(p.max), step: String(step), aria: { label } });
-			const put = (next: number) => { value = next; if (Number(line.value) !== next) line.value = String(next); number.textContent = shown(next); line.setAttribute("aria-valuetext", shown(next)); line.style.setProperty("--at", `${(next - p.min) / (p.max - p.min || 1) * 100}%`); };
+			const line = h("input", { type: "range", class: "mfc-slider mfc-range", min: String(p.min), max: String(p.max), step: String(step), aria: { label } });
+			const put = (next: number) => { value = next; if (Number(line.value) !== next) line.value = String(next); number.textContent = shown(next); line.setAttribute("aria-valuetext", shown(next)); line.style.setProperty("--at", String((next - p.min) / (p.max - p.min || 1))); };
 			line.addEventListener("input", () => { put(Number(line.value)); change(key, value, 3000); }, { signal: life.signal });
 			// Letting go is the browser's own "change".
 			line.addEventListener("change", () => { settle(); settle = life.after(120, () => { touched = false; on.settle(values); }); }, { signal: life.signal });

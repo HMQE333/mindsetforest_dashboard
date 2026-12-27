@@ -3,8 +3,7 @@ import { HOME_SCOPE, type Problem } from "../shared/types.ts";
 import { createApi } from "./api.ts";
 import { button, h, Life } from "./dom.ts";
 import { mountContextPage, mountHome } from "./home.ts";
-import type { BigWindow, BoardView } from "./board-view.ts";
-import { mountBoardWindow } from "./board-window.ts";
+import type { BoardView } from "./board-view.ts";
 import { icons } from "./icons.ts";
 import { getLang, setLang, t } from "./i18n.ts";
 import { lessonNow, type Lesson } from "./lesson.ts";
@@ -14,7 +13,7 @@ import { mountSettings } from "./settings-page.ts";
 import { registerToolCards } from "./tool-cards.ts";
 
 /** The app remembers open panels, windows and shortcuts by these ids: do not rename them. */
-export const IDS = { boardView: "board", contextView: "context", openContext: "open-context", boardWindow: "board-window", panel: "companion", openPanel: "open-companion", openBoard: "open-board", talk: "talk-to-board", panelButton: "companion-button", showSelection: "show-on-board" } as const;
+export const IDS = { boardView: "board", contextView: "context", openContext: "open-context", panel: "companion", openPanel: "open-companion", openBoard: "open-board", talk: "talk-to-board", panelButton: "companion-button", showSelection: "show-on-board" } as const;
 
 /** Runs once per window. */
 export async function activate(ctx: PluginFrontendContext): Promise<PluginCleanup> {
@@ -36,30 +35,11 @@ export async function activate(ctx: PluginFrontendContext): Promise<PluginCleanu
 		try { return view && lessonNow(view); } catch { return undefined; }
 	};
 
-	// The large window shows the board of its page. While it is there, the panel steps aside.
-	const windows = new Map<string, BoardView>(), windowListeners = new Set<() => void>();
-	let clicked = "";
-	const tellWindows = () => { for (const listener of [...windowListeners]) listener(); };
-	const bigWindow = ctx.registerPageWindow({ id: IDS.boardWindow, title: t("board"), presentation: "floating", dockable: true, mount(container, context) {
-		const mine = new Life(context.signal), chatId = context.surface === "session" ? context.sessionId : undefined, pageKey = chatId ?? context.surface;
-		if (!chatId && context.surface !== "plugin-view") { container.append(h("p", { class: "mfc mfc-hint" }, t("windowNoBoard"))); return () => { mine.end(); container.replaceChildren(); }; }
-		const fresh = clicked === pageKey; clicked = "";
-		const view = mountBoardWindow(container, { api, ui, shell: shellFor(pageKey), scope: chatId ?? HOME_SCOPE, fresh, ...(chatId ? { lesson: lessonOf(chatId, context.surface === "session" ? context.view : undefined) } : {}) }, mine);
-		windows.set(pageKey, view); tellWindows();
-		return () => { mine.end(); if (windows.get(pageKey) === view) { windows.delete(pageKey); tellWindows(); } };
-	} });
-	const bigFor = (pageKey: string, target?: PluginSurfaceTarget): BigWindow => ({
-		open() { clicked = pageKey; if (target) bigWindow.open(target); else bigWindow.open(); },
-		close() { if (target) bigWindow.close(target); else bigWindow.close(); },
-		get isOpen() { return windows.has(pageKey); },
-		onChange(listener) { windowListeners.add(listener); return () => { windowListeners.delete(listener); }; },
-	});
 	const shellFor = (pageKey: string): Shell => ({ goTo(place) { if (place === "context" || place === "byproduct") inPanel(pageKey, undefined, (p) => p.open(place)); else openSettings(place); } });
 	const panel = ctx.registerSidePanel({
 		id: IDS.panel, title: t("open"),
 		mount(container, context) {
-			const mine = new Life(context.signal), made = mountPanel(container, { api, ui, context, openSettings, big: bigFor(context.surface === "session" ? context.sessionId : context.surface, context.surfaceTarget),
-				lesson: context.surface === "session" ? lessonOf(context.sessionId, context.view) : () => undefined }, mine);
+			const mine = new Life(context.signal), made = mountPanel(container, { api, ui, context, openSettings, lesson: context.surface === "session" ? lessonOf(context.sessionId, context.view) : () => undefined }, mine);
 			panels.set(made.pageKey, made);
 			const next = waiting.get(made.pageKey); waiting.delete(made.pageKey); next?.(made);
 			return () => { mine.end(); if (panels.get(made.pageKey) === made) panels.delete(made.pageKey); container.replaceChildren(); };
@@ -73,15 +53,18 @@ export async function activate(ctx: PluginFrontendContext): Promise<PluginCleanu
 	}
 	const openTab = (tab: PanelTab | undefined) => (p: Panel) => { if (tab) p.open(tab); };
 
+	/** The start card's "New context" leads into the empty form, not to a page where it must be pressed again. */
+	let startContext = false;
 	ctx.registerView({ id: IDS.boardView, name: t("board"), mount(container, signal) {
 		const mine = new Life(signal);
-		home = mountHome(container, { api, ui, shell: shellFor("plugin-view"), big: bigFor("plugin-view"), openContext: () => ctx.app.openView(IDS.contextView) }, mine);
+		home = mountHome(container, { api, ui, shell: shellFor("plugin-view"), openContext() { startContext = true; ctx.app.openView(IDS.contextView); } }, mine);
 		const own = home;
 		return () => { mine.end(); if (home === own) home = undefined; };
 	} });
 	ctx.registerView({ id: IDS.contextView, name: t("context"), mount(container, signal) {
-		const mine = new Life(signal);
-		mountContextPage(container, { api, ui, shell: { goTo(place) { if (place !== "context") openSettings(place); } } }, mine);
+		const mine = new Life(signal), first = startContext; startContext = false;
+		const page = mountContextPage(container, { api, ui, shell: { goTo(place) { if (place !== "context") openSettings(place); } } }, mine);
+		if (first) page.edit();
 		return () => mine.end();
 	} });
 	ctx.registerSettings((container: HTMLElement, signal: AbortSignal) => {
@@ -98,9 +81,7 @@ export async function activate(ctx: PluginFrontendContext): Promise<PluginCleanu
 	};
 	/** The board next to this page, or the board page itself. */
 	const board = (context: PluginActionContext, run: (view: BoardView) => void) => {
-		const large = windows.get(context.surface === "session" ? context.sessionId : context.surface);
-		if (large) run(large);
-		else if (context.surface === "session") inPanel(context.sessionId, context.surfaceTarget, (p) => { p.open("board"); if (p.board) run(p.board); });
+		if (context.surface === "session") inPanel(context.sessionId, context.surfaceTarget, (p) => { p.open("board"); if (p.board) run(p.board); });
 		else if (home && context.surface === "plugin-view") run(home);
 		else ctx.app.openView(IDS.boardView);
 	};

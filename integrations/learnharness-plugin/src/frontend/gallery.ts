@@ -12,14 +12,14 @@ export function mountGallery(root: HTMLElement, deps: { api: Api; shell: Shell; 
 	const { api, shell } = deps;
 	let boxes: BoxInfo[] | undefined, trouble: Problem | undefined, filter = "";
 	const thumbs = new Map<string, string>(), missing = new Set<string>(), waiting: string[] = [];
-	let fetching = false, refused = 0;
+	let fetching = false, refused = 0, asked = false;
 	life.own(() => { for (const url of thumbs.values()) URL.revokeObjectURL(url); });
 	const search = h("input", { type: "search", class: "mfc-input mfc-graph-search", placeholder: t("boxFind"), aria: { label: t("boxFind") }, on: { input: () => { filter = search.value.trim().toLowerCase(); paint(); } } });
 	const grid = h("div", { class: "mfc-gallery" }), top = h("div", { class: "mfc-graph-top" }, h("p", { class: "mfc-hint" }, t("galleryWhat")), search);
 	root.append(top, grid);
 	const read = createReader(async () => { try { boxes = (await api.call("board.boxes")).boxes; trouble = undefined; } catch (error) { trouble = asProblem(error); } if (!life.over) paint(); });
-	life.own(api.on("board.library", (hint) => { if (boxes && hint.reason !== "graph") { missing.clear(); refused = 0; void read(); } }));
-	life.own(api.onResync(() => { if (boxes) void read(); }));
+	life.own(api.on("board.library", (hint) => { if (asked && hint.reason !== "graph") { missing.clear(); refused = 0; void read(); } }));
+	life.own(api.onResync(() => { if (asked) void read(); }));
 
 	/** Pictures come one at a time and only for cards that were on screen. */
 	const seen = new IntersectionObserver((entries) => {
@@ -57,5 +57,5 @@ export function mountGallery(root: HTMLElement, deps: { api: Api; shell: Shell; 
 			return card;
 		}), !list.length && h("p", { class: "mfc-hint" }, t("graphNoMatch")));
 	}
-	return { open: () => { if (!boxes) { paint(); void read(); } } };
+	return { open: () => { asked = true; if (!boxes) { paint(); void read(); } } };
 }

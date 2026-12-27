@@ -7,6 +7,9 @@ import { t } from "./i18n.ts";
 import { createReader } from "./pump.ts";
 import { loadingLine, problemCard, sectionTitle, type Shell } from "./ui.ts";
 
+/** What was typed into a context and not saved yet. It outlives the panel it was typed in: Escape, a closed
+ * panel or another page must not cost anybody five minutes of writing. */
+let unsaved: { id?: string; draft: PackInput; by: Life } | undefined;
 const newId = () => Math.random().toString(36).slice(2, 10);
 
 /** Who you are and what you know: packs that can be switched on, and what they say about this lesson. */
@@ -19,7 +22,10 @@ export function mountContext(root: HTMLElement, deps: { api: Api; ui: PluginUi; 
 
 	const read = createReader(async () => {
 		try { packs = (await api.call("context.list")).packs; trouble = undefined; } catch (error) { trouble = asProblem(error); }
-		if (!life.over) paintPacks();
+		if (life.over) return;
+		paintPacks();
+		// Left in the middle of writing: go on there.
+		if (unsaved?.by.over && editSlot.hidden && packs && (!unsaved.id || packs.some((p) => p.id === unsaved!.id))) edit(packs.find((p) => p.id === unsaved!.id));
 	});
 	const readBriefing = createReader(async () => {
 		if (!chatId) return;
@@ -100,6 +106,7 @@ export function mountContext(root: HTMLElement, deps: { api: Api; ui: PluginUi; 
 		if (b.state === "failed") { fill(briefSlot, sectionTitle(t("forYou")), problemCard(shell, b.problem ?? { code: "internal", message: t("briefingFailed") }, makeBriefing)); return; }
 		fill(briefSlot, sectionTitle(t("forYou"), button({ label: t("briefingAgain"), icon: "refresh", iconOnly: true, kind: "quiet", run: makeBriefing })),
 			old && h("p", { class: "mfc-hint mfc-working", role: "status" }, t("briefingMaking")),
+			!old && !b.why && !b.analogies.length && !b.tips?.length && h("p", { class: "mfc-hint", role: "status" }, t("briefingNothing")),
 			b.why && h("p", { class: "mfc-why" }, b.why),
 			...b.analogies.map((a) => h("article", { class: "mfc-analogy" },
 				h("h4", {}, a.anchorName), h("p", {}, a.text),
@@ -112,11 +119,14 @@ export function mountContext(root: HTMLElement, deps: { api: Api; ui: PluginUi; 
 
 	// ---------------------------------------------------------------- editor
 	function edit(pack?: Pack) {
-		const mine = life.child();
-		const draft: PackInput = pack ? structuredClone({ name: pack.name, goal: pack.goal, becoming: pack.becoming, knows: pack.knows, sources: pack.sources }) : { name: "", goal: "", becoming: "", knows: "", sources: [] };
+		const mine = life.child(), left = unsaved && unsaved.id === pack?.id && unsaved.by.over ? unsaved.draft : undefined;
+		const draft: PackInput = left ? left : pack ? structuredClone({ name: pack.name, goal: pack.goal, becoming: pack.becoming, knows: pack.knows, sources: pack.sources }) : { name: "", goal: "", becoming: "", knows: "", sources: [] };
 		const wrong = h("div"), sources = h("div", { class: "mfc-sources" });
 		let forest: ForestStatus | undefined, vaults: { name: string; folder: string }[] = [];
-		const close = () => { mine.end(); editSlot.hidden = true; editSlot.replaceChildren(); listing.hidden = false; };
+		const touched = () => { unsaved = { ...(pack ? { id: pack.id } : {}), draft, by: mine }; };
+		editSlot.addEventListener("input", touched, { signal: mine.signal });
+		if (left) touched();
+		const close = () => { if (unsaved?.by === mine) unsaved = undefined; mine.end(); editSlot.hidden = true; editSlot.replaceChildren(); listing.hidden = false; };
 		const field = (key: "name" | "goal" | "becoming" | "knows", rows: number) => {
 			const props = { class: "mfc-input", value: draft[key], placeholder: t(`${key}Example`), on: { input: (e: Event) => { draft[key] = (e.target as HTMLInputElement).value; } } };
 			return h("label", { class: "mfc-field" }, h("span", {}, t(key === "name" ? "packName" : key)), rows === 1 ? h("input", { type: "text", ...props }) : h("textarea", { rows, ...props }));
@@ -143,15 +153,15 @@ export function mountContext(root: HTMLElement, deps: { api: Api; ui: PluginUi; 
 				{ key: "text", label: t("sourceText"), onSelect: () => push({ id: newId(), kind: "text", title: "", text: "" }) },
 			] }, { signal: mine.signal });
 		} });
-		const push = (source: PackSource) => { draft.sources.push(source); paintSources(); sources.lastElementChild?.querySelector<HTMLElement>("input, textarea")?.focus(); };
+		const push = (source: PackSource) => { draft.sources.push(source); touched(); paintSources(); sources.lastElementChild?.querySelector<HTMLElement>("input, textarea")?.focus(); };
 		function paintSources() {
 			fill(sources, ...draft.sources.map((source) => {
-				const remove = button({ label: t("removeSource"), icon: "close", iconOnly: true, kind: "quiet", run() { draft.sources = draft.sources.filter((s) => s !== source); paintSources(); } });
+				const remove = button({ label: t("removeSource"), icon: "close", iconOnly: true, kind: "quiet", run() { draft.sources = draft.sources.filter((s) => s !== source); touched(); paintSources(); } });
 				const head = (name: string) => h("div", { class: "mfc-source-head" }, h("strong", {}, name), remove);
 				if (source.kind === "text") return h("div", { class: "mfc-source" }, head(t("sourceText")),
 					h("input", { type: "text", class: "mfc-input", placeholder: t("textTitle"), value: source.title, aria: { label: t("textTitle") }, on: { input: (e: Event) => { source.title = (e.target as HTMLInputElement).value; } } }),
 					h("textarea", { class: "mfc-input", rows: 5, placeholder: t("textBody"), value: source.text, aria: { label: t("textBody") }, on: { input: (e: Event) => { source.text = (e.target as HTMLTextAreaElement).value; } } }));
-				if (source.kind === "obsidian") return h("div", { class: "mfc-source" }, head(t("sourceObsidian")), folderField(api, shell, source.folder, vaults, (folder) => { source.folder = folder; }));
+				if (source.kind === "obsidian") return h("div", { class: "mfc-source" }, head(t("sourceObsidian")), folderField(api, shell, source.folder, vaults, (folder) => { source.folder = folder; touched(); }));
 				const missingKey = forest && !forest.hasKey && problemCard(shell, { code: "no-key", message: t("forestNoKey"), goTo: "forest" });
 				if (source.use === "profile") return h("div", { class: "mfc-source" }, head(t("sourceProfile")), h("p", { class: "mfc-hint" }, t("profileWhat")), missingKey);
 				return h("div", { class: "mfc-source" }, head(t("sourceNotes")),

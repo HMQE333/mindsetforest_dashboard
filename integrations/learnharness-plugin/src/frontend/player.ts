@@ -8,17 +8,17 @@ import { t } from "./i18n.ts";
 import { mountParams } from "./params.ts";
 import { createPump } from "./pump.ts";
 import { mountStage, speedText } from "./stage.ts";
+import type { WidePanel } from "./wide-panel.ts";
 
 /** The picture and everything that plays with it: transport, the sliders of the plan, back and forward,
- * compare. The same piece stands in the panel, on the board's page, in the window and in a lesson card,
+ * compare. The same piece stands in the panel, on the board's page and in a lesson card,
  * and it is what fills the screen, so no large view ever loses the sliders. */
 export function mountPlayer(root: HTMLElement, deps: {
 	api: Api; ui: PluginUi; store: BoardStore;
-	/** The place has its own height (the window). */
-	fills?: boolean;
 	/** A lesson card is about one picture: it goes back through its versions, not to another board. */
 	oneBoard?: boolean;
-	bigger?(): void;
+	/** Beside a lesson: the panel this stands in, which can be made wider. */
+	wide?: WidePanel;
 	quiet?(): boolean;
 	/** Shown for the first time and finished already: play it all the same? */
 	eager?(board: Board): boolean;
@@ -35,7 +35,7 @@ export function mountPlayer(root: HTMLElement, deps: {
 	const compare = button({ label: t("compareBefore"), icon: "compare", kind: "quiet", id: "compare", run: toggleCompare });
 	const changes = h("div", { class: "mfc-row mfc-changes" }, back, forward, compare);
 	const under = h("div", { class: "mfc-under" }, controls, changes);
-	const frame = h("div", { class: `mfc-player${deps.fills ? " mfc-fills" : ""}` }, stageSlot, under);
+	const frame = h("div", { class: "mfc-player" }, stageSlot, under);
 	root.append(frame); life.own(() => frame.remove());
 
 	const tell = (problem: Problem | undefined) => deps.problem?.(problem);
@@ -60,12 +60,19 @@ export function mountPlayer(root: HTMLElement, deps: {
 	);
 	life.own(() => pump.stop());
 
-	const bigger = deps.bigger && button({ label: t("bigger"), icon: "bigger", kind: "plain", id: "bigger", title: t("biggerMore"), run: deps.bigger });
+	const { wide } = deps;
+	/** Beside the lesson where there is room for both, else over the whole screen. */
+	const resize = async () => { if (!await wide?.toggle() && !document.fullscreenElement) await fullScreen().catch(() => {}); };
+	const bigger = wide && button({ label: t("bigger"), icon: "bigger", kind: "plain", id: "bigger", run: resize });
+	if (wide && bigger) {
+		const paintSize = () => bigger.set(wide.on ? { label: t("smaller"), icon: "smaller", title: t("smallerMore") } : { label: t("bigger"), icon: "bigger", title: t("biggerMore") });
+		life.own(wide.onChange(paintSize)); paintSize();
+	}
 	let sliders: { life: Life; key: string; params: ReturnType<typeof mountParams>; stepId: string; still: number } | undefined;
 	let made = false; // The stage reports its first step while it is still being made.
 	const stage = mountStage(stageSlot, store, life, {
 		onStep: () => { if (made) { paint(); deps.onStep?.(); } }, bigger, quiet: deps.quiet, eager: deps.eager, onFullScreen: fullScreen,
-		fills: () => !!deps.fills || document.fullscreenElement === frame,
+		fills: () => document.fullscreenElement === frame,
 	});
 	made = true;
 
@@ -136,7 +143,7 @@ export function mountPlayer(root: HTMLElement, deps: {
 				case "back": if (!board?.back) return t("nothingBefore"); await change(() => api.call("board.back", { boardId: board.id, view: store.view })); return "";
 				case "forward": if (!board?.forward) return t("nothingAfter"); await change(() => api.call("board.forward", { boardId: board.id, view: store.view })); return "";
 				case "compare": if (stage.step?.compare) return ""; if (!stage.step?.comparable) return t("nothingToCompare"); await toggleCompare(); return "";
-				case "bigger": if (deps.bigger) deps.bigger(); else if (!document.fullscreenElement) await fullScreen().catch(() => {}); return "";
+				case "bigger": if (wide && !wide.on) await resize(); else if (!document.fullscreenElement) await fullScreen().catch(() => {}); return "";
 				case "another": return "";
 				case "stop": if (board?.phase === "thinking" || board?.phase === "drawing") { await change(() => api.call("board.cancel", { scope: store.scope })); return ""; }
 			}

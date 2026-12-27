@@ -109,18 +109,109 @@ const tests = {
 		});
 	},
 	async large() {
+		for (const [width, height] of [[1440, 900], [1280, 720]]) await open("panel", { startWithBoard: true }, async (page) => {
+			const see = () => page.evaluate(() => {
+				const box = (n) => { const r = n.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), width: Math.round(r.width) }; };
+				const screen = document.querySelector(".mfc-panel .mfc-screen"), panel = box(document.querySelector(".mfc-panel"));
+				const texts = [...document.querySelector("main").querySelectorAll("p, [contenteditable=true], textarea")].filter((n) => !n.closest("[data-right-panel]") && n.getClientRects().length).map(box);
+				return { panel, view: screen.dataset.view, picture: box(screen).width, button: document.querySelector('[data-id="bigger"]').innerText.trim(), lesson: Math.max(...texts.map((r) => r.right)), narrowest: Math.max(...texts.map((r) => r.width)), slider: box([...document.querySelectorAll(".mfc-panel .mfc-front .mfc-range")].at(-1)).bottom, dock: box(document.querySelector(".mfc-panel .mfc-dock")).top };
+			});
+			const small = await see();
+			await page.click('[data-id="bigger"]'); await wait(900);
+			const big = await see();
+			check(`${width}x${height}: bigger widens the panel, the lesson flows on beside it, uncovered`, big.view === "wide" && big.picture >= 520 && big.lesson <= big.panel.left && big.narrowest > 280 && big.slider <= big.dock && big.button === "Zmniejsz", JSON.stringify(big));
+			await page.click('[data-id="bigger"]'); await wait(700);
+			const back = await see();
+			check("and the same button gives the room back", back.panel.width === small.panel.width && back.view === "compact" && back.button === "Powiększ", `${small.panel.width} > ${big.panel.width} > ${back.panel.width}`);
+		}, { width, height });
 		await open("panel", { startWithBoard: true }, async (page) => {
-			await page.click('[data-id="bigger"]'); await wait(1200);
-			const w = await page.evaluate(() => { const root = document.querySelector(".mfc-window"), s = root.querySelector(".mfc-screen"); return { width: Math.round(root.getBoundingClientRect().width), view: s.dataset.view, sliders: root.querySelectorAll(".mfc-front input[type=range]").length, speak: !!root.querySelector('[data-id="speak"]'), play: !!root.querySelector('[data-id="play"]'), lesson: !document.querySelector("main")?.closest("[inert]"), panel: document.querySelector(".mfc-panel .mfc-away").innerText, fits: root.scrollHeight <= root.clientHeight + 1 }; });
-			check("the window is larger than the panel, has sliders, transport and microphone, and leaves the lesson usable", w.width > 600 && w.view === "wide" && w.sliders === 2 && w.speak && w.play && w.lesson && w.fits, JSON.stringify(w));
-			await page.click("[data-floating-window-close]"); await wait(400);
-			check("closed, the board is back in the panel", !(await page.$(".mfc-window")) && await page.$eval(".mfc-panel .mfc-screen", (n) => n.clientWidth > 300));
+			await page.click('[data-id="bigger"]'); await wait(900);
+			check("where there is no room beside the lesson, bigger is the full screen", await page.evaluate(() => !!document.fullscreenElement?.querySelector(".mfc-screen")));
+		}, { width: 1000, height: 700 });
+		await open("panel", { startWithBoard: true }, async (page) => {
 			await page.click('[data-id="full"]'); await wait(600);
 			const f = await page.evaluate(() => { const n = document.fullscreenElement; return { sliders: n?.querySelectorAll(".mfc-front input[type=range]").length, play: !!n?.querySelector('[data-id="play"]'), speak: !!n?.querySelector('[data-id="speak"]') }; });
 			check("full screen keeps sliders, transport and microphone", f.sliders === 2 && f.play && f.speak, JSON.stringify(f));
 			await page.evaluate(() => document.exitFullscreen()); await wait(400);
 			check("and gives the line back", await page.$eval(".mfc-board-panel > .mfc-dock", (n) => n.getClientRects().length > 0));
 		});
+	},
+	async escape() {
+		await open("panel", { startWithBoard: true, oldBoards: 4 }, async (page) => {
+			const there = () => page.evaluate(() => !!document.querySelector(".mfc-panel")?.getClientRects().length);
+			const line = ".mfc-composer-shell [contenteditable], .mfc-composer-shell textarea";
+			await page.click(line); await page.keyboard.type("a gdyby"); await page.keyboard.press("Escape"); await wait(200);
+			check("Escape in the line to type keeps panel and words", await there() && await page.$eval(line, (n) => (n.value ?? n.textContent) === "a gdyby"));
+			await page.click('[data-id="history"]'); await wait(300); await page.keyboard.type("ru"); await page.keyboard.press("Escape"); await wait(100);
+			const cleared = await page.$eval(".mfc-sheet input", (n) => n.value === "" && !!n.getClientRects().length);
+			await page.keyboard.press("Escape"); await wait(200);
+			check("in earlier pictures it clears the search, then goes back to the board", cleared && await there() && await page.evaluate(() => document.querySelector(".mfc-sheet").hidden && document.activeElement.dataset.id === "history"));
+			await page.click('[data-tab="context"]'); await page.click(".mfc-pack .mfc-icon-only"); await wait(200);
+			await page.click(".mfc-editor textarea"); await page.keyboard.type("XYZ"); await page.keyboard.press("Escape"); await wait(200);
+			check("in a context being written it does nothing", await there() && await page.$eval(".mfc-editor textarea", (n) => n.value.includes("XYZ")));
+			await page.click('[data-right-panel-header] button[aria-label^="Close"]'); await wait(300); const gone = !await there();
+			await page.click('[data-id="companion"]'); await page.waitForSelector(".mfc-panel"); await page.click('[data-tab="context"]'); await wait(500);
+			check("and a closed panel comes back with the unsaved text", gone && await page.$eval(".mfc-editor textarea", (n) => n.value.includes("XYZ")));
+		});
+	},
+	async start() {
+		await open("board", { setup: "missing", packs: "none", wishes: false }, async (page) => {
+			await page.click('[data-id="prepare"]'); await wait(1800);
+			const s = await page.evaluate(() => ({ cards: document.querySelectorAll(".mfc-gallery .mfc-card").length, trouble: document.querySelectorAll(".mfc-shelves .mfc-problem").length }));
+			check("right after the setup button the boxes are there, without a reload", s.cards > 3 && !s.trouble, JSON.stringify(s));
+			await page.click('[data-id="start-3"]'); await page.waitForSelector('[data-kind="metaphor"]'); await wait(300);
+			await page.click('[data-kind="metaphor"]'); await page.click('[data-id="collect-start"]'); await wait(500);
+			const b = await page.evaluate(() => ({ start: !!document.querySelector('[data-id="collect-start"]').getClientRects().length, stop: !!document.querySelector('[data-id="collect-stop"]').getClientRects().length, step: !!document.querySelector('[data-id="start-3"]') }));
+			check("collecting switched on says so, can be stopped, and ticks the step", !b.start && b.stop && !b.step, JSON.stringify(b));
+			await page.click('[data-id="start-2"]'); await page.waitForSelector(".mfc-context-page"); await wait(500);
+			check("new context on the start card opens the empty form at once", await page.evaluate(() => !!document.querySelector(".mfc-editor input")?.getClientRects().length));
+		});
+	},
+	async words() {
+		await open("panel", { startWithBoard: true, corrects: 1600 }, async (page) => {
+			const seen = await page.evaluate(() => new Promise((done) => {
+				const title = document.querySelector(".mfc-title-small"), say = document.querySelector(".mfc-say"), all = [], end = performance.now() + 2500;
+				(function look() { all.push([getComputedStyle(title).opacity, title.textContent, say.textContent, document.querySelector(".mfc-screen").getBoundingClientRect().top]); if (performance.now() < end) requestAnimationFrame(look); else done(all); })();
+			}));
+			const texts = [...new Set(seen.map((x) => x[1]))], opacity = seen.map((x) => Number(x[0])), swap = seen.findIndex((x) => x[1] !== seen[0][1]);
+			const dips = opacity.filter((x, i) => i && x > opacity[i - 1] && opacity[i - 1] === Math.min(...opacity)).length;
+			check("corrected words fade over once and the picture stays where it is", texts.length === 2 && opacity[swap] < 0.15 && opacity.at(-1) === 1 && dips <= 1 && new Set(seen.map((x) => x[3])).size === 1, `${seen.length} frames, ${texts.join(" > ")}`);
+			check("and one quiet line says that they were corrected", await page.$eval(".mfc-corrected", (n) => !!n.getClientRects().length && /poprawione/.test(n.innerText)));
+			const slider = await page.$(".mfc-front .mfc-range"); await slider.focus(); await page.keyboard.press("ArrowRight"); await wait(4000);
+			const past = await page.$eval(".mfc-words", (n) => ({ all: n.innerText, first: n.firstElementChild.getClientRects().length ? n.firstElementChild.innerText : "" }));
+			check("after a slider the heading and the sentence stand under a line that says what they are about", /pierwszego ustawienia/.test(past.first), past.all.replace(/\n/g, " / "));
+		});
+		await open("panel", { startWithBoard: true, thinksFor: 7 }, async (page) => {
+			const s = await page.evaluate(() => ({ over: document.querySelector(".mfc-stage-note").innerText, under: document.querySelector(".mfc-transport-note").innerText }));
+			check("thinking about a change is said under the picture, not on it", !s.over && /^Myślę/.test(s.under), JSON.stringify(s));
+		});
+	},
+	async failed() {
+		await open("board", { startWithBoard: true, failedAsk: "before" }, async (page) => check("a question that failed before this visit does not greet the learner", !(await page.$(".mfc-problem")) && !!(await page.$(".mfc-example"))));
+		await open("board", { boardFails: { code: "bad-plan", message: "Nie wyszło." }, speed: { plan: 100, still: 1, film: 1, frame: 1 } }, async (page) => {
+			await page.click(".mfc-example"); await wait(600);
+			const s = await page.evaluate(() => ({ card: !!document.querySelector(".mfc-problem"), close: !!document.querySelector(".mfc-problem > .mfc-button"), intro: !!document.querySelector(".mfc-empty").getClientRects().length }));
+			await page.click(".mfc-problem > .mfc-button"); await wait(200);
+			check("one that fails now can be closed, and only then the examples are back", s.card && s.close && !s.intro && !(await page.$(".mfc-problem")) && await page.$eval(".mfc-empty", (n) => !!n.getClientRects().length), JSON.stringify(s));
+		});
+		await open("panel", { emptyBriefing: true }, async (page) => { await page.click('[data-tab="context"]'); await wait(300); check("an empty briefing says that nothing fits", /naprawdę tu nie pasuje/.test(await page.$eval(".mfc-page-context", (n) => n.innerText))); });
+	},
+	async theme() {
+		const all = await app.api("GET", "/api/settings"), before = (all.settings ?? all)?.appearance ?? {};
+		await app.api("PUT", "/api/settings/appearance", { ...before, theme: "ivory" });
+		try {
+			await open("panel", { startWithBoard: true }, async (page) => {
+				const see = () => page.evaluate(async () => {
+					const asked = window.__mfc.calls.filter((c) => c.op === "board.get" && c.input.theme).at(-1)?.input.theme, img = document.querySelector(".mfc-panel .mfc-still"), c = document.createElement("canvas").getContext("2d"); c.drawImage(img, 0, 0, 4, 4);
+					return { asked, paper: document.querySelector(".mfc-panel .mfc-screen").dataset.paper, corner: c.getImageData(0, 0, 1, 1).data[0], stills: window.__mfc.calls.filter((x) => x.op === "board.still").length };
+				});
+				const light = await see();
+				check("a light page asks for light pictures", light.asked === "light" && light.paper === "light" && light.corner > 200, JSON.stringify(light));
+				await page.evaluate(() => { document.documentElement.classList.replace("light", "dark"); document.documentElement.style.setProperty("--background", "#111111"); }); await wait(700);
+				const dark = await see();
+				check("and dark ones as soon as the page turns dark", dark.asked === "dark" && dark.paper === "dark" && dark.corner < 60 && dark.stills > light.stills, JSON.stringify(dark));
+			});
+		} finally { await app.api("PUT", "/api/settings/appearance", { ...before, theme: before.theme ?? "default" }).catch(() => {}); }
 	},
 	async voice() {
 		await open("panel", {}, async (page) => {

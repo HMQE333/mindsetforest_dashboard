@@ -1,7 +1,7 @@
 /** Stands in for our backend inside the real app's page: it answers the calls our frontend makes and
  * sends live topics, so every state of the interface can be looked at without an engine, a model or
  * a key. Bundled and injected before the page loads by shots.mjs. Never part of the plugin. */
-import type { AuthorJob, Board, BoardStep, BoxInfo, Briefing, ByproductItem, ByproductState, ForestStatus, Graph, Manifest, OpIn, OpName, OpOut, Pack, Params, Plan, Problem, SettingsView, SetupStatus, TopicName, Topics, View } from "../../src/shared/types.ts";
+import type { AuthorJob, Board, BoardStep, BoxInfo, Briefing, ByproductItem, ByproductState, ForestStatus, Graph, Manifest, OpIn, OpName, OpOut, Pack, Params, Plan, Problem, SettingsView, SetupStatus, Theme, TopicName, Topics, View } from "../../src/shared/types.ts";
 
 export interface Scenario {
 	lang?: "pl" | "en";
@@ -33,6 +33,12 @@ export interface Scenario {
 	noVault?: boolean;
 	smallContext?: boolean;
 	oldBoards?: number;
+	/** The words are put right while the picture is there, after so many milliseconds. */
+	corrects?: number;
+	/** The question failed: before this page was opened, or just now. */
+	failedAsk?: "before" | "now";
+	/** The briefing found nothing that fits. */
+	emptyBriefing?: boolean;
 }
 declare global { interface Window { __mfcScenario?: Scenario; __mfc?: { emit<K extends TopicName>(topic: K, data: Topics[K]): void; calls: { op: string; input: unknown; at: number }[]; addFind(): void; author(state: AuthorJob["state"]): void } } }
 
@@ -58,13 +64,13 @@ const defaults = (m: Manifest): Params => Object.fromEntries(Object.entries(m.pa
 function draw(m: Manifest, p: Params, width = 640, view: View = "wide", ghost?: Params): string {
 	// Compact is 6:5: here simply the same drawing under a taller sky, with its name.
 	const c = document.createElement("canvas"), w = c.width = width, H = c.height = Math.round(view === "wide" ? width * 9 / 16 : width / 1.2), g = c.getContext("2d")!, u = w / 640;
-	g.fillStyle = "#101318"; g.fillRect(0, 0, w, H); g.scale(u, u); if (view === "compact") g.translate(0, 80); g.font = "18px sans-serif"; g.textAlign = "center"; g.lineWidth = 3;
+	g.fillStyle = paper === "light" ? "#FBFAF6" : "#101318"; g.fillRect(0, 0, w, H); g.scale(u, u); if (view === "compact") g.translate(0, 80); g.font = "18px sans-serif"; g.textAlign = "center"; g.lineWidth = 3;
 	const nodes = Array.isArray(p.nodes) ? p.nodes : ["A", "B", "C", "D"].slice(0, Number(p.amount ?? 4));
 	const r = 110 + Number(p.gain ?? 0.5) * 20;
 	nodes.forEach((name, i) => {
 		const a = i / nodes.length * Math.PI * 2 - Math.PI / 2, x = 200 + Math.cos(a) * r, y = 180 + Math.sin(a) * r * 0.85, b = (i + 0.8) / nodes.length * Math.PI * 2 - Math.PI / 2, from = a + 0.35;
 		g.strokeStyle = "#8E99A8"; g.beginPath(); g.ellipse(200, 180, r, r * 0.85, 0, from, b); g.stroke();
-		g.fillStyle = "#1B212B"; g.strokeStyle = ["#58C4DD", "#FFD35C", "#83C167", "#FC6255", "#B58BD9"][i % 5]!; g.beginPath(); g.roundRect(x - 48, y - 18, 96, 36, 8); g.fill(); g.stroke(); g.fillStyle = "#E8ECF2"; g.fillText(String(name), x, y + 6);
+		g.fillStyle = paper === "light" ? "#FFFFFF" : "#1B212B"; g.strokeStyle = ["#58C4DD", "#FFD35C", "#83C167", "#FC6255", "#B58BD9"][i % 5]!; g.beginPath(); g.roundRect(x - 48, y - 18, 96, 36, 8); g.fill(); g.stroke(); g.fillStyle = paper === "light" ? "#22262C" : "#E8ECF2"; g.fillText(String(name), x, y + 6);
 	});
 	g.strokeStyle = "#333C49"; g.beginPath(); g.moveTo(380, 60); g.lineTo(380, 300); g.lineTo(610, 300); g.stroke();
 	const target = 300 - Number(p.target ?? p.amount ?? 5) * 20, k = Number(p.gain ?? 0.6), d = Number(p.delay ?? p.speed ?? 1);
@@ -76,6 +82,7 @@ function draw(m: Manifest, p: Params, width = 640, view: View = "wide", ghost?: 
 }
 
 // -------------------------------------------------------------------- state
+let paper: Theme = "dark";
 let board: Board | null = null, serial = 0;
 let drawn: Board | null = null;
 const past: Board[] = [], future: Board[] = [];
@@ -119,6 +126,7 @@ let packs: Pack[] = s.packs === "none" ? [] : s.packs === "off" ? [pack({ on: fa
 const briefing = (chatId: string): Briefing => {
 	const state = s.briefing ?? "ready";
 	if (state !== "ready") return { chatId, state, analogies: [], packs: [], ...(state === "failed" ? { problem: { code: "model-failed" as const, message: say("The model did not answer in time.", "Model nie odpowiedział na czas.") } } : {}) };
+	if (s.emptyBriefing) return { chatId, state, analogies: [], packs: [{ id: "p1", name: packs[0]?.name ?? "" }], madeAt: now() };
 	return { chatId, state, why: say("Insulin is the reason a sweet lunch makes you sleepy at the charts. Knowing the loop, you can plan meals around trading hours.", "To przez insulinę po słodkim obiedzie robisz się senny przy wykresach. Znając tę pętlę, ułożysz posiłki pod godziny handlu."), packs: [{ id: "p1", name: packs[0]?.name ?? "" }], madeAt: now(), tips: [say("Watch for the delay between eating and the peak.", "Zwróć uwagę na opóźnienie między posiłkiem a szczytem."), say("Ask what happens when the reaction stops working.", "Zapytaj, co się dzieje, gdy reakcja przestaje działać.")],
 		analogies: [{ anchorId: "a1", anchorName: "Stop loss", text: say("Insulin works like a stop loss: a level is set in advance, and crossing it starts a reaction by itself.", "Insulina działa jak stop loss: poziom jest ustalony z góry, a jego przekroczenie samo uruchamia reakcję."), maps: [{ known: say("price level", "poziom ceny"), fresh: say("target sugar level", "docelowy poziom cukru") }, { known: say("automatic sell order", "automatyczne zlecenie sprzedaży"), fresh: say("release of insulin", "wyrzut insuliny") }], breaks: say("A stop loss closes the position once. Insulin keeps correcting, all day.", "Stop loss zamyka pozycję raz. Insulina koryguje bez przerwy, cały dzień.") }, { anchorId: "a2", anchorName: say("Thickening a sauce", "Zagęszczanie sosu"), text: say("The effect comes with a delay, so it is easy to add too much.", "Efekt przychodzi z opóźnieniem, więc łatwo przesadzić."), maps: [{ known: say("adding flour", "dosypywanie mąki"), fresh: say("eating more sugar", "dojadanie cukru") }], breaks: say("A sauce does not thin itself out again.", "Sos sam z powrotem się nie rozrzedzi.") }] };
 };
@@ -133,7 +141,7 @@ const find = (i: number, chatId: string): ByproductItem => {
 };
 let finds: ByproductItem[] = [], ready = false;
 const product = (chatId: string): ByproductState => { if (!ready) { ready = true; finds = Array.from({ length: s.finds ?? 3 }, (_, i) => find(i, chatId)); } return { chatId, wishes: { ...wishes }, items: finds.filter((f) => f.state !== "dismissed"), fresh: finds.filter((f) => f.state === "new").length, working: false, hourly: { passes: 8, tokens: 34_000 }, vaults: [{ name: "Trading", folder: "C:\\Users\\ja\\Obsidian\\Trading" }] }; };
-const forest: ForestStatus = { endpoint: s.forest === "key" || s.forest === "bad" ? "https://example.supabase.co/functions/v1/mcp" : "", hasKey: s.forest === "key" || s.forest === "bad", ...(s.forest === "key" ? { agent: "LearnHarness", scopes: ["archive:read", "archive:write"], canSave: true, checkedAt: now() } : {}), ...(s.forest === "bad" ? { problem: { code: "key-refused" as const, message: say("MindsetForest refused this key.", "MindsetForest odrzucił ten klucz."), fix: say("Create a new one and replace it here.", "Utwórz nowy i zmień go tutaj.") } } : {}) };
+const forest: ForestStatus = { endpoint: s.forest === "key" || s.forest === "bad" ? "https://example.supabase.co/functions/v1/mcp" : "", hasKey: s.forest === "key" || s.forest === "bad", ...(s.forest === "key" ? { agent: "LearnHarness", scopes: ["read", "notes", "metrics"], canSave: true, checkedAt: now() } : {}), ...(s.forest === "bad" ? { problem: { code: "key-refused" as const, message: say("MindsetForest refused this key.", "MindsetForest odrzucił ten klucz."), fix: say("Create a new one and replace it here.", "Utwórz nowy i zmień go tutaj.") } } : {}) };
 const model = s.noModel ? null : { provider: "custom", id: "fake-cheap", from: "cheap" as const };
 const view: SettingsView = { settings: { language: "auto", models: {}, board: { quality: "draft", tutorDraws: true, growLibrary: true }, obsidian: { vault: "", folder: "LearnHarness" }, python: "" }, lang: pl ? "pl" : "en", models: { planner: model, author: model && { ...model, id: "fake-strong", from: "strong" }, digest: model, byproduct: model }, version: "0.1.0", authored: { today: 1, limit: 5 }, ...(s.smallContext ? { modelNotes: { planner: { code: "bad-plan" as const, message: say("This model is set up with a context of 4,096 tokens. The board needs about 12,000.", "Ten model ma ustawiony kontekst 4096 tokenów. Tablica potrzebuje około 12 000."), fix: say("Raise the context size where the model runs, for example num_ctx in Ollama.", "Zwiększ rozmiar kontekstu tam, gdzie działa model, na przykład num_ctx w Ollama.") } } } : {}) };
 let graph: Graph = { nodes: [], edges: [] };
@@ -148,13 +156,16 @@ const own = () => { if (!board) throw new Refused({ code: "not-found", message: 
 const ops: { [K in OpName]: (input: OpIn<K>) => OpOut<K> | Promise<OpOut<K>> } = {
 	"settings.get": () => view,
 	"settings.save": ({ patch, clearModels }) => { for (const [k, v] of Object.entries(patch ?? {})) { const target = view.settings as unknown as Record<string, unknown>; target[k] = v && typeof v === "object" ? { ...(target[k] as object), ...v } : v; } for (const use of clearModels ?? []) delete view.settings.models[use]; for (const use of ["planner", "author", "digest", "byproduct"] as const) { const chosen = view.settings.models[use]; view.models[use] = chosen ? { ...chosen, from: "settings" } : model; } return structuredClone(view); },
-	"setup.status": () => setup, "setup.install": () => { Object.assign(setup, { state: "installing", step: "find-python", progress: 0.02, problem: undefined, log: ["..."] }); emit("setup.changed", setup); return setup; }, "setup.cancel": () => { setup.state = "missing"; emit("setup.changed", setup); return setup; }, "setup.remove": () => { setup.state = "missing"; return setup; },
-	"board.get": ({ scope }) => {
+	"setup.status": () => setup, "setup.install": () => { Object.assign(setup, { state: "installing", step: "find-python", progress: 0.02, problem: undefined, log: ["..."] }); emit("setup.changed", setup); setTimeout(() => { Object.assign(setup, { state: "ready", manim: "1.7.2" }); delete setup.step; delete setup.progress; emit("setup.changed", setup); }, 600); return setup; }, "setup.cancel": () => { setup.state = "missing"; emit("setup.changed", setup); return setup; }, "setup.remove": () => { setup.state = "missing"; return setup; },
+	"board.get": ({ scope, theme }) => {
+		if (theme) paper = theme;
 		if (scope.endsWith(".tutor")) { if (s.tutorDrew && !drawn) { const mine = board; drawn = finished(scope); drawn.title = say("Two people pulling one rope", "Dwie osoby ciągną jedną linę"); drawn.source = "teacher"; board = mine; } return drawn; }
 		if (!board && s.startWithBoard) {
 			board = finished(scope);
 			if (s.thinksFor !== undefined) { board.phase = "thinking"; board.asked = say("and what if the pancreas is twice as late", "a gdyby trzustka spóźniała się dwa razy bardziej"); board.since = new Date(Date.now() - s.thinksFor * 1000).toISOString(); board.nearby = [{ box: "function_plot", title: boxes[1]!.title }, { box: "wave_sum", title: boxes[7]!.title }]; }
 			if (s.changeFailed) { board.phase = "failed"; board.asked = say("show it with glucagon too", "pokaż to też z glukagonem"); board.problem = { code: "model-failed", message: say("The model is overloaded right now.", "Model jest teraz przeciążony."), fix: say("Wait a moment and try again, or choose another model.", "Odczekaj chwilę i spróbuj ponownie albo wybierz inny model."), detail: "529 model overloaded", goTo: "models" }; }
+			if (s.failedAsk) { board.steps = []; board.title = board.say = ""; board.phase = "failed"; board.asked = say("How a thermostat keeps the temperature steady", "Jak termostat utrzymuje stałą temperaturę"); board.updatedAt = s.failedAsk === "before" ? "2026-01-01T00:00:00.000Z" : now(); board.problem = { code: "bad-plan", message: say("The model returned no picture that can be drawn.", "Model nie zwrócił obrazu, który da się narysować."), fix: say("Say it in other words.", "Powiedz to innymi słowami."), goTo: "models" }; }
+			if (s.corrects !== undefined) setTimeout(() => { if (!board) return; board.title = say("Insulin arrives late and overshoots", "Insulina spóźnia się i ściąga cukier za nisko"); board.say = say("Sugar first falls below the target, and only then settles.", "Cukier najpierw spada poniżej celu, a dopiero potem się uspokaja."); bump(); }, s.corrects);
 		}
 		return board;
 	},
@@ -187,7 +198,7 @@ const ops: { [K in OpName]: (input: OpIn<K>) => OpOut<K> | Promise<OpOut<K>> } =
 		return { boards: all.slice(offset, offset + limit), total: all.length };
 	},
 	"board.open": ({ scope }) => { board = finished(scope); return structuredClone(board); }, "board.delete": () => ({ ok: true }),
-	"board.boxes": () => ({ boxes: s.emptyLibrary ? [] : boxes.map((b, i): BoxInfo => ({ ...b, uses: [5, 4, 2, 0, 0, 1, 0, 6][i]!, kept: 0, rejected: 0 })) }),
+	"board.boxes": () => { if (setup.state !== "ready") throw new Refused({ code: "no-python", message: say("The drawing engine is not prepared yet.", "Silnik do rysowania nie jest jeszcze przygotowany."), goTo: "setup" }); return { boxes: s.emptyLibrary ? [] : boxes.map((b, i): BoxInfo => ({ ...b, uses: [5, 4, 2, 0, 0, 1, 0, 6][i]!, kept: 0, rejected: 0 })) }; },
 	"board.thumb": async ({ box }) => { await wait(60); if (box === "network") throw new Error("no picture"); return { jpeg: draw(boxes.find((b) => b.id === box)!, defaults(boxes.find((b) => b.id === box)!), 320) }; },
 	"board.removeBox": () => ({ ok: true }), "board.graph": () => graph,
 	"board.prune": ({ nodes = [], edges = [] }) => { graph = { nodes: graph.nodes.filter((n) => !nodes.includes(n.id)), edges: graph.edges.filter((e) => !edges.includes(e.id) && !nodes.includes(e.from) && !nodes.includes(e.to)) }; return graph; },
@@ -195,7 +206,7 @@ const ops: { [K in OpName]: (input: OpIn<K>) => OpOut<K> | Promise<OpOut<K>> } =
 	"context.toggle": ({ id, on }) => { packs = packs.map((p) => p.id === id ? { ...p, on } : p); emit("context.changed", { packId: id, anyOn: packs.some((p) => p.on) }); return packs.find((p) => p.id === id)!; }, "context.redigest": ({ id }) => packs.find((p) => p.id === id)!,
 	"context.testFolder": ({ folder }) => { if (!folder) throw new Refused({ code: "no-vault", message: say("There is no such folder.", "Nie ma takiego folderu.") }); return { folder, isVault: true, notes: 132, skipped: 3, sample: ["Ryzyko", "Plan sesji", "Dziennik transakcji"] }; }, "context.vaults": () => ({ vaults: [{ name: "Trading", folder: "C:\\Users\\ja\\Obsidian\\Trading" }, { name: "Dziennik", folder: "C:\\Users\\ja\\Obsidian\\Dziennik" }] }),
 	"context.briefing": ({ chatId }) => briefing(chatId),
-	"byproduct.get": ({ chatId }) => product(chatId), "byproduct.wishes": ({ wishes: change }) => Object.assign(wishes, change), "byproduct.seen": ({ chatId }) => { finds = finds.map((f) => f.state === "new" ? { ...f, state: "seen" } : f); return product(chatId); },
+	"byproduct.get": ({ chatId }) => product(chatId), "byproduct.wishes": ({ wishes: change }) => ({ ...Object.assign(wishes, change) }), "byproduct.seen": ({ chatId }) => { finds = finds.map((f) => f.state === "new" ? { ...f, state: "seen" } : f); return product(chatId); },
 	"byproduct.mark": ({ chatId, itemId, as }) => { finds = finds.map((f) => f.id === itemId ? { ...f, state: as } : f); return product(chatId); }, "byproduct.save": ({ itemId, to, vault }) => { if (s.noVault && to === "obsidian" && !vault) throw new Refused({ code: "no-vault", message: say("No vault is chosen for finds.", "Nie wybrano sejfu na znaleziska."), goTo: "obsidian" }); if (to === "archive" && s.forest !== "key") throw new Refused({ code: "no-key", message: say("MindsetForest is not connected.", "MindsetForest nie jest połączony."), goTo: "forest" }); finds = finds.map((f) => f.id === itemId ? { ...f, saved: [...(f.saved ?? []), { to, where: "LearnHarness/Insulina.md", at: now() }] } : f); return finds.find((f) => f.id === itemId)!; }, "byproduct.pinned": () => ({ items: [find(1, "other")] }), "byproduct.run": ({ chatId }) => ({ ...product(chatId), working: true }),
 	"forest.status": () => forest, "forest.saveKey": () => { forest.hasKey = true; return forest; }, "forest.clearKey": () => { forest.hasKey = false; return forest; }, "forest.test": () => { Object.assign(forest, { agent: "LearnHarness", scopes: ["archive:read"], canSave: false, checkedAt: now() }); return forest; }, "forest.search": () => ({ notes: [] }),
 };
