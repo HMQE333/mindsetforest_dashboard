@@ -14,7 +14,7 @@ import { MODEL_USES, type SettingsService } from "./settings.ts";
 const SLOT: Record<Exclude<ModelUse, "planner">, "strong" | "cheap"> = { author: "strong", digest: "cheap", byproduct: "cheap" };
 
 /** The context a model needs for each use, in tokens: our longest prompt, the answer, and what the app holds back. */
-const NEEDS: Record<ModelUse, number> = { planner: 16_000, author: 24_000, digest: 12_000, byproduct: 12_000 };
+const NEEDS: Record<ModelUse, number> = { planner: 20_000, author: 24_000, digest: 12_000, byproduct: 12_000 };
 /** For callers that set none: nobody waits for ever. */
 const LIMITS = { silent: 120_000, total: 420_000 };
 

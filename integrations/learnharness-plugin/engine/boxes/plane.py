@@ -36,7 +36,7 @@ class EigenDirections(Box):
     manifest = {
         "id": "eigen_directions",
         "title": {"en": "Directions that stay", "pl": "Kierunki, które zostają"},
-        "says": {"en": "A change of the plane turns nearly every arrow, but a few stay on their own line and only stretch.",
+        "says": {"en": "Few arrows stay on their own line when the plane is changed: nearly all others turn aside, these only stretch.",
                  "pl": "Zmiana płaszczyzny obraca prawie każdą strzałkę, ale kilka zostaje na swojej prostej i tylko się rozciąga."},
         "always": {"en": "the same change is made at every repeat; arrows start equally long, all round",
                    "pl": "przy każdym powtórzeniu ta sama zmiana; strzałki startują równej długości, we wszystkie strony"},
@@ -212,7 +212,7 @@ class ArrowsAgree(Box):
     manifest = {
         "id": "arrows_agree",
         "title": {"en": "How far two arrows agree", "pl": "Na ile dwie strzałki są zgodne"},
-        "says": {"en": "Two arrows agree by the shadow of one on the other times its length, large when both point one way, zero at a right angle.",
+        "says": {"en": "Two arrows agree by the shadow of one on the other times its length: large when both point one way, zero at a right angle.",
                  "pl": "Zgodność dwóch strzałek to cień jednej na drugiej razy jej długość, duża, gdy patrzą w tę samą stronę, zero przy kącie prostym."},
         "always": {"en": "two arrows from one point; only lengths and the angle between them count", "pl": "dwie strzałki z jednego punktu; liczą się tylko długości i kąt między nimi"},
         "regime": "under 90 degrees plus, over 90 minus; not for adding arrows",
@@ -301,7 +301,7 @@ class ArrowsAgree(Box):
             y = o[1] - 0.09
             parts.append(name_part("shadow", line([(o[0], y), (foot[0], y)], color, 13, 0.95)))
         parts.append(name_part("second arrow", arrow(o, tip, YELLOW, 7, tip=0.3)))
-        r, second = min(0.8, 0.45 * u * min(p.first, p.second)), self._second(p, tip, way)
+        r, second = min(0.8, 0.45 * u * min(p.first, p.second)), self._second(p, tip, way, min(0.8, 0.45 * u * min(p.first, p.second)) if 4 < angle else 0)
         if 4 < angle:
             arc = np.linspace(0, t, 24)
             parts.append(line(np.stack([o[0] + r * np.cos(arc), o[1] + r * np.sin(arc)], 1), INK, 3))
@@ -320,9 +320,11 @@ class ArrowsAgree(Box):
         """Shadow times length, each number in the color of what it measures and always at the same place."""
         a, b, c = fmt(shadow, 3), fmt(p.first), fmt(product, 3)
         exact = abs(round(shadow, 6) * p.first - product) < 1e-6 and abs(shadow - float(f"{shadow:.3g}")) < 1e-9 and abs(product - float(f"{product:.3g}")) < 1e-9
+        # The length does not change in a film, so the signs stand close to it and nothing jumps.
         (x, y), k = self.sum.center, sized(1)
+        near = text_width(b, 0.5, "SemiBold") / k / 2 + 0.28
         return [label(word, 0.5, tint, at=(x + k * at, y), align=align, weight="SemiBold") for word, tint, at, align in (
-            (a, color, -0.95, "right"), ("×", MUTED, -0.68, "center"), (b, BLUE, 0, "center"), ("=" if exact else "≈", MUTED, 0.68, "center"), (c, color, 0.95, "left"))]
+            (a, color, -near - 0.27, "right"), ("×", MUTED, -near, "center"), (b, BLUE, 0, "center"), ("=" if exact else "≈", MUTED, near, "center"), (c, color, near + 0.27, "left"))]
 
     def _degrees(self, p, t, r, angle):
         word = label(f"{fmt(round(angle))}°", 0.32, INK)
@@ -336,13 +338,15 @@ class ArrowsAgree(Box):
         at = self.o + d * reach
         return plate(word.shift(np.array([*at, 0])))
 
-    def _second(self, p, tip, way):
+    def _second(self, p, tip, way, r):
         word = _with_length(p.second_name, p.second, YELLOW)
         if not len(word.submobjects):
             return []
         f, w = self.field, word.get_width() / 2
         x = min(max(tip[0] + way[0] * 0.3, f.x0 + w), f.x1 - w)
-        return plate(word.shift(np.array([x, tip[1] + 0.36, 0])))
+        # Over the bow of the angle, never across it.
+        over = self.o[1] + r + 0.1 + word.get_height() / 2 if r and x - w < self.o[0] + r and x + w > self.o[0] - r and tip[0] < self.o[0] else -math.inf
+        return plate(word.shift(np.array([x, max(tip[1] + 0.36, over), 0])))
 
     def _shadow_name(self, p, foot, color, shadow):
         word = label(p.shadow_name, 0.34, color, width=3.9, weight="SemiBold")

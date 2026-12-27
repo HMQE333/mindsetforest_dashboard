@@ -181,7 +181,10 @@ level = normal + x, x(0) = push; it always settles for strength > 0 and swings p
 The wider shelf (`machines.py`, `optics.py`, `bodies.py`, `shifts.py`; parameters stand in their manifests, each law a second time in `test_boxes_shelf.py`):
 `meshing_rows` (a slider hooks two rows), `lever_balance` (weight x arm), `turning_wheels` (speed x turning force), `sieve_by_size`, `lens_focus` (1/f = 1/a + 1/b, eye or camera, glasses), `bent_sight` (Snell in thin layers),
 `spreading_out` (1 / distance squared), `scaled_solid` (edge, surface, volume), `cut_open`, `floating_body` (Archimedes), `rising_parcel` (9.8 degrees per km, less in cloud), `shifted_rows`, `taking_over` (a loss for good), `time_view`.
-Three rules they taught: a default word must stay true at both ends of every slider (`bent_sight` names its layers "upper" and "lower", not "cool" and "warm"); a film stops anywhere, so a name such as "60 cm away" stands only
+Fourteen more in the manner of the 3Blue1Brown films (`turning.py`, `plane.py`, `approach.py`, `learning.py`, `searching.py`, `futures.py`; tests in `test_boxes_turning.py` and `test_boxes_learning.py`):
+`circle_to_wave`, `circle_drawing`, `complex_turn`, `signal_winding`, `eigen_directions`, `arrows_agree`, `series_fit`, `neural_votes`, `gradient_descent`, `word_attention`, `sliding_filter`, `halving_search`, `close_starts`, `ripples_meet`.
+Six carry computing ported from MIT works (`engine/THIRD_PARTY.md`, which `scripts/pack.mjs` demands); nothing comes from 3b1b/videos, whose licence (CC BY-NC-SA) does not allow it here.
+Three rules the wider shelf taught: a default word must stay true at both ends of every slider (`bent_sight` names its layers "upper" and "lower", not "cool" and "warm"); a film stops anywhere, so a name such as "60 cm away" stands only
 where the thing has arrived; and what a box would do against nature is said in the picture (`rising_parcel` marks where the air is no longer warmer and needs a push; `cut_open` draws an arrow out of the body when something reaches further than it is thick).
 
 Changes to existing boxes: `bars` + `marks: choice none|mean|median|both=none`, `mean_name`, `median_name`, `against` (a line at one named bar, the others as multiples of it; fact `times`);
@@ -229,7 +232,7 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
    any other stretch only when a model has seen the new drawing (`AuthorJob.seen`). Else it is offered.
 5. Record concept -> box -> params with uses / kept / rejected in `graph.json`.
 
-**The prompt.** One system prompt of at most 36,000 characters with 69 boxes (10,250 at most without the shelf; tests hold both, so another box fits only if other lines get shorter; what makes it long is `always` and
+**The prompt.** One system prompt of at most 43,000 characters with 87 boxes (10,250 at most without the shelf; tests hold both, so another box fits only if other lines get shorter; what makes it long is `always` and
 `regime`, which keep the pictures true; it is the same every time and stands in front of the request, so providers can cache it; no two boxes may claim the same, a test compares their lines), byte-stable, built-in boxes first, user
 boxes by date after them; everything about the moment is in the user message. One box is two lines: `id - says. ALWAYS always. (regime) | param min..max=default "label"; ...`. Facts do not stand there: the reading computes and shows them. User boxes past
 the 20 most used are id and says only; the correction round sends the full line of one that was picked. A hint line of

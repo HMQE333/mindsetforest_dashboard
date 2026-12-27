@@ -9,7 +9,7 @@ It adds one button to the top bar of a lesson and one page called **Board**. [Po
 [manim](https://github.com/3b1b/manim), the tool behind 3Blue1Brown, appears first, then its animation, with sliders
 that redraw it while you drag; light pages get light pictures. "What if it reacts twice as late?" changes the same
 picture; **Undo** and **Compare with before** are one click away. **Bigger** widens the panel, so a large picture with
-its sliders stands beside the lesson and covers none of it. The board thinks in boxes: 73 ready animations whose words
+its sliders stands beside the lesson and covers none of it. The board thinks in boxes: 87 ready animations whose words
 and numbers can be anything. A model picks the box, or a chain of up to three, and dresses it as your subject. The
 program computes what the picture really shows, and while you already look at it the words are read against those
 numbers and corrected if they say something else, or leave out something you told it. Sizes that are only made up are drawn as
@@ -139,6 +139,7 @@ node tests/e2e.mjs                                     # the whole walk, 4 to 6 
 `tests/e2e.mjs` installs the packed ZIP, drives the real interface in Chrome with the real engine, and prints
 pass or fail with measured numbers for each objective O1 to O19. Licence: AGPL-3.0-only; the font in `engine/fonts`
 is under the OFL, and the coastlines in `engine/coast.json` are from Natural Earth (public domain).
+Four MIT works lent their computing to six boxes; their notices are in `engine/THIRD_PARTY.md` and go along in the ZIP.
 
 ## Po polsku
 
@@ -146,7 +147,7 @@ Wtyczka do LearnHarness. Cztery rzeczy:
 
 - **Tablica**: mówisz, co chcesz zobaczyć, i po chwili masz obraz, a potem animację z manima z suwakami. Dalej
   wystarczy mówić, co zmienić; każdą zmianę można cofnąć albo porównać z poprzednim obrazem. „Powiększ”
-  poszerza panel: duży obraz z suwakami stoi obok lekcji i niczego nie zasłania. Tablica składa obrazy z 73 gotowych klocków, pamięta to,
+  poszerza panel: duży obraz z suwakami stoi obok lekcji i niczego nie zasłania. Tablica składa obrazy z 87 gotowych klocków, pamięta to,
   co już pokazała, a gdy nic nie pasuje, pokazuje najbliższy klocek i w tle robi nowy. Jeśli ten najbliższy to tylko słowa w ramkach, tablica pisze, że to na razie opis, i sama
   wstawia obraz, gdy jest gotowy; „Cofnij” przywraca poprzedni. Gdy już patrzysz na obraz, podpisy są
   sprawdzane z liczbami, które program z niego policzył, i w razie potrzeby poprawiane. Gdy wielkości są tylko wymyślone dla przykładu, powstaje szkic bez liczb. Na jasnej stronie obrazy też są jasne.

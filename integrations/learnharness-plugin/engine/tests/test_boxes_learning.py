@@ -247,7 +247,9 @@ def test_shares_of_attention():
 @VIEWS
 def test_written_shares_add_up_and_later_words_have_none(view):
     for params in ({}, {"sharpness": 0, "asks": 3}, {"sharpness": 2.7}, {"earlier_only": False, "sharpness": 0.4}, {"scores": [0, 0, 0, 0, 0, 0, 0], "earlier_only": False}):
-        got = [float(t[:-1]) for t in words("word_attention", view, **params) if t.endswith("%")]
+        said = [t[:-1] for t in words("word_attention", view, **params) if t.endswith("%")]
+        got = [0 if t == "<0.1" else float(t) for t in said]          # a share that is there is never called zero
+        assert "0" not in said
         assert sum(got) == pytest.approx(100, abs=1e-6) and len(got) == (7 if not params.get("earlier_only", True) else params.get("asks", 5))
 
 

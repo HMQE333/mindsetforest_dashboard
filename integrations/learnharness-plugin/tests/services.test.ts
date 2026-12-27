@@ -58,10 +58,10 @@ test("a model with too little room: said before, and said again when an answer i
 	const host = await createHost({ window: 8192, ask: () => ({ cut: '{"ste' }) });
 	const s = await createServices(host.ctx, {});
 	const { modelNotes } = await s.settingsView();
-	assert.match(modelNotes!.planner!.message, /8192.*16000/);
+	assert.match(modelNotes!.planner!.message, /8192.*20000/);
 	assert.match(modelNotes!.planner!.fix!, /Context.*Ollama/);
 	await s.settings.save({ language: "pl" });
-	await assert.rejects(s.models.ask({ use: "planner", system: "", prompt: "", purpose: "user" }), (e) => isProblem(e, "model-failed") && /ucięta/.test(e.message) && /Kontekst \(Context, co najmniej 16000\).*Ollam/.test(e.problem.fix!));
+	await assert.rejects(s.models.ask({ use: "planner", system: "", prompt: "", purpose: "user" }), (e) => isProblem(e, "model-failed") && /ucięta/.test(e.message) && /Kontekst \(Context, co najmniej 20000\).*Ollam/.test(e.problem.fix!));
 	await host.close();
 	for (const window of [null, 200_000]) {
 		const fine = await createHost({ window });

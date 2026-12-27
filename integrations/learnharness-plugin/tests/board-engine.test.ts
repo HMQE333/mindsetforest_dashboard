@@ -46,7 +46,7 @@ test("the planner's worked examples are valid answers and can be drawn", { skip 
 	const prompt = systemPrompt(boxes);
 	assert.match(prompt, /# Decisions, worked out/);
 	// Three quarters of it is the shelf: what each box claims, where it changes and what can be set.
-	assert.ok(prompt.length <= 36_000, `${prompt.length} characters for ${boxes.length} boxes`);
+	assert.ok(prompt.length <= 43_000, `${prompt.length} characters for ${boxes.length} boxes`);
 	// All of it stands in front of what the learner says and is the same for every request, so that a provider can keep it; a box of their own comes last.
 	assert.equal(systemPrompt([...boxes]), prompt);
 	assert.ok(systemPrompt([...boxes, { ...boxes[0]!, id: "a_box_of_mine", origin: "user" }]).startsWith(prompt));
@@ -67,7 +67,8 @@ test("no two boxes on the shelf claim the same thing, and one that could be take
 	assert.deepEqual(same, []);
 	assert.equal(new Set(builtin.map((m) => m.says.en)).size, builtin.length);
 	// Of these pairs a planner has taken, or could take, one for the other: at least one of the two lines tells them apart.
-	for (const [one, other] of [["wave_sum", "shifted_rows"], ["disturbance_response", "taking_over"], ["ray_at_border", "bent_sight"], ["ray_at_border", "lens_focus"], ["tree", "cut_open"], ["template_copy", "meshing_rows"], ["exchange", "shifted_rows"], ["bottleneck", "shifted_rows"]]) {
+	for (const [one, other] of [["wave_sum", "shifted_rows"], ["disturbance_response", "taking_over"], ["ray_at_border", "bent_sight"], ["ray_at_border", "lens_focus"], ["tree", "cut_open"], ["template_copy", "meshing_rows"], ["exchange", "shifted_rows"], ["bottleneck", "shifted_rows"],
+		["circle_to_wave", "wave_sum"], ["circle_to_wave", "circle_drawing"], ["signal_winding", "wave_sum"], ["ripples_meet", "wave_sum"], ["neural_votes", "layers"], ["gradient_descent", "neural_votes"], ["eigen_directions", "matrix_transform"], ["complex_turn", "matrix_transform"], ["series_fit", "tangent_slope"], ["halving_search", "sorting"], ["close_starts", "samples"]]) {
 		const lines = [one, other].map((id) => builtin.find((m) => m.id === id)).filter((m) => m !== undefined);
 		assert.ok(lines.length < 2 || lines.some((m) => /\bnot (?:for|when|to)\b/i.test(boxLine(m))), `${one} and ${other}: neither says what it is not for`);
 	}

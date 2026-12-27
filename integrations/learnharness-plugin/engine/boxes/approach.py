@@ -61,7 +61,7 @@ class SeriesFit(Box):
     manifest = {
         "id": "series_fit",
         "title": {"en": "A curve built from powers", "pl": "Krzywa złożona z potęg"},
-        "says": {"en": "Built from its slope, its bend and so on at a single point, a polynomial hugs the curve further and further out.",
+        "says": {"en": "A polynomial hugs a curve further and further out: it is built from the slope, the bend and so on at a single point.",
                  "pl": "Zbudowany z nachylenia, zgięcia i dalszych w jednym punkcie, wielomian trzyma się krzywej coraz dalej."},
         "always": {"en": "the polynomial knows the curve at one point only", "pl": "wielomian zna krzywą tylko w jednym punkcie"},
         "regime": "sin, cos, exp: in the end everywhere; log, 1/(1-x), sqrt from 0: only within 1; not for one tangent: tangent_slope",

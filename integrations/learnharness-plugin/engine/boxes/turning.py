@@ -319,7 +319,7 @@ class ComplexTurn(Box):
     manifest = {
         "id": "complex_turn",
         "title": {"en": "Multiplying turns and stretches", "pl": "Mnożenie obraca i rozciąga"},
-        "says": {"en": "A number with a direction, multiplied again and again, turns and grows by equal shares.", "pl": "Liczba z kierunkiem, mnożona raz za razem, obraca się i rośnie o tę samą część."},
+        "says": {"en": "A number with a direction is multiplied again and again: it turns and grows by equal shares.", "pl": "Liczba z kierunkiem, mnożona raz za razem, obraca się i rośnie o tę samą część."},
         "always": {"en": "each step turns by the same angle and stretches by the same factor", "pl": "każdy krok obraca o ten sam kąt i rozciąga tyle samo razy"},
         "regime": "stretch 1 circles, under 1 winds in, over 1 out; turn 90, stretch 1 is i, 180 is -1; not for the whole plane: matrix_transform",
         "good_for": ["complex numbers", "imaginary unit", "i squared is -1", "Euler's formula", "rotation by multiplying", "logarithmic spiral", "phase",
@@ -499,10 +499,10 @@ class SignalWinding(Box):
     manifest = {
         "id": "signal_winding",
         "title": {"en": "Winding a signal round", "pl": "Nawijanie sygnału na okrąg"},
-        "says": {"en": "Winding a mixed signal round a circle finds the rhythms hidden in it, where the middle of the coil jumps aside.",
+        "says": {"en": "Winding a mixed signal round a circle finds the rhythms hidden in it: there the middle of the coil jumps aside.",
                  "pl": "Nawijanie zmieszanego sygnału na okrąg odnajduje ukryte w nim rytmy, bo przy nich środek zwoju ucieka w bok."},
         "always": {"en": "steady rhythms, measured over whole seconds; the dot is the true middle of the coil", "pl": "stałe rytmy mierzone przez pełne sekundy; kropka to prawdziwy środek zwoju"},
-        "regime": "peaks where winding = a rhythm; not for how rhythms add up: wave_sum",
+        "regime": "peaks where winding = a rhythm; the small bumps are no rhythms: the signal is short; not for how rhythms add up: wave_sum",
         "good_for": ["Fourier transform", "frequency spectrum", "finding a pitch", "sound analysis", "hidden rhythm", "equalizer",
                      "transformata Fouriera", "widmo", "analiza dźwięku", "ukryty rytm", "częstotliwość"],
         "shape": ["finding hidden frequencies", "winding", "peaks"],

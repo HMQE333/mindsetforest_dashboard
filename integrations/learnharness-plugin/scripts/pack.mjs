@@ -76,6 +76,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
 	const files = collect(dist), manifest = JSON.parse(files.get("manifest.json"));
 	const name = `${manifest.id}-${manifest.version}.zip`, zip = writeZip(files), problems = zipProblems(zip, name);
 	if (!files.get("assets/engine/worker.py")) problems.push("assets/engine/worker.py is missing: a release without the engine cannot draw");
+	if (!files.get("assets/engine/THIRD_PARTY.md")) problems.push("assets/engine/THIRD_PARTY.md is missing: the notices of the ported works must go along");
 	if (problems.length) { console.error(`[pack] not a valid release:\n  ${problems.join("\n  ")}`); process.exit(1); }
 	fs.mkdirSync(path.join(root, "release"), { recursive: true });
 	fs.writeFileSync(path.join(root, "release", name), zip);

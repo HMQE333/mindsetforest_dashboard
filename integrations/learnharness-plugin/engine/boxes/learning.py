@@ -54,11 +54,11 @@ class NeuralVotes(Box):
     manifest = {
         "id": "neural_votes",
         "title": {"en": "Inside a small neural network", "pl": "Wnętrze małej sieci neuronowej"},
-        "says": {"en": "Each neuron adds up weighted inputs and passes on how far they convince it.",
+        "says": {"en": "Each neuron adds up weighted inputs: it passes on how far they convince it.",
                  "pl": "Każdy neuron sumuje wejścia pomnożone przez wagi i przekazuje dalej, na ile go przekonały."},
         "always": {"en": "one hidden layer, one answer; line width is the weight, its color the sign",
                    "pl": "jedna warstwa pośrednia, jedna odpowiedź; grubość linii to waga, kolor to jej znak"},
-        "regime": "weights are given, not learned (gradient_descent); not for many layers: layers",
+        "regime": "weights are given, not learned; not for many layers: layers",
         "good_for": ["neuron", "perceptron", "weights and bias", "activation", "how a neural network decides", "weighted decision", "sigmoid",
                      "neuron", "wagi i próg", "jak decyduje sieć neuronowa", "funkcja aktywacji", "ważenie argumentów"],
         "shape": ["weighted sum", "threshold", "signals passed on"],
@@ -618,7 +618,7 @@ class WordAttention(Box):
             if self.free[i] and t >= 1:
                 s = float(shares[i])
                 a = self.bar(i, s)
-                parts += [polygon([(a.x0, a.y0), (a.x1, a.y0), (a.x1, a.y1), (a.x0, a.y1)], BLUE, 0.9), self.tell(i, s, f"{fmt(texts[i])}%")]
+                parts += [polygon([(a.x0, a.y0), (a.x1, a.y0), (a.x1, a.y1), (a.x0, a.y1)], BLUE, 0.9), self.tell(i, s, f"{fmt(texts[i])}%" if texts[i] else f"<{fmt(0.1)}%")]
                 if 2.4 < t < 3.4 and i != self.k:
                     parts.append(dot(point_along(self.arcs[i], 1 - ease(t - 2.4)), 0.07 + 0.2 * s, INK))
         return parts
