@@ -43,6 +43,12 @@ def test_long_words_break_between_syllables():
     assert not mob.cut and "-" in mob.text
 
 
+def test_a_word_is_broken_before_words_are_lost():
+    tight = kit.label("po wschodnich krajach", 0.34, width=1.85, lines=2)
+    assert not tight.cut and "wschod-" in tight.text
+    assert kit.label("nad morzem", 0.34, width=1.85, lines=2).text == "nad morzem"
+
+
 def test_a_plan_learns_which_words_are_cut():
     long = "poziom cukru na czczo rano u zdrowego człowieka przed śniadaniem"
     cls = type("Tight", (SHELF.builtin["tipping_point"],), {})
@@ -52,6 +58,27 @@ def test_a_plan_learns_which_words_are_cut():
     fits = int(found[0].split("at most ")[1].split()[0])
     assert 10 < fits < len(long)
     assert row("tipping_point", after_name="wypalenie", words=True)["cuts"] == [] and "cuts" not in row("tipping_point")
+
+
+def test_a_path_is_never_shortened_by_a_branch():
+    """Four full parts pass the limit of the whole path, or its last branch would vanish; a part that is too long is told by itself."""
+    from tools.room import PART, polish
+    spec = SHELF.builtin["tree"].manifest["params"]["paths"]
+    assert f"at most {PART} characters" in spec["label"]["en"] and f"do {PART} znak" in spec["label"]["pl"]
+    paths = [" > ".join(polish(PART - 1, seed=i * (d > 1) + d) + str(i if d > 1 else 0) for d in range(4)) for i in range(8)]
+    assert all(len(p) <= spec["max"] for p in paths)
+    whole = row("tree", paths=paths, words=True)
+    assert whole["cuts"] == [] and whole["facts"]["levels"] == 4 and whole["facts"]["ends"] == 8
+    long = "bardzo długa nazwa gałęzi, która w żadnym widoku nie ma na siebie dość miejsca"
+    found = row("tree", paths=[f"języki > {long}", *(f"języki > gałąź {i}" for i in range(7))], words=True)["cuts"]
+    assert len(found) == 1 and f'paths[1] "{long}"' in found[0]
+
+
+def test_a_link_holds_the_longest_names():
+    p = SHELF.builtin["route"].manifest["params"]
+    assert 2 * p["places"]["max"] + len(" - ") + len(": 100000.5 godzin") <= p["links"]["max"]
+    q = SHELF.builtin["exchange"].manifest["params"]
+    assert 2 * q["sides"]["max"] + len(" > : ") + 40 <= q["messages"]["max"]
 
 
 def test_names_that_only_repeat_the_values_are_noticed():

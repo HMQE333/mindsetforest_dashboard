@@ -460,6 +460,9 @@ def _asks(manifest, p):
         elif spec["type"] == "list" and spec["item"] == "text":
             for k, text in enumerate(p[name]):
                 yield f"{name}[{k + 1}]", kit.clean(text)
+                if ">" in text:         # "whole > part", "A > B: what": the picture shows the pieces, each in its own place
+                    for piece in re.split(r"\s*(?:-?>|:\s)\s*", kit.clean(text)):
+                        yield f"{name}[{k + 1}]", piece
 
 
 def cuts(cls, p) -> list[str]:

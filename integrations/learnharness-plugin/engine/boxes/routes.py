@@ -89,7 +89,7 @@ class Route(Box):
         "params": {
             "title": TITLE,
             "places": items(["home", "bridge", "tunnel", "work"], "Places", "Miejsca", 2, 9, max=14),
-            "links": items(["home - bridge: 5", "home - tunnel: 8", "bridge - work: 4", "tunnel - work: 6"], "Links: A - B: length", "Połączenia: A - B: długość", 1, 14, max=38),
+            "links": items(["home - bridge: 5", "home - tunnel: 8", "bridge - work: 4", "tunnel - work: 6"], "Links: A - B: length", "Połączenia: A - B: długość", 1, 14, max=80),
             "start": words("", "Start (empty = first place)", "Start (puste = pierwsze miejsce)", max=14),
             "goal": words("", "Goal (empty = last place)", "Cel (puste = ostatnie miejsce)", max=14),
             "broken": integer(0, 14, 0, "Which link is broken (0 = none)", "Które połączenie zerwane (0 = żadne)"),
@@ -212,7 +212,8 @@ class Route(Box):
         first, last = self._network(p)[3:]
         area = body(p)
         self.foot, field = area.cut("bottom", sized(0.4) * 1.5, 0.1)
-        w, h = (0.95 if narrow() else 1.05), (0.42 if len(self.names) > 6 or max(map(len, self.names)) > 9 else 0.34)
+        w = 0.95 if narrow() else 1.05
+        h = 0.42 if any(text_width(clean(n), 0.28) > 2 * w - 0.12 for n in self.names) else 0.34      # two lines, or one
         self.half, self.field = np.array([w, h]), field
         self.spots = self._spots(self.names, self.links, first, last, field, self.half)
         self.old, self.now = old, now
@@ -341,7 +342,7 @@ class Exchange(Box):
             "title": TITLE,
             "sides": items(["customer", "shop"], "Sides", "Strony", 2, 4, max=18),
             "messages": items(["customer > shop: order", "shop > customer: bill", "customer > shop: money"], "Messages in order, as A > B: what",
-                              "Wiadomości po kolei, w postaci A > B: co", 1, 8, max=70),
+                              "Wiadomości po kolei, w postaci A > B: co", 1, 8, max=90),
             "moment": integer(0, 8, 8, "How many messages have been sent", "Ile wiadomości już wysłano"),
             "lost": integer(0, 8, 0, "Which message gets lost (0 = none)", "Która wiadomość ginie (0 = żadna)"),
         },

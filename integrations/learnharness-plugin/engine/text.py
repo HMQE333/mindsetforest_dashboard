@@ -291,6 +291,26 @@ def _split(word, size, weight, width):
     return [*parts, word]
 
 
+def _wrap_tight(words, size, weight, width):
+    """Lines filled to the end, words broken between syllables where the line ends: the last way before words are lost."""
+    lines, line, left = [], "", list(words)
+    while left:
+        word, start = left.pop(0), line + " " if line else ""
+        if _width(start + word, size, weight) <= width:
+            line = start + word
+            continue
+        ends = [k for k in syllable_ends(word) if _width(start + word[:k] + "-", size, weight) <= width]
+        if ends:
+            line, left = start + word[:ends[-1]] + "-", [word[ends[-1]:], *left]
+        elif line:
+            left.insert(0, word)
+        else:
+            return None
+        lines.append(line)
+        line = ""
+    return [*lines, line] if line else lines
+
+
 def _rows(height, size) -> int:
     """How many lines of this size stand in a place so high."""
     return max(1, int((height + (LEADING - 1) * size) / (LEADING * size) + 1e-6))
@@ -320,6 +340,9 @@ def fit_text(text, size, width, lines, smallest, weight="Regular", height=None):
             got, room = _wrap(words, s, weight, width), most(s)
             if len(got) <= room and all(_width(t, s, weight) <= width + 1e-9 for t in got):
                 break
+            tight = None if isinstance(text, list) else _wrap_tight(clean(text).split(" "), s, weight, width)
+            if tight and len(tight) <= room:
+                return tight, s
             got = [_cut(t, s, weight, width) for t in got]
             if len(got) > room:
                 got = got[:room]

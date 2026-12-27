@@ -179,7 +179,7 @@ def fact(en, pl, unit="", why="", **bounds) -> dict:
 
 
 TITLE = words("", "Title", "Tytuł", max=70)
-ITEM_CHARS = 80
+ITEM_CHARS = 80          # of one text of a list whose manifest does not say
 
 
 def _to_number(value):
@@ -301,8 +301,8 @@ def check_manifest(m: Any, full: bool = False) -> None:
                  and isinstance(d, list) and s["minItems"] <= len(d) <= s["maxItems"]
                  and all(isinstance(v, str) if s["item"] == "text" else type(v) in (int, float) for v in d),
                  f"params.{name} needs item, minItems, maxItems and a default list that fits")
-            need("max" not in s or type(s["max"]) is int and 1 <= s["max"] <= ITEM_CHARS and s["item"] == "text" and all(len(v) <= s["max"] for v in d),
-                 f"params.{name}.max is the longest one text may be: at most {ITEM_CHARS}, and the default must fit")
+            need("max" not in s or type(s["max"]) is int and 1 <= s["max"] <= 160 and s["item"] == "text" and all(len(v) <= s["max"] for v in d),
+                 f"params.{name}.max is the longest one text may be: at most 160, and the default must fit")
         else:
             need(isinstance(d, bool), f"params.{name}.default must be true or false")
     need(isinstance(m.get("example"), dict) and set(m["example"]) <= set(m["params"]),

@@ -216,7 +216,7 @@ class Tree(Box):
         "params": {
             "title": TITLE,
             "paths": items(["animals > birds > owl", "animals > birds > penguin", "animals > mammals > whale"],
-                           "Paths, written as: whole > part > smaller part", "Ścieżki w postaci: całość > część > mniejsza część", 1, 8, max=52),
+                           "Paths: whole > part > smaller part, at most 16 characters each", "Ścieżki: całość > część > mniejsza część, każda do 16 znaków", 1, 8, max=90),
         },
         "facts": {"levels": fact("levels", "poziomy"), "ends": fact("last branches", "końcowe gałęzie"), "items": fact("things in all", "wszystkie pozycje")},
         "main": [], "ghost": [],
@@ -263,19 +263,23 @@ class Tree(Box):
         row = min(area.h / len(leaves), 1.5)
         top = area.cy + row * (len(leaves) - 1) / 2
         column = area.w / deep
-        wide = min(column - (0.34 if narrow() else 0.6), 3.8) if deep > 1 else 6.0
+        wide = min(column - ((0.24 if deep > 3 else 0.34) if narrow() else 0.6), 3.8) if deep > 1 else 6.0
         high = min(row - 0.06, 1.15 if narrow() else 0.95)
         self.levels = [[] for _ in range(deep)]
         self.links = [[] for _ in range(deep)]
         span = column if deep > 1 else 0
         left = area.cx - span * (deep - 1) / 2
+        rows = {path: [k for k, leaf in enumerate(leaves) if leaf[:len(path)] == path] for path in nodes}      # a parent has the rows of its children
         spots = {path: (left + span * depth, top - row * self.ys[path]) for path, depth in nodes.items()}
         for path, depth in nodes.items():
             x, y = spots[path]
             color = SERIES[depth % len(SERIES)]
-            box = Area(x - wide / 2, y - high / 2, x + wide / 2, y + high / 2)
-            self.levels[depth] += [card(box, color, PANEL, 1, 2.5, 0.12),
-                                   label(path[-1], 0.36, INK, at=box.center, width=wide - 0.14, height=high)]
+            free = 2 * min(self.ys[path] - rows[path][0], rows[path][-1] - self.ys[path]) + 1
+            tall = min(max(row * free - 0.06, high), 1.15)
+            text = label(path[-1], 0.36, INK, at=(x, y), width=wide - 0.1, height=tall)
+            tall = min(max(high, text.get_height() + 0.3), tall)
+            box = Area(x - wide / 2, y - tall / 2, x + wide / 2, y + tall / 2)
+            self.levels[depth] += [card(box, color, PANEL, 1, 2.5, 0.12), text]
             if depth:
                 px, py = spots[path[:-1]]
                 a, b = (px + wide / 2, py), (x - wide / 2, y)

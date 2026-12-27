@@ -19,6 +19,9 @@ ciśnienie prędkość odległość mieszkanie pracownik wynagrodzenie społecze
 oszczędności rozporządzenie wschodni zachodni zmęczenie najbliższy wolniejszy powolny niska duża mała żółty gęsty""".split()
 
 
+PART = 16           # characters of one part of a path "whole > part"; the label of tree.paths promises them
+
+
 def polish(length, seed=0):
     """Ordinary Polish words, exactly `length` characters: long ones and short ones in turn."""
     out, k = "", seed * 7 + 3
@@ -48,7 +51,7 @@ def full(manifest, but=None, length=0, seed=0):
             out[name] = polish(n, seed)
         elif s["type"] == "list" and s["item"] == "text":
             if name == "paths":         # whole > part > smaller part: a full tree
-                third = max((n - 6) // 3, 2)
+                third = min(max((n - 6) // 3, 2), PART)
                 out[name] = [" > ".join((polish(third, seed), polish(third - 1, i // 3 + 1) + str(i // 3), polish(third - 2, i) + str(i)))[:n] for i in range(s["maxItems"])]
             elif name == "messages":    # A > B: words, over the longest names there may be
                 sides = [polish(longest(manifest["params"]["sides"]), seed + i) for i in range(manifest["params"]["sides"]["maxItems"])]
