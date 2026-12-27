@@ -103,6 +103,15 @@ jobs:
             out="$RUNNER_TEMP/engine"
           fi
           "$node" tests/real-engine.mjs --home "$home" --out "$out"
+      # A driver that now and then drops a piece of a picture does so without an error.
+      - name: The same pictures again and again
+        if: ${{ !cancelled() && steps.setup.outcome != 'skipped' && runner.os == 'macOS' }}
+        working-directory: ${{ env.PLUGIN }}
+        timeout-minutes: 6
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          PYTHONUTF8: "1"
+        run: '"$(cat "$RUNNER_TEMP/engine/python.txt")" engine/tools/repeat.py 150 "$RUNNER_TEMP/engine/repeat"'
       - name: Engine tests (without the slow ones)
         if: ${{ !cancelled() && steps.setup.outcome != 'skipped' }}
         working-directory: ${{ env.PLUGIN }}
