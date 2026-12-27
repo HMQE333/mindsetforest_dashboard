@@ -219,8 +219,17 @@ def _sides(manifest, params, compare):
     name, other = (kit.clean(compare.get(key) or "")[:40] for key in ("name", "other"))
     if mode == "ghost":
         return p, kit.Versus(that, name, other), None
+    whole, (p, that) = p, _titled_once(manifest, p, that)
     halves = [(that, kit.Versus(p, other, name, True), other, False), (p, kit.Versus(that, name, other, True), name, True)]
-    return p, None, halves[::-1] if compare.get("first") == "name" else halves
+    return whole, None, halves[::-1] if compare.get("first") == "name" else halves
+
+
+def _titled_once(manifest, *sides) -> list:
+    """Over two halves stand the names of the sides. A title that both have would be there twice, so it stands in neither:
+    the board has it over the picture."""
+    if manifest["params"].get("title", {}).get("type") != "text" or len({p.title for p in sides}) > 1:
+        return list(sides)
+    return [kit.Params({**p, "title": ""}) for p in sides]
 
 
 def _check_compare(compare):
@@ -280,7 +289,7 @@ def _still(cls, p, versus, view, width, height, generated, strict=False, whole=F
     with seen_in(cls, framing):
         parts = _parts(cls, p, versus)
         if strict:
-            problems = kit.picture_problems(parts, strict=True, whole=whole, room=whole)
+            problems = kit.picture_problems(parts, strict=True, whole=whole, room=whole) + (kit.axis_problems(parts) if generated else [])
             if problems:
                 raise ValueError(f"in the {view} view: " + "; ".join(problems))
         return _draw(parts, width, height, SHAPES[framing])

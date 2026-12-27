@@ -1,5 +1,7 @@
 """What several boxes share. No box lives here."""
 
+import re
+
 import numpy as np
 
 from box import *
@@ -21,8 +23,41 @@ def same_scale(box, p):
 
 
 def ghost_curve(plot, xs, ys):
-    """The other side's curve: as strong as the box's own, in a color nothing else has."""
-    return plot.curve(xs, ys, GHOST, 5)
+    """The other side's curve: as strong as the box's own, in a color nothing else has. Where the box's own curve lies
+    on it, that one is dashed from now on."""
+    ghost = plot.curve(xs, ys, GHOST, 5)
+    plot.beneath.append((np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)))
+    return ghost
+
+
+def on_axis(plot_label, value) -> list:
+    """What a place on the axis means, the longest way first: "temperature: 9.1 °C", "9.1 °C", "9.1". An axis is named "what, unit" or "what (unit)"."""
+    text = clean(plot_label)
+    cut = re.match(r"(.+?)(?:,\s*([^,()]+)|\s*\(([^()]+)\))$", text)
+    unit = (cut.group(2) or cut.group(3)).strip() if cut else ""
+    if cut and (len(unit) > 14 or re.search(r"\d", unit.replace("CO2", "").replace("m2", "").replace("m3", ""))):
+        cut, unit = None, ""        # "hour, 25 = 1:00" is an explanation
+    name = clean(cut.group(1)) if cut else re.split(r",\s|\s\(", text)[0]
+    short = amount(value, unit)
+    named = f"{name} = {short}" if len(name) == 1 else f"{name}: {short}" if name else short
+    return list(dict.fromkeys([named, short, fmt(value)]))
+
+
+SKETCH = {"sketch": switch(False, "Sketch", "Szkic, bez liczb"),
+          "sketch_name": words("sketch", "Word for a sketch", "Słowo: szkic", max=16, used_when={"sketch": [True]})}
+
+
+def sketch_word(p) -> str:
+    """For Plot(corner=...): numbers that somebody made up are not written, and the picture says that it is a sketch."""
+    return p.sketch_name if p.sketch else ""
+
+
+def said_a_sketch(p, area):
+    """(the word, the rest of the area) for a box without a Plot: a line at the foot."""
+    if not p.sketch:
+        return [], area
+    foot, rest = area.cut("bottom", sized(0.32) * 1.4, 0.05)
+    return [label(p.sketch_name, 0.32, MUTED, at=(foot.x1, foot.cy), width=foot.w, align="right")], rest
 
 
 def frame_of(mob):

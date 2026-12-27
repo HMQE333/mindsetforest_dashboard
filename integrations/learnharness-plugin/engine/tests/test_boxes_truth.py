@@ -53,7 +53,7 @@ def design_table():
                                     "flow_path", "generations", "linked_records", "samples"])
 def test_new_boxes_are_the_ones_agreed_on(box_id):
     m, (params, found) = SHELF.builtin[box_id].manifest, design_table()[box_id]
-    assert params and set(params) <= set(m["params"]) and set(m["params"]) == {"title", *params}
+    assert params and set(params) <= set(m["params"]) and set(m["params"]) - {"sketch", "sketch_name"} == {"title", *params}
     assert set(m["facts"]) == set(found) - {"max", "is", "min"}
 
 

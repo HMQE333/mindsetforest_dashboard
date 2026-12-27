@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import CurveNames, ghost_curve, other_side, plate, same_scale, settled_from, swings_of, two_words
+from boxes.common import SKETCH, CurveNames, ghost_curve, other_side, plate, same_scale, settled_from, sketch_word, swings_of, two_words
 
 
 class FeedbackLoop(Box):
@@ -165,7 +165,7 @@ class Bottleneck(Box):
             "speeds": items([5, 2, 4], "What each can pass", "Ile przepuszcza każdy krok", 2, 6, item="number"),
             "arriving": number(0, 100000, 4, "Arriving, {unit}", "Ile napływa, {unit}", 0.1, wide=True),
             "result_name": words("comes out", "Word for the result", "Słowo na wynik", max=26),
-            "unit": words("per day", "Unit", "Jednostka po liczbie, dobra dla każdej liczby", max=16),
+            "unit": words("per day", "Unit", "Jednostka po liczbie", max=16), **SKETCH,
         },
         "facts": {
             "output": fact("what comes out", "ile wychodzi"), "tightest": fact("the step that holds everything up", "krok, który wstrzymuje resztę"),
@@ -224,8 +224,9 @@ class Bottleneck(Box):
                       polygon([(x - w, y - half), (x + w, y - half), (x + w, gate - 0.1), (x - w, gate - 0.1)], color, 0.35),
                       line([(x - w, y + half), (x + w, y + half)], color, 4), line([(x - w, y - half), (x + w, y - half)], color, 4),
                       name.shift(np.array([slot.cx, rest.y0 + 0.5 + tall / 2, 0.0])),
-                      label(fmt(speeds[k], within=slot.w * 0.74, size=0.32), 0.32, color, at=(slot.cx, rest.y0 + 0.2), width=slot.w * 0.74)]
-        self.base = [title(p.title), *parts,
+                      label(fmt(speeds[k], within=slot.w * 0.74, size=0.32), 0.32, color, at=(slot.cx, rest.y0 + 0.2), width=slot.w * 0.74)][:5 if p.sketch else 6]
+        self.base = [title(p.title), *parts, label(p.result_name, 0.42, YELLOW, at=foot.center, width=foot.w * 0.6), label(p.sketch_name, 0.32, MUTED, at=(foot.x1, foot.cy), width=foot.w * 0.18, align="right")
+                     ] if p.sketch else [title(p.title), *parts,
                      reading(p.result_name, amount(flow[-1], p.unit), 0.42, YELLOW, at=foot.center, width=foot.w)]
         self.y = (gate + rest.y1) / 2 - 0.15
         self._simulate(p, [s * scale for s in speeds], p.arriving * scale)
@@ -312,7 +313,7 @@ class StockAndFlow(Box):
             "start": number(0, 100000, 10, "{stock_name} at the start", "{stock_name} na starcie", 1, wide=True),
             "steps": integer(2, 365, 30, "Steps", "Ile kroków"),
             "unit": words("", "Unit", "Jednostka", max=10),
-            "x_label": words("time", "Horizontal axis", "Oś pozioma"),
+            "x_label": words("time", "Horizontal axis", "Oś pozioma"), **SKETCH,
         },
         "facts": {
             "end": fact("level at the end", "poziom na końcu"), "settles_at": fact("level it settles at", "poziom, na którym się ustala"),
@@ -357,8 +358,8 @@ class StockAndFlow(Box):
             left, right = area.split(0.5, 0.25)
         else:
             left, right = area.cut("left", 5.4, 0.3)
-        unit = f", {p.unit}" if p.unit else ""
-        self.plot = Plot(right, (0, p.steps), (0, self.top), p.x_label, p.stock_name + unit)
+        unit = f", {p.unit}" if p.unit and not p.sketch else ""
+        self.plot = Plot(right, (0, p.steps), (0, self.top), p.x_label, p.stock_name + unit, y_ticks=not p.sketch, corner=sketch_word(p))
         half = 1.35
         room = 0.72 if narrow() else 1.15
         cx = left.x0 + (2.0 if narrow() else 1.6)
@@ -395,10 +396,13 @@ class StockAndFlow(Box):
             parts.append(segments([[(k.cx - half * 0.8, y), (k.cx + half * 0.8, y)] for y in bands if y1 + 0.05 < y < y0 - 0.02], INK, 2, 0.5))
         x = k.cx + 0.6
         wide = self.left.x1 - x
-        parts += [reading(p.in_name, f"+{fmt(p.inflow)}", 0.32, GREEN, at=(x, k.y1 + (0.32 if narrow() else 0.55)), width=wide, align="left", height=0.72 if narrow() else 1.0),
-                  reading(p.out_name, f"−{fmt(out)}", 0.32, ORANGE, at=(x, k.y0 - (0.36 if narrow() else 0.55)), width=wide, align="left", height=0.72 if narrow() else 1.0)]
-        number_ = amount(level, p.unit, self.left.x1 - k.x1 - 0.25, 0.44)
-        parts.append(label(number_, 0.44, INK, at=(k.x1 + 0.25, min(max(height, k.y0 + 0.5), k.y1 - 0.5)), width=self.left.x1 - k.x1 - 0.25, align="left", height=1.0))
+        high = 0.72 if narrow() else 1.0
+        for name, sign, flow, color, y in ((p.in_name, "+", p.inflow, GREEN, k.y1 + (0.32 if narrow() else 0.55)), (p.out_name, "−", out, ORANGE, k.y0 - (0.36 if narrow() else 0.55))):
+            at = dict(at=(x, y), width=wide, align="left", height=high)
+            parts.append(label(name, 0.32, color, lines=2, **at) if p.sketch else reading(name, sign + fmt(whole_things(flow, p.unit)), 0.32, color, **at))
+        if not p.sketch:
+            number_ = amount(whole_things(level, p.unit), p.unit, self.left.x1 - k.x1 - 0.25, 0.44)
+            parts.append(label(number_, 0.44, INK, at=(k.x1 + 0.25, min(max(height, k.y0 + 0.5), k.y1 - 0.5)), width=self.left.x1 - k.x1 - 0.25, align="left", height=1.0))
         n = max(2, int(u * 400) + 1)
         parts += [self.plot.curve(self.t[:n], self.y[:n], BLUE), *self.names.own(t), dot(self.plot.at(t, level), 0.1, YELLOW)]
         return parts
@@ -436,7 +440,7 @@ class DisturbanceResponse(Box):
             "level_name": words("level", "What is pushed", "Co zostaje wytrącone"),
             "answer_name": words("response", "Name of the answer", "Nazwa odpowiedzi"),
             "normal_name": words("normal", "Word for normal", "Słowo: norma", max=24),
-            "x_label": words("time", "Horizontal axis", "Oś pozioma"),
+            "x_label": words("time", "Horizontal axis", "Oś pozioma"), **SKETCH,
         },
         "facts": {
             "peak": fact("highest level", "najwyższy poziom"), "lowest_after": fact("lowest level after the push", "najniższy poziom po zaburzeniu"),
@@ -493,15 +497,15 @@ class DisturbanceResponse(Box):
         answer = steady_range([v for q, _, _, y in sides for v in (0, y.min(), y.max())], zero=True)
         margin = 0.0
         for _ in range(2):  # the second time both have the wider margin, so their time axes line up
-            self.top = Plot(upper, span, level, "", "", x_ticks=False, margin=margin)
-            self.low = Plot(lower, span, answer, p.x_label, " ", y_ticks=False, margin=margin)
+            self.top = Plot(upper, span, level, "", "", x_ticks=False, y_ticks=not p.sketch, margin=margin)
+            self.low = Plot(lower, span, answer, p.x_label, " ", y_ticks=False, margin=margin, corner=sketch_word(p))
             margin = max(self.top.margin, self.low.margin)
         a, normal = self.top.area, float(self.top.py(p.normal))
         zero = float(self.top.px(0))
         self.base = [title(p.title), self.top.mob, self.low.mob, dashed((a.x0, normal), (a.x1, normal), GREEN, 3),
                      label(p.level_name, 0.32, BLUE, **level_at),
                      label("- - " + p.normal_name, 0.32, GREEN, **normal_at),
-                     label(p.answer_name, 0.32, ORANGE, at=(self.low.area.x0, lower.y1 - sized(0.3) * 0.67), width=self.low.area.w, align="left")]
+                     label(p.answer_name, 0.32, ORANGE, at=(self.low.area.x0, lower.y1 - sized(0.3) * 0.67), width=self.low.area.w * (0.7 if p.sketch else 1), align="left")]
         if other_side(self):
             q, t, x, y = sides[1]
             self.base += [ghost_curve(self.top, [*self._still(q), *t], [q.normal, q.normal, *(q.normal + x)]), ghost_curve(self.low, t, y)]
@@ -671,7 +675,7 @@ class TippingPoint(Box):
         "title": {"en": "Tipping point", "pl": "Punkt krytyczny"},
         "says": {"en": "Almost nothing happens, until past a threshold it rolls into another state.",
                  "pl": "Pchasz powoli i prawie nic się nie dzieje, aż za progiem układ stacza się w inny stan."},
-        "always": {"en": "two resting states; past the threshold it goes to the second and does not come back by itself",
+        "always": {"en": "two resting states; past the threshold it goes to the second and stays",
                    "pl": "dwa stany spoczynku; za progiem przechodzi do drugiego i sam z niego nie wraca"},
         "regime": "tips when push is above 0.55",
         "good_for": ["threshold", "phase change", "tipping point", "burnout", "crisis", "habit change", "revolution", "neuron firing",
@@ -785,7 +789,7 @@ class CompoundGrowth(Box):
             "periods": integer(2, 120, 30, "How long: {x_label}", "Jak długo: {x_label}"),
             "compound_name": words("compounding", "Name of the compounding curve", "Nazwa krzywej składanej", max=32),
             "linear_name": words("steady", "Name of the straight line", "Nazwa prostej", max=32),
-            "x_label": words("years", "Horizontal axis", "Oś pozioma"), "y_label": words("", "Vertical axis", "Oś pionowa"),
+            "x_label": words("years", "Horizontal axis", "Oś pozioma"), "y_label": words("", "Vertical axis", "Oś pionowa"), **SKETCH,
         },
         "facts": {
             "compound_end": fact("the compounding one at the end", "składana na końcu"), "linear_end": fact("the steady one at the end", "stała na końcu"),
@@ -811,7 +815,7 @@ class CompoundGrowth(Box):
         self.grow = self._grow(p, self.x)
         self.line = p.start * (1 + p.rate / 100 * self.x)
         highest = max(float(self._grow(q, p.periods)) for q in same_scale(self, p))
-        self.plot = Plot(rest, (0, p.periods), steady_range([0, highest], zero=True), p.x_label, p.y_label)
+        self.plot = Plot(rest, (0, p.periods), steady_range([0, highest], zero=True), p.x_label, p.y_label, y_ticks=not p.sketch, corner=sketch_word(p))
         self.double = np.log(2) / np.log(1 + p.rate / 100)
         self.base = [title(p.title), self.plot.mob]
         self.names = CurveNames(self, self.plot, (self.x, self.grow), (self.x, self._grow(other_side(self), self.x)) if other_side(self) else None, YELLOW,
@@ -834,8 +838,8 @@ class CompoundGrowth(Box):
             if at[1] < plot.area.y1 - 0.4:
                 parts.append(label("×2", 0.3, INK, at=(at[0] - 0.12, at[1] + 0.3), width=0.75, align="right"))
             k += 1
-        parts += [reading(p.linear_name, fmt(s[-1]), 0.34, BLUE, at=left.center, width=left.w),
-                  reading(p.compound_name, fmt(g[-1]), 0.34, YELLOW, at=right.center, width=right.w)]
+        for name, value, color, slot in ((p.linear_name, s[-1], BLUE, left), (p.compound_name, g[-1], YELLOW, right)):
+            parts.append(label(name, 0.34, color, at=slot.center, width=slot.w) if p.sketch else reading(name, fmt(value), 0.34, color, at=slot.center, width=slot.w))
         return parts
 
     def build(self, p):

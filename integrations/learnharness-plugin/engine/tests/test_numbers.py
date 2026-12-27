@@ -120,7 +120,7 @@ def test_a_cut_number_and_a_mark_outside_are_said():
 
 def test_where_two_curves_meet_is_written():
     words = picture_words("compare_curves", first="15*x", second="12000", x_max=1600, first_name="marża ze sprzedaży", second_name="koszty stałe")
-    assert words.count("800") == 2          # on the axis, and at the place itself
+    assert any(w.endswith("800") and w != "800" for w in words) and "800" in words, words          # on the axis, and at the place itself
 
 
 def test_a_text_too_long_ends_with_a_whole_word():

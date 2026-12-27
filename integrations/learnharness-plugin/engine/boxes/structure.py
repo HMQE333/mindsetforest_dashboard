@@ -5,7 +5,8 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import ease, same_scale, two_words
+from units import after_number
+from boxes.common import SKETCH, ease, said_a_sketch, same_scale, two_words
 
 
 class Cycle(Box):
@@ -97,7 +98,7 @@ class Timeline(Box):
         "shape": ["sequence", "time", "distance between events"],
         "params": {
             "title": TITLE,
-            "dates": items(["1", "2", "3"], "Dates (numbers give true distances)", "Daty (liczby dają prawdziwe odległości)", 2, 8, max=14),
+            "dates": items(["1", "2", "3"], "Dates", "Daty (liczby dają prawdziwe odległości)", 2, 8, max=14),
             "events": items(["first", "then", "finally"], "Events", "Wydarzenia", 2, 8, max=34),
             "to_scale": switch(True, "To scale", "Zachowaj odległości"),
         },
@@ -319,8 +320,7 @@ class Bars(Box):
             "highlight": integer(0, 10, 0, "Bar to stress (0 = none)", "Wyróżniony słupek (0 = żaden)"),
             "against": integer(0, 10, 0, "Bar that measures the others (0 = none)", "Słupek, którym mierzymy pozostałe (0 = żaden)"),
             "sort": switch(False, "Largest first", "Od największego"),
-            "sketch": switch(False, "Made up: no numbers", "Szkic: wielkości zmyślone, bez liczb"),
-            "sketch_name": words("sketch", "Word for a sketch", "Słowo: szkic", max=16, used_when={"sketch": [True]}),
+            **SKETCH,
             "zoom_name": words("ends, magnified", "Words over nearly equal ends, magnified", "Napis nad powiększeniem prawie równych końców", max=30, used_when={"sketch": [False]}),
             "marks": choice(["none", "mean", "median", "both"], "none", "Lines across the bars", "Linie przez słupki"),
             "mean_name": words("mean", "Word for the mean", "Słowo: średnia", max=24, used_when={"marks": ["mean", "both"]}),
@@ -402,11 +402,8 @@ class Bars(Box):
         self.means = p.marks in ("mean", "both")
         self.medians = p.marks in ("median", "both")
         self.by = self._by(p)
-        self.sketch = []
+        self.sketch, area = said_a_sketch(p, area)
         strip = sized(0.34) * 1.4
-        if p.sketch:
-            foot, area = area.cut("bottom", strip, 0.05)
-            self.sketch = [label(p.sketch_name, 0.32, MUTED, at=(foot.x1, foot.cy), width=foot.w, align="right")]
         if self.medians:
             self.median_row, area = area.cut("top", strip, 0.05)
         if self.means:
@@ -1041,7 +1038,7 @@ class ScaleLadder(Box):
                 self.marks.append((logs[k], [
                     line([(x, y), (x + 0.35, y), (left - 0.25, row), (left - 0.08, row)], color, 2.5, 0.8), dot((x, y), 0.14, color),
                     label(name, 0.38, color, at=(left, row), width=(area.x1 - left) * 0.56, align="left", weight="SemiBold", height=min(1.0, (y1 - y0) / max(n - 1, 1))),
-                    label(f"{_size(value)} {p.unit}", 0.32, INK, at=(area.x1, row), width=(area.x1 - left) * 0.42, align="right")]))
+                    label(_with_unit(value, p.unit), 0.32, INK, at=(area.x1, row), width=(area.x1 - left) * 0.42, align="right")]))
             return
         x0, x1, y = area.x0 + 0.5, area.x1 - 0.5, area.cy
         self.x = lambda e: x0 + (e - lo) / (hi - lo) * (x1 - x0)
@@ -1068,7 +1065,7 @@ class ScaleLadder(Box):
                              [[(at, y), (at, y - 0.18)], [(at, y - 0.54), (at, y - 0.75), (x, base + 0.1)]], color, 2.5, 0.8),
                     dot((at, y), 0.14, color),
                     self._under(label(pairs[k][1], 0.4, color, width=wide, lines=3, weight="SemiBold"), x, base + way * 0.56, way),
-                    label(f"{_size(pairs[k][0])} {p.unit}", 0.3, INK, at=(x, base + way * 0.25), width=wide)]))
+                    label(_with_unit(pairs[k][0], p.unit), 0.3, INK, at=(x, base + way * 0.25), width=wide)]))
         self.marks.sort(key=lambda m: m[0])
 
     @staticmethod
@@ -1100,3 +1097,8 @@ def _size(v):
     e = math.floor(math.log10(v))
     head = fmt(v / 10 ** e)
     return (f"{head}·" if head != "1" else "") + "10" + _superscript(e)
+
+
+def _with_unit(value, unit):
+    written = _size(value)
+    return f"{written} {after_number(written, clean(unit), language())}".strip()

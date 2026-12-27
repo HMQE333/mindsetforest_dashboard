@@ -29,6 +29,7 @@ from manimlib.utils.color import rgb_to_hex
 from manimlib.utils.rate_functions import linear, smooth
 import text as _type
 from text import THIN, Label, clean, label, language, reading, sized, text_width  # noqa: F401
+from units import after_number, is_counted
 
 # --- Palette -----------------------------------------------------------------------------------
 
@@ -820,8 +821,16 @@ def fmt(value: float, digits: "int | None" = None, within: "float | None" = None
 
 def amount(value: float, unit: str = "", within: "float | None" = None, size: float = 0.34) -> str:
     """A number with its unit, short enough for `within` where that is possible."""
-    unit = f" {clean(unit)}" if clean(unit) else ""
-    return fmt(value, None, None if within is None else max(within - text_width(unit, size), 0.1), size) + unit
+    unit = clean(unit)
+    if not unit:
+        return fmt(value, None, within, size)
+    written = fmt(value, None, None if within is None else max(within - text_width(f" {unit}", size), 0.1), size)
+    return f"{written} {after_number(written, unit, language())}"
+
+
+def whole_things(value: float, unit: str) -> float:
+    """For numbers a box works out: 54.1 cars are 54. A few stay as they are, or 2.4 a day would lose what matters."""
+    return float(round(value)) if is_counted(unit) and abs(value) >= 5 else value
 
 
 # --- Plots -------------------------------------------------------------------------------------
@@ -906,18 +915,24 @@ def steady_range(values, zero=False) -> tuple[float, float]:
     return math.floor(lo / step + 1e-9) * step, math.ceil(hi / step - 1e-9) * step
 
 
+# An axis with one of these words tells when something happens: without numbers nobody finds "tomorrow" on it.
+_WHEN = re.compile(r"\b(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?|sekund\w*|minut\w*|godzin\w*|dni|dzień|dnia|tydzień|tygodni\w*|miesiąc\w*|miesięcy|rok|roku|lata|lat)\b", re.I)
+
+
 class Plot:
     """Axes with tick numbers in their own margins. `mob` is the drawing, `at` maps numbers to places."""
 
     noted = None      # a list while somebody wants to know which curves a picture has: studio.course
 
-    def __init__(self, area: Area, x, y, x_label="", y_label="", ticks=True, grid=True, x_ticks=True, y_ticks=True, margin=0.0):
+    def __init__(self, area: Area, x, y, x_label="", y_label="", ticks=True, grid=True, x_ticks=True, y_ticks=True, margin=0.0, corner=""):
+        """`corner`: a word at the right end of the line of `y_label`, such as "sketch"."""
         self.x, self.y = (float(x[0]), float(x[1])), (float(y[0]), float(y[1]))
         x_ticks, y_ticks = ticks and x_ticks, ticks and y_ticks
         small, named = sized(0.25), sized(0.3)      # heights of a tick number and of an axis name
         across, up = (1.5, 0.95) if narrow() else (1.1, 0.7)    # room for one tick number
         self.names = (clean(x_label), clean(y_label))
-        x_label, room_for_y = clean(x_label), bool(y_label)     # " " keeps the place free for a label the box draws itself
+        corner = clean(corner)
+        x_label, room_for_y = clean(x_label), bool(y_label or corner)     # " " keeps the place free for a label the box draws itself
         y_label = clean(y_label)
         bottom = (small + 0.21 if x_ticks else 0.12) + (named + 0.1 if x_label else 0)
         top = named + 0.2 if room_for_y else 0.12
@@ -929,6 +944,8 @@ class Plot:
         self.area = inner
         self.mob = VGroup()
         self.mob.plot_height = inner.h
+        self.mob.when = x_label if not x_ticks and _WHEN.search(x_label) else ""
+        self.beneath = []           # curves already drawn, (xs, ys): where another one lies on them, it is dashed
         xs = _ticks(*self.x, inner.w, across, 0.25) if x_ticks else []
         if grid:
             self.mob.add(segments(
@@ -949,8 +966,11 @@ class Plot:
             self.mob.add(label(word, 0.25, MUTED, at=(inner.x0 - 0.14, self.py(v)), width=left - 0.16, align="right"))
         if x_label:
             self.mob.add(label(x_label, 0.3, MUTED, at=(inner.x1, area.y0 + named * 0.57), width=inner.w, align="right"))
+        aside = min(text_width(corner, 0.32) + 0.05, 0.4 * inner.w) if corner else 0.0
+        if corner:
+            self.mob.add(label(corner, 0.32, MUTED, at=(inner.x1, area.y1 - named * 0.67), width=aside, align="right"))
         if y_label:
-            self.mob.add(label(y_label, 0.3, MUTED, at=(inner.x0, area.y1 - named * 0.67), width=area.x1 - inner.x0, align="left"))
+            self.mob.add(label(y_label, 0.3, MUTED, at=(inner.x0, area.y1 - named * 0.67), width=area.x1 - inner.x0 - (aside + 0.4 if aside else 0), align="left"))
 
     def px(self, v):
         return self.area.x0 + (np.asarray(v, dtype=float) - self.x[0]) / (self.x[1] - self.x[0]) * self.area.w
@@ -990,7 +1010,33 @@ class Plot:
     def curve(self, xs, ys, color=BLUE, width=5, opacity=1.0) -> VMobject:
         if Plot.noted is not None and width >= 4 and opacity > 0.6 and color != FAINT:
             Plot.noted.append((self, np.asarray(xs, dtype=float), np.asarray(ys, dtype=float), color))
-        return segments(self.runs(np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)), color, width, opacity)
+        runs = self.runs(np.asarray(xs, dtype=float), np.asarray(ys, dtype=float))
+        if self.beneath and width >= 4 and opacity > 0.6:
+            runs = [piece for run in runs for piece in self._opened(run)]
+        return segments(runs, color, width, opacity)
+
+    def on_top(self, points) -> np.ndarray:
+        """Which of these places of a curve lie on one of the curves beneath: nobody could tell the two apart there."""
+        out = np.zeros(len(points), bool)
+        for xs, ys in self.beneath:
+            px, py = self.px(xs), self.py(np.where(np.isfinite(ys), ys, np.nan))
+            if len(px) > 1 and (np.diff(px) >= 0).all():
+                out |= np.abs(np.interp(points[:, 0], px, py, np.nan, np.nan) - points[:, 1]) < 0.045
+        return out
+
+    def _opened(self, run) -> list:
+        """A line with gaps where it lies on a curve beneath for a while, so that both are seen."""
+        corners = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(run, axis=0).T))])
+        along = np.union1d(corners, np.arange(0, corners[-1], 0.04))
+        fine = np.stack([np.interp(along, corners, run[:, k]) for k in (0, 1)], 1)
+        on = self.on_top(fine)
+        if not on.any():
+            return [run]
+        gone = np.zeros(len(fine), bool)
+        for a, b in stretches(on):
+            if along[b] - along[a] > 0.5:
+                gone[a:b + 1] = (along[a:b + 1] - along[a]) % 0.52 > 0.26
+        return [fine[max(a - 1, 0):b + 1] for a, b in stretches(~gone) if b > a or a]
 
     def under(self, xs, ys, color=BLUE, opacity=0.3, base=0.0) -> VMobject:
         """The area between data and a base line."""
@@ -999,6 +1045,12 @@ class Plot:
         py = np.clip(self.py(np.nan_to_num(ys)), a.y0, a.y1)
         low = np.clip(self.py(np.broadcast_to(base, np.shape(xs))), a.y0, a.y1)
         return band(np.stack([px, py], 1), np.stack([px, low], 1), color, opacity)
+
+
+def stretches(flags) -> list:
+    """(first, last) of every run of True."""
+    edges = np.flatnonzero(np.diff(np.concatenate([[False], np.asarray(flags, bool), [False]]).astype(int)))
+    return [(int(a), int(b) - 1) for a, b in zip(edges[::2], edges[1::2])]
 
 
 def clip_segment(p, q, a: Area):
@@ -1172,6 +1224,12 @@ def picture_problems(mobjects, strict: bool = False, whole: bool = False, room: 
     return out[:8]
 
 
+def axis_problems(mobjects) -> list[str]:
+    """For a box that a model wrote: an axis of days or years on which no day can be found."""
+    return [f'the axis "{m.when[:40]}" tells when, but has no numbers: give its Plot x_ticks=True (y_ticks=False hides only the others)'
+            for mob in mobjects for m in mob.get_family() if getattr(m, "when", "")]
+
+
 def _covered(apart, small, big) -> float:
     """Which part of the smaller of two discs lies in the other."""
     if apart >= small + big:
@@ -1183,4 +1241,4 @@ def _covered(apart, small, big) -> float:
     return (small ** 2 * (a - math.sin(2 * a) / 2) + big ** 2 * (b - math.sin(2 * b) / 2)) / (math.pi * small ** 2)
 
 
-__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "lru_cache", "rgb_to_hex", "Any", "Callable", "Iterable")]
+__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "lru_cache", "rgb_to_hex", "Any", "Callable", "Iterable", "after_number", "is_counted", "axis_problems")]

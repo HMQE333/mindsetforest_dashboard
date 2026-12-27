@@ -300,7 +300,7 @@ class Route(Box):
         cards = [m for k, c in enumerate(self.cards) for m in (c if k != self.closed or t >= 1 else [c[0], c[1]])]
         length = self.usual if t <= 1 or not self.fails else self.length
         if s >= 0.999 or t < 1:
-            said = "∞" if length is None else f"{fmt(length)} {p.unit}".strip()
+            said = "∞" if length is None else amount(length, p.unit)
             if s >= 0.999:
                 more = f" (+{fmt(length - self.usual)})" if self.fails and t > 1 and length is not None and self.usual is not None and length > self.usual else ""
                 words_.append(reading(p.thing_name, said + more, 0.4, color if length is not None else RED, at=self.foot.center, width=self.foot.w))

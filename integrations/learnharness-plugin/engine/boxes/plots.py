@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import CurveNames, ghost_curve, other_side, plate, same_scale
+from boxes.common import SKETCH, CurveNames, frame_of, ghost_curve, on_axis, other_side, plate, same_scale, sketch_word
 
 
 def _span(p):
@@ -49,20 +49,26 @@ def _known(value, places=4):
 
 
 def _meets(f, a, b):
-    """Does f really pass zero between a and b, where it has different signs? At a pole (1/x) it does not: it grows on the way."""
+    """The place between a and b, where f has different signs, at which it really passes zero, or None: at a pole (1/x) it grows on the way."""
     at_a, at_b = (float(f(np.array([v]))[0]) for v in (a, b))
     if not (np.isfinite(at_a) and np.isfinite(at_b)):
-        return False
+        return None
     start = max(abs(at_a), abs(at_b))
     for _ in range(40):
         middle = (a + b) / 2
         here = float(f(np.array([middle]))[0])
         if not np.isfinite(here):
-            return False
+            return None
         if here == 0:
-            return True
+            return middle
         a, b, at_a, at_b = (middle, b, here, at_b) if here * at_a > 0 else (a, middle, at_a, here)
-    return max(abs(at_a), abs(at_b)) <= start * (1 + 1e-9)
+    return (a + b) / 2 if max(abs(at_a), abs(at_b)) <= start * (1 + 1e-9) else None
+
+
+def _equal(first, second):
+    """The difference, exactly 0 where only the last digits of the arithmetic differ."""
+    size = np.nan_to_num(np.abs(first) + np.abs(second))
+    return np.where(np.abs(first - second) <= 1e-12 * size, 0.0, first - second)
 
 
 def _row(area):
@@ -114,7 +120,7 @@ class FunctionPlot(Box):
         at = np.nonzero(np.abs(np.nan_to_num(seen)) > 1e-9)[0]
         turns = [(i, j) for i, j in zip(at, at[1:]) if seen[i] * seen[j] < 0 and np.isfinite(ys[i:j + 1]).all()]
         here = lambda x: self.f(x=x, a=float(p.a), b=float(p.b), c=float(p.c)) * np.ones(len(x))        # noqa: E731
-        zeros = int(sum(j > i + 1 or _meets(here, self.xs[i], self.xs[j]) for i, j in turns))
+        zeros = int(sum(j > i + 1 or _meets(here, self.xs[i], self.xs[j]) is not None for i, j in turns))
         bottom, top = self._range([p])
         inside = lambda k: bottom <= seen[k] <= top                                                     # noqa: E731
         return {"lowest": _known(seen[low]) if inside(low) else None, "highest": _known(seen[high]) if inside(high) else None,
@@ -223,13 +229,13 @@ class CompareCurves(Box):
             "x_min": _x_from(0), "x_max": _x_to(5),
             "x_label": words("x", "Horizontal axis", "Oś pozioma"), "y_label": words("", "Vertical axis", "Oś pionowa"),
             "show_gap": switch(True, "Show the gap", "Zacieniuj różnicę"),
-            "sketch": switch(False, "Made up: no numbers", "Szkic: krzywe zmyślone, bez liczb"),
-            "sketch_name": words("sketch", "Word for a sketch", "Słowo: szkic", max=16, used_when={"sketch": [True]}),
+            **SKETCH,
             "floor_zero": switch(False, "Cut at 0: light, amounts, debt", "Utnij na zerze: światło, ilości, dług"),
             "mark_x": items([], "x where both values are written", "x, przy którym zapisać obie wartości", 0, 1, item="number"),
         },
         "facts": {
             "first_crossing": fact("where they are first equal", "gdzie są pierwszy raz równe"), "crossings": fact("how many times they are equal", "ile razy są równe"),
+            "next_crossing": fact("where they are equal next, beyond the picture", "gdzie są równe dalej, już poza obrazem"),
             "first_end": fact("the first one at the end", "pierwsza na końcu"), "second_end": fact("the second one at the end", "druga na końcu"),
             "first_marked": fact("the first one at the marked x", "pierwsza przy zaznaczonym x"), "second_marked": fact("the second one at the marked x", "druga przy zaznaczonym x"),
         },
@@ -251,18 +257,38 @@ class CompareCurves(Box):
         xs = np.linspace(*_span(p), 401)
         f, g = self._curves(p)
         first, second = f(xs), g(xs)
-        size = np.nan_to_num(np.abs(first) + np.abs(second))
-        d, cross = np.where(np.abs(first - second) <= 1e-12 * size, 0.0, first - second), []
+        d, cross = _equal(first, second), []
         gap = lambda x: f(x) - g(x)        # noqa: E731
-        for i in range(400):
-            if np.isfinite(d[i]) and np.isfinite(d[i + 1]) and d[i] != d[i + 1] and (d[i] == 0 or d[i] * d[i + 1] < 0 and _meets(gap, xs[i], xs[i + 1])):
-                t = d[i] / (d[i] - d[i + 1])
-                cross.append((xs[i] + t * (xs[i + 1] - xs[i]), first[i] + t * (first[i + 1] - first[i])))
-        if d[-1] == 0 and d[-2] != 0:
-            cross.append((xs[-1], first[-1]))
+        d = np.sign(d)
+        for i in range(401):
+            if d[i] == 0 and (i == 0 or d[i - 1] != 0) and d.any():        # where they stay equal for a while, that is one meeting
+                cross.append((xs[i], first[i]))
+            elif i and np.isfinite(d[i - 1]) and np.isfinite(d[i]) and d[i - 1] * d[i] < 0 and (x := _meets(gap, xs[i - 1], xs[i])) is not None:
+                cross.append((x, float(f(np.array([x]))[0])))
         if p.floor_zero:        # where both are gone nobody overtakes anybody
             cross = [(x, y) for x, y in cross if y > 1e-9 * (1 + np.nanmax(np.abs(first)))]
         return xs, first, second, cross
+
+    def _beyond(self, p, reach=20):
+        """The nearest x past an end of the axis at which they meet, up to `reach` times its length away, or None. An axis that begins
+        at 0 has nothing before it: there is no time before the start and no minus five kilometres."""
+        (lo, hi), (f, g), found = _span(p), self._curves(p), []
+        gap = lambda x: f(x) - g(x)        # noqa: E731
+        far = (hi - lo) * np.concatenate([np.linspace(0, 1, 401), np.geomspace(1, reach, 1200)[1:]])
+        for end, way in ((hi, 1), (lo, -1)):
+            if way < 0 and lo == 0:
+                continue
+            xs = end + way * (far if way > 0 or lo < 0 else np.minimum(far, lo))
+            with np.errstate(all="ignore"):
+                first, second = f(xs), g(xs)
+                d = np.sign(_equal(first, second))
+            for i in np.flatnonzero((d[:-1] * d[1:] < 0) | ((d[1:] == 0) & (d[:-1] != 0))):
+                x = float(xs[i + 1]) if d[i + 1] == 0 else _meets(gap, *sorted((float(xs[i]), float(xs[i + 1]))))
+                if x is None or not np.isfinite(d[i:i + 2]).all() or p.floor_zero and first[i + 1] <= 0:
+                    continue
+                found.append((abs(x - end), x))
+                break
+        return float(f"{min(found)[1]:.6g}") if found else None
 
     def facts(self, p):
         xs, first, second, cross = self._both(p)
@@ -270,6 +296,7 @@ class CompareCurves(Box):
         there = np.isfinite(first) & np.isfinite(second)
         same = there.any() and not (np.abs(first - second)[there] > 1e-9 * (1 + np.abs(first[there]))).any()
         return {"first_crossing": "equal everywhere" if same else _known(cross[0][0], 3) if cross else None, "crossings": "equal everywhere" if same else len(cross),
+                "next_crossing": None if same else self._beyond(p),
                 "first_end": _known(first[-1]), "second_end": _known(second[-1]), "first_marked": _known(marked[1]), "second_marked": _known(marked[2])}
 
     def remarks(self, p):
@@ -329,22 +356,72 @@ class CompareCurves(Box):
         self.xs, self.a, self.b, cross = self._both(p)
         top, rest = body(p).cut("top", 1.1 if narrow() else 0.6, 0.05)
         everything = np.concatenate([v for q in same_scale(self, p) for v in self._both(q)[1:3]])
-        self.plot = Plot(rest, _span(p), steady_range(everything, zero=True), p.x_label, p.y_label, y_ticks=not p.sketch)
+        self.plot = Plot(rest, _span(p), steady_range(everything, zero=True), p.x_label, p.y_label, y_ticks=not p.sketch, corner=sketch_word(p))
         self.base = [title(p.title), legend([(p.first_name, BLUE), (p.second_name, YELLOW)], top, 0.32), self.plot.mob]
-        if p.sketch:
-            a = self.plot.area
-            self.base.append(label(p.sketch_name, 0.32, MUTED, at=(a.x1, rest.y1 - 0.2), width=a.w * 0.4, align="right"))
         self.cross_names, self.taken = [], []
-        # The x of the first places where they meet, at the foot of the dashed line.
-        for x, y in [] if p.sketch else cross[:2]:
-            word, at = label(fmt(x), 0.34, INK, weight="SemiBold"), self.plot.at(x, y)
-            half, a = np.array([word.get_width() / 2, word.get_height() / 2]), self.plot.area
-            for spot in (np.array([at[0] + way * (half[0] + 0.14), a.y0 + 0.3]) for way in (1, -1)):
-                if a.x0 < spot[0] - half[0] and spot[0] + half[0] < a.x1 and at[1] > a.y0 + 0.75 and not any((np.abs(spot - o) < half + h + 0.08).all() for o, h in self.taken):
+        # What the ring means, at the foot of the dashed line: the x of the first places where they meet, as the axis calls it.
+        a = self.plot.area
+        for x, y in [] if p.sketch else [c for c in cross[:2] if c[0] > self.xs[0]]:        # that both begin alike needs no number
+            at = self.plot.at(x, y)
+            for text in on_axis(p.x_label, x):
+                word = label(text, 0.34, INK, width=a.w, weight="SemiBold")
+                half = np.array([word.get_width() / 2, word.get_height() / 2])
+                spot = None if word.cut or at[1] <= a.y0 + 0.75 else self._foot(at, half, [self.plot.px(c) for c, _ in cross])
+                if spot is not None:
                     self.taken.append((spot, half))
                     self.cross_names.append((x, plate(word.shift(np.array([*spot, 0.0])))))
                     break
         self.cross, self.mark, self.mark_from = cross[:24], self._mark(p), (self._marked(p) or (np.inf,))[0]
+        self.both_from, self.both_names = self._as_one(p)
+
+    def _foot(self, at, half, feet):
+        """Beside the foot of a dashed line, where no other line ends and no word stands; to the right if there is room."""
+        a = self.plot.area
+        for way in (1, -1):
+            spot = np.array([at[0] + way * (half[0] + 0.14), a.y0 + 0.3])
+            inside = a.x0 < spot[0] - half[0] and spot[0] + half[0] < a.x1
+            if inside and not any((np.abs(spot - o) < half + h + 0.08).all() for o, h in self.taken) and not any(abs(foot - spot[0]) < half[0] + 0.05 for foot in feet):
+                return spot
+        return None
+
+    def _as_one(self, p):
+        """(x from which they stand, both names) at the longest stretch where one curve lies on the other: "hammer = sheet"."""
+        plot, a = self.plot, self.plot.area
+        plot.beneath = [(self.xs, self.a)]
+        points = np.stack([plot.px(self.xs), np.nan_to_num(plot.py(self.b), nan=1e6)], 1)
+        on = plot.on_top(points) & (points[:, 1] >= a.y0) & (points[:, 1] <= a.y1)
+        apart = np.where(on, np.nan, 1.0)
+        if p.floor_zero:        # there both are gone
+            on &= self.b > 0
+        runs = [(i, j) for i, j in stretches(on) if points[j, 0] - points[i, 0] > 0.15 * a.w]
+        if not runs:
+            return np.inf, []
+        i, j = max(runs, key=lambda r: r[1] - r[0])
+        sign = "=" if np.mean(_equal(self.a, self.b)[i:j + 1] == 0) > 0.8 else "≈"
+        said = ((p.first_name, BLUE), (sign, MUTED), (p.second_name, YELLOW))
+        row = sum(text_width(clean(t), 0.32, "SemiBold") + 0.15 for t, _ in said) <= a.w * 0.6
+        names = [label(text, 0.32, color, width=a.w * 0.6, lines=1 if row else 2, weight="SemiBold") for text, color in said]
+        wide = [m.get_width() for m in names]
+        if row:
+            x = 0.0
+            for m, w in zip(names, wide):
+                m.shift(np.array([x + w / 2, 0.0, 0.0]))
+                x += w + 0.15
+        else:
+            y = 0.0
+            for m in names:
+                m.shift(np.array([0.0, y - m.get_height() / 2, 0.0]))
+                y -= m.get_height() + 0.1
+        both = VGroup(*(m for m in names if len(m.submobjects)))
+        paths = [points[i:j + 1], *(CurveNames._path(plot, self.xs, ys * apart) for ys in (self.a, self.b))]
+        taken = [(o[0] - h[0], o[1] - h[1], o[0] + h[0], o[1] + h[1]) for o, h in self.taken] + [frame_of(m) for m in self.mark if len(m.submobjects) or m.has_points()]
+        at = CurveNames._place(a, paths, 0, both, taken)
+        if at is None:
+            return np.inf, []
+        both.shift(np.array([*at, 0.0]))
+        x0, y0, x1, y1 = frame_of(both)
+        from_ = max(self.xs[i], plot.x[0] + (x0 + 0.3 - a.x0) / a.w * (plot.x[1] - plot.x[0]))
+        return from_, [card(Area(x0 - 0.07, y0 - 0.05, x1 + 0.07, y1 + 0.05), BG, BG, 0.8, 0, 0.06), *both]
 
     def _draw(self, p, u):
         n = max(2, int(u * 400) + 1)
@@ -355,12 +432,16 @@ class CompareCurves(Box):
             for color, over in ((BLUE, a > b), (YELLOW, b > a)):
                 parts.append(self.plot.under(xs, np.where(both & over, a if color == BLUE else b, np.where(both, b if color == BLUE else a, 0)),
                                              color, 0.18, base=np.where(both, b if color == BLUE else a, 0)))
-        parts += [self.plot.curve(xs, a, BLUE), self.plot.curve(xs, b, YELLOW)]
+        self.plot.beneath = []
+        parts.append(self.plot.curve(xs, a, BLUE))
+        self.plot.beneath = [(self.xs, self.a)]      # the second one is drawn over the first
+        parts.append(self.plot.curve(xs, b, YELLOW))
         for x, y in self.cross:
             if x <= xs[-1]:
                 at = self.plot.at(x, y)
                 parts += [dashed(at, (at[0], self.plot.area.y0), MUTED), ring(at, 0.16, INK, 3.5)]
         parts += [m for x, name in self.cross_names if x <= xs[-1] for m in name]
+        parts += self.both_names if xs[-1] >= self.both_from else []
         return parts + (self.mark if xs[-1] >= self.mark_from else [])
 
     def build(self, p):
@@ -377,7 +458,7 @@ class TangentSlope(Box):
     manifest = {
         "id": "tangent_slope",
         "title": {"en": "Slope as a sliding tangent", "pl": "Nachylenie jako sunąca styczna"},
-        "says": {"en": "The rate of change: a tangent slides along the curve and its slope draws the derivative.",
+        "says": {"en": "Rate of change: the slope of a sliding tangent draws the derivative.",
                  "pl": "Tempo zmiany w danej chwili: styczna sunie po krzywej, a jej nachylenie rysuje pochodną."},
         "always": {"en": "the lower curve is the exact slope of the upper one at the same x",
                    "pl": "dolna krzywa to dokładne nachylenie górnej w tym samym x"},
@@ -391,7 +472,7 @@ class TangentSlope(Box):
             "x_min": _x_from(0), "x_max": _x_to(8),
             "x_label": words("x", "Horizontal axis", "Oś pozioma"),
             "value_name": words("value", "Name of the curve", "Nazwa krzywej"),
-            "slope_name": words("slope", "Name of the slope", "Nazwa nachylenia", max=30),
+            "slope_name": words("slope", "Name of the slope", "Nazwa nachylenia", max=30), **SKETCH,
         },
         "facts": {
             "value_there": fact("value where it stops", "wartość tam, gdzie się zatrzymuje"), "slope_there": fact("slope where it stops", "nachylenie tam, gdzie się zatrzymuje"),
@@ -428,8 +509,8 @@ class TangentSlope(Box):
         upper, lower = body(p).rows(2, 0.12)
         margin = 0.0
         for _ in range(2):  # the second time both have the wider margin, so their x axes line up
-            self.top = Plot(upper, (lo, hi), steady_range(self.ys), "", p.value_name, x_ticks=False, margin=margin)
-            self.low = Plot(lower, (lo, hi), steady_range(self.ds, zero=True), p.x_label, " ", margin=margin)
+            self.top = Plot(upper, (lo, hi), steady_range(self.ys), "", p.value_name, x_ticks=False, y_ticks=not p.sketch, margin=margin, corner=sketch_word(p))
+            self.low = Plot(lower, (lo, hi), steady_range(self.ds, zero=True), p.x_label, " ", y_ticks=not p.sketch, margin=margin)
             margin = max(self.top.margin, self.low.margin)
         self.name_at = (self.low.area.x0, lower.y1 - 0.22)
         self.base = [title(p.title), self.top.mob, self.low.mob, self.top.curve(self.xs, self.ys, BLUE)]
@@ -452,6 +533,7 @@ class TangentSlope(Box):
         parts += [top.curve([x - half, x + half], [y - half * d, y + half * d], YELLOW, 5),
                   dashed((px, py), (px, top.area.y0), MUTED, 2, opacity=0.8),
                   dashed((px, low.area.y1), foot, MUTED, 2, opacity=0.8), dot((px, py), 0.1, INK), dot(foot, 0.1, YELLOW),
+                  label(p.slope_name, 0.34, YELLOW, at=self.name_at, width=low.area.w, align="left") if p.sketch else
                   reading(p.slope_name, fmt(d), 0.34, YELLOW, at=self.name_at, width=low.area.w, align="left", join=" = ")]
         return parts
 
@@ -489,7 +571,7 @@ class AreaUnderCurve(Box):
             "strips": integer(1, 60, 12, "Strips", "Liczba pasków"),
             "x_label": words("x", "Horizontal axis", "Oś pozioma"), "y_label": words("", "Vertical axis", "Oś pionowa"),
             "sum_name": words("strips", "Name of the sum", "Nazwa sumy", max=26),
-            "area_name": words("exact", "Name of the area", "Nazwa pola", max=30),
+            "area_name": words("exact", "Name of the area", "Nazwa pola", max=30), **SKETCH,
         },
         "facts": {
             "strips_sum": fact("sum of the strips", "suma pasków"), "exact": fact("exact area", "dokładne pole"),
@@ -526,7 +608,7 @@ class AreaUnderCurve(Box):
         self.xs = np.linspace(a - pad, b + pad, 401)
         self.ys = self.f(self.xs)
         self.slots, rest = _row(body(p))
-        self.plot = Plot(rest, (a - pad, b + pad), steady_range(self.ys, zero=True), p.x_label, p.y_label)
+        self.plot = Plot(rest, (a - pad, b + pad), steady_range(self.ys, zero=True), p.x_label, p.y_label, y_ticks=not p.sketch, corner=sketch_word(p))
         self.base = [title(p.title), self.plot.mob]
         self.curve = self.plot.curve(self.xs, self.ys, BLUE)
 
@@ -539,6 +621,9 @@ class AreaUnderCurve(Box):
             gap = min(0.02, (x1 - x0) * 0.1)
             (up if h >= 0 else down).append([(x0 + gap, y0), (x1 - gap, y0), (x1 - gap, y1), (x0 + gap, y1)])
         left, right = self.slots
+        if p.sketch:
+            return [polygons(up, YELLOW, 0.6), polygons(down, RED, 0.6), self.curve, label(p.sum_name, 0.34, YELLOW, at=left.center, width=left.w),
+                    label(p.area_name, 0.34, BLUE, at=right.center, width=right.w)]
         return [polygons(up, YELLOW, 0.6), polygons(down, RED, 0.6), self.curve,
                 reading(p.sum_name, f"{fmt(total, 4)} ({n})", 0.34, YELLOW, at=left.center, width=left.w),
                 reading(p.area_name, fmt(self.exact, 4), 0.34, BLUE, at=right.center, width=right.w)]

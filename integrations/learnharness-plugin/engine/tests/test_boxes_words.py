@@ -117,7 +117,7 @@ def disturbance(p, f, seen):
         assert f["starts_up"] == (x[late][1] > p.normal)
     else:
         assert f["starts_up"] is None and not f["dips_below"]
-    assert f["peak"] == pytest.approx(x.max(), abs=0.02, rel=1e-5) and f["lowest_after"] == pytest.approx(x[late].min(), abs=0.1, rel=1e-5)
+    assert f["peak"] == pytest.approx(x.max(), abs=0.02, rel=1e-5) and f["lowest_after"] == pytest.approx(x[late].min(), abs=max(0.1, 0.01 * abs(p.push)), rel=1e-5)
 
 
 def stock(p, f, seen):

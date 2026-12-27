@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import CurveNames, ease, ghost_curve, other_side, same_scale
+from boxes.common import SKETCH, CurveNames, ease, ghost_curve, other_side, same_scale
 
 
 class FlowPath(Box):
@@ -31,7 +31,7 @@ class FlowPath(Box):
             "driven_at": integer(0, 6, 1, "Place that drives it (0 = none)", "Miejsce, które napędza (0 = żadne)"),
             "drive_name": words("drives it", "What that place does", "Co robi to miejsce", max=20, used_when={"driven_at": [1, 2, 3, 4, 5, 6]}),
             "carried_name": words("amount", "What is carried", "Co jest niesione", max=28),
-            "unit": words("", "Unit", "Jednostka", max=6),
+            "unit": words("", "Unit", "Jednostka", max=6), **SKETCH,
         },
         "facts": {
             "taken_up": fact("taken up on the way", "zabrane po drodze"), "given_off": fact("given off on the way", "oddane po drodze"),
@@ -71,7 +71,12 @@ class FlowPath(Box):
         self.change, self.carried = self._amounts(p)
         self.most = max(max(float(np.abs(v).max()) for q in same_scale(self, p) for v in self._amounts(q)), 1e-9)
         foot, area = area.cut("bottom", 0.5, 0.05)
-        self.base = [title(p.title)] + ([legend([(p.carried_name, ORANGE)], foot, 0.34)] if self.carried.max() > 1e-9 else [])
+        self.base = [title(p.title)]
+        if p.sketch:
+            word, foot = foot.cut("right", min(text_width(p.sketch_name, 0.32) + 0.05, foot.w * 0.3), 0.1)
+            self.base.append(label(p.sketch_name, 0.32, MUTED, at=(word.x1, word.cy), width=word.w, align="right"))
+        if self.carried.max() > 1e-9:
+            self.base.append(legend([(p.carried_name, ORANGE)], foot, 0.34))
         self.places, self.arrows = [], []
         if p.closed:
             self._ring(p, area, n)
@@ -163,8 +168,8 @@ class FlowPath(Box):
         neck = b - way * min(tip, 0.8 * s * 0.6)
         color = GREEN if change > 0 else ORANGE
         parts = [polygon([a + side * half, neck + side * half, neck + side * (half + 0.13), b, neck - side * (half + 0.13), neck - side * half, a - side * half], color, 0.9)]
-        if s >= 1:
-            text = f"{'+' if change > 0 else '−'}{fmt(abs(change))} {p.unit}".strip()
+        if s >= 1 and not p.sketch:
+            text = ('+' if change > 0 else '−') + amount(whole_things(abs(change), p.unit), p.unit)
             if p.closed:
                 shift = half + 0.13
                 parts.append(label(text, 0.34 if narrow() else 0.36, color, at=(x + shift + 0.1, (note.y0 + note.y1) / 2), width=note.x1 - x - shift - 0.1, align="left", weight="SemiBold", height=0.95))

@@ -102,7 +102,8 @@ code draws both, so take every place from `body(p)` or `BODY` and never write an
   puts the left edge at `at`. `weight="SemiBold"` for headings.
 - `reading(name, value, size, color, at, width)` "name: value" that never cuts the value. `title(p.title)`.
 - `formula(r"\frac{a}{b}", size, color, at, width)` everyday TeX without environments.
-- `fmt(number)` a short number and `amount(number, unit)` with its unit, written as the language of the picture does (109 200 and 3,5 in Polish). Never build "k" or "M" yourself. Once something has happened, its time stays as it is in the last frame.
+- `fmt(number)` a short number and `amount(number, unit)` with its unit, written as the language of the picture does (109 200 and 3,5 in Polish). Never build "k" or "M" yourself. Polish units
+  get their right form by themselves (1 łyżeczka, 3 łyżeczki, 6 łyżeczek), so write any form. Once something has happened, its time stays as it is in the last frame.
 
 ## Shapes
 
@@ -115,8 +116,10 @@ between two. Only what is bright or dark by nature (sunlight, a shadow) is `real
 - `polygon(points, color, opacity, stroke)`, `polygons([points, ...], color, opacity)`, `band(top, bottom, color, opacity)`
 - `card(area, stroke_color, fill=PANEL, opacity=1, stroke=2.5, radius=0.16)` a rounded box
 - `point_along(points, share)`, `bend_path(a, b, bend)`, `trim(points, start, end)` give points
-- `Plot(area, (x0, x1), (y0, y1), x_label, y_label, ticks=True, grid=True)`: `.mob`, `.at(x, y)` a place,
+- `Plot(area, (x0, x1), (y0, y1), x_label, y_label, ticks=True, x_ticks=True, y_ticks=True, grid=True)`: `.mob`, `.at(x, y)` a place,
   `.curve(xs, ys, color, width)`, `.under(xs, ys, color, opacity, base=0)`, `.px(x)`, `.py(y)`, `.area`.
+  An axis of days, hours or years keeps its numbers (`y_ticks=False` hides only the others), and the moment you mark is written with its number: without them nobody finds
+  "tomorrow" on it, and the check refuses it. A curve that may lie on another one: give the lower one to `plot.beneath` as (xs, ys), and the upper one is dashed there.
   `steady_range(values, zero=True)` picks a y range that does not jump when a slider moves.
 - `np`: only the names listed at the end. Also there: `math`, `random` (seeded), and manimgl's `Circle Square Rectangle Polygon Line Arrow Axes
   VGroup ParametricCurve ShowCreation FadeIn FadeOut Transform ReplacementTransform GrowArrow Indicate LaggedStart

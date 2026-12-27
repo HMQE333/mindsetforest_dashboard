@@ -310,7 +310,7 @@ class ValuesMeanMedian(Box):
             if t > 0:
                 parts.append(dot(at, r, ORANGE))
             if t >= 1:
-                parts.append(reading(p.extra_name, f"{fmt(self.extra)} {p.unit}".strip(), 0.32, ORANGE, at=(wx, min(at[1] + r + 0.32, self.field.y1 - 0.2)), width=wide, align=align))
+                parts.append(reading(p.extra_name, amount(self.extra, p.unit), 0.32, ORANGE, at=(wx, min(at[1] + r + 0.32, self.field.y1 - 0.2)), width=wide, align=align))
         # The median: a line with as many marks on each side.
         mx = float(self.px(median))
         parts += [dashed((mx, lift(mx)), (mx, self.top.y0), GREEN, 3.5),
@@ -321,7 +321,7 @@ class ValuesMeanMedian(Box):
         return parts
 
     def _word(self, name, value, unit, color, x, y):
-        text, wide = f"{fmt(value)} {unit}".strip(), min(BODY.w, 8.5)
+        text, wide = amount(value, unit), min(BODY.w, 8.5)
         half = min(text_width(f"{clean(name)}: {text}", 0.46) / 2, wide / 2)
         return reading(name, text, 0.4, color, at=(min(max(x, BODY.x0 + half), BODY.x1 - half), y), width=2 * half)
 

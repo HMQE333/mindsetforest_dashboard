@@ -1,7 +1,7 @@
 """Boxes about what a whole is made of."""
 
 from box import *
-from boxes.common import ease, same_scale
+from boxes.common import SKETCH, ease, said_a_sketch, same_scale
 
 
 class PartsOfWhole(Box):
@@ -24,6 +24,7 @@ class PartsOfWhole(Box):
             "unit": words("", "Unit", "Jednostka", max=10),
             "highlight": integer(0, 5, 0, "Part to stress (0 = none)", "Wyróżniona część (0 = żadna)"),
             "as_share": switch(False, "Every whole as 100%", "Każda całość jako 100%"),
+            **SKETCH, "sketch": switch(False, "Made up: no numbers", "Szkic, bez liczb"),
         },
         "facts": {
             "totals": fact("each whole", "każda całość"), "largest_part": fact("largest part of each", "największa część każdej"),
@@ -51,7 +52,8 @@ class PartsOfWhole(Box):
                 "missing": max(n * len(p.wholes) - len(p["values"]), 0) + sum(v < 0 for v in p["values"])}
 
     def _setup(self, p):
-        area, self.rows = body(p), self._rows(p)
+        said, area = said_a_sketch(p, body(p))
+        self.rows = self._rows(p)
         strip = sized(0.32) * 1.4
         colors = [SERIES[k] for k in range(len(p.parts))]
         wanted = sum(text_width(t, 0.32) + 0.75 for t in p.parts)
@@ -59,10 +61,10 @@ class PartsOfWhole(Box):
         # The slider goes further than there are parts: then none is stressed and none stands back.
         back = [0 < p.highlight <= len(p.parts) and k + 1 != p.highlight for k in range(len(colors))]
         self.colors = [mix(c, PANEL, 0.62) if b else c for c, b in zip(colors, back)]
-        self.base = [title(p.title), legend(list(zip(p.parts, self.colors)), top, 0.32)]
+        self.base = [title(p.title), legend(list(zip(p.parts, self.colors)), top, 0.32), *said]
         most = max(max(sum(r) for q in same_scale(self, p) for r in self._rows(q)), 1e-12)
         above = narrow()        # the name over its row, or beside it
-        totals = ["" if p.as_share else amount(sum(r), p.unit, 2.9) for r in self.rows]
+        totals = ["" if p.as_share or p.sketch else amount(sum(r), p.unit, 2.9) for r in self.rows]
         if above:
             names, field = area, area
         else:
@@ -90,9 +92,9 @@ class PartsOfWhole(Box):
                 wide = value * scale
                 share = 100 * value / size if size else 0
                 text = f"{fmt(share)}%" if p.as_share else fmt(value, within=max(wide - 0.16, 0.1))
-                fits = value > 0 and text_width(text, 0.34) <= wide - 0.16 and thick > sized(0.34) * 1.2
+                fits = not p.sketch and value > 0 and text_width(text, 0.34) <= wide - 0.16 and thick > sized(0.34) * 1.2
                 pieces.append((x, wide, self.colors[k], label(text, 0.34, INK if back[k] else BG, at=(x + wide / 2, y - thick / 2), width=wide - 0.1, weight="SemiBold") if fits else None))
-                if value > 0 and not fits and not p.as_share:
+                if value > 0 and not fits and not p.as_share and not p.sketch:
                     small.append((k, x + wide / 2, text))
                 x += wide
             # Amounts too narrow to hold their number have it under them, where the rows leave room for that.

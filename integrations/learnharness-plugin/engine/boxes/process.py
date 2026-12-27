@@ -141,7 +141,7 @@ class TemplateCopy(Box):
     manifest = {
         "id": "template_copy",
         "title": {"en": "Copying from a template", "pl": "Kopiowanie według wzoru"},
-        "says": {"en": "Two strands part, and each old one decides what its new partner looks like.",
+        "says": {"en": "Two strands part; each old one decides what its new partner is.",
                  "pl": "Dwie nici się rozchodzą, a każda stara wyznacza kawałek po kawałku, jaka będzie jej nowa partnerka."},
         "always": {"en": "each strand gets a new partner by one fixed rule of what fits what",
                    "pl": "dwie nici się rozchodzą; każda stara dostaje nową partnerkę, kawałek po kawałku, według jednej stałej reguły"},
