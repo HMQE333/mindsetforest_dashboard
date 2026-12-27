@@ -178,6 +178,12 @@ def main() -> int:
             width, height = studio.film_size(studio.manifest_of(cls), quality, view, request.get("compare"))
             return {"path": os.path.abspath(request["out"]), "seconds": round(seconds, 3), "params": params,
                     "width": width, "height": height, "ms": ms}
+        if op == "sheet":
+            cls, generated = shelf.find(request.get("box"))
+            ((jpeg, width, height, shown), ms) = studio.clock(
+                studio.contact_sheet, cls, request.get("params"), request.get("film"), view, request.get("compare"), request.get("theme"),
+                request.get("lang"), request.get("moments"), bool(request.get("ends")), generated, on_kill)
+            return {"jpeg": jpeg, "width": width, "height": height, "moments": shown, "ms": ms}
         if op == "facts":
             cls, generated = shelf.find(request.get("box"))
             many = request.get("params")
@@ -219,9 +225,10 @@ def main() -> int:
                 if problems:
                     raise ValueError(f"during the film in the {view} view: " + "; ".join(problems[:3]))
             with tempfile.TemporaryDirectory(prefix="lh-check-") as folder:
-                seconds, _ = studio.film(cls, cls.manifest["example"], os.path.join(folder, "check.mp4"),
-                                         "draft", True, on_kill)
-            return {"manifest": {**kit.complete_manifest(studio.manifest_of(cls)), "origin": "user"}, "jpeg": studio.jpeg(image),
+                made = os.path.join(folder, "check.mp4")
+                seconds, _ = studio.film(cls, cls.manifest["example"], made, "draft", True, on_kill, lang=request_lang)
+                sheet = studio.contact_sheet(cls, cls.manifest["example"], made, lang=request_lang, many=5, ends=True, generated=True, on_kill=on_kill)[0]
+            return {"manifest": {**kit.complete_manifest(studio.manifest_of(cls)), "origin": "user"}, "jpeg": studio.jpeg(image), "sheet": sheet,
                     "texts": studio.texts_of(cls, cls.manifest["example"], request_lang), "table": table, "seconds": round(seconds, 3)}
         except (Exception, fence.FenceTimeout) as err:
             return {"ok": False, "error": studio.explain(err), "stage": stage}

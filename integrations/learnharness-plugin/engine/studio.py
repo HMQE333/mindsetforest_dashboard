@@ -413,6 +413,48 @@ def film(cls, params, out, quality="draft", generated=False, on_kill=None, view=
         return seconds, p
 
 
+def contact_sheet(cls, params, path=None, view="wide", compare=None, theme="dark", lang=None, many=3, ends=False, generated=False, on_kill=None):
+    """(JPEG as base64, width, height, [{"at": second, "what": ...}]): a finished film as one picture to look at. `path` is a film that is
+    there already; without one a draft is made. `ends` adds the last picture with the first main slider at its lowest and at its
+    highest, and the narrow view."""
+    import sheet
+    many = min(max(int(many or 3), 2), 7)
+    with tempfile.TemporaryDirectory(prefix="lh-sheet-") as folder:
+        if not path:
+            path = os.path.join(folder, "film.mp4")
+            film(cls, params, path, "draft", generated, on_kill, view, compare, theme, lang)
+        found, _ = sheet.moments(path, [k / (many - 1) for k in range(many)], HOLD)
+    named = ["start", *(["middle"] if many == 3 else [f"{k}/{many - 1} of the way" for k in range(1, many - 1)]), "end"]
+    shots, extra, beside = [(f"{what}, {at:.1f} s", image) for what, (at, image) in zip(named, found)], [], None
+    told = [{"at": round(at, 2), "what": what} for what, (at, _) in zip(named, found)]
+    m = manifest_of(cls)
+    slider = next((n for n in complete_main(m) if m["params"][n]["type"] in ("number", "int")), None)
+    if ends and not compare:
+        look = dict(generated=generated, on_kill=on_kill, theme=theme, lang=lang)
+        given = params if isinstance(params, dict) else {}
+        for at in _ends(m["params"][slider], kit.normalize(m, given)[slider]) if slider else ():
+            extra.append((f"last picture with {slider} = {at:g}", picture(cls, {**given, slider: at}, 854, **look)[0]))
+            told.append({"what": f"{slider} = {at:g}"})
+        if view != "compact":
+            beside = ("the same, narrow view", picture(cls, given, 640, view="compact", **look)[0])
+            told.append({"what": "narrow view"})
+    page = sheet.compose(shots, extra, beside)
+    data = sheet.packed(page)
+    return base64.b64encode(data).decode("ascii"), page.width, page.height, told
+
+
+def _ends(spec, value) -> tuple:
+    """Where a slider stops. A `wide` one has room for any unit: there it goes a few times beyond the value."""
+    if not spec.get("wide"):
+        return spec["min"], spec["max"]
+    reach = 4 * abs(value) or 1
+    return max(spec["min"], -reach if spec["min"] < 0 else 0), min(spec["max"], reach)
+
+
+def complete_main(manifest) -> list:
+    return kit.complete_manifest(manifest)["main"]
+
+
 # --- Facts ---------------------------------------------------------------------------------------
 
 def fact_rows(cls, many, generated=False, on_kill=None, strict=False, words=False, course=False, lang=None) -> list[dict]:
