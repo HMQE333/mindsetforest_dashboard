@@ -64,6 +64,8 @@ export interface Problem {
 /** "wide" 16:9 for the lesson card, a big window and full screen; "compact" 6:5 with larger words and
  * parts one under another, for the side panel. Sizes and the rule that picks one: picture.ts. */
 export type View = "wide" | "compact";
+/** The palette of a picture: "light" on a light page. Absent = "dark". */
+export type Theme = "dark" | "light";
 
 // ------------------------------------------------------------------ boxes (engine contract)
 /** A label may name text parameters: "{in_name} per step" reads "coffee per step". See labelOf in picture.ts. */
@@ -72,7 +74,7 @@ export type Param =
 	| (ParamBase & { type: "number" | "int"; min: number; max: number; step: number; default: number })
 	| (ParamBase & { type: "choice"; options: string[]; default: string })
 	| (ParamBase & { type: "text"; max: number; default: string })
-	| (ParamBase & { type: "list"; item: "text" | "number"; minItems: number; maxItems: number; default: string[] | number[] })
+	| (ParamBase & { type: "list"; item: "text" | "number"; minItems: number; maxItems: number; /** Characters each text may have without being cut. Absent = 80. */ max?: number; default: string[] | number[] })
 	| (ParamBase & { type: "bool"; default: boolean });
 export type ParamValue = number | string | boolean | string[] | number[];
 export type Params = Record<string, ParamValue>;
@@ -115,7 +117,7 @@ export interface FactSpec {
 	why?: string;
 }
 /** Numbers of the final picture for one set of parameters, computed by the box, not read off by a model. */
-export interface FactRow { params: Params; facts: Record<string, FactValue>; /** English, for the model. Empty = fine. */ warnings: string[] }
+export interface FactRow { params: Params; facts: Record<string, FactValue>; /** English, for the model. Empty = fine. */ warnings: string[]; /** Only when asked with `words`: texts that a drawing cuts in either view, English, naming the parameter and what is seen. */ cuts?: string[] }
 /** What a planner says the picture must show: a value, or a range [from, to] with null for an open end. */
 export type Expect = Record<string, FactValue | [number | null, number | null]>;
 
@@ -133,10 +135,10 @@ export type Quality = "draft" | "good";
 export type EngineRequest = { id: number } & (
 	| { op: "catalog" }
 	/** `view` is "wide" when absent. `width` in pixels of the whole picture; the height follows the view. */
-	| { op: "frame"; box: string; params: Params; width: number; view?: View; compare?: Compare }
-	| { op: "render"; box: string; params: Params; quality: Quality; out: string; view?: View; compare?: Compare }
+	| { op: "frame"; box: string; params: Params; width: number; view?: View; compare?: Compare; theme?: Theme }
+	| { op: "render"; box: string; params: Params; quality: Quality; out: string; view?: View; compare?: Compare; theme?: Theme }
 	/** One row per entry of `params`, in order. No drawing: a few milliseconds each. */
-	| { op: "facts"; box: string; params: Params[] }
+	| { op: "facts"; box: string; params: Params[]; /** Also lay the picture out in both views and tell which texts it cuts (FactRow.cuts). For a plan, not for a slider. */ words?: boolean }
 	/** Draws the example and the extremes in both views. */
 	| { op: "check"; source: string }
 	| { op: "reload" }
@@ -512,7 +514,7 @@ export interface Ops {
 	// board. `view` everywhere: what the caller can show now, "wide" when absent. It decides which films are made.
 	/** "I am looking at this in this view." A finished board that lacks a still or a film in it gets them
 	 * made (interrupted boards recover here); a failed film is not tried again. */
-	"board.get": { in: { scope: BoardScope; view?: View }; out: Board | null };
+	"board.get": { in: { scope: BoardScope; view?: View; /** What the page looks like now. Remembered for all pictures until the next board.get that names one. */ theme?: Theme }; out: Board | null };
 	/** Say anything: a new picture, or a change to the one shown. Returns at once, in most cases
 	 * with phase "thinking". A newer ask in the same scope replaces a running one. */
 	"board.ask": { in: { scope: BoardScope; text: string; source: AskSource; /** Selected lesson text it refers to. */ about?: string; /** Skip the graph and plan again. */ fresh?: boolean; view?: View }; out: Board };
