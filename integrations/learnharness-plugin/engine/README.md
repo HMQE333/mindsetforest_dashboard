@@ -4,7 +4,7 @@ A Python worker that turns `{box, params}` into a JPEG (tens of milliseconds) or
 seconds) with [3b1b/manim](https://github.com/3b1b/manim) (manimgl 1.7.2). The protocol is in `../DESIGN.md`.
 
 - `worker.py` protocol, `studio.py` boxes to pictures and films, `headless.py` manimgl without a window,
-  `text.py` / `formula.py` words and formulas without Pango or LaTeX, `box.py` everything a box is made of,
+  `text.py` / `formula.py` words and formulas without Pango or LaTeX, `units.py` units in the form their number asks for, `box.py` everything a box is made of,
   `boxes/` the built-in ones, `fence.py` the checks and limits around generated ones, `AUTHORING.md` how to write one.
 - `coast.json` holds the coastlines behind `places_on_map` (Natural Earth, public domain; `tools/build_coast.py` makes it).
 - `fonts/` is a subset of Inter (OFL, see `fonts/OFL.txt`); `wheels/` holds an empty stand-in for ManimPango,
