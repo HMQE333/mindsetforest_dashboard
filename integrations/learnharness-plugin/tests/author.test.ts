@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { otherNumbers, tableText, verdictIn, writeBox } from "../src/backend/board/author.ts";
+import { atTheEnds, otherNumbers, ownNumbers, sketched, tableText, verdictIn, writeBox } from "../src/backend/board/author.ts";
 import { authorSystem } from "../src/backend/board/author-brief.ts";
 import type { Engine } from "../src/backend/board/engine.ts";
 import type { Services } from "../src/backend/services/index.ts";
@@ -16,12 +16,12 @@ const row = (taken: number, left: number, tough: number, warnings: string[] = []
 const wrongTable = [row(16, 160, 159), row(0, 160, 3), row(4, 160, 72)], rightTable = [row(16, 0, 0), row(0, 160, 3), row(4, 90, 72)];
 const source = (rule: string) => `\`\`\`python\nclass Survivors(Box):\n    rule = "${rule}"\n\`\`\``;
 
-async function write(answers: string[], more: { nearest?: Manifest; texts?: string[]; rows?: (params: Record<string, unknown>[]) => FactRow[] } = {}) {
+async function write(answers: string[], more: { nearest?: Manifest; texts?: string[]; table?: FactRow[]; rows?: (params: Record<string, unknown>[]) => FactRow[] } = {}) {
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-author-")), prompts: string[] = [], states: string[] = [], checked: string[] = [], opens: Partial<AuthorJob> = {};
 	fs.writeFileSync(path.join(folder, "AUTHORING.md"), "the kit");
 	const s = { engineDirectory: folder, log: { info() {}, warn() {} }, say: (t: { en: string }, v: Record<string, string>) => t.en.replace(/\{(\w+)\}/g, (_, k) => v[k]!), models: { resolve: async () => ({ spec: { id: "strong" } }), ask: async ({ prompt }: { prompt: string }) => { prompts.push(prompt); return answers.shift() ?? "OK"; } } };
 	const boxes = path.join(folder, "boxes");
-	const engine = { catalog: async () => [...(more.nearest ? [more.nearest] : []), ...(fs.existsSync(boxes) && fs.readdirSync(boxes).length ? [manifest] : [])], facts: async (_box: string, params: Record<string, unknown>[]) => more.rows?.(params) ?? params.map((p) => ({ params: p, facts: { left: Number(p.taken) }, warnings: [] })), reload: async () => {}, check: async (code: string) => { checked.push(code); return { manifest, jpeg: "", table: code.includes("right") ? rightTable : wrongTable, ...(more.texts ? { texts: more.texts } : {}) }; } };
+	const engine = { catalog: async () => [...(more.nearest ? [more.nearest] : []), ...(fs.existsSync(boxes) && fs.readdirSync(boxes).length ? [manifest] : [])], facts: async (_box: string, params: Record<string, unknown>[]) => more.rows?.(params) ?? params.map((p) => ({ params: p, facts: { left: Number(p.taken) }, warnings: [] })), reload: async () => {}, check: async (code: string) => { checked.push(code); return { manifest, jpeg: "", table: more.table ? more.table : code.includes("right") ? rightTable : wrongTable, ...(more.texts ? { texts: more.texts } : {}) }; } };
 	const work = writeBox(s as unknown as Services, engine as unknown as Engine, boxes, { missing: "If the course is completed, the field is empty.", asked: "czemu nie wolno przerwać antybiotyku", concept: "selection", nearest: more.nearest?.id ?? "", lang: "pl" }, new AbortController().signal, (change) => { if (change.state) states.push(change.state); const { state: _s, attempt: _a, error: _e, ...rest } = change; Object.assign(opens, rest); });
 	const result = await work.then((box) => ({ box, error: undefined }), (error: Error) => ({ box: undefined, error }));
 	const saved = fs.existsSync(boxes) ? fs.readdirSync(boxes).map((f) => fs.readFileSync(path.join(boxes, f), "utf8")) : [];
@@ -102,4 +102,30 @@ test("a caption with another number than the picture is left out", async () => {
 	const open = (caption: string) => `OK {"params": {"taken": 12}, "caption": "${caption}"}`;
 	assert.equal((await write([source("right"), open("Zostaje 11 bakterii")])).opens.caption, undefined);
 	assert.equal((await write([source("right"), open("Zostaje 12 bakterii")])).opens.caption, "Zostaje 12 bakterii");
+});
+
+// ---------------------------------------------------------------- numbers of a rule that was made up
+const noise: Manifest = { ...manifest, facts: { loud: { label: { en: "crackle", pl: "trzask" }, unit: "%" }, peak_at: { label: { en: "loudest at", pl: "najgłośniej przy" }, unit: "°C" }, top: { label: both("reaches the top") } } };
+const heard = (taken: number, loud: number, peak_at: number): FactRow => ({ params: { taken }, facts: { loud, peak_at, top: true }, warnings: [] });
+test("an example at the end of its range is held against what the learner said", async () => {
+	assert.deepEqual(atTheEnds([heard(9, 0, 73), heard(2, 40, 73)], noise), ["loud (crackle / trzask) = 0 %: none at all"]);
+	assert.deepEqual(atTheEnds([heard(9, 100, 73)], noise), ["loud (crackle / trzask) = 100 %: all of it"]);
+	assert.deepEqual(atTheEnds([heard(9, 12, 0), heard(2, 40, 0)], noise), []); // zero in every row is no end
+	const r = await write([source("right"), "OK"]);
+	assert.match(r.prompts[1]!, /THE EXAMPLE STANDS AT THE END OF A RANGE:\n- left \(left\) = 0: none at all\n- tough \(tough\) = 0: none at all\nTheir own words are above/);
+});
+test("numbers of an invented rule are a sketch: not in the caption, and it says so", async () => {
+	const own = ownNumbers(["najgłośniej: 73 °C", "73", "woda: 9 °C", "100 %"], heard(9, 100, 73), "przy 20 stopniach");
+	assert.deepEqual(own, [{ text: "najgłośniej: 73 °C", fact: "peak_at", n: 73 }]); // no mark of a scale, nothing that was set
+	assert.deepEqual(ownNumbers(["najgłośniej: 73 °C"], heard(9, 100, 73), "czemu przy 73 stopniach"), []);
+	const step = { box: "x", params: { taken: 9 }, caption: "" };
+	assert.equal(sketched("Trzaska najmocniej przy 73 stopniach. Potem cichnie.", "", step, "pl"), "Potem cichnie. To schemat, nie pomiar.");
+	assert.equal(sketched("Przy 9 cichnie", "", step, "en"), "Przy 9 cichnie. This is a sketch, not a measurement.");
+	assert.equal(sketched("Schemat: potem cichnie", "", step, "pl"), "Schemat: potem cichnie");
+	const open = (more: string) => `OK {"params": {"taken": 12}, "caption": "Zostaje 12. Bywa ich mniej."${more}}`;
+	const caption = async (more: string, texts = ["left: 12"]) => (await write([source("own right"), open(more)], { texts, table: [{ params: { taken: 5 }, facts: { left: 12, tough: 1 }, warnings: [] }], rows: (params) => params.map((p) => ({ params: p as never, facts: { left: 12 }, warnings: [] })) })).opens.caption;
+	assert.equal(await caption(', "sketch": false'), "Zostaje 12. Bywa ich mniej.");
+	assert.equal(await caption(""), "Bywa ich mniej."); // asked, and no word about it
+	assert.equal(await caption("", []), "Zostaje 12. Bywa ich mniej.");
+	assert.equal(await caption(', "sketch": true'), "Zostaje 12. Bywa ich mniej. To schemat, nie pomiar."); // 12 is what the slider says
 });

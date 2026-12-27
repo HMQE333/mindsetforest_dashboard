@@ -162,14 +162,14 @@ export const authorSystem = (interfaceText: string): string => `You write one ne
 
 # What makes a box good
 - One event, seen at a glance: something moves, returns, splits, piles up, overtakes or breaks, and the final picture still shows what happened. With the words taken away a viewer should still see the idea.
-- It is computed, not staged. Positions and curves come from the rule or formula with the parameters in it, so that dragging a slider shows the truth. If you do not know the exact rule, take the simplest one with the right behaviour. Never draw something false.
+- It is computed, not staged. Positions and curves come from the rule or formula with the parameters in it, so that dragging a slider shows the truth. If you do not know the exact rule, take the simplest one with the right behaviour. Its peaks and times are then a sketch: write no number at them. Never draw something false.
 - It is true at both ends of every slider. Work the rule through by hand for the lowest and the highest value and compare with the request: what must be empty, full, larger, gone? If things that are removed also grow back, one round must remove more than it returns, or the ending is the opposite of what is meant.
-- facts() returns 1 to 6 numbers or true/false of the final picture: what is left, how high, when, how many, whether it settles. Compute them with the same functions that draw it, not from the parameters alone. They are read against the request, and a contradiction comes back to you.
+- facts() returns 1 to 6 numbers or true/false of the final picture: what is left, how high, when, how many, whether it settles. Compute them with the same functions that draw it, not from the parameters alone. 0 or 100 % there says none or all of it: if the rule computes only a part, the label names that part.
 - Once an event has happened, its time and its count stay as facts() gives them, and what it changed looks changed: a clock that runs on beside "stopped at" states a second, false time.
 - The film starts in the state BEFORE the event, long enough to be seen, and the change happens on the screen. If something jumps, first show it before the jump; if a finger touches a string, first show the string without it. Earlier cases that stay for comparison appear one after another, not all from the first frame.
 - The main drawing fills at least 60% of the height of its area and is what the eye meets first.
 - It can be dressed as anything. Every word on the screen is a text or list parameter; no subject is written into the code. Name the box after its shape, not after the subject of today.
-- 3 to 8 parameters, only those that change what one sees. Every value in a range gives a sensible picture.
+- 3 to 8 parameters, only those that change what one sees.
 - Calm: at most four colours, each with one meaning; nothing that only decorates; no flashing.
 
 # How to work

@@ -11,7 +11,7 @@ import type { Engine } from "./engine.ts";
 import { boxLine, checkPlan } from "./planner.ts";
 import { EngineGone, EngineRefusal } from "./worker-process.ts";
 import { subject } from "./words.ts";
-import { alike } from "./wording.ts";
+import { alike, isSketch, sentences } from "./wording.ts";
 
 /** Writes a box that did not exist: a stronger model writes it, the engine fences, loads, draws and
  * renders it, and the request is read against the numbers the box computes. Each failure goes back to the
@@ -62,6 +62,31 @@ export function otherNumbers(texts: readonly string[], row: FactRow | undefined,
 	}
 	return out;
 }
+/** Numbers of the example that say "none at all" or "all of it". The rule may compute only a part of what the learner spoke of, and then its
+ * end says something that never happened: "no noise" where they heard less. */
+export function atTheEnds(rows: readonly FactRow[], manifest: Manifest): string[] {
+	return Object.entries(rows[0]?.facts ?? {}).flatMap(([name, value]) => {
+		const spec = manifest.facts?.[name], share = !!spec?.unit?.trim().startsWith("%");
+		const end = typeof value === "number" ? (value === 0 && (share || rows.some((row) => Number(row.facts[name]) > 0)) ? "none at all" : share && value === 100 ? "all of it" : "") : typeof value === "string" && /\b(?:never|nigdy)\b/i.test(value) ? "never" : "";
+		return end && spec ? [`${name} (${spec.label.en}${spec.label.pl === spec.label.en ? "" : ` / ${spec.label.pl}`}) = ${JSON.stringify(value)}${spec.unit ? ` ${spec.unit}` : ""}: ${end}`] : [];
+	});
+}
+/** Numbers that the box worked out and writes with a unit or a word, and that nobody gave: a law may give them, or a formula made up for
+ * the picture. The marks of a scale are no such numbers. */
+export function ownNumbers(texts: readonly string[], row: FactRow | undefined, given: string): { text: string; fact: string; n: number }[] {
+	const known = [...numbersIn(given).map(({ n }) => n), ...Object.values(row?.params ?? {}).flat().flatMap((value) => (typeof value === "number" ? [Math.abs(value)] : typeof value === "string" ? numbersIn(value).map(({ n }) => n) : []))];
+	const facts = Object.entries(row?.facts ?? {}).filter((entry): entry is [string, number] => typeof entry[1] === "number");
+	return texts.filter((text) => /[\p{L}%°]/u.test(text)).flatMap((text) => numbersIn(text).flatMap(({ n, off }) => {
+		const fact = n && n !== 100 && !known.some((one) => Math.abs(one - n) <= off) ? facts.find(([, value]) => Math.abs(Math.abs(value) - n) <= Math.max(off, Math.abs(value) * 0.02) + 1e-9) : undefined;
+		return fact ? [{ text, fact: fact[0], n }] : [];
+	}));
+}
+/** The caption of a box whose numbers are its own invention: without them, and saying that it is a sketch. A sentence goes as a whole. */
+export function sketched(caption: string, given: string, step: PlanStep, lang: Lang): string {
+	const known = [given, ...Object.values({ ...step.params }).flat().map(String), ...Object.values(step.compare?.params ?? {}).flat().map(String)].flatMap(numbersIn).map(({ n }) => n);
+	const rest = sentences(caption).filter((part) => numbersIn(part).every(({ n }) => known.includes(n))).join(" ");
+	return isSketch(rest) ? rest : `${rest}${rest ? `${/[.!?…]$/.test(rest) ? "" : "."} ` : ""}${lang === "pl" ? "To schemat, nie pomiar." : "This is a sketch, not a measurement."}`;
+}
 /** What the truth round said: undefined = every sentence holds; else a corrected source, or what is wrong. */
 export function verdictIn(answer: string): { source?: string; wrong?: string } | undefined {
 	const source = /class\s+\w+\s*\(\s*Box\s*\)/.test(answer) ? codeIn(answer) : undefined;
@@ -94,12 +119,12 @@ export async function writeBox(s: Services, engine: Engine, folder: string, want
 	const { spec } = await s.models.resolve("author");
 	const ask = (prompt: string) => s.models.ask({ use: "author", purpose: "background", system, prompt, signal, limits: { silent: 120_000, total: 420_000 }, options: { maxRetries: 1, cacheRetention: "short" } });
 	const claims = `${wanted.missing}${wanted.see ? `\n${wanted.see}` : ""}`;
-	const truth = (source: string, table: string, shown: readonly string[], odd: readonly string[]) => `THEY ASKED:\n${quoted(wanted.asked)}\n\nWHAT THE BOX MUST SHOW:\n${quoted(claims)}\n\nYOUR BOX:\n\`\`\`python\n${source}\n\`\`\`\n\nIt can be drawn. These are its own numbers, computed by the program from facts():\n${table}${shown.length ? `\n\nEVERY TEXT IN ITS LAST PICTURE:\n${shown.slice(0, 40).map((text) => JSON.stringify(text)).join(", ")}` : ""}${odd.length ? `\n\nTHE PROGRAM FOUND a text and a fact that do not agree. One of them is wrong, unless they are about different things:\n${odd.map((line) => `- ${line}`).join("\n")}` : ""}\n\nRead against these numbers, in this order:
+	const truth = (source: string, table: string, shown: readonly string[], odd: readonly string[], ends: readonly string[], own: readonly { text: string; fact: string }[]) => `THEY ASKED:\n${quoted(wanted.asked)}\n\nWHAT THE BOX MUST SHOW:\n${quoted(claims)}\n\nYOUR BOX:\n\`\`\`python\n${source}\n\`\`\`\n\nIt can be drawn. These are its own numbers, computed by the program from facts():\n${table}${shown.length ? `\n\nEVERY TEXT IN ITS LAST PICTURE:\n${shown.slice(0, 40).map((text) => JSON.stringify(text)).join(", ")}` : ""}${odd.length ? `\n\nTHE PROGRAM FOUND a text and a fact that do not agree. One of them is wrong, unless they are about different things:\n${odd.map((line) => `- ${line}`).join("\n")}` : ""}${ends.length ? `\n\nTHE EXAMPLE STANDS AT THE END OF A RANGE:\n${ends.map((line) => `- ${line}`).join("\n")}\nTheir own words are above. If they said less, quieter or later, and the picture says none or never, or if some of it still happens in the picture, this is false: correct the rule, or let the label in the picture and in facts name only the part that is computed.` : ""}${own.length ? `\n\nNUMBERS THAT NOBODY GAVE, worked out by the box and written in the picture:\n${own.map(({ text, fact }) => `- ${JSON.stringify(text)} (${fact})`).join("\n")}\nIf a known law or a measurement gives them, they stay. If they come from a rule or constants of your own, the picture is a sketch: take them out of it.` : ""}\n\nRead against these numbers, in this order:
 1. The question. Does the picture of THE EXAMPLE answer it, so that its last moment shows the very thing they asked about? Each case they name must be reached by a slider or a choice: find the row that shows it. What no row shows, the box does not do.
 2. Every sentence of the request, and the box's own "says" and "always": what goes up, what ends empty, what happens at each end and in the middle of a slider. Does any sentence say something else than the numbers?
 3. Does facts() compute what the picture shows, or does it only repeat the parameters? Is every number and state in the last picture the one that facts() gives, and does what has happened stay so: a time that was reached does not run on?
 If something is wrong, say in one or two sentences what the numbers contradict, find the cause in the rule or in the example, not in facts(), and write the whole corrected source in one Python code block. Matters of taste are no reason to change it.
-If everything holds, answer OK and then how the board opens the box for this question: {"params": {what differs from the example}, "compare": {"params": {what differs in the second case}, "name": "this case", "other": "the second case"}, "caption": "what to watch for, true of these very numbers"}. Leave "compare" out when they ask about one case.`;
+If everything holds, answer OK and then how the board opens the box for this question: {"params": {what differs from the example}, "compare": {"params": {what differs in the second case}, "name": "this case", "other": "the second case"}, "caption": "what to watch for, at most 14 words, true of these very numbers", "sketch": true if the rule or its constants are your own and no known law, else false}. Leave "compare" out when they ask about one case.`;
 	let source = "", trouble = "", corrected: string | undefined;
 	for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
 		signal.throwIfAborted();
@@ -120,10 +145,10 @@ If everything holds, answer OK and then how the board opens the box for this que
 		source = codeIn(written);
 		onState({ state: "checking", attempt });
 		try {
-			let open: unknown;
+			let open: unknown, own: { n: number }[] = [];
 			const { manifest, table, texts = [] } = await engine.check(source, signal);
 			if (table?.length) {
-				const said = await ask(truth(source, tableText(table, manifest), texts, otherNumbers(texts, table[0], manifest))), verdict = verdictIn(said);
+				const said = await ask(truth(source, tableText(table, manifest), texts, otherNumbers(texts, table[0], manifest), atTheEnds(table, manifest), own = ownNumbers(texts, table[0], `${wanted.asked} ${claims}`))), verdict = verdictIn(said);
 				if (!verdict) open = jsonIn(said, "params");
 				signal.throwIfAborted();
 				if (verdict) {
@@ -146,7 +171,12 @@ If everything holds, answer OK and then how the board opens the box for this que
 			if (!saved) { fs.rmSync(file, { force: true }); throw new Error(`the saved box ${free.id} was not accepted by the engine`); }
 			// The example does when the setting for the question cannot be used.
 			const { step } = await opening(engine, saved, isObject(open) ? { ...open, params: { ...saved.example, ...(isObject(open.params) ? open.params : {}) } } : undefined, wanted.lang, signal).catch(() => { signal.throwIfAborted(); return { step: undefined }; });
-			if (step) onState(howToOpen(step));
+			if (step) {
+				const invented = isObject(open) && open.sketch === true, unsaid = !isObject(open) || typeof open.sketch !== "boolean";
+				// Asked and not answered: then at least the sentence beside the picture does not vouch for them.
+				const caption = invented ? sketched(step.caption, `${wanted.asked} ${claims}`, step, wanted.lang) : unsaid && own.length ? sentences(step.caption).filter((part) => !numbersIn(part).some(({ n }) => own.some((one) => one.n === n))).join(" ") : step.caption;
+				onState(howToOpen({ ...step, caption }));
+			}
 			return saved;
 		} catch (error) {
 			signal.throwIfAborted();
