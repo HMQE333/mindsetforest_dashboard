@@ -205,7 +205,7 @@ async function beside(s: Services, engine: Engine, box: Manifest, step: PlanStep
 	const answer = await s.models.look({ use: "planner", purpose: "background", system: SWAP_SYSTEM, prompt, images, without: { system: SWAP_SYSTEM, prompt: `${prompt}\n\nNo image comes with this. Judge by the numbers and the texts alone; what only an image can tell counts as right.` }, signal, limits: { silent: 30_000, total: 60_000 }, options: { maxRetries: 0, cacheRetention: "long" } }).catch(() => { signal.throwIfAborted(); return { text: "", saw: false }; });
 	const swap = swapIn(answer.text, now, point, lang, strange);
 	if (!swap) return plain;
-	const words: Words = { ...plain, say: swap.say, instead: swap.instead, ...(swap.caption === undefined ? {} : { caption: swap.caption || (fresh.rows[0]?.says?.[lang] ?? "") }), ...(answer.saw ? { seen: true as const } : {}) };
+	const words: Words = { ...plain, say: swap.say, instead: swap.instead, ...(swap.caption === undefined ? {} : { caption: isSketch(step.caption) && swap.caption ? sketched(swap.caption, `${text} ${wanted.missing}`, step, lang) : swap.caption || (fresh.rows[0]?.says?.[lang] ?? "") }), ...(answer.saw ? { seen: true as const } : {}) };
 	const wrong = [answer.saw ? swap.wrong : "", ...(swap.denied.length ? [`It denies the words beside it, which were checked and stay: ${swap.denied.join("; ")}`] : [])].filter(Boolean).join(" ");
 	// A quarrel with the words is worth another try only when somebody saw it; what is left of it is told to the learner, who decides.
 	if (swap.denied.length && !(answer.saw && swap.wrong)) Object.assign(words, { differs: swap.differs });

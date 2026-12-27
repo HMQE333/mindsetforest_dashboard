@@ -540,9 +540,9 @@ test("light pages get light pictures, dark ones stay for later, and two pages th
 // ---------------------------------------------------------------- a stopgap that is only words
 const WRITES = "You write one new box";
 /** A planner that has only words in frames for it, and an author who takes a moment. */
-const stopgap = (written: { n: number }, ms = 0, more: Record<string, unknown> = {}, say = "", reader?: ((r: { context: { systemPrompt?: string } }) => Promise<string>) | undefined, sees = false) => boardHost({ ...(reader ? { reader } : {}), sees, ask: async (r) => {
+const stopgap = (written: { n: number }, ms = 0, more: Record<string, unknown> = {}, say = "", reader?: ((r: { context: { systemPrompt?: string } }) => Promise<string>) | undefined, sees = false, sketch = false) => boardHost({ ...(reader ? { reader } : {}), sees, ask: async (r) => {
 	if (!r.context.systemPrompt!.includes(WRITES)) return plan({ fit: "stretch", missing: "pins lifted to a line", concept: "pin lock", steps: [{ box: "tree", params: { paths: ["zamek > szpilka"] }, caption: "Patrz na szpilki" }], say: "Klucz podnosi szpilki do jednej linii. Na rysunku widać je pod zamkiem.", ...more });
-	if (JSON.stringify(r.context.messages).includes("It can be drawn")) return `OK ${JSON.stringify({ params: { speed: 6 }, caption: "Szpilki stają równo.", sketch: false, ...(say ? { say } : {}) })}`;
+	if (JSON.stringify(r.context.messages).includes("It can be drawn")) return `OK ${JSON.stringify({ params: { speed: 6 }, caption: "Szpilki stają równo.", sketch, ...(say ? { say } : {}) })}`;
 	written.n++; await wait(ms);
 	return '```python\nclass A(Box):\n    manifest = {"id": "pin_lock"}\n```';
 } });
@@ -607,6 +607,8 @@ test("a new picture takes only the place it was made for: what else answers some
 	try { assert.deepEqual((await landed(both)).steps.map((step) => step.box), ["pin_lock"]); } finally { await both.close(); }
 });
 test("a new picture that denies the checked words is never put in their place: it is offered, and the learner reads why", async () => {
+	const held = await stopgap({ n: 0 }, 0, { say: "Klucz podnosi szpilki." }, "", swapSays({ adds: { "Szpilki stają równo.": "FALSE: only with the right key" }, fix: { caption: "Z dobrym kluczem szpilki stają równo." } }), true, true);
+	try { assert.equal((await landed(held)).steps[0]!.caption, "Z dobrym kluczem szpilki stają równo. To schemat, nie pomiar."); } finally { await held.close(); } // what is added and is not so is mended, and a sketch stays one
 	const against = swapSays({ words: { "Klucz podnosi szpilki do jednej linii.": "DENIED: each pin ends at a height of its own" }, differs: "Tu każda szpilka staje na innej wysokości." }), written = { n: 0 }, host = await stopgap(written, 0, {}, "", against, true);
 	try {
 		await ask(host, "jak zamek poznaje klucz");
