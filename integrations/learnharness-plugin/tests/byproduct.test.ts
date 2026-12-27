@@ -3,11 +3,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { checkItems, occurs, sameSpot } from "../src/backend/byproduct/check.ts";
+import { checkItems, sameSpot } from "../src/backend/byproduct/check.ts";
 import { PACE } from "../src/backend/byproduct/index.ts";
 import { byproductSystem, KINDS, pickKnown } from "../src/backend/byproduct/prompt.ts";
 import { pruneTasks } from "../src/backend/byproduct/tasks.ts";
 import { aliases } from "../src/backend/context/briefing.ts";
+import { locate, occurs } from "../src/backend/context/quote.ts";
 import { isProblem } from "../src/shared/problem.ts";
 import { createHost, type HostOptions } from "./fake-host.ts";
 import { INSULIN, lesson, tutor, until } from "./lesson.ts";
@@ -103,7 +104,7 @@ test("seen, pinned, dismissed: they change the next prompt and never come back",
 test("anchors come from the active context; nobody reading means no more passes", async () => {
 	let n = 0;
 	const word = () => [...(1000 + 37 * n++).toString(26)].map((c) => "bcdfghjklmnpqrstvwxzaeiouy"[parseInt(c, 26)]).join("").repeat(2);
-	const { host, sessions, passes, settled } = await collecting(() => ({ items: Array.from({ length: 3 }, () => item(`${word()} ${word()}`, `insulin sugar ${Array.from({ length: 26 }, word).join(" ")}`, "the pancreas releases less insulin", { known: "K1" })) }));
+	const { host, sessions, passes, settled } = await collecting(() => ({ items: Array.from({ length: 3 }, (_, i) => item(`${word()} ${word()}`, `insulin sugar ${Array.from({ length: 26 }, word).join(" ")}`, ["the pancreas releases less insulin", "The result of the action weakens the action", "The loop has a delay."][i]!, { known: "K1" })) }));
 	const { id } = await host.call("context.save", { pack: { name: "x", goal: "Explain the body", becoming: "", knows: "Thermostat", sources: [] } });
 	await host.call("context.toggle", { id, on: true });
 	const { items } = await settled(1);
@@ -251,31 +252,130 @@ test("the provider that refuses plain requests goes through a worker, whose stor
 // ---------------------------------------------------------------- what is worth keeping (mind2, 8, 9, 10)
 const PASSAGE = "W całej krwi krąży wtedy około 5 gramów glukozy, czyli jedna płaska łyżeczka. Nerwy czaszkowe: I węchowy (zapachy), II wzrokowy (obraz z siatkówki), III okoruchowy, VI odwodzący oka. Numeruje się je cyframi rzymskimi od przodu do tyłu.";
 const check = (raw: object, more: object = {}) => checkItems({ items: [{ known: "", ...raw }] }, { passage: PASSAGE, kinds: [...KINDS], known: new Map(), earlier: [], ...more });
-test("a note about an item is not an item, and three words are not a quote", () => {
+test("a note about an item is not an item, and one word is not a quote", () => {
 	const advice = check({ kind: "memory-palace", title: "Pomysł na film", body: "Nagraj film o tym temacie i opowiedz widzom, dlaczego to takie ważne.", quote: "czyli jedna płaska łyżeczka" });
 	assert.equal(advice.items.length, 0); assert.match(advice.faults[0]!, /12 words|11 words/);
 	const long = "Nagraj film o tym temacie i opowiedz widzom, dlaczego to takie ważne, a potem zachęć ich, żeby sami spróbowali, bo praktyka daje najlepsze efekty i każdy może zacząć od małych kroków już dzisiaj.";
 	assert.match(check({ kind: "video-idea", title: "Pomysł na film", body: long, quote: "czyli jedna płaska łyżeczka" }).faults[0]!, /any lesson/);
-	assert.match(check({ kind: "metaphor", title: "Łyżeczka", body: `Cukier we krwi. ${long}`, quote: "jedna płaska łyżeczka" }).faults[0]!, /4 words/);
+	assert.match(check({ kind: "metaphor", title: "Łyżeczka", body: `Cukier we krwi. ${long}`, quote: "łyżeczka" }).faults[0]!, /a word or two/);
 	// One sentence is what this learner asked for; and items in another language when they asked for that.
 	assert.equal(check({ kind: "custom", title: "Zdanie", body: "W całej Twojej krwi krąży teraz jedna łyżeczka cukru.", quote: "czyli jedna płaska łyżeczka" }).items.length, 1);
 	const english = { kind: "metaphor", title: "One flat spoon", body: "Picture everything sweet inside your veins right now scraped together on the kitchen table: it fills one flat spoon, and dinner brings fourteen more, so somebody has to carry them away fast.", quote: "czyli jedna płaska łyżeczka" };
 	assert.equal(check(english).items.length, 0); assert.equal(check(english, { foreign: true }).items.length, 1);
 });
 test("a mnemonic must unpack into facts of the passage, one fact per part", () => {
-	const make = (unpack: object[] | undefined, title = "Wącham, widzę: dwa pierwsze nerwy") => check({ kind: "mnemonic", title, body: "„Wącham, zanim widzę, a Oko otwieram trzecie”: nos stoi z przodu, więc zapach ma numer jeden, obraz numer dwa.", quote: "Numeruje się je cyframi rzymskimi od przodu do tyłu", alone: "Najpierw jest węch, potem wzrok.", unpack });
-	assert.equal(make([{ part: "Wącham", means: "I węchowy" }, { part: "widzę", means: "II wzrokowy" }]).items.length, 1);
+	const make = (unpack: object[] | undefined, title = "Wącham, widzę: dwa pierwsze nerwy") => check({ kind: "mnemonic", title, body: "„Wącham, zanim widzę, a Oko otwieram trzecie”: nos stoi z przodu, więc zapach idzie pierwszy, obraz drugi.", quote: "Numeruje się je cyframi rzymskimi od przodu do tyłu", alone: "Najpierw jest węch, potem wzrok.", unpack });
+	const SMELL = { part: "Wącham", fact: "I węchowy (zapachy)" }, SIGHT = { part: "widzę", fact: "II wzrokowy (obraz z siatkówki)" };
+	const good = make([SMELL, SIGHT]).items[0]!.item;
+	assert.match(good.body, /\n\nWącham → I węchowy \(zapachy\)\nwidzę → II wzrokowy \(obraz z siatkówki\)$/, "the facts stand under it in the lesson's own words");
 	assert.match(make(undefined).faults[0]!, /unpack/);
-	assert.match(make([{ part: "Oko", means: "III okoruchowy" }, { part: "Oko", means: "VI odwodzący" }]).faults[0]!, /two different things/);
-	assert.match(make([{ part: "Wącham", means: "I węchowy" }, { part: "Język", means: "III okoruchowy" }]).faults[0]!, /not in the title/);
-	assert.match(make([{ part: "Wącham", means: "I węchowy" }, { part: "widzę", means: "wątroba magazynuje żelazo" }]).faults[0]!, /what was taught/);
+	assert.match(make([{ part: "Oko", fact: "III okoruchowy" }, { part: "Oko", fact: "VI odwodzący oka" }]).faults[0]!, /two different things/);
+	assert.match(make([SMELL, { part: "Język", fact: "III okoruchowy" }]).faults[0]!, /not in the title/);
+	assert.match(make([SMELL, { part: "widzę", fact: "wątroba magazynuje żelazo" }]).faults[0]!, /not a sentence of the passage/);
+	assert.match(make([SMELL, { ...SMELL, part: "widzę" }]).faults[0]!, /summary/);
+	// Letters of an abbreviation, for entries of a list that are one word long.
+	const letters = tides({ kind: "mnemonic", title: "SAME: the line that lifts", body: "SAME at the harbour wall: Sun And Moon Even, all in one line, and the water stands at its highest.", quote: "so the water rises highest", alone: "Sun and Moon in one line give high water.", unpack: [{ part: "S", fact: "Sun" }, { part: "M", fact: "Moon" }] });
+	assert.match(letters.items[0]?.item.body ?? "", /S → Spring tides [^\n]+\nM → Moon$/, letters.faults.join());
 	assert.match(byproductSystem(["mnemonic"]), /Read the phrase alone/);
 });
+
+// ---------------------------------------------------------------- round 3 (mind0, mind2 to mind7)
+const TIDES = "The Moon pulls the sea into two bulges. **Spring tides** come when Sun and Moon stand in one line, so the water rises highest. Neap tides come when they stand at a right angle, and the difference is smallest. On the ebb the water falls only if the coast has turned away from the bulge. It takes 12 hours. Nothing is stored. The bulges stay, the Earth turns.";
+const tides = (raw: object, more: object = {}) => checkItems({ items: [{ known: "", ...raw }] }, { passage: TIDES, kinds: [...KINDS], known: new Map(), earlier: [], ...more });
+const SPRING = { part: "The two hands in one line", fact: "Spring tides come when Sun and Moon stand in one line" }, EBB = { part: "The tap falls", fact: "On the ebb the water falls" };
+const palaceOf = (unpack: object[] | undefined, body = "The bathroom sink: a brass clock lies in it. The two hands in one line make the water rise and slap the mirror; the tap falls with a clang as the wall creaks away from the sink.") =>
+	tides({ kind: "memory-palace", place: "The bathroom sink", title: "The clock in the sink", body, quote: "Spring tides come when Sun and Moon stand in one line", unpack });
+test("every part of a memory palace names a fact of the lesson, printed under it with its condition (mind0)", () => {
+	const { items, faults } = palaceOf([SPRING, EBB]);
+	assert.deepEqual(faults, []);
+	assert.match(items[0]!.item.body, /The tap falls → On the ebb the water falls only if the coast has turned away from the bulge\.$/, "the quote had cut the condition off");
+	assert.match(palaceOf(undefined).faults[0]!, /unpack/);
+	assert.match(palaceOf([SPRING, { part: "The tap falls", fact: "the wind makes the water fall" }]).faults[0]!, /not a sentence of the passage/);
+	assert.match(palaceOf([SPRING, EBB], "The bathroom sink: a brass clock lies in it. The two hands in one line make the water slap the mirror; then the tap goes up with a clang as the wall creaks away from it.").faults[0]!, /not in the title or the body|goes against/);
+	const up = { ...EBB, part: "tap" };
+	assert.match(palaceOf([SPRING, up], "The bathroom sink: a brass clock lies in it. The two hands in one line make the water slap the mirror; then the tap goes up with a clang as the wall creaks away from it.").faults[0]!, /goes against its fact: "up" in the picture, "falls" in the fact/);
+	assert.match(palaceOf([SPRING, EBB], "The bathroom sink: a brass clock lies in it and strikes 12. The two hands in one line make the water rise and slap the mirror; the tap falls with a clang as the wall creaks.").faults[0]!, /12 is in the item/);
+	// Names by number: the part and its fact must speak of the same one.
+	const nerves = (part: string) => check({ kind: "memory-palace", place: "Biurko", title: "Oko na biurku", body: `Biurko, a na nim oko z drutu. Strażnik ${part} ciągnie je ze zgrzytem, a wielki nos obok kicha na wszystkie papiery i zdmuchuje lampę na podłogę, aż leci szkło po całym pokoju.`, quote: "Numeruje się je cyframi rzymskimi od przodu do tyłu", unpack: [{ part: `Strażnik ${part}`, fact: "VI odwodzący oka" }, { part: "nos", fact: "I węchowy (zapachy)" }] });
+	assert.deepEqual(nerves("VI").faults, []);
+	assert.match(byproductSystem(["memory-palace"]), /with its condition/); assert.ok(!byproductSystem(["story"]).includes("unpack"));
+});
+test("a palace that fails is asked for once more, with the reason, and never twice (mind0)", async () => {
+	const palace = (unpack: object[]) => item("The melting key", "Front door. A key of ice sings in the lock; the cell gate opens and sugar runs inside past your legs, until the door slams with a bang and the tap drips slower.", "it opens channels in muscle and fat cells", { kind: "memory-palace", place: "Front door", unpack });
+	const wrong = palace([{ part: "key", fact: "insulin destroys the sugar" }, { part: "door", fact: "the door of the cell" }]);
+	const right = palace([{ part: "key of ice", fact: "It works like a key" }, { part: "tap drips slower", fact: "so fewer channels stay open and the fall slows" }]);
+	const answers = [{ items: [wrong] }, { items: [right] }];
+	const { host, passes, settled } = await collecting(() => answers.shift());
+	await host.call("byproduct.wishes", { wishes: { kinds: ["memory-palace"] } });
+	const { items } = await settled(2);
+	assert.equal(items.length, 1); assert.equal(passes().length, 2);
+	assert.match(promptOf(passes()[1]), /"insulin destroys the sugar" is not a sentence of the passage/);
+	assert.match(items[0]!.body, /key of ice → Insulin does not destroy sugar|key of ice → It works like a key/);
+	await host.close();
+});
+test("a short or slightly wrong quote is mended from the lesson, an invented one is not (mind2)", () => {
+	const story = { kind: "story", title: "The jar", body: "Old Mira wants to keep the high water for the summer, so she fills jar after jar at the harbour. By morning every one is level with the sea again: the bulge had only passed by.", quote: "Nothing is stored." };
+	assert.equal(tides(story).items[0]!.item.quote, "It takes 12 hours. Nothing is stored.");
+	assert.equal(tides({ ...story, quote: "the bulges" }).items[0]?.item.quote, "The bulges stay, the Earth turns.");
+	assert.equal(tides({ ...story, quote: "the Moon" }).items.length + tides({ ...story, quote: "Nothing is lost" }).items.length, 1, "one place, or none");
+	assert.equal(locate("Neap tides come when they are at a right angle and the difference is the smallest", TIDES)!.quote, "Neap tides come when they stand at a right angle, and the difference is smallest.");
+	assert.equal(locate("Neap tides come when ships leave the harbour", TIDES), undefined);
+	assert.equal(locate("tides", TIDES), undefined);
+});
+test("items of one pass carry different points; more than one from the same sentence is one point (mind3)", () => {
+	const one = (title: string, point: string, quote: string, body: string) => ({ kind: "question", known: "", title, point, quote, body });
+	const items = [
+		one("What passes and leaves nothing?", "the bulge passes, nothing is kept", "The bulges stay, the Earth turns", "Which of the waves in your day only pass by under you, while you think the water itself has travelled somewhere?"),
+		one("Who is moving here?", "nothing is kept of the bulge", "It takes 12 hours", "When the harbour fills up, is it the sea that comes to you, or do you ride into the place where it already stands high?"),
+		one("When do two pulls add up?", "two pulls in a line", "The bulges stay, the Earth turns", "Think of two people who ask the same of you on the same day: when does it lift you, and when does it tear?"),
+		one("Where is your right angle?", "crossed pulls cancel", "Neap tides come when they stand at a right angle", "Which two demands on you pull crosswise, so that the day stays flat although both of them are strong?"),
+	];
+	const kept = checkItems({ items }, { passage: TIDES, kinds: ["question"], known: new Map(), earlier: [] });
+	assert.deepEqual(kept.items.map((i) => i.item.title), [items[0]!.title, items[3]!.title]); assert.deepEqual(kept.faults, []);
+});
+test("what the briefing already shows beside the lesson is told to the collector and not repeated (mind4)", async () => {
+	const thermostat = item("The cooling side of a thermostat", "The pancreas is a thermostat for sugar: the level itself switches it off. Heat from a stove stays after the switch clicks, insulin stays in the blood, so both go a little too far. A stove has no second hormone.", "The falling level is itself the signal to stop", { known: "K1" });
+	const host = await createHost({ sessions: { chat_1: lesson() }, ask: (r) => {
+		if (r.context.systemPrompt!.startsWith("[byproduct collector]")) return JSON.stringify({ items: [thermostat, DIP] });
+		if (r.context.systemPrompt!.startsWith("[context briefing]")) return JSON.stringify({ why: "", tips: [], analogies: [{ known: "K1", point: "the level stops it", maps: [{ known: "heat", fresh: "sugar" }, { known: "stove", fresh: "insulin" }], text: "Warmth itself switches the stove off, and falling sugar quiets the pancreas.", breaks: "A thermostat only heats; the body has a second hormone that gives sugar back." }] });
+		throw new Error("no");
+	} });
+	await host.activate();
+	const { id } = await host.call("context.save", { pack: { name: "x", goal: "Explain the body", becoming: "", knows: "Thermostat", sources: [] } });
+	await host.call("context.toggle", { id, on: true, chatId: "chat_1" });
+	await until(async () => (await host.call("context.briefing", { chatId: "chat_1" })).analogies.length === 1);
+	await host.call("byproduct.wishes", { wishes: { kinds: ["metaphor"] } });
+	await host.call("byproduct.run", { chatId: "chat_1" });
+	const state = await until(async () => { const v = await host.call("byproduct.get", { chatId: "chat_1" }); return !v.working && v.items.length > 0 && v; });
+	assert.deepEqual(state.items.map((i) => i.title), [DIP.title]);
+	const asked = host.requests.find((r) => r.context.systemPrompt!.startsWith("[byproduct collector]"));
+	assert.match(promptOf(asked), /<collected>\n- shown beside the lesson: Thermostat\. Warmth itself switches/);
+	await host.close();
+});
+test("an item built on what the learner holds carries its name, marked by the model or not (mind5)", () => {
+	const known = aliases([{ id: "a1", name: "Beekeeping", what: "", from: "t" }, { id: "a2", name: "The Moon", what: "", from: "t" }]);
+	const bees = { kind: "story", title: "The hive by the harbour", body: "Ola does her beekeeping on a pontoon. Twice a day the whole hive rises under her hands, and nobody pushed it: the Earth carried her into the place where the Moon holds the water high.", quote: "The Moon pulls the sea into two bulges." };
+	assert.equal(tides(bees, { known }).items[0]!.item.anchorId, "a1", "the Moon is the lesson's own word");
+	assert.equal(tides({ ...bees, body: bees.body.replace("beekeeping", "fishing") }, { known }).items[0]!.item.anchorId, undefined);
+	assert.match(byproductSystem(["story"]), /begin there\. For each K/);
+});
+test("a conclusion with its denial is a summary, not a mnemonic (mind6)", () => {
+	const slogan = { kind: "mnemonic", title: "The Earth turns, not stores", body: "“The bulge stays, not stored”. Say it at the harbour whenever somebody asks where the water has gone.", quote: "The bulges stay, the Earth turns", alone: "The bulge of water stays where it is and nothing is stored in it.", unpack: [{ part: "The bulge stays", fact: "The bulges stay" }, { part: "not stored", fact: "Nothing is stored" }] };
+	assert.match(tides(slogan).faults[0]!, /denies its opposite/);
+});
+test("what the passage does not say is told with a line on what to check, in every kind but a story (mind7)", () => {
+	const told = { kind: "question", title: "Who saw it first?", body: "In 1687 a book in London explained both bulges with one pull. What do you see twice a day that still waits for one simple reason to explain it?", quote: "The Moon pulls the sea into two bulges." };
+	assert.match(tides(told).faults[0]!, /say under "check"/);
+	assert.match(tides({ ...told, check: "Check the year and the place of the book first." }).items[0]!.item.body, /\n\nCheck the year and the place of the book first\.$/);
+	const anecdote = { ...told, kind: "anecdote", body: "One evening Pytheas of Massalia stood on a foreign shore and saw the sea walk away from under the boats; he asked the fishermen, and they pointed at the Moon and laughed at him." };
+	assert.match(tides(anecdote).faults[0]!, /names or dates/);
+	assert.equal(tides({ ...told, kind: "story" }).items.length, 1, "a story is invented and says so by itself");
+});
 test("a memory palace goes on where the last lesson stopped; a dismissed picture frees its spot (mind10)", async () => {
-	const palace = (place: string, title: string, body: string) => item(title, `${place}. ${body}`, "it opens channels in muscle and fat cells", { kind: "memory-palace", place });
-	const NOSE = palace("front door", "The key that melts at home", "A key of ice sings in the lock and melts on your fingers: insulin opens the cells for one night, sugar runs inside past your legs, and the door slams shut by itself.");
-	const DOG = palace("the front door", "A dog that eats sugar", "A wet dog swallows cubes of sugar from a howling pipe: the muscle cells take the sugar in, the pancreas pours insulin on its fur, and the level in the bowl falls.");
-	const SWING = palace("hall mirror", "A swing past the middle", "In the glass a swing creaks past the lowest point although nobody pushes: insulin already in the blood goes on working, so the level dips under its resting value and returns.");
+	const palace = (place: string, title: string, body: string, unpack: object[]) => item(title, `${place}. ${body}`, "it opens channels in muscle and fat cells", { kind: "memory-palace", place, unpack });
+	const NOSE = palace("front door", "The key that melts at home", "A key of ice sings in the lock and melts on your fingers: insulin opens the cells for one night, sugar runs inside past your legs, and the door slams shut by itself.", [{ part: "key of ice", fact: "It works like a key" }, { part: "sugar runs inside", fact: "sugar moves inside, where it is burned or stored" }]);
+	const DOG = palace("the front door", "A dog that eats sugar", "A wet dog swallows cubes of sugar from a howling pipe: the muscle cells take the sugar in, the pancreas pours insulin on its fur, and the level in the bowl falls.", [{ part: "level in the bowl falls", fact: "its level falls again" }, { part: "pancreas pours insulin", fact: "release insulin into the blood" }]);
+	const SWING = palace("hall mirror", "A swing past the middle", "In the glass a swing creaks past the lowest point although nobody pushes: insulin already in the blood goes on working, so the level dips under its resting value and returns.", [{ part: "nobody pushes", fact: "after the pancreas has gone quiet" }, { part: "level dips", fact: "the level dips slightly below its resting value" }]);
 	const answers = [{ items: [NOSE] }, { items: [DOG] }, { items: [SWING] }, { items: [DOG] }], sessions: any = { chat_1: lesson(), chat_2: lesson(), chat_3: lesson() };
 	const { host, passes } = await collecting(() => answers.shift(), { sessions });
 	await host.call("byproduct.wishes", { wishes: { kinds: ["memory-palace"] } });
@@ -294,7 +394,7 @@ test("every thing the learner holds gets its turn, those the passage touches com
 	const seen = new Set<string>();
 	for (let turn = 0; turn < 3; turn++) { const now = pickKnown(known, PASSAGE, turn); assert.equal(now.size, 8); assert.ok(now.has("K18")); for (const k of now.keys()) seen.add(k); }
 	assert.equal(seen.size, 20);
-	assert.match(byproductSystem(["metaphor"]), /first look there for something that works like/);
+	assert.match(byproductSystem(["metaphor"]), /begin there\. For each K/);
 });
 test("only the kinds asked for are explained, so nothing else is paid for", () => {
 	assert.ok(!byproductSystem(["metaphor"]).includes("mnemonic")); assert.ok(byproductSystem(["metaphor", "video-idea"]).length < 4300, `${byproductSystem(["metaphor", "video-idea"]).length}`);

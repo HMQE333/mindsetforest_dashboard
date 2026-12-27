@@ -255,9 +255,21 @@ test("filler is refused: empty breaks, repeated pairs, a why and tips that fit a
 	assert.equal(read({ why }).why, why);
 	const about = "Trzustka wypuszcza insulinę, gdy poziom cukru rośnie. Komórki beta mierzą poziom glukozy, a insulina na czczo i wyniki badań mówią, jak ciężko pracują. ".repeat(10);
 	const good = "Do filmu zapytaj, po czym poza insuliną na czczo widać, że komórki beta zbliżają się do granicy.";
-	assert.deepEqual(read({ why, tips: ["Rób regularne przerwy w nauce.", good] }, about).tips, [good]);
+	const because = "Trzustka wypuszcza insulinę, gdy poziom cukru rośnie.";
+	assert.deepEqual(read({ why, because, tips: ["Rób regularne przerwy w nauce.", good] }, about).tips, [good]);
 	assert.match(read({ why, analogies: [{ ...GUITAR, maps: [{ known: "struna", fresh: "kwarki" }, { known: "kołek", fresh: "gluony" }] }] }, about).faults[0]!, /no part of this lesson/);
 	assert.deepEqual(read({ why: "The delay is your story.", tips: ["Watch for the delay after a snack."] }, about).tips.length, 1, "an answer in another language cannot be compared, so it stays");
+});
+test("the step from the subject to the goal stands on a sentence of the lesson, or there is no such step (mind1)", () => {
+	const about = "Trzustka wypuszcza insulinę, gdy poziom cukru rośnie. Prawidłowy wynik może kosztować coraz więcej insuliny. Komórki beta mierzą poziom glukozy.";
+	const lesson = `${about} ${"Dalej mowa jest o tym, jak wątroba oddaje cukier w nocy i czemu mięśnie biorą go w ruchu. ".repeat(14)}`;
+	const why = "Dobry wynik cukru może przez lata kosztować coraz więcej insuliny. Widz twojego filmu przestanie więc uważać jedną liczbę za koniec sprawy.";
+	assert.equal(read({ why, because: "Prawidłowy wynik może kosztować coraz więcej insuliny." }, lesson).why, why);
+	for (const because of ["", "Widzowie wierzą lekarzom.", "Dalej mowa jest o tym, jak wątroba oddaje cukier w nocy", undefined]) {
+		const w = read({ why: because?.startsWith("Dalej") ? "Kwarki w twoim filmie robią wrażenie na każdym widzu." : why, because, tips: ["Zapytaj, po czym widać, że komórki beta i trzustka się męczą, zanim wzrośnie poziom glukozy."] }, lesson);
+		assert.equal(w.why, "", String(because)); assert.match(w.faults[0]!, /under "because"/); assert.equal(worthAnotherTry(w), true);
+	}
+	assert.equal(read({ why }, "Naucz mnie o insulinie").why, why, "nothing taught yet: nothing to quote");
 });
 test("a pair that pushes the opposite way must be named where it breaks (mind3)", () => {
 	const opposite = { ...DOUGH, maps: [{ ...DOUGH.maps[0]!, way: "opposite" }, { ...DOUGH.maps[1]!, way: "same" }] };

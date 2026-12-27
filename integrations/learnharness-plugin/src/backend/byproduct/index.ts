@@ -168,13 +168,13 @@ export const byproduct: BackendModule<"byproduct", ByproductApi> = {
 				problems.delete(chatId);
 				tell(chatId, chat);
 				const { spec } = await s.models.resolve("byproduct");
-				const context = wishes.useContext ? s.peers.context : undefined, known = pickKnown(aliases(context?.anchors() ?? []), passage, chat.passes ?? 0);
+				const context = wishes.useContext ? (s.peers.context as ContextWithVaults | undefined) : undefined, known = pickKnown(aliases(context?.anchors() ?? []), passage, chat.passes ?? 0), beside = context?.beside(chatId) ?? [];
 				const taste = await tasteStore.read(), { spots } = await walkStore.read();
 				// Pictures collected before spots were kept have theirs in the first words.
 				const older = chat.items.filter((i) => i.kind === "memory-palace" && i.state !== "dismissed" && !spots.some((x) => x.id === i.id)).map((i) => spotOf(i.body)).reverse();
 				const walk = [...older, ...spots.filter((x) => !x.free).map((x) => x.place)];
-				const by: Rules = { passage, kinds, known, earlier: chat.items.map(({ title, body }) => ({ title, body })), walk, foreign: FOREIGN.test(wishes.text) };
-				const prompt = byproductPrompt({ wishes, kinds, title: lesson.title, passage, packs: context?.active() ?? [], known, collected: chat.items, pinned: taste.pinned.slice(0, 4), dismissed: taste.dismissed.slice(0, 12), walk: walk.slice(-30) });
+				const by: Rules = { passage, kinds, known, earlier: chat.items, shown: beside, walk, foreign: FOREIGN.test(wishes.text) };
+				const prompt = byproductPrompt({ wishes, kinds, title: lesson.title, passage, packs: context?.active() ?? [], known, collected: chat.items, beside, pinned: taste.pinned.slice(0, 4), dismissed: taste.dismissed.slice(0, 12), walk: walk.slice(-30) });
 				const result = spec.provider === WORKERS_ONLY ? await byWorker(prompt, by, asked, signal) : await byAsking(kinds, prompt, by, asked, signal);
 				signal.throwIfAborted();
 				let added: { id: string; checked: Checked }[] = [];

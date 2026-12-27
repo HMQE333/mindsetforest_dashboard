@@ -22,8 +22,15 @@ const LESSON_ON_ITS_WAY = 1200;
 const LIMITS = { silent: 60_000, total: 180_000 };
 
 interface Kept { key: string; briefing: Briefing; /** Written before the tutor had taught anything. */ opening?: true }
-/** For the byproduct: where a find could be saved while no vault is chosen in settings. */
-export interface ContextWithVaults extends ContextApi { vaults(): Promise<{ name: string; folder: string }[]> }
+/** One thing the briefing says, with the anchor it stands on if it is an analogy. */
+export interface Beside { anchorId?: string; anchorName?: string; text: string }
+/** For the byproduct. */
+export interface ContextWithVaults extends ContextApi {
+	/** Where a find could be saved while no vault is chosen in settings. */
+	vaults(): Promise<{ name: string; folder: string }[]>;
+	/** What stands beside this lesson already, so that it is not collected again. */
+	beside(chatId: string): Beside[];
+}
 const sha = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 24);
 const inputOf = ({ name, goal, becoming, knows, sources }: PackInput): PackInput => ({ name, goal, becoming, knows, sources });
 /** The name of a pack says nothing about the learner. */
@@ -244,6 +251,10 @@ export const context: BackendModule<"context", ContextWithVaults> = {
 		return {
 			api: {
 				active, anchors,
+				beside(chatId) {
+					const { why, analogies, tips = [] } = briefingNow(chatId);
+					return [...analogies.map(({ anchorId, anchorName, text }) => ({ anchorId, anchorName, text })), ...[...(why ? [why] : []), ...tips].map((text) => ({ text }))];
+				},
 				async vaults() {
 					const out = new Map<string, { name: string; folder: string }>();
 					for (const pack of [...packs].sort((a, b) => Number(b.on) - Number(a.on))) for (const x of pack.sources) {
