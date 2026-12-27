@@ -509,6 +509,20 @@ async function walk() {
 		await click(`${PANEL} [data-id="bigger"]`); await until("the narrow panel", () => page.$eval(`${PANEL} .mfc-still`, (n) => n.naturalHeight > n.naturalWidth));
 	});
 
+	await chapter("The point it is all about", ["O8", "O16", "O18"], async () => {
+		await app.forget();
+		const { board } = await ask(PANEL, chat, ASKS.pays), { params, facts } = board.steps[0], calls = await plannerCalls();
+		check("O18", "a mark outside the axis goes back before anything is drawn", calls.length === 2 && params.x_max === 1600 && params.mark_x[0] === 500, `${calls.length} calls, axis to ${params.x_max}, mark at ${params.mark_x}`);
+		note("O18", JSON.stringify(facts));
+		await wait(2500); await shot("11k-break-even");
+		const slider = await page.$eval(`${PANEL} [data-param="x_max"]`, (n) => ({ says: n.querySelector(".mfc-param-value").textContent, max: Number(n.querySelector("input").max), min: Number(n.querySelector("input").min) }));
+		check("O8", "the slider of an axis reaches past the point, and not to every number there is", slider.max >= 1600 && slider.max <= 16_000 && slider.min <= 0, JSON.stringify(slider));
+		await click(`${PANEL} .mfc-more summary`);
+		const from = await page.$eval(`${PANEL} [data-param="x_min"] input`, (n) => [Number(n.min), Number(n.value), Number(n.max)]);
+		check("O8", "the start of the axis can be moved by hand, below zero too", from[0] < 0 && from[0] >= -5000 && from[1] === 0 && from[2] <= 5000, from.join(" / "));
+		await shot("11l-more-settings"); await click(`${PANEL} .mfc-more summary`);
+	});
+
 	await chapter("An analogy, drawn", ["O4", "O17"], async () => {
 		await app.forget(); await openPanel("context"); await visible(".mfc-analogy");
 		await clickText(T("drawIt"), ".mfc-analogy");

@@ -34,6 +34,7 @@ export const ASKS = {
 	slow: "pokaż coś, nad czym model myśli bardzo długo",
 	another: "pokaż mi to inaczej",
 	sides: "co zrobi szafa, gdy popchnę ją lekko, a co, gdy popchnę ją mocno",
+	pays: "od ilu koszulek zwróci mi się własna prasa do nadruków",
 	teacher: "Pętla z opóźnieniem na przykładzie cukru we krwi: reakcja przychodzi za późno i poziom przestrzeliwuje cel.",
 };
 /** The answer to it: a true reason that no box draws. */
@@ -80,6 +81,8 @@ const asked = (words) => `/(?:LEARNER SAYS|FOR THE LEARNER):\\n"""[^"]*${words}/
 const box = fs.readFileSync(new URL("./split_and_copy.py", import.meta.url), "utf8");
 const code = (source) => `\`\`\`python\n${source}\`\`\``;
 
+/** The press costs 9000 and 13 less on every shirt than the print shop: they meet at 9000 / 18 = 500. */
+const press = (x_max) => [{ box: "compare_curves", params: { title: "", first: "30*x", second: "9000 + 12*x", first_name: "drukarnia", second_name: "własna prasa", x_min: 0, x_max, mark_x: [500], x_label: "koszulki", y_label: "zł" }, caption: "Przy 500 koszulkach obie drogi kosztują tyle samo", controls: [{ param: "x_max", label: "do ilu koszulek" }] }];
 /** `think`: how long the model takes for a plan. */
 export function rules({ think = 1500 } = {}) {
 	const planner = (name, words, answer) => ({ name: `planner: ${name}`, when: { system: PLANNER, user: asked(words) }, delayMs: think, reply: { json: answer } });
@@ -94,6 +97,8 @@ export function rules({ think = 1500 } = {}) {
 			{ box: "tipping_point", params: { title: "", push: 0.75, push_name: "zmęczenie", before_name: "daję radę", after_name: "wypalenie", threshold_name: "próg" }, caption: "Długo prawie nic, a za progiem nagła zmiana" },
 		], { title: "Wypalenie: zbiera się, potem przechyla", say: "Długo nic nie widać, bo poziom rośnie powoli. Potem jeden zwykły dzień przechyla całość." })),
 		planner("two sides", "popchnę ją lekko", plan("tipping over", [{ box: "tipping_point", params: { title: "", push: 0.3, push_name: "pchnięcie", before_name: "stoi", after_name: "leży", threshold_name: "próg" }, compare: { params: { push: 0.9 }, name: "lekko", other: "mocno" }, caption: "Dopiero za progiem nie ma powrotu" }], { title: "Szafa pchnięta lekko i mocno", say: SIDES_SAY })),
+		// At first the point it is all about lies outside the picture.
+		(({ reply, ...rule }) => ({ ...rule, replies: [reply, { json: plan("break-even point", press(1600), { title: "Prasa zwraca się od 500 koszulek", say: "Prasa kosztuje na starcie 9000 zł, ale każda koszulka jest potem o 18 zł tańsza. Po 500 koszulkach wychodzi na zero." }) }] }))(planner("break-even", "własna prasa", plan("break-even point", press(200), { title: "Prasa zwraca się od 500 koszulek" }))),
 		planner("nothing fits", "robi swoją kopię", plan(DNA_CONCEPT, [{ box: "tree", params: { title: "", paths: ["DNA > stara nić A > nowa nić B", "DNA > stara nić B > nowa nić A"] }, caption: "Z jednej nici powstają dwie" }], {
 			fit: "none", missing: "A double chain that opens from one end like a zip; each opened half gets new partners, so that two double chains stand where one was. Parameters: number of pairs, how far it is open, names of the old and the new half.",
 			title: "Z jednej nici dwie", say: "Każda połowa starej nici jest wzorem dla nowej. Ten obraz pokazuje tylko, że z jednej robią się dwie.", also: ["replikacja DNA", "kopiowanie DNA"],
