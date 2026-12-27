@@ -136,6 +136,12 @@ test("a picture of chance opens with a usual try in which something happens, and
 	assert.match(seen[0]!.prompt, /THIS IS ONE TRY OF MANY.*20 tries with the same numbers:\n- "mało dróg": how many it reached: in the middle 1, from 1 to 9; .*it died out: in 20 of 20\n- "dużo dróg": how many it reached: in the middle 50/);
 	assert.equal((await planned([answer({ box: "network_spread", params: { links: 2, draw: 7 } })], [], { tries })).draft.plan.steps[0]!.params.draw, 7); // chosen on purpose
 	assert.equal((await planned([fire("x")], [], { tries: async () => { throw new Error("busy"); } })).draft.plan.steps[0]!.params.draw, 1);
+	// A box that knows itself what is usual: no other tries are asked for, so nothing waits, and the reader hears it all the same.
+	let asked2 = 0;
+	const knows = { ...network, facts: { ...network.facts, usually: { label: both("the usual number") } } }, own = await planned([fire("Zwykle gaśnie po kilku")], [], { boxes: [curves, bars, knows, stages], tries: async (...all) => { asked2++; return tries(...all); } });
+	await own.draft.check();
+	assert.deepEqual([asked2, own.draft.plan.steps[0]!.params.draw], [0, 1]);
+	assert.match(own.reading[0]!.prompt, /THIS IS ONE TRY OF MANY/);
 	const still = (value: number): FactRow => ({ params: {}, facts: { reached: value }, warnings: [] });
 	assert.equal(typicalTry([[still(0), still(0)]]), 0); // nothing ever happens: any will do
 });

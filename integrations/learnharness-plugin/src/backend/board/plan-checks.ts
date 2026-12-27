@@ -46,6 +46,9 @@ export function typicalTry(sides: readonly (readonly FactRow[])[]): number {
 	const live = far.map((_, i) => i).filter((i) => !dead[i]), among = live.length ? live : far.map((_, i) => i);
 	return among.reduce((best, i) => (far[i]! < far[best]! - 1e-9 ? i : best), among[0]!);
 }
+const AS_USUAL = 'The words say what usually happens ("zwykle", "usually"), never what this one try did as if it were a rule.';
+/** For a box whose facts tell what is usual. */
+export const ONE_TRY = `THIS IS ONE TRY OF MANY; chance decides, and another try comes out differently. ${AS_USUAL}`;
 /** For the reader: this is one try, and so the others come out. */
 export function tryWords(manifest: Manifest, sides: readonly (readonly FactRow[])[], compare?: Compare): string {
 	const lines = sides.map((rows, k) => {
@@ -56,5 +59,5 @@ export function tryWords(manifest: Manifest, sides: readonly (readonly FactRow[]
 		});
 		return `- ${compare && sides.length > 1 ? `"${k ? compare.other : compare.name}": ` : ""}${said.join("; ")}`;
 	});
-	return `THIS IS ONE TRY OF MANY; chance decides, and another try comes out differently. ${sides[0]!.length} tries with the same numbers:\n${lines.join("\n")}\nThe words say what usually happens ("zwykle", "usually"), never what this one try did as if it were a rule.`;
+	return `THIS IS ONE TRY OF MANY; chance decides, and another try comes out differently. ${sides[0]!.length} tries with the same numbers:\n${lines.join("\n")}\n${AS_USUAL}`;
 }

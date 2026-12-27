@@ -8,7 +8,7 @@ import { generalWord } from "./examples-pl.ts";
 import { carriesWords, complete, readParam } from "./params.ts";
 import { IN_FULL, type Evidence } from "./graph.ts";
 import { EXAMPLES } from "./planner-examples.ts";
-import { isAside, needsNoBox, tryWords, typicalTry, whereItEnds } from "./plan-checks.ts";
+import { isAside, needsNoBox, ONE_TRY, tryWords, typicalTry, whereItEnds } from "./plan-checks.ts";
 import { languageOf, smallWords } from "./words.ts";
 import { isSketch, mendPolish } from "./wording.ts";
 
@@ -383,7 +383,8 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 	/** How the other tries of a picture of chance come out: one set of rows per side. */
 	async function triesOf(step: PlanStep): Promise<{ all: Params[]; sides: FactRow[][] } | undefined> {
 		const spec = manifestOf(step.box)?.params.draw;
-		if (spec?.type !== "int" || !request.tries) return undefined;
+		// A box that computes over many tries what is usual opens with a usual one by itself.
+		if (spec?.type !== "int" || !request.tries || manifestOf(step.box).facts?.usually) return undefined;
 		const all = Array.from({ length: Math.min(30, spec.max - spec.min + 1) }, (_, k): Params => ({ ...step.params, draw: spec.min + k })), over = step.compare && !Object.hasOwn(step.compare.params, "draw") ? step.compare.params : undefined;
 		let timer: NodeJS.Timeout | undefined;
 		try {
@@ -433,7 +434,7 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 		for (let round = 1; ; round++) {
 			const plan = now.plan!, rows = await factsOf(request, plan.steps), bad = misleading(plan.steps, rows).flat();
 			const reading: Reading = { text: request.text, about: request.about, lang: sure ? lang : undefined, plan, manifests: plan.steps.map((step) => manifestOf(step.box)), rows, line: boxLine, remarks: [...now.problems, ...now.remarks], doubts: now.doubts, contrast: holdsContrast(request.text),
-				chance: await Promise.all(plan.steps.map(async (step) => { const tries = await triesOf(step); return tries ? tryWords(manifestOf(step.box), tries.sides, step.compare) : ""; })),
+				chance: await Promise.all(plan.steps.map(async (step) => { const tries = await triesOf(step); return tries ? tryWords(manifestOf(step.box), tries.sides, step.compare) : manifestOf(step.box).params.draw && manifestOf(step.box).facts?.usually ? ONE_TRY : ""; })),
 				...(now.mode === "change" ? { kept: plan.steps.map((step, i) => Object.keys(step.params).filter((name) => !now.named[i]?.includes(name))) } : {}) };
 			request.signal.throwIfAborted();
 			// A reader that does not answer costs nothing: the picture stands as it was planned.
