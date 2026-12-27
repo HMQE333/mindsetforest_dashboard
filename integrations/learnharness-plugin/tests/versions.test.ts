@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test, { mock } from "node:test";
 import { isProblem } from "../src/shared/problem.ts";
+import { Engine } from "../src/backend/board/engine.ts";
 import { patience } from "../src/backend/board/new-boxes.ts";
 import { tutorScope, type Board } from "../src/shared/types.ts";
 import { boardHost, plan, type BoardHost } from "./board-kit.ts";
@@ -411,7 +412,7 @@ test("words read against the numbers and corrected: the same version, one undo, 
 	// Words and a number.
 	reader = hand.ask;
 	await host.call("board.ask", { scope: "home", text: "what if it is stronger", source: "typed" });
-	const reading = await host.until(async () => { const b = await host.board("home"); return hand.waiting.length && b.steps[0]!.still && gain(b) === 3 && b; });
+	const reading = await host.until(async () => { const b = await host.board("home"); return !!hand.waiting.length && b.steps[0]!.still > 0 && gain(b) === 3 && b; });
 	assert.deepEqual([reading.phase, reading.title], ["drawing", "Changed"], "shown at once, but not settled");
 	reader = () => '{"wrong":""}';
 	hand.answer(right({ params: { gain: 1.5 } }));
@@ -423,7 +424,7 @@ test("words read against the numbers and corrected: the same version, one undo, 
 	// A slider moved while it is read; and a verdict given.
 	reader = hand.ask;
 	await host.call("board.ask", { scope: "home", text: "a third thing of its own", source: "typed" });
-	const third = await host.until(async () => { const b = await host.board("home"); return hand.waiting.length && b.title === "Third" && b.steps[0]!.still && b; });
+	const third = await host.until(async () => { const b = await host.board("home"); return !!hand.waiting.length && b.title === "Third" && b.steps[0]!.still > 0 && b; });
 	await host.call("board.set", { ...at(third), params: { gain: 0.4 } });
 	await host.call("board.judge", { boardId: third.id, verdict: "kept" });
 	reader = () => '{"wrong":""}';
@@ -439,4 +440,17 @@ test("words read against the numbers and corrected: the same version, one undo, 
 	const fourth = await ask(host, "the fourth thing of its own");
 	assert.deepEqual([fourth.phase, fourth.fit, fourth.say, fourth.steps[0]!.params.title, fourth.steps[0]!.films.wide.state], ["ready", "stretch", "Shows feedback", "", "ready"]);
 	await host.close();
+});
+
+test("pictures drawn before are not kept in memory (adversary2)", async () => {
+	const stop = new AbortController();
+	const added = new Set<unknown>(), { signal } = stop, on = signal.addEventListener.bind(signal), off = signal.removeEventListener.bind(signal);
+	signal.addEventListener = ((type: string, run: any, how: any) => { added.add(run); on(type as "abort", run, how); }) as typeof signal.addEventListener;
+	signal.removeEventListener = ((type: string, run: any) => { added.delete(run); off(type as "abort", run); }) as typeof signal.removeEventListener;
+	const host = await boardHost(), real = new Engine(host.launch);
+	try {
+		for (let i = 0; i < 20; i++) await real.frame("feedback_loop", { gain: i / 10 }, 320, { signal });
+		await assert.rejects(real.frame("feedback_loop", { title: "refuse" }, 320, { signal }));
+		assert.equal(added.size, 0, "listeners left on a signal that lives as long as the plugin");
+	} finally { await real.stop(); await host.close(); }
 });

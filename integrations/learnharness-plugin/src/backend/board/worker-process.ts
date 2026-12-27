@@ -108,18 +108,20 @@ export class WorkerProcess {
 		if (this.#gone) return Promise.reject(this.#gone);
 		if (signal?.aborted) return Promise.reject(new EngineCancelled());
 		const id = this.#next++;
+		let cancel!: () => void;
 		return new Promise<EngineResults[K]>((resolve, reject) => {
 			const timer = setTimeout(() => this.#end("timeout", `The engine did not answer "${call.op}" within ${Math.round(timeoutMs / 1000)} s and was restarted`), timeoutMs);
 			const waiting: Waiting = { resolve: resolve as (value: unknown) => void, reject, timer };
 			this.#waiting.set(id, waiting);
 			this.#child.stdin.write(`${JSON.stringify({ ...call, id })}\n`);
-			signal?.addEventListener("abort", () => {
+			cancel = () => {
 				if (this.#waiting.get(id) !== waiting) return;
 				this.#child.stdin.write(`${JSON.stringify({ op: "cancel", target: id } satisfies EngineCancel)}\n`);
 				clearTimeout(waiting.timer);
 				waiting.timer = setTimeout(() => this.#end("timeout", `The engine did not stop "${call.op}" and was restarted`), CANCEL_MS);
-			}, { once: true });
-		});
+			};
+			signal?.addEventListener("abort", cancel, { once: true });
+		}).finally(() => signal?.removeEventListener("abort", cancel)); // the signal may live as long as the plugin
 	}
 	/** Asks it to leave by closing its input, then makes sure. */
 	async stop(graceMs = 300): Promise<void> {

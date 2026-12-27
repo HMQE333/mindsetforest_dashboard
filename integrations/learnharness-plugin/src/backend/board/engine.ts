@@ -63,12 +63,15 @@ class Lane {
 		}
 	}
 	run<K extends EngineOp>(call: (EngineCall & { op: K }) | (() => EngineCall & { op: K }), options: { signal?: AbortSignal | undefined; first?: boolean; gives?: boolean } = {}): Promise<EngineResults[K]> {
-		return new Promise((resolve, reject) => {
+		return new Promise((done, failed) => {
 			const { signal, first, gives = false } = options;
-			if (signal?.aborted) return reject(signal.reason);
+			if (signal?.aborted) return failed(signal.reason);
+			// Most signals live as long as the plugin: a listener left on one would keep every picture in memory.
+			const give = () => reject(signal!.reason), forget = () => signal?.removeEventListener("abort", give);
+			const resolve = (value: EngineResults[K]) => { forget(); done(value); }, reject = (error: unknown) => { forget(); failed(error); };
 			const job: Job = { call: typeof call === "function" ? call : () => call, resolve: resolve as (value: unknown) => void, reject, signal, gives, ways: 0 };
 			// Whoever gave up is told at once; the worker may need a moment longer.
-			signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+			signal?.addEventListener("abort", give);
 			if (first) this.#queue.unshift(job); else this.#queue.push(job);
 			const now = this.#running;
 			if (!gives && now?.job.gives && now.job.ways < MAX_WAYS) now.giveWay.abort();
