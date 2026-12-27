@@ -18,7 +18,7 @@ export const EXAMPLES_PL: Record<string, Params> = {
 	area_under_curve: { x_label: "godziny", y_label: "km/h", sum_name: "droga z pasków", area_name: "prawdziwa droga" },
 	wave_sum: { sum_name: "to, co słychać", first_name: "fala A", second_name: "fala B" },
 	cycle: { stages: ["parowanie", "chmury", "deszcz", "rzeki"], center: "woda" },
-	timeline: { events: ["Newton: grawitacja", "Maxwell: światło to fala", "Einstein: szczególna teoria względności", "ogólna teoria względności"] },
+	timeline: { events: ["Newton: grawitacja", "Maxwell: światło to fala", "Einstein: szczególna względność", "ogólna teoria względności"] },
 	tree: { paths: ["zdrowie > sen > 8 godzin", "zdrowie > sen > bez ekranów", "zdrowie > jedzenie > białko", "zdrowie > ruch"] },
 	bars: { names: ["auto", "pociąg", "samolot"], mean_name: "średnia", median_name: "mediana" },
 	layers: { names: ["surowe dane", "sygnały", "wzorce", "decyzja"] },
@@ -50,15 +50,16 @@ export const EXAMPLES_PL: Record<string, Params> = {
 	flow_path: { places: ["serce", "płuca", "serce", "mięśnie"], drive_name: "tłoczy", carried_name: "tlen", unit: "ml/min" },
 	generations: { one_name: "słyszeli plotkę", blocked_name: "nie podali dalej", x_label: "powtórzenia" },
 	linked_records: { entries: ["zapieczętowano o 9:00", "zawieziono do laboratorium", "zważono: 12 g", "oddano do sądu"], new_text: "zważono: 2 g", mark_name: "pieczęć", copy_name: "odpis w laboratorium" },
+	parts_of_whole: { wholes: ["autem", "pociągiem"], parts: ["pieszo", "czekanie", "jazda", "parkowanie"] },
 	samples: { motion_name: "szprycha koła", still_name: "klatki filmu", x_label: "sekundy" },
 };
 /** General words that boxes come with. They fit any subject, so nobody is asked to write them. */
 const GENERAL: Record<string, string> = {
-	steps: "kroki", seconds: "sekundy", stills: "zdjęcia", amount: "ilość", "real motion": "prawdziwy ruch", "drives it": "napędza", "others hold": "inni mają", mark: "znak", blocked: "odpadli", "new ones": "nowi",
+	before: "przed", after: "po", target: "cel", steps: "kroki", seconds: "sekundy", stills: "zdjęcia", amount: "ilość", "real motion": "prawdziwy ruch", "drives it": "napędza", "others hold": "inni mają", mark: "znak", blocked: "odpadli", "new ones": "nowi",
 	time: "czas", mean: "średnia", median: "mediana", waiting: "czeka", returns: "oddaje", fast: "szybko", slow: "wolno", pull: "przyciąganie", period: "okres",
 	threshold: "próg", "area ×": "pole ×", comparisons: "porównania", height: "wysokość", speed: "prędkość", value: "wartość", slope: "nachylenie", strips: "suma pasków", exact: "dokładnie", share: "część", again: "ponownie", "distance, m": "odległość, m", "height, m": "wysokość, m",
 };
 /** The box's own word in the language of the picture, when it is a general one. */
 export const generalWord = (word: string, lang: Lang): string | undefined => (Object.hasOwn(GENERAL, word) ? lang === "en" ? word : GENERAL[word] : undefined);
 export const exampleOf = (box: Manifest, lang: Lang): Params =>
-	lang === "pl" && box.origin === "builtin" ? { ...box.example, ...EXAMPLES_PL[box.id] } : box.example;
+	lang === "pl" && box.origin === "builtin" ? { ...Object.fromEntries(Object.entries(box.params).flatMap(([name, spec]) => { const word = spec.type === "text" ? generalWord(spec.default, lang) : undefined; return word === undefined ? [] : [[name, word]]; })), ...box.example, ...EXAMPLES_PL[box.id] } : box.example;

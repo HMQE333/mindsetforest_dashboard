@@ -8,6 +8,12 @@ const number = (value: unknown): number | undefined => {
 	return typeof n === "number" && Number.isFinite(n) && value !== "" ? n : undefined;
 };
 const words = (value: unknown): string | undefined => (typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : undefined);
+/** The longest beginning that a box takes, whole words where that leaves most of it: `_held` in engine/box.py. */
+function held(text: string, most: number): string {
+	if (text.length <= most) return text;
+	const end = text[most] === " " ? most : text.slice(0, most).lastIndexOf(" ");
+	return text.slice(0, end > 0.6 * most ? end : most).trim();
+}
 export const defaultOf = (spec: Param): ParamValue => (Array.isArray(spec.default) ? [...spec.default] as ParamValue : spec.default);
 
 /** The value the box will use, or a sentence that says why it cannot be used. */
@@ -26,11 +32,11 @@ export function readParam(spec: Param, value: unknown): { value: ParamValue } | 
 		}
 		case "text": {
 			const text = words(value);
-			return text === undefined ? { wrong: `must be text of at most ${spec.max} characters` } : { value: text.trim().slice(0, spec.max) };
+			return text === undefined ? { wrong: `must be text of at most ${spec.max} characters` } : { value: held(text.trim(), spec.max) };
 		}
 		case "list": {
 			if (!Array.isArray(value)) return { wrong: `must be a list of ${spec.minItems} to ${spec.maxItems} ${spec.item === "number" ? "numbers" : "short texts"}` };
-			const items = value.map((item): number | string | undefined => (spec.item === "number" ? number(item) : words(item)?.trim().slice(0, spec.max ?? 80))).filter((item) => item !== undefined && item !== "");
+			const items = value.map((item): number | string | undefined => (spec.item === "number" ? number(item) : held(words(item)?.trim() ?? "", spec.max ?? 80))).filter((item) => item !== undefined && item !== "");
 			if (items.length < spec.minItems) return { wrong: `needs at least ${spec.minItems} ${spec.item === "number" ? "numbers" : "short texts"}, got ${items.length}` };
 			return { value: items.slice(0, spec.maxItems) as ParamValue };
 		}

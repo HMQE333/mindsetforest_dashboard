@@ -413,7 +413,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 				const packs = s.peers.context?.active() ?? [];
 				draft = await makePlan(s, {
 					text, about: about.slice(0, 3000), board: before, another, boxes, signal, lang: s.lang(), byTutor: source === "teacher",
-					full: memory.inFull(boxes), evidence: memory.near(like), likely: likely.slice(0, 5).map((m) => m.id), facts: (steps) => factsOf(steps, manifestOf, signal),
+					full: memory.inFull(boxes), evidence: memory.near(like), likely: likely.slice(0, 5).map((m) => m.id), facts: (steps) => factsOf(steps, manifestOf, signal), tries: (box, all) => engine.facts(box, all, signal),
 					context: packs.length ? { goal: packs.map((p) => p.digest.goal).filter(Boolean).join("; ").slice(0, 400), anchors: (s.peers.context?.anchors() ?? []).slice(0, 16) } : undefined,
 				});
 			}

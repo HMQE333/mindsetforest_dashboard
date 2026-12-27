@@ -10,10 +10,10 @@ import type { FactRow, Manifest } from "../src/shared/types.ts";
 import { EXAMPLES as BOXES } from "../src/backend/board/author-brief.ts";
 import { Engine } from "../src/backend/board/engine.ts";
 import { found, misleading } from "../src/backend/board/check.ts";
-import { boxLine, checkPlan, holdsContrast, systemPrompt } from "../src/backend/board/planner.ts";
+import { boxLine, catalogText, checkPlan, holdsContrast, systemPrompt } from "../src/backend/board/planner.ts";
 import { EXAMPLES as PLANS } from "../src/backend/board/planner-examples.ts";
 import { carriesWords, complete } from "../src/backend/board/params.ts";
-import { EXAMPLES_PL, exampleOf } from "../src/backend/board/examples-pl.ts";
+import { EXAMPLES_PL, exampleOf, generalWord } from "../src/backend/board/examples-pl.ts";
 import { knownOptions } from "../src/frontend/i18n.ts";
 import { workerEnv } from "../src/backend/board/worker-process.ts";
 import { languageOf } from "../src/backend/board/words.ts";
@@ -44,6 +44,8 @@ test("the planner's worked examples are valid answers and can be drawn", { skip 
 	assert.match(prompt, /# Decisions, worked out/);
 	// Three quarters of it is the shelf: what each box claims, where it changes and what can be set.
 	assert.ok(prompt.length <= 29_500, `${prompt.length} characters for ${boxes.length} boxes`);
+	const own = prompt.length - catalogText(boxes).length;
+	assert.ok(own <= 10_250, `${own} characters besides the shelf`);
 	assert.ok(boxes.length >= 20);
 	const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8"), builtin = boxes.filter((m) => m.origin === "builtin").length;
 	assert.ok(readme.includes(`${builtin} ready animations`) && readme.includes(`z ${builtin} gotowych klocków`), `the README names another number of boxes than ${builtin}`);
@@ -66,14 +68,14 @@ test("Polish words for the examples and choices of every built-in box, and they 
 		// Every wording of the example has a Polish one, unless it is a name, a number or a formula.
 		for (const [name, value] of Object.entries(m.example)) if (m.params[name]!.type === "text" && /[a-z]{4}/.test(String(value)) && !/[*^(]/.test(String(value))) assert.ok(name in mine, `${m.id}.${name} is still English: ${value}`);
 		// Nor does a word the box came with stay English beside them. "x" and formulas are not words.
-		for (const [name, spec] of Object.entries(m.params)) if (spec.type === "text" && carriesWords(spec)) assert.ok(name in mine, `${m.id}.${name} would show "${spec.default}"`);
+		for (const [name, spec] of Object.entries(m.params)) if (spec.type === "text" && carriesWords(spec)) assert.ok(name in mine || pl[name] === generalWord(spec.default, "pl"), `${m.id}.${name} would show "${spec.default}"`);
 		assert.deepEqual((await engine.frame(m.id, pl, 320)).params, complete(m, pl), m.id);
 		for (const spec of Object.values(m.params)) if (spec.type === "choice") for (const option of spec.options) assert.ok(knownOptions.includes(option), `${m.id}: ${option}`);
 	}
 });
 
 test("this side reads parameters the way the engine does", { skip }, async () => {
-	const wild = { title: 5, steps: ["a", "", " b ", 7, "c", "d", "e", "f"], gain: "1,5", delay: 99, kind: "BALANCING", level_name: "  x  ", unknown: 1 };
+	const wild = { title: 5, steps: ["a", "", " b ", 7, "c", "d", "e", "f"], gain: "1,5", delay: 99, x_label: "a rather long name for a horizontal axis that does not fit", target_name: "Donaudampfschifffahrtsgesellschaft", kind: "BALANCING", level_name: "  x  ", unknown: 1 };
 	const loop = boxes.find((m) => m.id === "feedback_loop")!;
 	assert.deepEqual((await engine.frame("feedback_loop", wild as never, 320)).params, complete(loop, wild));
 	for (const m of boxes) assert.deepEqual((await engine.frame(m.id, m.example, 160)).params, complete(m, m.example), m.id);
