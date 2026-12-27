@@ -382,6 +382,7 @@ NO_CLAIM = {"area_under_curve", "balance_point", "cycle", "exchange", "flow_fiel
             "bent_sight", "cut_open", "floating_body", "lens_focus", "lever_balance", "meshing_rows", "rising_parcel", "scaled_solid", "shifted_rows", "sieve_by_size", "spreading_out",
             "taking_over", "time_view", "turning_wheels",
             "circle_to_wave", "circle_drawing", "complex_turn", "signal_winding", "eigen_directions", "arrows_agree", "series_fit",      # computed a second time in test_boxes_turning.py
+            "neural_votes", "gradient_descent", "word_attention", "sliding_filter", "halving_search", "close_starts", "ripples_meet",      # computed a second time in test_boxes_learning.py
             "true_size", "stream_past", "pushed_divider", "wheel_and_catch"}      # read off the drawing in test_boxes_drawn.py
 
 

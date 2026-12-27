@@ -82,6 +82,13 @@ export const EXAMPLES_PL: Record<string, Params> = {
 	eigen_directions: { stays_name: "zachowuje kierunek" },
 	arrows_agree: { first_name: "droga sanek", second_name: "ciągnięcie za linę", shadow_name: "to, co pomaga", product_name: "praca" },
 	series_fit: { curve_name: "cosinus", fit_name: "suma potęg" },
+	neural_votes: { inputs: ["cena", "opinie", "pośpiech"], hidden: ["warto", "potrzebne"], answer: "kupuję" },
+	gradient_descent: { height_name: "błędy", place_name: "najmniej błędów", steps_name: "poprawki" },
+	word_attention: { tokens: ["Ania", "dała", "Tomkowi", "ten", "klucz", "a", "on", "odszedł"], share_name: "uwaga", score_name: "punkty" },
+	sliding_filter: { picture_name: "zdjęcie", filter_name: "szukacz krawędzi", result_name: "znalezione" },
+	halving_search: { names: ["Adam", "Anna", "Beata", "Celina", "Dawid", "Ela", "Feliks", "Greta", "Hugo", "Ida", "Jonasz"], sought_name: "szukane imię", left_name: "zostało imion", halving_name: "od środka", single_name: "po kolei" },
+	close_starts: { gap_name: "odległość prognoz", x_label: "czas w modelu" },
+	ripples_meet: { source_name: "głośnik", strong_name: "głośno", still_name: "cisza" },
 };
 /** General words that boxes come with. They fit any subject, so nobody is asked to write them. */
 const GENERAL: Record<string, string> = {
