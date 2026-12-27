@@ -224,8 +224,8 @@ def _normal(spec: dict, value: Any):
         got = [clean(v)[:spec.get("max", ITEM_CHARS)].strip() for v in value if not isinstance(v, (dict, list)) and v is not None]
         got = [v for v in got if v]
         filler = "…"
-    if not got:
-        return list(default)
+    if not got:         # told to be empty, where that is allowed, it is: the words of the example do not come back
+        return [] if spec["minItems"] == 0 and not any(clean(v) if isinstance(v, str) else v for v in value) else list(default)
     return (got + [filler] * spec["minItems"])[:max(len(got), spec["minItems"])][:spec["maxItems"]]
 
 
@@ -730,8 +730,9 @@ def legend(entries, area: Area, size=0.3) -> VGroup:
         x = place.cx - sum(widths) / 2
         for i, w in zip(row, widths):
             text, color = entries[i]
-            out.add(line([(x, place.cy), (x + 0.32, place.cy)], color, 6),
-                    label(text, size, INK, at=(x + 0.42, place.cy), width=w - 0.62, align="left"))
+            name = label(text, size, INK, at=(x + 0.42, place.cy), width=w - 0.62, align="left")
+            name.stands_for = color         # studio.curves: this is the name of the curve of that color
+            out.add(line([(x, place.cy), (x + 0.32, place.cy)], color, 6), name)
             x += w
     return out
 
@@ -758,12 +759,19 @@ def fmt(value: float, digits: int = 3) -> str:
 # --- Plots -------------------------------------------------------------------------------------
 
 def nice_ticks(lo: float, hi: float, count: int = 6) -> list[float]:
+    """Round numbers between two others. An axis from one whole number to another counts whole things: there is no month 2.5."""
     span = hi - lo
     if not span > 0 or not math.isfinite(span):
         return [lo]
     raw = span / max(count, 1)
+    whole = span >= 5 and float(lo).is_integer() and float(hi).is_integer()
+    if whole:
+        raw = max(raw, 1.0)
     base = 10.0 ** math.floor(math.log10(raw))
-    step = next(m * base for m in (1, 2, 2.5, 5, 10) if m * base >= raw * 0.999)
+    steps = (1, 2, 2.5, 5, 10)
+    if whole and base == 1:
+        steps = (1, 2, 3, 5, 10) if hi % 3 == 0 else (1, 2, 5, 10)
+    step = next(m * base for m in steps if m * base >= raw * 0.999)
     first = math.ceil(lo / step - 1e-9)
     return [round(k * step, 12) for k in range(first, int(math.floor(hi / step + 1e-9)) + 1)]
 
@@ -815,6 +823,17 @@ def value_range(values, zero=False, pad=0.08) -> tuple[float, float]:
 def steady_range(values, zero=False) -> tuple[float, float]:
     """Like value_range, but it moves in coarse steps, so a slider changes the curve and not the axis."""
     lo, hi = value_range(values, zero, pad=0.02)
+    v = np.asarray(values, dtype=float).ravel()
+    v = v[np.isfinite(v)]
+    if len(v):
+        # The air around a curve never passes a full number that the values keep under: a chance of 99% has an axis to 100,
+        # and what is never below zero has none below zero.
+        low, high = float(v.min()), float(v.max())
+        full = 10.0 ** math.ceil(math.log10(high) - 1e-12) if 0 < high < 1e300 else math.inf
+        if high <= full * (1 + 1e-9) < hi:
+            hi = full
+        if low >= -0.005 * (high - low) and lo < 0 < high:
+            lo = 0.0
     unit = 10.0 ** math.floor(math.log10(max(hi - lo, 1e-12)))
     step = unit * (0.5 if (hi - lo) / unit < 3 else 1 if (hi - lo) / unit < 6 else 2)
     return math.floor(lo / step + 1e-9) * step, math.ceil(hi / step - 1e-9) * step

@@ -192,7 +192,8 @@ def _framing(cls, p, versus, view: str, generated: bool) -> str:
 
 
 def _sides(manifest, params, compare):
-    """(p, None) alone, or (p, Versus) with a ghost, or for two halves [(p, Versus) of the other one, of this one]."""
+    """(p, None) alone, or (p, Versus) with a ghost, or for two halves [(p, Versus, name, is it this one)] in the order in
+    which they stand: the other one first (before, after), or this one when `compare.first` is "name" (as they were named)."""
     p = kit.normalize(manifest, params)
     mode = kit.compare_mode(manifest, compare)
     if mode is None:
@@ -202,12 +203,15 @@ def _sides(manifest, params, compare):
     name, other = (kit.clean(compare.get(key) or "")[:40] for key in ("name", "other"))
     if mode == "ghost":
         return p, kit.Versus(that, name, other), None
-    return p, None, [(that, kit.Versus(p, other, name, True)), (p, kit.Versus(that, name, other, True))]
+    halves = [(that, kit.Versus(p, other, name, True), other, False), (p, kit.Versus(that, name, other, True), name, True)]
+    return p, None, halves[::-1] if compare.get("first") == "name" else halves
 
 
 def _check_compare(compare):
     if compare is not None and not (isinstance(compare, dict) and isinstance(compare.get("params"), dict)):
         raise ValueError("compare needs params, name and other")
+    if compare is not None and compare.get("first") not in (None, "name", "other"):
+        raise ValueError('compare.first is "name" or "other"')
     return compare
 
 
@@ -222,7 +226,7 @@ def _even(x: float) -> int:
     return max(2, round(x / 2) * 2)
 
 
-def _page(view, half, names):
+def _page(view, half, halves):
     """The still part of two halves: (page, where each half goes, the line between them). Side by side when
     wide, else one under the other."""
     from PIL import Image
@@ -230,7 +234,7 @@ def _page(view, half, names):
     strip = _even(w * STRIP / _W)
     page = Image.new("RGB", (2 * w, h + strip) if view == "wide" else (w, 2 * (h + strip)), kit.shown(kit.BG))
     corners = [(0, 0), (w, 0) if view == "wide" else (0, h + strip)]
-    for (x, y), name, strong in zip(corners, names, (False, True)):
+    for (x, y), (_, _, name, strong) in zip(corners, halves):
         page.paste(_name(name, strong, w, strip, kit._theme), (x, y))
     rule = (w - 1, 0, w + 1, page.height) if view == "wide" else (0, h + strip - 1, w, h + strip + 1)
     return page, [(x, y + strip) for x, y in corners], rule
@@ -277,8 +281,8 @@ def picture(cls, params, width=854, generated=False, strict=False, on_kill=None,
             return _still(cls, p, versus, view, width, height, generated, strict, whole), p
         half = _even(width / 2 if view == "wide" else width)
         half = half, _even(half * _H / _W)
-        page, places, rule = _page(view, half, (compare.get("other"), compare.get("name")))
-        for (side, other), place in zip(halves, places):
+        page, places, rule = _page(view, half, halves)
+        for (side, other, *_), place in zip(halves, places):
             page.paste(_still(cls, side, other, "compact", *half, generated, strict, whole), place)
         page.paste(kit.shown(kit.FAINT), rule)
         return page, p
@@ -373,12 +377,12 @@ def film(cls, params, out, quality="draft", generated=False, on_kill=None, view=
         if not halves:
             return _play(cls, p, versus, view, out, headless.SIZES[quality][view], encode, generated), p
         half = HALF[quality]
-        page, places, rule = _page(view, half, (compare.get("other"), compare.get("name")))
+        page, places, rule = _page(view, half, halves)
         with tempfile.TemporaryDirectory(prefix="lh-halves-") as folder:
             films = [os.path.join(folder, f"{i}.mp4") for i in range(2)]
             # Encoded twice, so the first time almost without loss.
             seconds = max(_play(cls, side, other, "compact", path, half, (fps, "ultrafast", 8), generated)
-                          for (side, other), path in zip(halves, films))
+                          for (side, other, *_), path in zip(halves, films))
             headless.lay_out(page, films, places, (rule, kit.shown(kit.FAINT)), seconds, fps, preset, crf, out)
         return seconds, p
 
@@ -512,7 +516,7 @@ def curves(cls, p) -> list[dict]:
             continue
         seen.add(key)
         # The curve goes by the words in its own color, else by the name of the axis.
-        name = next((m.asked for m in labels if m.tint == color and len(re.findall(r"[^\W\d_]", m.asked)) > 1), "") or plot.names[1] or "curve"
+        name = next((m.asked for m in labels if color in (m.tint, getattr(m, "stands_for", None)) and len(re.findall(r"[^\W\d_]", m.asked)) > 1), "") or plot.names[1] or "curve"
         top, low, middle = int(np.argmax(y)), int(np.argmin(y)), int(np.argmin(np.abs(x - (x[0] + x[-1]) / 2)))
         out.append({"name": re.sub(r":\s*[-−\d].*$", "", name)[:40], **({"x": plot.names[0]} if plot.names[0] else {}),
                     "first": short(y[0]), "middle": short(y[middle]), "last": short(y[-1]),
