@@ -122,6 +122,11 @@ export function createFilms(host: FilmsHost) {
 	}
 	return {
 		want, prune,
+		/** Is this film really being made or waiting for its turn? */
+		awaited(board: Board, step: BoardStep, view: View): boolean {
+			const content = contentKey(step), same = (entry: Entry) => entry.boardId === board.id && entry.stepId === step.id && entry.view === view && entry.content === content;
+			return queue.some(same) || (!!running && same(running.entry) && (!running.stop.signal.aborted || running.yields));
+		},
 		/** From the saved boards: how long the films on disk are. */
 		know(boardId: string, step: BoardStep) {
 			for (const view of ["wide", "compact"] as const) {

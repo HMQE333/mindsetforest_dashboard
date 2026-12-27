@@ -34,7 +34,7 @@ const LOOK_MS = 5000;
 const STILL_WIDTH = { wide: 960, compact: 800, wideHalves: 1280, compactHalves: 640 };
 
 export interface AskRequest { scope: BoardScope; text: string; source: AskSource; about?: string; fresh?: boolean; view?: View | undefined; /** A change starts from this board of another scope; the answer goes to `scope`. */ from?: Board | undefined }
-interface Run { stop: AbortController; source: AskSource; planned: Promise<Board>; done: Promise<void>; /** Takes back what is on the board but was not drawn yet. */ undo?: (() => void) | undefined }
+interface Run { stop: AbortController; source: AskSource; planned: Promise<Board>; done: Promise<void>; /** Takes back what is on the board but was not drawn yet; false when there was nothing of it left. */ undo?: (() => boolean) | undefined }
 
 export type Boards = Awaited<ReturnType<typeof openBoards>>;
 
@@ -243,6 +243,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		for (const { id } of [...board.steps]) {
 			try {
 				await still(board, id, view, signal);
+				signal.throwIfAborted(); // a picture found on disk does not notice that it was taken back
 				if (!drawn++) onFirst();
 				board.timing.firstFrame ??= Date.now() - (started.get(board.id) ?? Date.now());
 				touch(board);
@@ -259,40 +260,46 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		touch(board);
 		save();
 	}
-	/** So that a picture that cannot be drawn is not tried at every look. */
+	/** Being drawn for a finished board, or could not be: that is not tried again at every look. */
 	const healed = new Set<string>();
-	/** A finished board without a picture or film in a view somebody looks at: after a restart in the middle, or in a view
-	 * nobody asked for so far. */
+	/** A finished board without a picture or film in a view somebody looks at: after a restart in the middle, in a view
+	 * nobody asked for so far, or because what came after it was taken back. */
 	function heal(board: Board) {
-		if (!board.steps.length || (board.phase !== "ready" && board.phase !== "failed") || runs.has(board.scope) || !setup.ready() || !isShown(board)) return;
+		if (s.signal.aborted || !board.steps.length || (board.phase !== "ready" && board.phase !== "failed") || runs.has(board.scope) || !setup.ready() || !isShown(board)) return;
 		const wanted = views(board.scope);
 		for (const step of board.steps as Step[]) for (const view of wanted) {
 			const content = contentKey(step), file = media.still(board.id, content, view);
 			if (!(step.drawn === content && media.has(file)) && !healed.has(file)) {
 				healed.add(file);
-				void still(board, step.id, view, s.signal).then((fresh) => { if (fresh) { if (board.phase === "failed" && !board.problem) board.phase = "ready"; touch(board); save(); } }, (error) => {
+				void still(board, step.id, view, s.signal).then((fresh) => { healed.delete(file); if (fresh) { if (board.phase === "failed" && !board.problem) board.phase = "ready"; touch(board); save(); } }, (error) => {
 					if (s.signal.aborted || step.still) return;
 					board.problem = asProblem(error).problem;
 					touch(board);
 				});
 			}
-			if (step.films[view].state === "none") films.want(board, step, view, s.settings.get().board.quality);
+			const { state } = step.films[view];
+			if (state === "none" || ((state === "queued" || state === "rendering") && !films.awaited(board, step, view))) films.want(board, step, view, s.settings.get().board.quality);
 		}
 	}
 
 	// ---------------------------------------------------------------- one thing at a time in a scope
-	/** Ends what is going on in a scope and gives back what the learner saw before it. */
-	function halt(scope: BoardScope) {
+	/** Ends what is going on in a scope and gives back what the learner saw before it. True when that took a picture
+	 * off the board which was not drawn yet. */
+	function halt(scope: BoardScope): boolean {
 		const run = runs.get(scope);
-		if (run) { runs.delete(scope); run.stop.abort(); run.undo?.(); run.undo = undefined; }
+		let taken = false;
+		if (run) { runs.delete(scope); run.stop.abort(); taken = run.undo?.() ?? false; run.undo = undefined; }
 		const board = shown(scope);
 		if (board && (board.phase === "thinking" || board.phase === "drawing")) calm(board);
+		return taken;
 	}
-	/** The picture is what it is: nobody thinks about it any more. */
+	/** Nobody thinks about it any more: the picture is what it is, and an empty board says that it was stopped. */
+	const unfinished = () => s.problem("cancelled", { en: "This picture was not finished.", pl: "Ten obraz nie został dokończony." }).problem;
 	function calm(board: Board) {
 		const version = versionNow(pastOf(board));
 		if (version) { board.asked = version.asked; board.source = version.source; }
 		if (board.steps.length) board.phase = "ready";
+		else { board.phase = "failed"; board.problem ??= unfinished(); }
 		delete board.since;
 		delete board.nearby;
 	}
@@ -312,24 +319,35 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			const board = shown(scope);
 			if (board) { calm(board); Object.assign(board, { phase: "failed", asked, problem: problem.problem }); touch(board); save(); }
 			tell.reject(problem);
-		}).finally(() => { if (runs.get(scope) === run) runs.delete(scope); });
+		}).finally(() => {
+			if (runs.get(scope) !== run) return;
+			runs.delete(scope);
+			// What stands there now may lack a picture or a film that made way for this run.
+			const board = shown(scope);
+			if (board) heal(board);
+		});
 		return run;
 	}
 	const undoVersion = (board: Board, version: number) => () => {
 		const past = pastOf(board), before = parentOf(past);
-		if (past.now !== version || !before) return;
+		if (past.now !== version || !before) return false;
 		load(board, past, before.n);
 		dropVersion(past, version);
 		calm(board);
+		filmAgain(board);
 		touch(board);
 		save();
+		return true;
 	};
+	/** A board that comes back gets the films that made way for what came after it. */
+	const filmAgain = (board: Board) => { if (setup.ready()) film(board, board.steps); };
 	/** Takes a board away that could not be drawn, or was stopped before it was. */
 	const undoBoard = (board: Board, before: Board | undefined) => () => {
 		if (before && boards.has(before.id)) {
 			current.set(before.scope, before.id);
 			remove(board);
 			calm(before);
+			filmAgain(before);
 			touch(before);
 		} else {
 			// Nothing was there before: an empty board that can say what went wrong.
@@ -337,6 +355,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			Object.assign(board, { steps: [], title: "", say: "", concept: "" });
 		}
 		save();
+		return true;
 	};
 
 	function ask(request: AskRequest): Run {
@@ -438,6 +457,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 				board = apply(draft);
 				await draw(board, signal, settle);
 			}
+			signal.throwIfAborted();
 			if (draft?.mode !== "change") {
 				const wordings = [...(draft?.also ?? []), ...(subjectText && !(about && subjectText === text) ? [subjectText] : [])];
 				// The picture is up: that it could not be remembered is no reason to call it failed.
@@ -447,7 +467,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		});
 	}
 	/** Pictures for a board that needs no plan. */
-	function redraw(board: Board, undo?: () => void) {
+	function redraw(board: Board, undo?: Run["undo"]) {
 		board.phase = "drawing";
 		touch(board);
 		save();
@@ -484,7 +504,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			}
 			if (board.author && !["ready", "failed", "cancelled"].includes(board.author.state)) board.author = { ...board.author, state: "cancelled" };
 			if (board.phase === "thinking" || board.phase === "drawing") calm(board);
-			if (!board.steps.length) { board.phase = "failed"; board.problem ??= s.problem("cancelled", { en: "This picture was not finished.", pl: "Ten obraz nie został dokończony." }).problem; }
+			if (!board.steps.length) { board.phase = "failed"; board.problem ??= unfinished(); }
 		} catch (error) {
 			s.log.warn("a saved board could not be read and is left out", error);
 			boards.delete(board.id);
@@ -530,6 +550,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 				return undefined;
 			}
 			if (board.problem || running) { delete board.problem; calm(board); touch(board); save(); }
+			heal(board);
 			return mark(board);
 		},
 		async show(scope: BoardScope, wanted: { box: string; params?: Params; caption?: string }[], title: string, source: AskSource, view?: View): Promise<Board> {
@@ -616,24 +637,29 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			return mark(board);
 		},
 		back(boardId: string, view?: View): Board {
-			const board = need(boardId), past = pastOf(board);
+			const board = need(boardId), past = pastOf(board), before = parentOf(past), other = past.replaced ? boards.get(past.replaced) : undefined;
 			see(board.scope, view);
-			halt(board.scope);
-			const before = parentOf(past), other = past.replaced ? boards.get(past.replaced) : undefined;
+			const now = shown(board.scope);
+			if (now && now !== board) return mark(now); // a page that is behind
+			// Asked before anything is stopped: a refused step back must not end what is going on.
+			if (!before && !other) throw s.problem("not-found", { en: "There is nothing before this picture.", pl: "Przed tym obrazem nic nie było." });
+			// Taking back what is still being drawn is the whole step.
+			if (halt(board.scope)) return mark(present(shown(board.scope)!));
 			if (before) { capture(board, past); load(board, past, before.n); return mark(present(board)); }
-			if (!other) throw s.problem("not-found", { en: "There is nothing before this picture.", pl: "Przed tym obrazem nic nie było." });
-			put(other);
-			return mark(present(other));
+			put(other!);
+			return mark(present(other!));
 		},
 		forward(boardId: string, view?: View): Board {
 			const board = need(boardId), past = pastOf(board);
 			see(board.scope, view);
-			halt(board.scope);
+			const now = shown(board.scope);
+			if (now && now !== board) return mark(now);
 			const after = childOf(past), other = after ? undefined : next(board);
+			if (!after && !other) throw s.problem("not-found", { en: "There is nothing after this picture.", pl: "Po tym obrazie nic nie ma." });
+			halt(board.scope); // what was being drawn is the newest, so it is not what comes after
 			if (after) { capture(board, past); load(board, past, after.n); return mark(present(board)); }
-			if (!other) throw s.problem("not-found", { en: "There is nothing after this picture.", pl: "Po tym obrazie nic nie ma." });
-			put(other);
-			return mark(present(other));
+			put(other!);
+			return mark(present(other!));
 		},
 		compare(boardId: string, stepId: string, on: boolean, view?: View): Board {
 			const board = need(boardId), step = needStep(board, stepId);
@@ -712,11 +738,13 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			const old = need(boardId);
 			see(scope, view);
 			let board = old;
+			// It is on its way to this very place: stopping it would take it away.
+			if (isShown(old) && old.scope === scope && old.phase === "drawing") return mark(old);
 			if (old.scope !== scope) {
 				const { author, problem: _problem, ...rest } = old, past = pastOf(old);
 				board = { ...rest, id: randomUUID(), scope, steps: old.steps.map((step) => ({ ...step })), timing: {}, createdAt: new Date().toISOString(), ...(author?.state === "ready" ? { author } : {}) };
-				await media.copy(old.id, board.id);
 				const copy: Past = { now: past.now, next: past.next, list: past.list.map((v) => ({ ...v, steps: v.steps.map((step) => ({ ...step })) })) };
+				await media.copy(old.id, board.id);
 				boards.set(board.id, board);
 				pasts.set(board.id, copy);
 				for (const step of [...board.steps, ...copy.list.flatMap((v) => v.steps)]) films.know(board.id, step);

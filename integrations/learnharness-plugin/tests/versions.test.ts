@@ -359,3 +359,45 @@ test("old pictures are found by any words, kept ones first, page by page", async
 	assert.deepEqual([page.total, page.boards.length, page.boards[0]!.id === first.id], [3, 1, false]);
 	await host.close();
 });
+
+test("a film that made way for a picture taken back is made after all", async () => {
+	const long = (title: string, gain: number) => ({ steps: [{ box: "feedback_loop", params: { parts: ["a", "b", "c"], gain, title }, caption: "" }] });
+	const cases = { stopped: plan({ concept: "other", title: "Other", ...long("long", 3) }), "a change stopped": change({ gain: 3, title: "long" }), "a change refused": change({ gain: 3, title: "refuse" }) };
+	for (const [name, next] of Object.entries(cases)) {
+		const answers = [plan(long("long", 1))], host = await boardHost({ ask: () => answers.shift() ?? next });
+		await host.call("board.ask", { scope: "home", text: "insulin", source: "typed" });
+		await host.until(async () => (await host.board("home")).phase === "ready");
+		assert.notEqual((await host.board("home")).steps[0]!.films.wide.state, "ready");
+		await host.call("board.ask", { scope: "home", text: "what if it is stronger", source: "typed" });
+		if (next.includes("refuse")) await host.until(async () => (await host.board("home")).phase === "failed");
+		else { await host.until(async () => (await host.board("home")).phase === "drawing"); await host.call("board.cancel", { scope: "home" }); }
+		await host.until(async () => (await host.board("home")).steps[0]!.films.wide.state === "ready", 5000).catch(() => assert.fail(name));
+		assert.equal(gain(await host.board("home")), 1);
+		await host.close();
+	}
+});
+
+test("undo while a change is drawn takes back that change and nothing more", async () => {
+	for (const slides of [0, 1]) {
+		const answers = [plan(), change({ gain: 3, title: "slow" })], host = await boardHost({ ask: () => answers.shift()! });
+		const first = await ask(host, "insulin");
+		if (slides) { await host.call("board.set", { ...at(first), params: { gain: 0.5 } }); await host.settled("home"); }
+		await host.call("board.ask", { scope: "home", text: "what if it is stronger", source: "typed" });
+		await host.until(async () => (await host.board("home")).phase === "drawing");
+		const back = await host.call("board.back", { boardId: first.id });
+		assert.deepEqual([gain(back), back.version, back.phase, back.forward], [slides ? 0.5 : 2, slides + 1, "ready", false]);
+		await host.close();
+	}
+});
+
+test("a step back that leads nowhere ends nothing; opening what is being drawn neither", async () => {
+	const hand = byHand(), host = await boardHost({ ask: hand.ask });
+	const waiting = await host.call("board.ask", { scope: "home", text: "insulin", source: "typed" });
+	for (const way of ["board.back", "board.forward"] as const) await assert.rejects(host.call(way, { boardId: waiting.id }), (e) => isProblem(e, "not-found"));
+	assert.equal((await host.board("home")).phase, "thinking");
+	await host.until(() => hand.waiting.length); hand.answer(plan({ steps: [{ box: "growth_curve", params: { title: "slow", name: "x" }, caption: "" }] }));
+	const drawing = await host.until(async () => { const b = await host.board("home"); return b.phase === "drawing" && b; });
+	assert.equal((await host.call("board.open", { boardId: drawing.id, scope: "home" })).phase, "drawing");
+	assert.deepEqual([(await host.settled("home")).id, (await host.call("board.history", {})).total], [drawing.id, 1]);
+	await host.close();
+});

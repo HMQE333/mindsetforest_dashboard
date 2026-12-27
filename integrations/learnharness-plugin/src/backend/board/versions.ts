@@ -48,6 +48,8 @@ export function capture(board: Board, past: Past): void {
 	if (!version) return;
 	for (const field of FIELDS) { if (board[field] === undefined) delete version[field]; else (version as unknown as Record<string, unknown>)[field] = board[field]; }
 	version.steps = copy(board.steps);
+	// Nobody makes films for a version that is not shown: kept as "being made", it would wait for ever when it comes back.
+	for (const { films } of version.steps) for (const view of ["wide", "compact"] as const) if (films[view].state === "queued" || films[view].state === "rendering") films[view] = { ...films[view], state: "none" };
 }
 /** The board changes now: what it is goes into its version, a new one begins. Change the board after this. */
 export function beginVersion(board: Board, past: Past, by: Version["by"], asked: string, source: AskSource): Version {
