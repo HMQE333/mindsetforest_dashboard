@@ -38,7 +38,10 @@ async function play(seed: number, clicks: number) {
 	let page: Board | null = null, base: Board | undefined, read = 0;
 	const see = (b: Board | null) => {
 		if (b?.steps.length) {
-			if (!last.has(b.id)) { if (base) boards.set(b.id, base.id); } else if (base?.id === b.id && !known.has(id(b))) versions.set(id(b), id(base));
+			if (!last.has(b.id)) {
+				// What came between and was refused by the engine is gone: the way back leads to what stood there at the ask.
+				if (base) { boards.set(b.id, base.id); last.set(base.id, id(base)); }
+			} else if (base?.id === b.id && !known.has(id(b))) versions.set(id(b), id(base));
 			known.add(id(b));
 			last.set(b.id, id(b));
 		}
