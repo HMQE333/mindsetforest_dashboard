@@ -43,7 +43,7 @@ test("the planner's worked examples are valid answers and can be drawn", { skip 
 	const prompt = systemPrompt(boxes);
 	assert.match(prompt, /# Decisions, worked out/);
 	// Three quarters of it is the shelf: what each box claims, where it changes and what can be set.
-	assert.ok(prompt.length <= 28_000, `${prompt.length} characters for ${boxes.length} boxes`);
+	assert.ok(prompt.length <= 29_500, `${prompt.length} characters for ${boxes.length} boxes`);
 	assert.ok(boxes.length >= 20);
 });
 

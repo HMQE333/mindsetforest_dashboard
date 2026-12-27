@@ -167,7 +167,8 @@ test("the program itself sees lists of bare numbers, shares of nothing and numbe
 	const list = (names: string[], values: number[], unit = "") => { const r = reading({ steps: [{ box: "bars", params: { names, values }, caption: "" }] }); r.plan.steps[0]!.params.unit = unit; return found(r); };
 	assert.match(list(["1 mln km", "10 mld km", "bilion km"], [1, 2, 3]).look.join(), /holds only numbers/);
 	assert.deepEqual(list(["Księżyc", "pH 4", "2 dom"], [1, 2, 3]).look, []);
-	assert.match(list(["a", "b"], [100, 50], "%").found.join(), /make 150 together/);
+	assert.match(list(["a", "b"], [100, 50], "%").look.join(), /make 150 together/);
+	assert.deepEqual(list(["a", "b"], [100, 50], "% of the first").look, []);
 	assert.deepEqual(list(["a", "b"], [60, 40], "%").found, []);
 	assert.deepEqual(list(["a", "b"], [100, 50], "zł").found, []);
 	const say = (say: string, more = {}) => found(reading({ say }, { rows: [row], ...more })).look.join();
@@ -191,6 +192,8 @@ test("words that fit every subject are translated by the program, words of a sub
 	assert.deepEqual(polish.problems, []);
 	assert.deepEqual([polish.plan!.steps[0]!.params.mean_name, polish.plan!.steps[0]!.params.x_label], ["średnia", "czas"]);
 	assert.match(read({}, "en").problems.join(), /write trait_name \(now "sick"\) for/); // also in English: a spam filter is not sick
+	assert.equal(polish.plan!.steps[0]!.params.extra_name, "the boss"); // not drawn, so neither asked for nor read
+	assert.ok(!checkPrompt({ ...reading({}), plan: polish.plan!, manifests: [box] }).includes("the boss"));
 	assert.match(read({ trait_name: "spam", marks: "mean" }, "pl").problems.join(), /extra_name \(now "the boss"\)/); // drawn now
 });
 test("a change shows the reader which words stayed from the picture before", async () => {

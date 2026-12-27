@@ -1,4 +1,4 @@
-import type { FactRow, FactSpec, FactValue, Lang, Manifest, Params, Plan, PlanStep } from "../../shared/types.ts";
+import type { FactRow, FactSpec, FactValue, Lang, Manifest, Param, Params, Plan, PlanStep } from "../../shared/types.ts";
 import { isObject } from "../input.ts";
 import { jsonIn } from "../services/models.ts";
 
@@ -32,6 +32,9 @@ Style, rounding, and what they did not ask for are not wrong. A picture that is 
 
 "fix" holds only what must change. Change words when the picture is right and a sentence is not. Change "params" when the picture must be another one to answer them: a number inside its range, a list with their things in it (write the whole list). "compare" is written whole, or null to drop it. "steps" has one entry for each picture, in order, {} where nothing changes. New sentences say only what "seen" says: a title of at most 8 words, "say" of one or two short sentences, a caption of at most 14 words, in the language given.
 When neither words nor params can make it true, write "other": "what should be shown instead, and why" in place of "fix".`;
+
+/** Whether a word is drawn at all with these parameters (`used_when`). */
+export const isUsed = (spec: Param, given: Record<string, unknown>, manifest: Manifest) => Object.entries(spec.used_when ?? {}).every(([name, values]) => values.some((value) => same(value, given[name] ?? manifest.params[name]?.default)));
 
 export interface Reading {
 	text: string; about: string; /** Undefined when the request does not show its language. */ lang: Lang | undefined; plan: Plan;
@@ -129,9 +132,9 @@ export function found(r: Reading): { /** Certain. */ found: string[]; /** Needs 
 			const value = step.params[name];
 			if (spec.type !== "list" || !Array.isArray(value) || !value.length) continue;
 			if (spec.item === "text" && THINGS.test(name) && value.every((item) => onlyNumber(String(item))) && !out.some((note) => note.includes(`${name} says only numbers`))) look.push(`steps[${i}].params.${name} holds only numbers (${brief(value).slice(0, 120)}): what are they? Things have names, first of all the things they named.`);
-			if (spec.item === "number" && Object.entries(step.params).some(([key, unit]) => /unit/.test(key) && typeof unit === "string" && /%|proc|percent/i.test(unit))) {
+			if (spec.item === "number" && Object.entries(step.params).some(([key, unit]) => /unit/.test(key) && typeof unit === "string" && /^\W*(?:%|proc\p{L}*\.?|percent)\W*$/iu.test(unit))) {
 				const total = (value as number[]).reduce((a, b) => a + b, 0);
-				if (total > 101) out.push(`steps[${i}].params.${name} are in % and make ${show(total)} together, so they are not parts of one whole: the unit or the caption must say % of what.`);
+				if (total > 101) look.push(`steps[${i}].params.${name} are in % and make ${show(total)} together, so they are not parts of one whole. Do the unit or the caption say % of what?`);
 			}
 		}
 	});
@@ -146,7 +149,7 @@ const show = (value: FactValue): string => (value === null ? "never" : value ===
 const unitOf = (spec: FactSpec | undefined) => (spec?.unit ? ` ${spec.unit}` : "");
 function stepText(r: Reading, i: number, { here, there }: { here?: FactRow; there?: FactRow }): string {
 	const step = r.plan.steps[i]!, manifest = r.manifests[i]!, kept = r.kept?.[i] ?? [], compare = step.compare;
-	const words = Object.entries(manifest.params).filter(([name, spec]) => (spec.type === "text" || (spec.type === "list" && spec.item === "text")) && String(step.params[name] ?? "")).map(([name]) => `${name} = ${brief(step.params[name])}${kept.includes(name) ? " (stayed from the picture before)" : ""}`);
+	const words = Object.entries(manifest.params).filter(([name, spec]) => (spec.type === "text" || (spec.type === "list" && spec.item === "text")) && String(step.params[name] ?? "") && isUsed(spec, step.params, manifest)).map(([name]) => `${name} = ${brief(step.params[name])}${kept.includes(name) ? " (stayed from the picture before)" : ""}`);
 	const numbers = Object.entries(manifest.params).filter(([, spec]) => !(spec.type === "text" || (spec.type === "list" && spec.item === "text"))).map(([name]) => `${name} = ${brief(step.params[name])}`);
 	const out = [`PICTURE ${i + 1}${r.plan.steps.length > 1 ? ` of ${r.plan.steps.length}` : ""}: ${r.line(manifest)}`, `WORDS IN IT: ${words.join("; ") || "none"}`, `SET: ${numbers.join(", ")}`];
 	if (compare) out.push(`COMPARED: this side "${compare.name}"; the other side "${compare.other}" has ${Object.entries(compare.params).map(([name, value]) => `${name} = ${brief(value)}`).join(", ")}`);
