@@ -4,6 +4,7 @@
  *
  * Every request is written to the log, a finished one again as {"done": op}, a cancelled one as {"cancelled": op}.
  * Behaviour is steered by the text parameter `title`:
+ *   "refuse late"  the same after 150 ms
  *   "refuse"  an error reply          "crash"  the process ends
  *   "hang"    no answer, not even to a cancel, and the end of input is ignored
  *   "big"     a still of 80 KB
@@ -70,7 +71,8 @@ while (!ended || queue.length) {
 	if (title === "slow" || title === "long") await pause(title === "long" && op === "render" ? 1500 : 150);
 	if (op === "check" && r.source.includes("slowly")) await pause(800);
 	if (stopped()) continue;
-	if (title === "refuse") { say({ id, ok: false, error: "the formula is not understood" }); continue; }
+	if (title === "refuse late") await pause(150);
+	if (title === "refuse" || title === "refuse late") { say({ id, ok: false, error: "the formula is not understood" }); continue; }
 	if (op === "catalog") say({ id, ok: true, boxes: [...boxes, ...user()] });
 	else if (op === "reload") say({ id, ok: true, boxes: boxes.length });
 	else if (op === "frame") say({ id, ok: true, jpeg: title === "big" ? JPEG.repeat(10_000) : JPEG, params: r.params, width: r.width, height: 100, ms: 1 });

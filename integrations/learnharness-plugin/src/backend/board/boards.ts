@@ -388,7 +388,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		const before = base?.steps.length ? { title: base.title, concept: base.concept, steps: base.steps.map((step) => ({ ...step })) } : undefined;
 		let holder = shown(scope);
 		if (!holder) { holder = blank(scope, text, source); put(holder); }
-		const mine = holder;
+		/** What the answer is put on or after. */
+		let mine = holder;
 		Object.assign(mine, { phase: "thinking", asked: text, source, since: new Date(at).toISOString() });
 		delete mine.problem;
 		delete mine.nearby;
@@ -475,7 +476,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 				// not understand. The planner sees the reason once, if it was not corrected before.
 				if (!(error instanceof EngineRefusal) || !draft || draft.corrected) throw error;
 				const boxesOf = board.steps.map((step) => step.box).join(", ");
-				run.undo?.();
+				// Moved by the learner meanwhile, it is theirs and stays: what comes now stands behind it, not in its place.
+				if (!run.undo?.()) mine = board;
 				run.undo = undefined;
 				Object.assign(mine, { phase: "thinking", asked: text, source, since: new Date(at).toISOString() });
 				touch(mine);

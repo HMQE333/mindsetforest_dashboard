@@ -156,6 +156,24 @@ test("a plan refused twice leaves the good picture up, with the problem beside i
 	await host.close();
 });
 
+test("a picture that is refused after the learner changed it is theirs: the next one leads back to it", async () => {
+	const curve = (title: string, concept: string) => plan({ steps: [{ box: "growth_curve", params: { title, name: "x" }, caption: "" }], concept });
+	const answers = [plan(), curve("refuse late", "second"), curve("", "third")];
+	const host = await boardHost({ ask: () => answers.shift()! });
+	const first = await ask(host, "insulin");
+	await host.call("board.ask", { scope: "home", text: "compound interest", source: "typed" });
+	let refused: Board | null = null;
+	for (const end = Date.now() + 5000; refused?.phase !== "drawing" && Date.now() < end; await wait(3)) refused = await host.call("board.get", { scope: "home", view: "wide" });
+	assert.notEqual(refused!.id, first.id);
+	const theirs = await host.call("board.set", { ...at(refused!), params: { title: "" } });
+	await host.until(() => !answers.length);
+	const third = await host.settled("home");
+	assert.deepEqual([third.concept, [first.id, theirs.id].includes(third.id)], ["third", false]);
+	const back = await host.call("board.back", { boardId: third.id });
+	assert.deepEqual([back.id, back.version, back.phase, back.steps[0]!.params.title], [theirs.id, theirs.version, "ready", ""], "one undo is one step");
+	await host.close();
+});
+
 test("the newest ask is filmed first: a film nobody wants is stopped, one elsewhere waits", async () => {
 	const host = await boardHost({ ask: () => plan() });
 	const long = { box: "growth_curve", params: { title: "long" } };

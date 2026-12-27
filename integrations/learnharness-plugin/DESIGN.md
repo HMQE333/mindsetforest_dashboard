@@ -243,6 +243,7 @@ the oldest unkept go first. Files are named by what they show (box, params, comp
 is instant. `kept` belongs to a version, and changing a kept one makes a new, unkept version. In the graph a kept
 plan is never overwritten and never loses its verdict; a new box becomes the plan of a concept only on "accept".
 A failed change leaves the good picture current, with the problem beside it.
+A refused picture that the learner has moved meanwhile is theirs: the plan made anew stands after it, and one Undo leads back to it.
 "Compare with before" sets `compare` on the step from the version it was made from (names: "teraz" / "przed",
 "now" / "before") and does not make a version.
 
