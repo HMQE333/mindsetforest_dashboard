@@ -480,7 +480,9 @@ class Orbit(Box):
                 "speed_here": round(math.sqrt(max(2 / r - 1, 0)), 2)}
 
     def _setup(self, p):
-        foot, area = body(p).cut("bottom", 0.55, 0.05)
+        # In the narrow picture the two words stand in the corners, on two lines when they are long.
+        long = narrow() and max(text_width(w, 0.32) for w in (p.fast_name, p.slow_name)) > BODY.w * 0.31
+        foot, area = body(p).cut("bottom", 0.95 if long else 0.55, 0.05)
         self.e = e = p.eccentricity
         self.a = min(area.w / 2 - 0.25 if narrow() else 4.6, (area.h / 2 - 0.62) / math.sqrt(1 - e * e))
         self.b = self.a * math.sqrt(1 - e * e)
@@ -488,8 +490,8 @@ class Orbit(Box):
         self.focus = (self.c[0] + self.a * e, self.c[1])  # the near end is on the right
         near, far = (self.c[0] + self.a, self.c[1]), (self.c[0] - self.a, self.c[1])
         if narrow():
-            ends = [label(p.fast_name, 0.32, YELLOW, at=(foot.x1, foot.cy), width=foot.w * 0.32, align="right"),
-                    label(p.slow_name, 0.32, YELLOW, at=(foot.x0, foot.cy), width=foot.w * 0.32, align="left")]
+            ends = [label(p.fast_name, 0.32, YELLOW, at=(foot.x1, foot.cy), width=foot.w * 0.31, align="right", lines=2),
+                    label(p.slow_name, 0.32, YELLOW, at=(foot.x0, foot.cy), width=foot.w * 0.31, align="left", lines=2)]
         else:
             ends = [label(p.fast_name, 0.32, YELLOW, at=(near[0] + 0.25, near[1]), width=BODY.x1 - near[0] - 0.2, align="left"),
                     label(p.slow_name, 0.32, YELLOW, at=(far[0] - 0.25, far[1]), width=far[0] - BODY.x0 - 0.2, align="right")]
@@ -498,7 +500,7 @@ class Orbit(Box):
         # Even steps of the angle, not of time: the comet is fastest where the path bends most.
         self.base = [title(p.title), line([self._spot(v) for v in np.linspace(0, 2 * np.pi, 241)], MUTED, 3),
                      *(polygon(self._wedge(mid), BLUE, 0.35) for mid in (0.0, 0.5)), *ends, dot(self.focus, 0.26, ORANGE), name,
-                     legend([(p.pull_name, RED)], foot.inset(foot.w * 0.33, 0), 0.32)]
+                     legend([(p.pull_name, RED)], foot.inset(foot.w * 0.32, 0), 0.32)]
 
     def _wedge(self, mid, share=0.09):
         """What the line to the centre sweeps in a set share of the period around `mid`."""

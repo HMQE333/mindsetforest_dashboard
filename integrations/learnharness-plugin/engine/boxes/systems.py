@@ -189,8 +189,9 @@ class Bottleneck(Box):
     def _setup(self, p):
         n = len(p.steps)
         self.speeds, self.flow, self.tight = speeds, flow, _ = self._flows(p)
-        # Time is scaled so that about four things arrive per second of simulated time.
-        scale = 3.2 / p.arriving
+        # How fast simulated time runs depends on the steps alone: twice as much arriving must look like more.
+        usual = float(np.mean(np.minimum(speeds, 10)))
+        scale = min(2.8 / usual, 7 / p.arriving)
         area = body(p)
         foot, rest = area.cut("bottom", 1.0, 0.1)
         gate = rest.y0 + 1.35

@@ -198,8 +198,8 @@ def test_feedback_behaviour():
 def test_bottleneck_sets_the_pace():
     b, p = ready("bottleneck", speeds=[5, 2, 4], arriving=4)
     assert b.tight == 1 and b.flow[-1] == 2
-    leaving = b.leave[-1]
-    assert np.diff(leaving)[2:].mean() == pytest.approx(1 / (2 * 3.2 / 4), rel=0.02)
+    arriving, leaving = np.diff(b.reach[0]).mean(), np.diff(b.leave[-1])[2:].mean()
+    assert leaving / arriving == pytest.approx(4 / 2, rel=0.02)
     assert ready("bottleneck", speeds=[5, 6, 7], arriving=4)[0].tight == -1
 
 

@@ -62,7 +62,9 @@ class MovingSource(Box):
 
     def _setup(self, p):
         area = body(p)
-        words_row, rest = area.cut("bottom", 1.1 if narrow() else 0.65, 0.08)
+        shown = [text for text, there in ((p.behind_name, p.speed > 0), (p.front_name, 0 < p.speed < 1)) if there]
+        long = narrow() and any(text_width(text, 0.32) > area.w / 2 - 0.15 for text in shown)
+        words_row, rest = area.cut("bottom", 1.5 if long else 1.1 if narrow() else 0.65, 0.08)
         strip, self.field = rest.cut("bottom", 0.95, 0.1)
         f, n, v = self.field, p.waves, p.speed
         self.n = n
@@ -85,8 +87,8 @@ class MovingSource(Box):
         x = slot.x0 if align == "left" else slot.x1
         if lines == 1:
             return reading(text, "×" + times, 0.34, color, at=(x, slot.cy), width=slot.w, align=align)
-        upper, lower = slot.rows(2)
-        return VGroup(label(text, 0.32, color, at=(x, upper.cy), width=slot.w, align=align),
+        lower, upper = slot.cut("bottom", 0.55, 0)
+        return VGroup(label(text, 0.32, color, at=(x, upper.cy), width=slot.w, align=align, lines=2 if slot.h > 1.3 else 1),
                       label("×" + times, 0.4, color, at=(x, lower.cy), width=slot.w, align=align, weight="SemiBold"))
 
     def _draw(self, p, t):

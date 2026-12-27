@@ -175,9 +175,10 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
 4. `fit` not "exact" and `missing` set -> author a new box in the background; when it passes, offer it in place.
 5. Record concept -> box -> params with uses / kept / rejected in `graph.json`.
 
-**The prompt.** One system prompt of at most 20,000 characters with 40 boxes, byte-stable, built-in boxes first, user
+**The prompt.** One system prompt of at most 28,000 characters with 40 boxes (27,248 now; what makes it long is `always`, `regime` and the
+facts, which keep the pictures true; it is the same every time, so providers can cache it), byte-stable, built-in boxes first, user
 boxes by date after them; everything about the moment is in the user message. One box is one line, plus one for its
-facts, about 320 characters on average: `id - says. ALWAYS always. (regime) | param min..max=default "label"; ... | facts: name, name`. User boxes past
+facts, about 445 characters on average: `id - says. ALWAYS always. (regime) | param min..max=default "label"; ... | facts: name, name`. User boxes past
 the 20 most used are id and says only; the correction round sends the full line of one that was picked. A hint line of
 likely boxes appears only when something really matches.
 
@@ -274,8 +275,8 @@ where it carries structure, say where it breaks, and never to recite the profile
 Wishes: free text plus ready kinds. After `turn-settled`, when enough new tutor text has accumulated, one worker
 task with `{kind, title, body, quote, anchor?}` results; quotes must occur in the lesson text (code check).
 Kept per session; pin, dismiss, copy, save to Obsidian / Archive. Dismissals teach the next pass.
-A pass goes through `Models.ask` and our own checks (`ctx.workers` only for the provider that refuses raw calls: its task
-files are never pruned). It runs after about 3,000 new characters and 5 minutes, or a pause of 3 minutes with at least 900.
+A pass goes through `Models.ask` and our own checks (`ctx.workers` only for the provider that refuses raw calls: the app never
+removes its task files, so at start we delete our own ended ones). It runs after about 3,000 new characters and 5 minutes, or a pause of 3 minutes with at least 900.
 Taken places of memory palaces are shared by all sessions.
 
 ## MindsetForest

@@ -359,6 +359,9 @@ def test_known_numbers():
     assert facts("sets_overlap", overlap=1)["covered"] == 100 and facts("sets_overlap", overlap=0)["covered"] == 0
     assert facts("scale_ladder", values=[0.001, 1000], names=["a", "b"]) == {"times": 1e6, "steps_of_ten": 6}
     assert facts("timeline", dates=["1900", "1950", "2000"], events=["a", "b", "c"])["longest_gap"] == 50
+    # Eight arriving instead of six is seen: more things stand and wait.
+    drawn = [len(b._draw(p, b.TIME)[0].get_family()[0].get_points()) for b, p in (ready("bottleneck", speeds=[5, 2, 4], arriving=a) for a in (6, 8))]
+    assert drawn[1] > drawn[0] * 1.15
     assert facts("bottleneck", speeds=[5, 2, 4], arriving=4) == {"output": 2, "tightest": "review", "piles_up": 2}
     assert facts("sorting", values=[3, 2, 1], method="bubble") == {"comparisons": 3, "all_comparisons": 3, "swaps": 3, "sorted": True}
     f = facts("flow_field", kind="source")

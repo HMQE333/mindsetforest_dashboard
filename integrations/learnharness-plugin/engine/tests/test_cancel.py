@@ -10,7 +10,8 @@ import pytest
 from conftest import source
 from test_worker import Worker
 
-SLOW_BOX = source("return dot((0, 0), 1)", animate="scene.play(Live(lambda t: dot((t, 0), 1), 0).to(3, 10))", name="slow_box")
+# Slow by its own work at every frame: a fast machine films ten empty seconds in a third of one.
+SLOW_BOX = source("return dot((0, 0), 1)", animate="scene.play(Live(lambda t: [dot((t, k / 200), 1) for k in range(80)][0], 0).to(3, 10))", name="slow_box")
 
 
 class Talker(Worker):

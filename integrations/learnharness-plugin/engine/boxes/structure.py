@@ -884,10 +884,17 @@ class Quadrants(Box):
             for k, y in zip(half, heights):
                 px, py = self.points[k]
                 toward = -1 if px > (f.cx + f.x1) / 2 or (not right and px > f.cx - f.w / 4) else 1
-                rooms = {1: (f.x1 - 0.1 if right else f.cx - 0.15) - px - 0.28, -1: px - (f.cx + 0.15 if right else f.x0 + 0.1) - 0.28}
+                rooms = {1: (f.x1 - 0.1 if right else f.cx - 0.3) - px - 0.28, -1: px - (f.cx + 0.3 if right else f.x0 + 0.1) - 0.28}
                 need = text_width(p.things[k], 0.32)
                 if rooms[toward] < need and rooms[-toward] > rooms[toward]:
                     toward = -toward
+                if len(half) == 1 and need > rooms[toward] and " " not in p.things[k].strip():
+                    # One long word fits on neither side: under its point, or over it near the edge.
+                    side = (f.cx + 0.2, f.x1 - 0.1) if right else (f.x0 + 0.1, f.cx - 0.2)
+                    w = min(need, side[1] - side[0])
+                    y = py - 0.42 if py - 0.6 > lo else py + 0.42
+                    self.marks[k] = [dot((px, py), 0.13, YELLOW), label(p.things[k], 0.32, INK, at=(min(max(px, side[0] + w / 2), side[1] - w / 2), y), width=w + 0.02)]
+                    continue
                 text = label(p.things[k], 0.32, INK, at=(px + toward * 0.28, y), width=max(rooms[toward], 0.6), lines=2 if len(half) == 1 else 1,
                              align="left" if toward > 0 else "right")
                 link = [line([(px, py), (px + toward * 0.24, y)], YELLOW, 2, 0.6)] if abs(y - py) > 0.08 else []

@@ -163,22 +163,27 @@ class AnalogyBridge(Box):
                       label(p.new, 0.4 if narrow() else 0.44, YELLOW, at=(heads.x1 - side / 2, heads.cy), width=side, lines=2, weight="SemiBold")]
         self.pairs = []
         for k, strip in enumerate(rows.rows(n, 0.0)):
-            half = min(strip.h * 0.43, 0.52)
+            half = min(strip.h * 0.46, 0.52)
             left = Area(strip.x0, strip.cy - half, strip.x0 + side, strip.cy + half)
             right = Area(strip.x1 - side, strip.cy - half, strip.x1, strip.cy + half)
             broken = p.break_at == k + 1
             two = 2 if half > 0.4 * sized(0.34) / 0.34 else 1
-            word = label(p.links[k], 0.32, MUTED if broken else GREEN, width=right.x0 - left.x1 - 0.3, lines=2 if strip.h > 1.2 else 1) if k < len(p.links) and strip.h > 0.6 else None
+            word = label(p.links[k], 0.32, MUTED if broken else GREEN, width=right.x0 - left.x1 - 0.3, lines=2 if strip.h > 0.95 else 1) if k < len(p.links) and strip.h > 0.6 else None
             # The arrow makes room for its word: under one line, or under two.
-            low = strip.cy - (0.24 if word else 0)
+            low = strip.cy - (0 if not word else min(strip.h / 2 - 0.1, 0.42) if word.get_height() > 0.5 and strip.h <= 1.2 else 0.24)
             if word:
-                word.shift(np.array([strip.cx, low + 0.14 + word.get_height() / 2, 0.0]) - np.array([0.0, float(word.get_center()[1]), 0.0]))
+                word.shift(np.array([strip.cx, low + 0.11 + word.get_height() / 2, 0.0]) - np.array([0.0, float(word.get_center()[1]), 0.0]))
             a, b = (left.x1 + 0.12, low), (right.x0 - 0.12, low)
             # Where the likeness stops both parts stay true, so nothing is crossed out: the pair only steps back.
-            known = [card(left, MUTED if broken else BLUE, PANEL, 1, 2.5, 0.12), label(p.known_parts[k], 0.36, INK, at=left.center, width=side - 0.25, lines=two)]
-            new = [card(right, MUTED if broken else YELLOW, PANEL, 1, 2.5, 0.12), label(p.new_parts[k], 0.36, INK, at=right.center, width=side - 0.25, lines=two)]
+            known = [card(left, MUTED if broken else BLUE, PANEL, 1, 2.5, 0.12), label(p.known_parts[k], self._size(p.known_parts[k], side), INK, at=left.center, width=side - 0.25, lines=two)]
+            new = [card(right, MUTED if broken else YELLOW, PANEL, 1, 2.5, 0.12), label(p.new_parts[k], self._size(p.new_parts[k], side), INK, at=right.center, width=side - 0.25, lines=two)]
             self.pairs.append((known, new, a, b, broken, word))
         self.base = [title(p.title)]
+
+    @staticmethod
+    def _size(text, side):
+        """Words on two lines are a little smaller, to stay clear of the frame."""
+        return 0.31 if narrow() and text_width(text, 0.36) > side - 0.25 else 0.36
 
     def _link(self, pair, s):
         _, _, a, b, broken, _ = pair
