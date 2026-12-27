@@ -1,5 +1,5 @@
 import { wordsOnly } from "../../shared/picture.ts";
-import type { AuthorJob, Board } from "../../shared/types.ts";
+import type { AuthorJob, Board, Lang } from "../../shared/types.ts";
 import { isObject } from "../input.ts";
 import type { Services } from "../services/index.ts";
 import { MAX_ATTEMPTS, writeBox } from "./author.ts";
@@ -15,7 +15,7 @@ export const MAX_WAITING = 3, MAX_A_DAY = 5;
 /** An approximate picture has to stay on the screen this long before a better box is written by itself. Changed by tests. */
 export const patience = { ms: 20_000 };
 
-interface Job { key: string; boards: Set<Board>; state: AuthorJob; byLearner: boolean; stop: AbortController; asked: string; concept: string; nearest: string }
+interface Job { key: string; boards: Set<Board>; state: AuthorJob; byLearner: boolean; stop: AbortController; asked: string; concept: string; nearest: string; beside: string }
 
 export type NewBoxes = Awaited<ReturnType<typeof openNewBoxes>>;
 export async function openNewBoxes(s: Services, engine: Engine, boxFolder: string, memory: Memory, host: {
@@ -36,7 +36,9 @@ export async function openNewBoxes(s: Services, engine: Engine, boxFolder: strin
 
 	const tell = (job: Job, change: Partial<AuthorJob>) => { Object.assign(job.state, change); for (const board of job.boards) host.changed(board); };
 	/** What the page shows with a "write it" button. */
-	const offer = (board: Board, missing: string) => { board.author = { missing, state: "cancelled", attempt: 0 }; };
+	const offer = (board: Board, missing: string, lang: Lang | undefined) => { board.author = { missing, state: "cancelled", attempt: 0, ...(lang ? { lang } : {}) }; };
+	/** The language of the board's own words: the tutor may ask in English in the middle of a Polish lesson. */
+	const langOf = (board: Board): Lang => board.author?.lang ?? languageOf([board.title, board.say, ...board.steps.map((step) => step.caption)].join(" ")) ?? languageOf(board.asked) ?? s.lang();
 	const forget = (board: Board) => { clearTimeout(waits.get(board)); waits.delete(board); };
 
 	function add(board: Board, byLearner: boolean) {
@@ -60,7 +62,7 @@ export async function openNewBoxes(s: Services, engine: Engine, boxFolder: strin
 			}
 			drop(other);
 		}
-		const job: Job = { key, boards: new Set([board]), state: { missing, state: "waiting", attempt: 1 }, byLearner, stop: new AbortController(), asked: board.asked, concept: board.concept, nearest: board.steps[0]?.box ?? "" };
+		const job: Job = { key, boards: new Set([board]), state: { missing, state: "waiting", attempt: 1, lang: langOf(board) }, byLearner, stop: new AbortController(), asked: board.asked, concept: board.concept, nearest: board.steps[0]?.box ?? "", beside: `${board.title}. ${board.say}`.slice(0, 600) };
 		board.author = job.state;
 		jobs.push(job);
 		host.changed(board);
@@ -80,7 +82,7 @@ export async function openNewBoxes(s: Services, engine: Engine, boxFolder: strin
 			try {
 				if (!job.byLearner) { const day = today(); spent = await store.update((d) => (d.day === day ? { day, count: d.count + 1 } : { day, count: 1 })); }
 				tell(job, { state: "writing", attempt: 1 });
-				const box = await writeBox(s, engine, boxFolder, { missing: job.state.missing, asked: job.asked, concept: job.concept, nearest: job.nearest, lang: languageOf(job.asked) ?? s.lang() }, signal, (change) => tell(job, change));
+				const box = await writeBox(s, engine, boxFolder, { missing: job.state.missing, asked: job.asked, concept: job.concept, nearest: job.nearest, lang: job.state.lang!, beside: job.beside }, signal, (change) => tell(job, change));
 				delete job.state.error;
 				tell(job, { state: "ready", box, params: job.state.params ?? complete(box, box.example) });
 				for (const board of job.boards) host.finished(board);
@@ -101,8 +103,8 @@ export async function openNewBoxes(s: Services, engine: Engine, boxFolder: strin
 	}
 	return {
 		/** The planner says that no box shows this well. */
-		missing(board: Board, missing: string) {
-			offer(board, missing);
+		missing(board: Board, missing: string, lang?: Lang) {
+			offer(board, missing, lang);
 			if (!s.settings.get().board.growLibrary || !memory.mayAuthor(board.concept) || count() >= MAX_A_DAY) return host.changed(board);
 			// Words in frames are no picture to look at for a while.
 			if (board.fit === "none" || wordsOnly(board.steps)) add(board, false);

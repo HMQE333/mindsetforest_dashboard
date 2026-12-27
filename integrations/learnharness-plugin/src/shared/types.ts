@@ -236,6 +236,8 @@ export interface AuthorJob {
 	params?: Params;
 	compare?: Compare;
 	caption?: string;
+	/** The language of the lesson or the setting, in which its words are written, whatever language the request came in. Absent in older records. */
+	lang?: Lang;
 	/** The words beside the new picture, and the request they answer: another request for the same idea keeps its own answer. */
 	say?: string;
 	asked?: string;

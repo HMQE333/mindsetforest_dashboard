@@ -490,7 +490,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			signal.throwIfAborted();
 			// "Take it apart and show me" got words in frames: a drawing is begun now, and the page says so, not only when the words are read.
 			const begun = !!draft?.plan.missing && wordsOnly(draft.plan.steps) && !!asksInside(text) && isShown(board);
-			if (begun) { newBoxes.missing(board, draft!.plan.missing!); void run.done.then(() => swap(board)); }
+			if (begun) { newBoxes.missing(board, draft!.plan.missing!, draft!.lang); void run.done.then(() => swap(board)); }
 			const better = await reading;
 			signal.throwIfAborted();
 			if (better) { await amend(board, version, better, manifestOf, signal); draft = { ...better, mode: draft!.mode }; }
@@ -503,7 +503,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 				run.recording = undefined;
 				if (board.verdict) await memory.judge({ ...judged(board), to: board.verdict }).catch((error) => s.log.warn("the verdict could not be remembered", error));
 			}
-			if (draft?.plan.missing && !begun) newBoxes.missing(board, draft.plan.missing);
+			if (draft?.plan.missing && !begun) newBoxes.missing(board, draft.plan.missing, draft.lang);
 		});
 	}
 	/** The words read against the numbers came back corrected: the same version gets them, so that Undo still leads to what
@@ -553,7 +553,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	function take(board: Board, box: Manifest, step: Step, author?: AuthorJob) {
 		const version = beginVersion(board, pastOf(board), "box", board.asked, board.source);
 		// The answer to the question stays. What was said about the old picture goes with it.
-		Object.assign(board, { steps: [step], say: (step.box === board.author?.box?.id && board.author.asked === board.asked && board.author.say) || answerIn(board.say) || box.says[s.lang()], fit: "exact", timing: {} });
+		Object.assign(board, { steps: [step], say: (step.box === board.author?.box?.id && board.author.asked === board.asked && board.author.say) || answerIn(board.say) || box.says[board.author?.lang ?? s.lang()], fit: "exact", timing: {} });
 		if (author) board.author = author; else delete board.author;
 		delete board.problem;
 		started.set(board.id, Date.now());

@@ -585,6 +585,26 @@ test("the words that the author wrote for the new box come with it", async () =>
 		assert.equal(now.say, say); // in the language of the question, whatever the page speaks
 	} finally { await host.close(); }
 });
+test("a new box is written and read in the language of the lesson, although the tutor asked for it in English", async () => {
+	const prompts: string[] = [], show = "Show how the pins of a lock are lifted by the key";
+	const host = await boardHost({ release: true, ask: async (r) => {
+		const said = JSON.stringify(r.context.messages), system = r.context.systemPrompt!;
+		if (!system.includes(WRITES)) return plan({ fit: "stretch", missing: "pins lifted to a line", concept: "pin lock", title: "Szpilki w zamku", steps: [{ box: "tree", params: { paths: ["zamek > szpilka"] }, caption: "Patrz na szpilki" }], say: "Klucz podnosi szpilki do jednej linii." });
+		prompts.push(said);
+		if (said.includes("It can be drawn")) return `OK ${JSON.stringify({ params: { speed: 6 }, caption: "Szpilki stają równo.", sketch: false, say: "Klucz poznaje się po ząbkach." })}`;
+		return '```python\nclass A(Box):\n    manifest = {"id": "pin_lock"}\n```';
+	} });
+	try {
+		await host.call("settings.save", { patch: { language: "en" } });
+		await host.call("board.ask", { scope: "home", text: show, about: "Każdy ząbek klucza podnosi jedną szpilkę na właściwą wysokość.", source: "teacher" });
+		await host.until(async () => (await host.board("home")).steps[0]?.box === "pin_lock");
+		assert.match(prompts[0]!, /LANGUAGE: the learner reads Polish\. Every word of \\"example\\" is Polish/);
+		assert.match(prompts[0]!, /Szpilki w zamku\. Klucz podnosi szpilki/); // the lesson's own words for the same things
+		assert.match(prompts[1]!, /at most three short sentences in Polish/);
+		assert.match(JSON.stringify(host.readings.at(-1)!.context.messages), /LANGUAGE of the words: Polish/);
+		assert.equal((await host.board("home")).say, "Klucz poznaje się po ząbkach.");
+	} finally { await host.close(); }
+});
 test("nobody's place is taken: moved, rated, comparing, asking or elsewhere, the new box is only offered", async () => {
 	const touches: Record<string, (host: Awaited<ReturnType<typeof stopgap>>, board: Board) => Promise<unknown>> = {
 		moved: (host, b) => host.call("board.set", { boardId: b.id, stepId: b.steps[0]!.id, params: { depth: 3 } }),

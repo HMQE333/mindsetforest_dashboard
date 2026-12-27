@@ -142,7 +142,7 @@ test("the author writes the words beside the new picture, and they are checked l
 	const good = "Bo zostają te najtwardsze. Słabe giną pierwsze, więc po 12 dawkach nie ma już komu się mnożyć.", ok = '{"wrong":""}';
 	const r = await write([source("right"), open(good), ok]);
 	assert.deepEqual([r.opens.say, r.opens.asked], [good, "czemu nie wolno przerwać antybiotyku"]);
-	assert.match(r.prompts[1]!, /"say": "at most three short sentences in the language of the example: the first answers what they asked/);
+	assert.match(r.prompts[1]!, /"say": "at most three short sentences in Polish: the first answers what they asked/);
 	assert.match(r.prompts[2]!, /^THEY ASKED:\n"""czemu nie wolno przerwać antybiotyku"""[\s\S]*SAY: "Bo zostają/); // read against the numbers, once
 	// An excuse, another language, or words that the reader finds false: what is left of the old answer stands there.
 	for (const [say, verdict] of [["Tego obraz nie pokazuje.", ok], ["The strong ones are left and they grow, so take all of it.", ok], [good, '{"wrong":"the weak ones do not die first","kind":"opposite"}'], [undefined, ok]] as const) assert.equal((await write([source("right"), open(say), verdict])).opens.say, undefined, String(say));

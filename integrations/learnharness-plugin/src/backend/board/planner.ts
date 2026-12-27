@@ -54,6 +54,8 @@ export interface Draft {
 	named?: string[][];
 	/** Other ways to ask for the same picture. */
 	also: string[];
+	/** The language its words are written in; undefined when neither the request nor the lesson shows it. */
+	lang?: Lang | undefined;
 	/** For another round when the engine cannot draw it. */
 	again(problems: string[]): Promise<Draft>;
 	/** The words read against what the picture shows. Start it beside the drawing: the first picture does not wait. Gives the
@@ -479,7 +481,7 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 			s.log.warn(`the planner's answer could not be used: ${problems.join(" ")}`);
 			throw s.problem("bad-plan", { en: "The model did not return a picture that can be drawn.", pl: "Model nie zwrócił obrazu, który da się narysować." }, { goTo: "models", fix: { en: "Say it in other words, or choose a stronger model for the board in settings.", pl: "Powiedz to innymi słowami albo wybierz w ustawieniach mocniejszy model dla tablicy." } });
 		}
-		return { plan: whole(plan, mode), mode, also, named, corrected, again: async (reasons) => { const next = await correction(answer, reasons); return draftOf(...await settled(next, read(next)), true); }, check: () => check(answer, now) };
+		return { plan: whole(plan, mode), mode, also, named, lang: sure ? lang : undefined, corrected, again: async (reasons) => { const next = await correction(answer, reasons); return draftOf(...await settled(next, read(next)), true); }, check: () => check(answer, now) };
 	}
 	const says = (step: PlanStep) => manifestOf(step.box).says[lang];
 	/** No picture comes on the board without a sentence: where nobody wrote one, or it was false, the box says what it shows. */
