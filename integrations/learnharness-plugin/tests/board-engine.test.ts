@@ -128,12 +128,13 @@ test("this side reads parameters the way the engine does", { skip }, async () =>
 	for (const m of boxes) assert.deepEqual((await engine.frame(m.id, m.example, 160)).params, complete(m, m.example), m.id);
 });
 
-test("from an accepted plan to a frame and a film, and a box written, repaired and used", { skip }, async () => {
+test("from an accepted plan to a frame and a film, and a box written, repaired and used", { skip }, async (t) => {
 	const broken = BOXES.plot.replace("def build(self, p):", "def build(self, p):\n        import os");
 	let written = 0;
 	const truth = (messages: unknown) => JSON.stringify(messages).includes("Read against these numbers");
 	const host = await boardHost({ python, ask: (r) => (r.context.systemPrompt!.includes("You write one new box") ? truth(r.context.messages) ? "OK" : `\`\`\`python\n${++written === 1 ? broken : BOXES.plot}\`\`\``
 		: plan({ fit: "none", missing: "two corrections, prompt and late", steps: [{ box: "feedback_loop", params: { steps: ["sugar", "pancreas", "insulin"], level_name: "sugar", target_name: "normal", x_label: "hours", gain: 0.8 }, caption: "" }] })) });
+	t.after(() => host.close()); // also when it fails: a living engine would keep the whole run waiting
 	await host.call("board.boxes");
 	await new Promise((ok) => setTimeout(ok, 3000)); // both workers warm, as with an open board
 	await host.call("board.ask", { scope: "home", text: "insulin", source: "typed" });
@@ -149,10 +150,9 @@ test("from an accepted plan to a frame and a film, and a box written, repaired a
 	assert.match(JSON.stringify(host.requests.at(-1)!.context.messages), /delay = 0: peak = 38, overshoot = 0, settles = true/); // the request is read against real numbers
 	await host.call("board.author", { boardId: board.id, action: "accept" });
 	assert.equal((await host.settled("home", 30_000)).steps[0]!.box, "late_correction");
-	await host.close();
 });
 
-test("the finished film reaches a model that takes pictures, and a new box is looked at before it takes the place", { skip }, async () => {
+test("the finished film reaches a model that takes pictures, and a new box is looked at before it takes the place", { skip }, async (t) => {
 	const looked: { system: string; sizes: number[] }[] = [], picturesIn = (r: { context: { messages: unknown } }) => (r.context.messages as { content: string | { type: string; data?: string; mimeType?: string }[] }[]).flatMap(({ content }) => (typeof content === "string" ? [] : content.filter(({ type }) => type === "image"))).map(({ data, mimeType }) => {
 		const bytes = Buffer.from(data!, "base64");
 		assert.deepEqual([bytes[0], bytes[1], mimeType], [0xff, 0xd8, "image/jpeg"]);
@@ -161,6 +161,7 @@ test("the finished film reaches a model that takes pictures, and a new box is lo
 	const host = await boardHost({ python, sees: true, reader: (r) => { looked.push({ system: r.context.systemPrompt!, sizes: picturesIn(r) }); return '{"sees":"x","wrong":""}'; },
 		ask: (r) => (r.context.systemPrompt!.includes("You write one new box") ? picturesIn(r).length ? "OK" : `\`\`\`python\n${BOXES.plot}\`\`\``
 			: plan({ fit: "none", missing: "two corrections, prompt and late", steps: [{ box: "feedback_loop", params: { steps: ["sugar", "pancreas", "insulin"], level_name: "sugar", target_name: "normal", x_label: "hours", gain: 0.8 }, caption: "Watch it return" }] })) });
+	t.after(() => host.close()); // also when it fails: a living engine would keep the whole run waiting
 	await host.call("board.ask", { scope: "home", text: "insulin", source: "typed", view: "compact" });
 	const now = await host.until(async () => { const b = await host.call("board.get", { scope: "home", view: "compact" }); return b?.steps[0]?.box === "late_correction" && b.phase === "ready" && b; }, 90_000);
 	assert.ok(now.author!.shown);
@@ -168,5 +169,4 @@ test("the finished film reaches a model that takes pictures, and a new box is lo
 	assert.deepEqual(looked.map(({ system }) => /LOOK at it first/.test(system) ? "picture" : /nobody has seen it/.test(system) ? "new box" : "words"), ["picture", "new box"]);
 	assert.ok(looked.every(({ sizes }) => sizes.length === 1 && sizes[0]! > 20_000 && sizes[0]! < 300_000), JSON.stringify(looked.map(({ sizes }) => sizes)));
 	assert.equal((await host.call("board.back", { boardId: now.id })).steps[0]!.box, "feedback_loop");
-	await host.close();
 });
