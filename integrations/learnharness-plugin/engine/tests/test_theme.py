@@ -43,7 +43,9 @@ def test_a_light_picture(box_id, view):
     grey = np.asarray(light.convert("L"))
     assert np.median(grey) > 200 and grey.min() < 90          # a light page with dark words on it
     again, _ = studio.picture(cls, cls.manifest["example"], 426, view=view)
-    assert np.array_equal(np.asarray(again), np.asarray(dark)), "the theme stayed behind"
+    # Apple's software renderer rounds a few pixels otherwise from one time to the next, by one step of 255. A color of the
+    # other palette is dozens of steps away.
+    assert np.abs(np.asarray(again).astype(int) - np.asarray(dark).astype(int)).max() <= 2, "the theme stayed behind"
 
 
 def test_halves_are_light_too():
