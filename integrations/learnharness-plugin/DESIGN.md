@@ -25,7 +25,7 @@ A community plugin (`apiVersion: 1`, id `mindsetforest-companion`) for
 | O7 | Talk to picture in 15 s | Everything we control (not the model call): plan accepted to first real frame <= 1 s, to playable animation <= 6 s for a single box, on 4 CPU cores with software GL. A concept seen before needs no model call at all |
 | O8 | Live sliders | Drag to new manim frame p50 <= 150 ms; latest wins, never queues |
 | O9 | Thinks in boxes | The planner sees the boxes and past concept->box evidence, prefers reuse, may chain up to 3 boxes, may patch only parameters of what is on the board. >= 20 built-in boxes |
-| O10 | The library grows | When nothing fits: the nearest box is shown now, a new box is authored in the background, validated, test-rendered, repaired up to 3 times, saved, and reused next time. Words in frames are marked as temporary and make room for it by themselves |
+| O10 | The library grows | When nothing fits: the nearest box is shown now, a new box is authored in the background, validated, test-rendered, repaired up to 3 times, saved, and reused next time. Words in frames are marked as a description and make room for it by themselves |
 | O11 | Generated code is fenced | AST allow-list (no imports, dunders, file/process/network access, attribute escapes), separate process, timeouts, memory limit where the OS has one. Documented as a fence, not a sandbox |
 | O12 | Graph of understanding | Concepts, boxes and the parameters that worked persist as a graph, are used for routing, and can be seen and pruned |
 | O13 | Archive questions | "Based on my archive, ..." works in teaching and free sessions through tools; multi-word questions find notes although the server matches one literal phrase; credentials never reach a model |
@@ -61,7 +61,7 @@ Anything manim prints goes to stderr, never stdout.
 - `{id, op:"catalog"}` -> `{id, ok:true, boxes:[Manifest]}`
 - `{id, op:"frame", box, params, width, view?, compare?}` -> `{id, ok:true, jpeg:<base64>, params:<normalized>, width, height, ms}` final state of the box
 - `{id, op:"render", box, params, quality:"draft"|"good", out:<abs mp4 path>, view?, compare?}` -> `{id, ok:true, path, seconds, width, height, ms}`
-- `{id, op:"facts", box, params:[Params]}` -> `{id, ok:true, rows:[{params, facts, warnings}]}`, no drawing, at most 200 rows. A number beyond a limit, a mark outside the axis and a pointer to a bar or stage that does not exist are warnings. `words:true` adds `row.cuts` (texts that a view would cut, with the length that fits), `course:true` adds `row.course` (what each curve does)
+- `{id, op:"facts", box, params:[Params]}` -> `{id, ok:true, rows:[{params, facts, warnings}]}`, no drawing, at most 200 rows. A number beyond a limit, a mark outside the axis and a pointer to a bar or stage that does not exist are warnings. `words:true` adds `row.cuts` (texts that a view would cut, with the view or both and the length that fits) and, for a box that a model wrote, `row.drawn` (what is drawn besides the words: color, size in % of the picture, place), `course:true` adds `row.course` (what each curve does)
 - `{id, op:"check", source}` -> fence, load, facts, frames in both views, a draft render: `{id, ok:true, manifest, jpeg, table, texts}` (`texts`: what stands in the last frame of the example) or `{id, ok:false, error, stage:"fence"|"load"|"facts"|"frame"|"render"}`
 - `{id, op:"reload"}` re-reads user boxes
 - `{op:"cancel", target:<id>}` has no id and no reply; the target answers `{id, ok:false, cancelled:true, error:"cancelled"}`
@@ -219,8 +219,8 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
 4. `fit` not "exact" and `missing` set -> author a new box in the background; when it passes, offer it in place, or put it there when what stands there is only words (see New boxes).
 5. Record concept -> box -> params with uses / kept / rejected in `graph.json`.
 
-**The prompt.** One system prompt of at most 29,500 characters with 55 boxes (29,466 now, 10,250 at most without the shelf; tests hold both, so another box fits only if other lines get shorter; what makes it long is `always` and
-`regime`, which keep the pictures true; it is the same every time, so providers can cache it), byte-stable, built-in boxes first, user
+**The prompt.** One system prompt of at most 36,000 characters with 69 boxes (10,250 at most without the shelf; tests hold both, so another box fits only if other lines get shorter; what makes it long is `always` and
+`regime`, which keep the pictures true; it is the same every time and stands in front of the request, so providers can cache it; no two boxes may claim the same, a test compares their lines), byte-stable, built-in boxes first, user
 boxes by date after them; everything about the moment is in the user message. One box is two lines: `id - says. ALWAYS always. (regime) | param min..max=default "label"; ...`. Facts do not stand there: the reading computes and shows them. User boxes past
 the 20 most used are id and says only; the correction round sends the full line of one that was picked. A hint line of
 likely boxes appears only when at least two really match, and calls them boxes of a similar topic, not of the same shape.
@@ -251,6 +251,12 @@ Instead every plan of a model is read once more (`check.ts`, `Draft.check`), bes
 - Only a contradiction is wrong. An explanation that goes beyond the picture stays, and the first sentence of "say" answers the question even when no box draws the answer. In code (`guarded`, `worse`): words
   are not taken away for being "not shown" (a caption only when it sends the eye to the picture, gives another number than it, or lets a thing they named act that no word of the picture has: then the new one must speak of what is there, say no less, and what they named must still stand beside it), a name that stands for one case (a row of numbers, a date, a proper name) does not become a class, an answer is never replaced by "this is not shown here", and a thing the learner named does not leave the picture.
 - An analogy between two parts of one mechanism goes back before drawing (`oneMechanism`); the greyed pair is the one the sentence of the break speaks of (`brokenPair`), and when the words do not tell, the reader is asked. Side names that fit every subject ("before") are written in the language of the picture (`sideName`).
+- A line that the box ends by itself (back where it began, at nothing, at its highest) is pointed out under WHERE ITS LINES END, beside the other pictures of the board. The reader writes under `ends` where the real thing ends, SAME or OTHER;
+  after OTHER and one narrow question the picture is planned anew, because no other words help. If nothing better comes, the floor holds.
+- A word that is cut gives way to a shorter whole word or stays: a repair with a letter, a sign or a cut-off word is not made, also when the spoken words give the key (`shrunkToSign`). When only the compact view cuts it, only that view gets
+  the shorter word (`PlanStep.short`, `paramsFor` in `src/shared/picture.ts`), for as long as the parameter still says what it said then.
+- A caption that says how things still are after an earlier stage holds the film on that stage (`heldAt` sets `moment`), unless the plan says itself where it ends.
+- Beside a new box, words that point at a color of which the picture has under 5%, or nothing, are a certain find (`hardlySeen`).
 - A refused correction is logged as refused. Words that send the eye to a crossing while the lines meet nowhere are a certain find.
 - A formula that the planner wrote is pointed out to the reader: numbers prove only that it was drawn.
 - Until it is back the board stays in phase "drawing", with the picture, sliders and film already there. A correction keeps the version, so one Undo leads to what was
@@ -296,9 +302,9 @@ A refused picture that the learner has moved meanwhile is theirs: the plan made 
 (`board.open` into the session). Without one the tutor draws on the session's board. A change the tutor asks for starts from the picture
 touched last. History of a session includes both scopes.
 
-**New boxes.** None for a wish that only names bars or curves, which already stand there. One is written at a time, three wait at most, joined by concept. By itself only for "none", or for "stretch"
+**New boxes.** None for a wish that only names bars or curves, which already stand there; when something in it moves, rises, spreads or sits inside something, it is another wish (`wantsScene`). Its words, their reading and its caption are in the language of the lesson or the setting (`AuthorJob.lang`), whatever language the tutor asked in. One is written at a time, three wait at most, joined by concept. By itself only for "none", or for "stretch"
 after 20 s on screen, at most 5 a day (`SettingsView.authored`). A stopgap of words in frames (`wordsOnly` in `src/shared/picture.ts` has the list) starts it at once. The page calls it
-temporary, and the new box takes its place by itself, drawn before it is shown, as a version of its own: one Undo leads back. It is only offered when the learner moved a slider, gave a verdict, compares, is asking, or
+a description right under it while the box is made, in lesson cards too (`isStopgap`), and the new box takes its place by itself, drawn before it is shown, as a version of its own: one Undo leads back. It is only offered when the learner moved a slider, gave a verdict, compares, is asking, or
 looks at another board (`untouched` in `boards.ts`). The author writes the words beside it (`say`), checked like those of a plan: by the program and by one reading. Without them the sentences of the old `say` that answer the question stay, those about the old picture go; a colour counts as pointing at the picture only beside a drawn thing ("yellow line"). With `growLibrary` off nothing is written by itself. The shelf is offered once more: the author may answer that a box of it does the job,
 with words and numbers. After `check` one truth round: the question first, then the table (all values that occur along the main sliders): does the example answer the question, which row
 shows each case they named, does every sentence hold? "OK" with the setting to open with and a second case, or the corrected source; a correction is
