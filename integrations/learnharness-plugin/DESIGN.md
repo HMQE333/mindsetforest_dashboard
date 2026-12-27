@@ -64,6 +64,8 @@ Anything manim prints goes to stderr, never stdout.
 - `{id, op:"facts", box, params:[Params]}` -> `{id, ok:true, rows:[{params, facts, warnings}]}`, no drawing, at most 200 rows. A number beyond a limit, a mark outside the axis and a pointer to a bar or stage that does not exist are warnings. `words:true` adds `row.cuts` (texts that a view would cut, with the view or both and the length that fits) and, for a box that a model wrote, `row.drawn` (what is drawn besides the words: color, size in % of the picture, place), `course:true` adds `row.course` (what each curve does)
 - `{id, op:"check", source}` -> fence, load, facts, frames in both views, a draft render: `{id, ok:true, manifest, jpeg, table, texts}` (`texts`: what stands in the last frame of the example) or `{id, ok:false, error, stage:"fence"|"load"|"facts"|"frame"|"render"}`
 - `{id, op:"reload"}` re-reads user boxes
+- `{id, op:"sheet", box, params, film?, moments?:3, ends?, view?, compare?}` -> `{id, ok:true, jpeg, width, height, moments:[{at?, what}], ms}`: the film as one picture to look at, about 1400 px wide and under 300 kB, taken out of the file `film` or of a draft made for it.
+  `check` returns the same of a new box as `sheet`, with five moments, the main slider at both ends and the narrow view. Rows of `facts` hold `says` (one sentence about this very picture) and, for a box that a model wrote, `moves` and `touching`
 - `{op:"cancel", target:<id>}` has no id and no reply; the target answers `{id, ok:false, cancelled:true, error:"cancelled"}`
 - `frame`, `render`, `facts` and `check` carry `lang` ("pl" / "en", of the words in the picture): numbers are written 109 200 and 12,5, or 109,200 and 12.5.
   Whole amounts are not rounded; "109,2 tys." or "109.2k" stands only where there is no room. Facts stay plain numbers.
@@ -220,9 +222,11 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
    newest three, with the passage they were about) go along, with their numbers, dictated ones too (`spoken-numbers.ts`), and what was said beside it. In code:
    a number that was a product of two of theirs and no longer comes out of any goes back (`brokenProduct`); their own numbers do not become a sketch; a crossing,
    peak or settling that stood in the picture and would now lie beyond it or in its last tenth moves the end of the axis so that it stands at two thirds (`reachFor`, facts only, nothing drawn).
-3. Frames first (every step), then renders. Two warm workers: one for live frames, one for renders. **Beside** the drawing one short
-   model call reads the words against the numbers (see Truth); nothing waits for it.
-4. `fit` not "exact" and `missing` set -> author a new box in the background; when it passes, offer it in place, or put it there when what stands there is only words (see New boxes).
+3. Frames first (every step), then renders. Two warm workers: one for live frames, one for renders. **Beside** it one short
+   model call looks at the finished film and reads the words (see Truth); nothing waits for it.
+4. `fit` not "exact" and `missing` set -> author a new box in the background. Somebody looks at its film (five moments, both ends of its main slider, the narrow view, and what the engine measured of moves and contacts: `BOX_SYSTEM`), its author holds it against its numbers with the same picture,
+   and it is looked at once more as the board will open it. A fault goes back to the author with the picture; after four tries it is not shown. A finished one takes the place by itself, one Undo from the old one, when nobody has touched the picture (`untouched`): words in frames always,
+   any other stretch only when a model has seen the new drawing (`AuthorJob.seen`). Else it is offered.
 5. Record concept -> box -> params with uses / kept / rejected in `graph.json`.
 
 **The prompt.** One system prompt of at most 36,000 characters with 69 boxes (10,250 at most without the shelf; tests hold both, so another box fits only if other lines get shorter; what makes it long is `always` and
@@ -233,41 +237,27 @@ likely boxes appears only when at least two really match, and calls them boxes o
 
 **Truth.** The planner is told: every `always` must be true in this subject, otherwise the box is no candidate however
 near it looks; a contrast in the request ("with and without") is a `compare`, not a caption. It does not promise numbers: it cannot know them.
-Instead every plan of a model is read once more (`check.ts`, `Draft.check`), beside the drawing:
-- The program looks first: a number in title, say or caption that the picture does not have (rounding of the last written digit or 2%), lists that hold only
-  numbers, shares in % that make more than 100, sides of a comparison that come out equal or differ in one fact only, words that a view cuts, warnings of the box, words of
-  the box's own example.
-- It also works out the parts and multiples said in the words ("a quarter", "twice") from the numbers of the things named there, and tells the reading that
-  a picture of chance is one try of many, with the usual result and the range. Slips of Polish that have one right form it mends itself.
-- Then one model call: the request, the words, the numbers set, the facts with their labels, what each curve does from beginning to end, both
-  sides of a comparison, and what the program found. It answers that all is well, or names what is wrong and of what kind (`opposite`, `denies them`, `not there`, `question`, `lost`, `language`, `no answer`, `found`, `wording`) and gives new words, new numbers for the box, or "another picture".
-  20 s silent, 40 s in all. It is the model that planned the picture: a weak reader passed the faults of a weak planner in our exams. New numbers are read once more. Under `told` it lists what the learner saw or felt; when it notes one as left out or denied and still calls all
-  well, or drops "usually" from a picture of chance, it is asked a narrow question (`question`, `LOOK_SYSTEM`, at most two) and answers with one sentence or NO. Two more fields lead there: `where` (what the caption names, or NOWHERE) and `reason` (it SUPPORTS the claim or proves the OPPOSITE). A wrong belief that would explain what they saw gets its sentence too; about a thing that stands in the picture or beside it nobody asks.
-- **The reading has a floor** (planner.ts `check`): whatever the reader answers, the board is not worse than with the first plan (or the Strong model's, if that took its place).
-  - `sound`: a word for "leave it" ("unchanged", "bez zmian", "...") is no new text, and a repair in another language than theirs is none.
-  - `fitted`, `guarded`: the repair of a picture is made whole or not at all, and the words written for it go with it. `compare`, `caption` and `controls` inside `params` are lifted to their place first. A complaint `found` about something the
-    program never found changes no numbers and drops no comparison.
-  - New numbers stand only when somebody has read them: a second reading, or one narrow question when the rounds are used up (`holds`). The same goes for changes that the program's numbers do not show (`replaced`): a name at another thing,
-    the two sides with each other's names, an arrow turned round, another choice or formula, a number in a label; and for a number in new words that the picture does not hold (`invented`).
-  - Otherwise the board goes back to that plan, and of its words only the denied ones go (`deniedIn`; the reader is asked which, when it does not say). "exact" becomes "stretch". No picture is without a caption: the box's `says`.
-  - At most two readings, two narrow questions and one about new numbers: 5 short calls per plan, mostly one.
-  - `tests/reading-floor.test.ts` holds this against damaged, partial and hostile answers (`READING_SEEDS=6000` for a long run).
-- "Both sides come out the same" is a remark to the reader, and only when facts, curves and written words are alike and the two drawings are too (`sameSides`, `drawnAlike`).
+Instead every finished picture of a model is looked at once more (`check.ts`, `Draft.check`), while the learner already sees it:
+- **The reader sees it.** It is the model that planned the picture. It gets one sheet per step (`Engine.sheet`: start, middle and end of the film that the learner sees, about 100 kB each), the numbers
+  and the words, and answers in one form (`SIGHT_SYSTEM`): `sees` (one line, from the images alone), `words` (is that what the words say), `asked` (is it what they wanted), `told` (what they saw or felt, and what deals with it), then `wrong`, `kind`, `denied`
+  (each untrue sentence, copied) and `fix`, or `other`: another picture. 20 s silent, 40 s in all; it waits up to 25 s for the films.
+- **Without eyes.** `Models.look` sends pictures only to a model whose entry in the app's catalog takes them. When the provider refuses, or the model writes NO IMAGE, the words are read against the numbers instead (`CHECK_SYSTEM`), and that model gets no more
+  pictures until the next start. The board never fails for it.
+- **The program tells only what it can compute** (`found`): warnings of the box, cut words, numbers in the words that the picture does not have, a part or a multiple that does not come out, shares over 100 %, a crossing that is not there, sides that come out the same;
+  how other tries of a picture of chance end; where its lines end; what follows from the rule on the board before. Whether a word is good, and whether a thing can be seen, is the reader's to say.
+- **Of a correction each part is judged alone** (`parts`): title, "say", each caption, the picture of each step. Refused are only: what the engine cannot draw or one side of a comparison alone (`fitted`), a text that says nothing, is in another language or only tells what is not shown,
+  a picture that loses a thing they named (another case, tense or person is the same thing), a letter in place of a word, a unit that takes a second quantity or loses its meaning ("min/60 km", "minutes" for "arc minutes"). When only the compact view cuts a word, only that one gets the shorter word (`PlanStep.short`).
+- **The floor** (`planner.ts` `check`): the board is never worse than with the first plan. Another picture, a number that came with new words, and words whose picture was refused stand only when somebody has looked at them: a second reading, or one narrow question when the rounds are used up (`holds`).
+  Otherwise it goes back to the first plan, and of its words only those sentences go that were copied as untrue. Nothing takes the place of a sentence but another one that was written for it; an empty caption gets the engine's sentence about this very picture (`FactRow.says`). "exact" becomes "stretch" only where something is untrue.
+  At most two readings, two narrow questions and one about the last correction: 5 short calls per plan, mostly one. `tests/reading-floor.test.ts` holds this against damaged and hostile answers, with and without eyes (`READING_SEEDS=6000` for a long run).
+- When the reader's own notes say that SAY denies or leaves out what they saw, or that its reason proves the opposite, and it called all well, it is asked about that once (`openNote`).
+- **The rule before** (`what-if.ts`): "twice as many, half as many again" is worked out in the box on the board, one amount at a time and together, before anybody plans; planner and reader get the table and what was said then. A plan in another box about the same thing that ends elsewhere goes back once:
+  keep the rule, or tell openly why it no longer holds.
+- **In a lesson** the picture shows what the passage explained. A question with which it leaves the learner (`questionLeft`) is not answered, neither in the words nor by a second picture.
 - "Show me inside" (`asksInside`) answered with words in frames: the author starts before the words are read, and the page says so.
-- Only a contradiction is wrong. An explanation that goes beyond the picture stays, and the first sentence of "say" answers the question even when no box draws the answer. In code (`guarded`, `worse`): words
-  are not taken away for being "not shown" (a caption only when it sends the eye to the picture, gives another number than it, or lets a thing they named act that no word of the picture has: then the new one must speak of what is there, say no less, and what they named must still stand beside it), a name that stands for one case (a row of numbers, a date, a proper name) does not become a class, an answer is never replaced by "this is not shown here", and a thing the learner named does not leave the picture.
-- An analogy between two parts of one mechanism goes back before drawing (`oneMechanism`); the greyed pair is the one the sentence of the break speaks of (`brokenPair`), and when the words do not tell, the reader is asked. Side names that fit every subject ("before") are written in the language of the picture (`sideName`).
-- A line that the box ends by itself (back where it began, at nothing, at its highest) is pointed out under WHERE ITS LINES END, beside the other pictures of the board. The reader writes under `ends` where the real thing ends, SAME or OTHER;
-  after OTHER and one narrow question the picture is planned anew, because no other words help. If nothing better comes, the floor holds.
-- A word that is cut gives way to a shorter whole word or stays: a repair with a letter, a sign or a cut-off word is not made, also when the spoken words give the key (`shrunkToSign`). When only the compact view cuts it, only that view gets
-  the shorter word (`PlanStep.short`, `paramsFor` in `src/shared/picture.ts`), for as long as the parameter still says what it said then.
-- A caption that says how things still are after an earlier stage holds the film on that stage (`heldAt` sets `moment`), unless the plan says itself where it ends.
-- Beside a new box, words that point at a color of which the picture has under 5%, or nothing, are a certain find (`hardlySeen`).
-- A refused correction is logged as refused. Words that send the eye to a crossing while the lines meet nowhere are a certain find.
-- A formula that the planner wrote is pointed out to the reader: numbers prove only that it was drawn.
-- Until it is back the board stays in phase "drawing", with the picture, sliders and film already there. A correction keeps the version, so one Undo leads to what was
-  before the ask, and a slider moved meanwhile stays put. Only then is the picture remembered.
-- No answer in time: the picture stays as planned, except where the program itself is certain.
+- An analogy between two parts of one mechanism goes back before drawing (`oneMechanism`). Side names that fit every subject ("before") are written in the language of the picture (`sideName`).
+- Until the reading is back the board stays in phase "drawing", with the picture, sliders and film already there. A correction keeps the version, so one Undo leads to what was
+  before the ask, and a slider moved meanwhile stays put. Only then is the picture remembered. No answer in time: the picture stays as planned.
 - If the words of the box's own example would still stand under the learner's subject, nothing is drawn and the earlier picture stays (`bad-plan`).
 Facts are stored on the step, and the tutor's tool reports them so that the tutor speaks about real numbers.
 
