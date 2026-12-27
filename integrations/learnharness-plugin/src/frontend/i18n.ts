@@ -140,7 +140,7 @@ const words = {
 	missingIs: { en: "What is missing", pl: "Czego brakuje" },
 	makeBox: { en: "Make a new box for it", pl: "Zrób do tego nowy klocek" },
 	boxMaking: { en: "This picture comes only close. A box made for this idea is on its way.", pl: "Ten obraz tylko się zbliża. Powstaje klocek zrobiony właśnie do tego." },
-	stopgap: { en: "A temporary picture: for now only words. A better one, drawn for your question, is being made and will take this place by itself. If you move or rate something here, it will only be offered.", pl: "Obraz tymczasowy: na razie same słowa. Powstaje lepszy, narysowany do Twojego pytania, i sam zajmie to miejsce. Jeśli coś tu przesuniesz albo ocenisz, tylko go zaproponuję." },
+	stopgap: { en: "A temporary picture, only words so far. A better one is being drawn and will replace it by itself.", pl: "Obraz tymczasowy, na razie same słowa. Powstaje lepszy i sam go zastąpi." },
 	stopgapGone: { en: "This picture was drawn for your question. It took the place of the temporary one.", pl: "Ten obraz powstał do Twojego pytania. Zajął miejsce tymczasowego." },
 	showStopgap: { en: "Show the temporary one", pl: "Pokaż tymczasowy" },
 	understood: { en: "All right", pl: "W porządku" },
