@@ -86,7 +86,7 @@ def test_every_word_is_a_parameter(box_id):
         n: "§" if s["type"] == "text" else ["§"] * s["maxItems"] for n, s in cls.manifest["params"].items()
         if (s["type"] == "text" and n not in EXPRESSIONS) or (s["type"] == "list" and s["item"] == "text")})
     words = [m.text for part in kit.layers(cls().build(p)) for m in part.get_family() if isinstance(m, kit.Label)]
-    allowed = set("§0123456789.,−-+%:=/×⁰¹²³⁴⁵⁶⁷⁸⁹⁻· ()?#…↑→abcks∞M")
+    allowed = set("§0123456789.,−-+%:=/×⁰¹²³⁴⁵⁶⁷⁸⁹⁻· ()?#…↑→abcks∞Mm°")       # m, s and ° are the same everywhere
     for word in words:
         if box_id == "function_plot" and word.startswith("y = "):
             continue

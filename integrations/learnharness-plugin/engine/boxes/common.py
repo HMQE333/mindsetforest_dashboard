@@ -51,15 +51,18 @@ class CurveNames:
             return
         paths = [self._path(plot, *curve_) for curve_ in (own, other, *also)]
         taken = [frame_of(m) for m in avoid if len(m.submobjects) or m.has_points()]
-        placed = []
-        for k, (text, tint) in enumerate(((box.versus.name, color), (box.versus.other, GHOST))):
+        placed = [[], []]
+        # The shorter curve has fewer places for its name, so it chooses first.
+        for k in sorted((0, 1), key=lambda j: len(paths[j])):
+            text, tint = ((box.versus.name, color), (box.versus.other, GHOST))[k]
             word = label(text, 0.32, tint, width=plot.area.w * 0.42, lines=2, weight="SemiBold")
             at = self._place(plot.area, paths, k, word, taken) if len(word.submobjects) and len(paths[k]) else None
-            if at is not None:
-                word.shift(np.array([*at, 0.0]))
-                taken.append(frame_of(word))
-            placed.append(plate(word) if at is not None else [])
-            if k == 0 and at is not None:
+            if at is None:
+                continue
+            word.shift(np.array([*at, 0.0]))
+            taken.append(frame_of(word))
+            placed[k] = plate(word)
+            if k == 0:
                 a = plot.area
                 self._from = plot.x[0] + (frame_of(word)[0] + 0.3 - a.x0) / a.w * (plot.x[1] - plot.x[0])
         self._own, self.still = placed

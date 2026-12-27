@@ -17,7 +17,6 @@ FORMULAS = ("expression", "first", "second", "u", "v")
 WORDS = """i w z na do po od nie się lub bez dla nad pod woda cena czas siła krew ruch dzień rynek pokój światło powietrze temperatura
 ciśnienie prędkość odległość mieszkanie pracownik wynagrodzenie społeczeństwo przyciąganie odpowiedzialność przeciwciała
 oszczędności rozporządzenie wschodni zachodni zmęczenie najbliższy wolniejszy powolny niska duża mała żółty gęsty""".split()
-SPECIAL = {"dates": "1939", "paths": None, "pairs": None, "template": None}
 
 
 def polish(length, seed=0):
@@ -51,6 +50,18 @@ def full(manifest, but=None, length=0, seed=0):
             if name == "paths":         # whole > part > smaller part: a full tree
                 third = max((n - 6) // 3, 2)
                 out[name] = [" > ".join((polish(third, seed), polish(third - 1, i // 3 + 1) + str(i // 3), polish(third - 2, i) + str(i)))[:n] for i in range(s["maxItems"])]
+            elif name == "messages":    # A > B: words, over the longest names there may be
+                sides = [polish(longest(manifest["params"]["sides"]), seed + i) for i in range(manifest["params"]["sides"]["maxItems"])]
+                heads = [f"{sides[i % len(sides)]} > {sides[(i + 1 + i // 4) % len(sides)]}: " for i in range(s["maxItems"])]
+                out[name] = [h + polish(max(n - len(h), 2), seed + i) for i, h in enumerate(heads)]
+            elif name == "links" and "places" in manifest["params"]:
+                q, places = manifest["params"]["places"], []
+                for i in range(q["maxItems"]):
+                    places.append(polish(q["max"] - 1, seed + i) + str(i))
+                out["places"] = places
+                out[name] = [f"{places[i % 9]} - {places[(i + 1 + i // 5) % 9]}: {7 * i + 3}"[:n] for i in range(s["maxItems"])]
+            elif name == "places" and "places" in out:
+                pass
             elif name == "pairs":
                 out[name] = [f"{polish(n // 2, i)}-{polish(n // 2, i + 1)}" for i in range(s["maxItems"])]
             else:

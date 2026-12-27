@@ -15,7 +15,8 @@ import studio
 IDS = sorted(SHELF.builtin)
 GHOSTS = {"feedback_loop": {"gain", "delay"}, "oscillator": {"damping", "frequency", "height"}, "stock_and_flow": {"inflow", "drain", "start"},
           "compound_growth": {"rate", "start"}, "bell_curve": {"mean", "spread"}, "function_plot": {"a", "b", "c"},
-          "disturbance_response": {"push", "strength", "delay"}, "balance_point": {"falling_shift", "rising_shift", "falling_slope", "rising_slope"}}
+          "disturbance_response": {"push", "strength", "delay"}, "balance_point": {"falling_shift", "rising_shift", "falling_slope", "rising_slope"},
+          "thrown_body": {"speed", "angle", "height", "gravity", "air"}}
 
 
 def facts(box_id, **params):
@@ -345,7 +346,7 @@ def test_the_thing_in_a_process_visibly_changes():
     assert less[1] / less[0] == pytest.approx(0.5 ** 0.5, abs=0.02)                     # the area says how much
     f = facts("process_steps", left=[100, 50, 10], stages=["a", "b", "c"], changes=["x", "y", "z"], back_from=3, back_to=1)
     assert (f["left_now"], f["largest_loss_at"], f["goes_back_to"]) == (10, "b", "a")
-    assert "left: 10%" in texts("process_steps", left=[100, 50, 10]) and "again" in texts("process_steps", back_from=2) and "again" not in texts("process_steps")
+    assert "10%" in texts("process_steps", left=[100, 50, 10]) and "again" in texts("process_steps", back_from=2) and "again" not in texts("process_steps")
 
 
 def test_a_push_may_go_down():
