@@ -83,6 +83,7 @@ def feedback(p, f, seen):
         assert f["grows_times"] > 1 and not f["swings_for_ever"] and f["settles_at"] is None
         return
     t, x, _ = seen.curve(kit.GREEN)
+    x = 10 - x if p.from_below else x
     y, sizes = x - 5, [v for v in swings(x - 5) if v > 0.08]
     calm(f["settles_at"], t, y, 0.32)
     assert not (f["settles_at"] is not None and f["swings_for_ever"])
@@ -97,7 +98,10 @@ def feedback(p, f, seen):
 
 def oscillator(p, f, seen):
     t, y, _ = seen.curve(kit.BLUE)
-    calm(f["settles_at"], t, y / p.height, 0.05)
+    if abs(p.height) < 1e-6:
+        return
+    y = y / p.height
+    calm(f["settles_at"], t, y, 0.05)
     sizes = swings(y)
     if f["keeps_swinging"]:
         assert f["settles_at"] is None and (len(sizes) < 2 or sizes[-1] > 0.9 * sizes[0])
@@ -245,6 +249,7 @@ def quadrants(p, f, seen):
 
 def process(p, f, seen):
     assert (f["left_now"] is None) == (not p.left) and f["finished"] == (p.moment >= f["stages"])
+    assert (p.left_name in " ".join(seen.words)) or not p.left_name or not p.left or not p.moment
     if f["largest_loss_at"]:
         left = seen.box.left
         assert max(a - b for a, b in zip(left, left[1:])) > 0
