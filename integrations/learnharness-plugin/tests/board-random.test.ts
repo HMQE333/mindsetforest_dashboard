@@ -1,6 +1,6 @@
 /** The board under a learner who clicks at any moment: ask, slide, undo, redo, stop, compare, open, and a change the
  * engine refuses. Whatever they did, the board comes to rest with a picture and a film or a reason, and one undo is one
- * step. The page is played by its own rule: it reads the board once after each change it hears of, no polling.
+ * step (or, while the model thinks, the end of the request). The page is played by its own rule: it reads the board once after each change it hears of, no polling.
  * BOARD_SEEDS=100 for a long run, BOARD_SEED=7 for one. */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -68,7 +68,8 @@ async function play(seed: number, clicks: number) {
 				base = b!;
 				await click("slide", () => host.call("board.set", { ...at, params: step!.box === "feedback_loop" ? { gain: value() } : { rate: value() / 5 } }));
 			} else if (what === "undo") {
-				const expected = behind(b!), now = await click(`undo ${id(b!)}`, () => host.call("board.back", at));
+				// While the model thinks nothing has changed yet: that step only stops the request.
+				const expected = b!.phase === "thinking" ? id(b!) : behind(b!), now = await click(`undo ${id(b!)}`, () => host.call("board.back", at));
 				assert.equal(now ? id(now) : undefined, expected, tell("one undo is one step"));
 			} else if (what === "redo") await click("redo", () => host.call("board.forward", at));
 			else if (what === "stop") await click("stop", () => host.call("board.cancel", { scope }));

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkPrompt, CHECK_SYSTEM, found, numbersIn, quoted, verdictOf, type Reading } from "../src/backend/board/check.ts";
+import { checkPrompt, CHECK_SYSTEM, disclaims, found, guarded, lostNames, numbersIn, quoted, verdictOf, type Reading } from "../src/backend/board/check.ts";
 import { boxLine, catalogText, checkPlan, holdsContrast, languageFor, makePlan, systemPrompt, userPrompt, type PlanRequest } from "../src/backend/board/planner.ts";
 import type { Services } from "../src/backend/services/index.ts";
 import type { FactRow, Manifest, PlanStep } from "../src/shared/types.ts";
@@ -185,7 +185,7 @@ test("the program itself sees lists of bare numbers, shares of nothing and numbe
 test("the reader's answer", () => {
 	assert.deepEqual(verdictOf('{"asked":"x","seen":"y","wrong":""}'), { ok: true });
 	assert.deepEqual(verdictOf('```json\n{"wrong":"None.","fix":{"title":"x"}}\n```'), { ok: true });
-	assert.deepEqual(verdictOf('{"wrong":"the order","fix":{"say":"b"},"other":""}'), { ok: false, why: "the order", fix: { say: "b" } });
+	assert.deepEqual(verdictOf('{"wrong":"the order","fix":{"say":"b"},"other":""}'), { ok: false, why: "the order", kind: "", fix: { say: "b" } });
 	assert.equal(verdictOf("I think it is lovely"), undefined);
 });
 test("words that fit every subject are translated by the program, words of a subject are asked for", () => {
@@ -225,7 +225,7 @@ test("the prompt: one line per box, stable, small, own boxes last and only 20 of
 	assert.ok(systemPrompt([...shelf, own(1)]).startsWith(systemPrompt(shelf))); // a new box does not spoil the cached part
 	const full = new Set(["own_3"]);
 	assert.match(checkPlan(answer({ steps: [{ box: "own_4", params: {}, caption: "" }] }), many, undefined, { text: "", full }).problems.join(), /Its parameters:\nown_4 - .*\n\| names\[1\.\.10\]/);
-	assert.ok(!userPrompt(request()).includes("BOXES THAT MATCH"));
+	assert.ok(!userPrompt(request()).includes("SIMILAR TOPIC"));
 	for (const said of ["wolniej", "slower"]) assert.ok(!systemPrompt(shelf).includes(`"${said}"`)); // the film, not the physics
 });
 
@@ -247,4 +247,108 @@ test("a text longer than its place is told to the reader, and until then cut bet
 	assert.deepEqual([read.problems, read.plan!.steps[0]!.params.stages], [[], ["wniosek trafia do", "wyrok"]]);
 	assert.match(read.remarks.join(), /stages: at most 20 characters each, and "wniosek trafia do sądu rejonowego" is cut/);
 	assert.match(boxLine({ ...box, params: { a: { ...long, max: 14 }, b: long, c: { ...long, max: 38 } } }), /\| a\[2\.\.5\]<=14.*; b\[2\.\.5\] .*; c\[2\.\.5\]<=38/);
+});
+
+// ---------------------------------------------------------------- a reading must not make a picture worse
+/** What a learner would see after the reading, or the first plan when nothing was changed. */
+async function read3(first: object, reader: (object | string)[], change: Partial<PlanRequest> = {}, more: object[] = []) {
+	const p = await planned([first, ...more], change, reader), after = await p.draft.check();
+	return { ...p, after, now: (after ?? p.draft).plan };
+}
+const tree = "Pompy nie ma. Liście oddają parę do powietrza, a ten ubytek ciągnie cały słupek wody w górę.";
+test("a true explanation stays although the picture does not draw it (board0)", async () => {
+	const stages = answer({ fit: "stretch", missing: "leaves lose vapour and pull the column", say: tree, title: "Skąd woda na czubku" });
+	// "Not drawn" is no contradiction: no other plan is asked for when the gap is known, whatever the reader calls it.
+	for (const kind of [undefined, "not there", "opposite"]) {
+		const { now, asked } = await read3(stages, [{ wrong: "Opis mówi, że liście ciągną słupek wody w górę, czego obraz nie pokazuje; pokazuje tylko kolejność etapów.", kind, other: "Słupek wody w rurkach" }], { facts: real });
+		assert.deepEqual([now.say, now.title, asked.length], [tree, "Skąd woda na czubku", 1], kind);
+	}
+	// The why in a title and a fact of the lesson in "say", with new words that take them away.
+	const energy = "Każdy stopień to dziesięć razy większe wychylenie i około 32 razy więcej energii.";
+	const ladder = await read3(answer({ title: "Stopień to dziesięć albo 32 razy", say: energy }), [{ wrong: "Tytuł i zdanie mówią o 32 razy więcej energii, ale drabinka tego nie pokazuje", fix: { title: "Każdy stopień to dziesięć razy", say: "Każdy stopień to dziesięć razy większe wychylenie.", steps: [{}] } }], { facts: real, about: "to około 32 razy więcej energii" });
+	assert.deepEqual([ladder.now.title, ladder.now.say, ladder.after], ["Stopień to dziesięć albo 32 razy", energy, undefined]);
+	const crowd = await read3(answer({ title: "Dlaczego nikt nie dzwoni", say: "Im więcej świadków, tym mniej każdy czuje się winny." }), [{ wrong: "Tytuł mówi dlaczego, a obraz pokazuje tylko, ile przypada na osobę", fix: { title: "Ile przypada na osobę", say: "Obraz pokazuje tylko, jak dzieli się odpowiedzialność.", steps: [{ caption: "Po równo dla każdego" }] } }], { facts: real });
+	assert.deepEqual([crowd.now.title, crowd.now.say, crowd.now.steps[0]!.caption], ["Dlaczego nikt nie dzwoni", "Im więcej świadków, tym mniej każdy czuje się winny.", "Po równo dla każdego"]);
+	// It is told so, and no longer the opposite.
+	const prompt = checkPrompt(reading({ fit: "stretch", missing: "smooth from 12 to 16 per second" }));
+	assert.match(prompt, /goes beyond the picture is allowed; do not remove it\. .*\n?.*smooth from 12 to 16 per second/);
+	assert.ok(!prompt.includes("claimed and not shown is"));
+	assert.match(CHECK_SYSTEM, /NOT wrong: a reason, an explanation or a known fact that the picture does not draw, as long as no number denies it/);
+});
+test("words that a curve denies over its whole course are still corrected (board0)", async () => {
+	const falls = facts(() => ({ facts: { settles: true, peak: 100 }, course: [{ name: "cukier", first: 100, middle: 60, last: 20, highest: 100, highest_at: 0, lowest: 20, lowest_at: 10 }] }));
+	const rises = answer({ title: "Cukier rośnie", say: "Cukier cały czas rośnie." }, { caption: "Patrz, jak rośnie" }), right = { title: "Cukier spada", say: "Cukier spada od 100 do 20.", steps: [{ caption: "Patrz, jak spada" }] };
+	for (const [kind, wrong] of [["opposite", "words say it rises, the curve goes from 100 to 20"], [undefined, "Tytuł mówi, że rośnie, a obraz pokazuje tylko spadek"], ["not there", "x"]] as const) {
+		const { now, read } = await read3(rises, [{ wrong, kind, fix: right }], { facts: falls });
+		assert.match(read[0]!.prompt, /cukier: starts at 100, in the middle 60, ends at 20/);
+		if (kind !== "not there") assert.deepEqual([now.title, now.say, now.steps[0]!.caption], ["Cukier spada", "Cukier spada od 100 do 20.", "Patrz, jak spada"], wrong);
+	}
+	// Also when the new words begin with an excuse, and when nothing right was offered.
+	const excuse = await read3(rises, [{ wrong: "it falls", kind: "opposite", fix: { ...right, say: "Wzrost nie jest tu pokazany. Cukier spada." } }], { facts: falls });
+	assert.equal(excuse.now.say, "Cukier spada.");
+	const other = await read3(rises, [{ wrong: "it falls", kind: "opposite", other: "a rise" }], { facts: falls }, [answer({ say: "Tego obraz nie pokazuje." })]);
+	assert.ok(!/rośnie/.test(JSON.stringify(other.now)), JSON.stringify(other.now));
+});
+test('the answer never turns into "not shown here" (board1)', async () => {
+	for (const said of ["Próg nie jest tu pokazany; obraz nie mówi, od ilu klatek to działa.", "Nie pokazuje, dlaczego podrobienie jest trudne.", "Co ją ciągnie, widać dopiero w obrazie, którego tu nie ma.", "Obraz pokazuje tylko kolejność.", "The threshold is not shown here.", "This picture only shows the order.", "The chart doesn't show why.", "Tego nie widać na tym obrazie."]) assert.ok(disclaims(said), said);
+	for (const said of ["Poziom rośnie i długo nic nie widać.", "Bez tarcia nie ma tu strat.", "It is not stopped by friction.", "Obraz pokazuje, jak ciepło ucieka.", tree, "Nie widać różnicy, dopóki prąd nie wzrośnie."]) assert.ok(!disclaims(said), said);
+	const { now } = await read3(answer({ say: tree }), [{ wrong: "a word is odd", kind: "language", fix: { say: "Co ją ciągnie, nie jest tu pokazane." } }], { facts: real });
+	assert.equal(now.say, tree);
+	// Written so by the planner: the reader is told, and hears what the answer is.
+	const poor = answer({ fit: "none", missing: "smooth from 12 to 16 per second", say: "Próg nie jest tu pokazany." });
+	const better = await read3(poor, [{ wrong: "it does not answer", kind: "no answer", fix: { say: "Ruch staje się płynny od około 12 klatek na sekundę." } }], { facts: real });
+	assert.match(better.read[0]!.prompt, /THE PROGRAM FOUND:\n- The first sentence of "say" tells what the picture does not show/);
+	assert.equal(better.now.say, "Ruch staje się płynny od około 12 klatek na sekundę.");
+	const system = systemPrompt(shelf);
+	assert.match(system, /The first sentence of "say" answers their question in plain words, also when no box draws the answer/);
+	assert.ok(!system.includes("SAY ONLY WHAT THE PICTURE DOES"));
+});
+test("a thing they named is not dropped (board8)", async () => {
+	const water = { text: "ile wody idzie na wołowinę, ziemniaki i kawę", boxes: [bars] };
+	const cups = (names: string[], values: number[], more = {}) => answer({ title: "Woda", say: "Wołowina bierze najwięcej wody.", steps: [{ box: "bars", params: { names, values }, caption: "Litry" }], ...more });
+	const first = cups(["wołowina", "ziemniaki", "kawa, kg ziaren"], [15400, 250, 18900]), less = cups(["wołowina", "ziemniaki"], [15400, 250], { say: "Kawy tu nie ma, bo liczy się ją na filiżankę." });
+	for (const kind of ["lost", undefined]) {
+		const { now, asked } = await read3(first, [{ wrong: "Kawa stoi jako kilogram, a pytano o filiżankę", kind, other: "a second picture for the cup" }], water, [less]);
+		assert.match(asked[1]!.prompt, /Never drop a thing they named: name it with its own portion instead/);
+		assert.deepEqual([now.steps[0]!.params.names, now.say, now.fit], [["wołowina", "ziemniaki", "kawa, kg ziaren"], "Wołowina bierze najwięcej wody.", "stretch"]);
+	}
+	// In a correction the list stays whole, with the numbers that belong to it.
+	const cut = await read3(first, [{ wrong: "coffee is per kilogram", kind: "lost", fix: { steps: [{ params: { names: ["wołowina", "ziemniaki"], values: [15400, 250] } }] } }], water);
+	assert.deepEqual(cut.now.steps[0]!.params, cut.draft.plan.steps[0]!.params);
+	const portion = await read3(first, [{ wrong: "coffee is per kilogram", kind: "lost", fix: { steps: [{ params: { names: ["wołowina", "ziemniaki", "filiżanka kawy"], values: [15400, 250, 140] } }] } }], water);
+	assert.deepEqual(portion.now.steps[0]!.params.values, [15400, 250, 140]);
+	assert.deepEqual(lostNames("kawa i woda", [{ params: { names: ["kawa"] } }], [{ params: { names: ["kawy"] } }]), []);
+	assert.deepEqual(guarded("x", {}, { why: "x", kind: "" }, {}), { title: "", say: "", steps: [] });
+	assert.match(systemPrompt(shelf), /with its portion where portions differ/);
+});
+test("the first-named side stands first in a new picture, and before stands before now (board6)", async () => {
+	const compare = { params: { names: ["a", "b"] }, name: "partia A", other: "partia D" }, pair = { box: "bars", params: { names: ["x", "y"], values: [1, 2] }, caption: "A traci, D zyskuje", compare };
+	const fresh = checkPlan(answer({ steps: [pair] }), shelf, undefined, { text: "" }).plan!.steps[0]!;
+	assert.equal(fresh.compare!.first, "name");
+	// Two curves in one picture have their names at the curves.
+	assert.equal(checkPlan(answer({}, { compare: { params: { gain: 1 }, name: "a", other: "b" } }), shelf, undefined, { text: "" }).plan!.steps[0]!.compare!.first, undefined);
+	const old = { title: "x", concept: "x", steps: [{ ...pair, compare: undefined }] } as never, change = (more = {}) => answer({ mode: "change", steps: [{ box: "bars", params: { values: [3, 4] }, caption: "", compare: { params: { values: [1, 2] }, name: "teraz", other: "przed", ...more } }] });
+	assert.equal(checkPlan(change(), shelf, old, { text: "" }).plan!.steps[0]!.compare!.first, undefined);
+	// A pair that was there stays as it stood.
+	const was = { title: "x", concept: "x", steps: [fresh] } as never;
+	assert.equal(checkPlan(change({ name: "partia A", other: "partia D" }), shelf, was, { text: "" }).plan!.steps[0]!.compare!.first, "name");
+	assert.equal(checkPlan(answer({ mode: "change", steps: [{ box: "bars", params: { values: [3, 4] }, caption: "" }] }), shelf, was, { text: "" }).plan!.steps[0]!.compare!.first, "name");
+	// Both models know which one it is.
+	const order = (first?: "name") => checkPrompt({ ...reading({}), plan: { ...reading({}).plan, steps: [{ ...fresh, compare: { params: compare.params, name: "partia A", other: "partia D", ...(first ? { first } : {}) } }] }, manifests: [bars] });
+	assert.match(order("name"), /"partia A" stands first \(left or on top\), "partia D" second/);
+	assert.match(order(), /"partia D" stands first \(left or on top\), "partia A" second/);
+	assert.match(systemPrompt(shelf), /"name" stands left or on top/);
+});
+test("a formula the planner wrote is asked about, one that they gave is not (board7)", () => {
+	const text = (value: string) => ({ type: "text" as const, max: 60, default: value, label: both(value) });
+	const curves: Manifest = { ...bars, id: "curves", params: { first: text("0.5*x"), second: text("0.2*x^2"), first_name: text("one") } };
+	const ask = (more: Partial<Reading>) => checkPrompt({ ...reading({}), plan: { ...reading({}).plan, steps: [{ box: "curves", params: { first: "100-80*exp(-x/4)", second: "120 - 100*exp(-x/4)", first_name: "garnek x" }, caption: "" }] }, manifests: [curves], ...more });
+	assert.match(ask({}), /first and second: written by whoever wrote the words, so the numbers prove only that it was drawn\. Does the real thing run this way at the start, in the middle and at the end\? .*sketch/);
+	assert.match(ask({ text: "narysuj 100 - 80*exp(-x/4)" }), /\nsecond: written by/);
+	assert.match(systemPrompt(shelf), /you made up the formula of a curve, the caption calls it a sketch \(Polish: "schemat"\)/);
+});
+test("a box of the same topic is no hint about the shape (board3)", () => {
+	assert.ok(!userPrompt(request({ likely: ["bars"] })).includes("bars"));
+	assert.match(userPrompt(request({ likely: ["bars", "feedback_loop"] })), /SIMILAR TOPIC.*not necessarily of the same shape: bars, feedback_loop/);
+	assert.match(systemPrompt(shelf), /Before you say "none": can the amount they talk about be drawn as two curves or as bars\?/);
 });

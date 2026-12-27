@@ -129,6 +129,8 @@ export interface Compare {
 	name: string;
 	/** Of the other one: "bez tarcia". */
 	other: string;
+	/** Two halves only: "name" stands left, or on top. Absent: the other one does, as "before" stands before "now". */
+	first?: "name";
 }
 
 export type Quality = "draft" | "good";

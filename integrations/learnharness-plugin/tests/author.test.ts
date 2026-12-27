@@ -62,7 +62,7 @@ test("the author is told that the film starts before the event", () => {
 test("a new box opens with the setting that answers the question, and its second case beside it", async () => {
 	const open = (o: object) => `OK\n${JSON.stringify(o)}`, good = { params: { taken: 12 }, compare: { params: { taken: 4 }, name: "cały", other: "przerwany" }, caption: "Kto zostaje" };
 	const r = await write([source("right"), open(good)]);
-	assert.deepEqual(r.opens, { params: { taken: 12, name: "bakterie" }, compare: { params: { taken: 4 }, name: "cały", other: "przerwany" }, caption: "Kto zostaje" });
+	assert.deepEqual(r.opens, { params: { taken: 12, name: "bakterie" }, compare: { params: { taken: 4 }, name: "cały", other: "przerwany", first: "name" }, caption: "Kto zostaje" });
 	// The question stands first, and the example has to answer it.
 	assert.match(r.prompts[1]!, /^THEY ASKED:\n"""czemu nie wolno przerwać antybiotyku"""/);
 	assert.match(r.prompts[1]!, /Does the picture of THE EXAMPLE answer it/);

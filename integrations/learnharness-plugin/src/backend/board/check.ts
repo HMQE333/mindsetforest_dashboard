@@ -1,6 +1,8 @@
 import type { FactRow, FactSpec, FactValue, Lang, Manifest, Param, Params, Plan, PlanStep } from "../../shared/types.ts";
 import { isObject } from "../input.ts";
+import { compareMode } from "../../shared/picture.ts";
 import { jsonIn } from "../services/models.ts";
+import { subject } from "./words.ts";
 
 /** Reading a picture's words against what it shows. The program knows the numbers of every picture; the planner
  * wrote its sentences before anybody had computed them. So each plan is read once more, beside the drawing, with
@@ -13,24 +15,25 @@ const same = (a: unknown, b: unknown) => brief(a) === brief(b);
 /** Text of others between three quotes cannot close them (a lesson about Python holds docstrings). */
 export const quoted = (text: string): string => `"""${text.replace(/"{3,}/g, "'''").replace(/"$/, "' ")}"""`;
 
-export const CHECK_SYSTEM = `You are the last reader before a learner trusts a picture. A program has drawn it and computed what it shows. Those numbers are true of the picture. The words were written before anybody knew the numbers, so the words may be wrong.
+export const CHECK_SYSTEM = `You are the last reader before a learner trusts a picture. A program has drawn it and computed what it shows. Those numbers are true of the picture. The words were written before anybody knew the numbers, so they may contradict them.
 
 Answer with one JSON object and nothing else, keys in this order:
-{"asked": "what they want to see, and every thing or case they name",
+{"asked": "what they want to know or see, and every thing or case they name",
 "seen": "what the numbers say happens in the picture, from the first moment to the last: up or down, what comes first, what ends higher",
-"wrong": "",
+"wrong": "", "kind": "",
 "fix": {"title": "", "say": "", "steps": [{"caption": "", "params": {}}]}}
 
-"wrong" is "" when the picture can be trusted; leave "fix" out then. Otherwise "wrong" names in one sentence the first of these that you find:
-1. The title, "say", a caption or a name tells something else than "seen": another direction, order, winner or amount. Take them one at a time, each against the numbers.
-2. The picture answers another question than the one they asked.
-3. A thing they named is missing, or a blank, a bare number or a thing nobody asked about stands in a list in its place.
-4. A word belongs to another subject, or is in another language than the one given.
-5. A share or percentage does not say of what.
-6. Something under THE PROGRAM FOUND is still so.
-Style, rounding, and what they did not ask for are not wrong. A picture that is true and answers them needs no change.
+"wrong" is "" when nothing below is so; leave "kind" and "fix" out then. Otherwise "wrong" names in one sentence the first of these that you find, "kind" is the word before it:
+- "opposite": the title, "say", a caption or a name says something that the numbers deny: another direction, order, winner or amount. Take them one at a time, each against the whole course: start, middle, end.
+- "not there": the words tell them to look at something that the picture does not have.
+- "question": the picture is about something else than they asked.
+- "lost": a thing they named is missing, or a blank, a bare number or a thing nobody asked about stands in a list in its place.
+- "language": a word belongs to another subject, or is in another language than the one given.
+- "no answer": the first sentence of "say" does not answer what they asked.
+- "found": something under THE PROGRAM FOUND is still so, or a share does not say of what.
+NOT wrong: a reason, an explanation or a known fact that the picture does not draw, as long as no number denies it. It stays. Nor are style and rounding wrong.
 
-"fix" holds only what must change. Change words when the picture is right and a sentence is not. Change "params" when the picture must be another one to answer them: a number inside its range, a list with their things in it (write the whole list). "compare" is written whole, or null to drop it. "steps" has one entry for each picture, in order, {} where nothing changes. New sentences say only what "seen" says: a title of at most 8 words, "say" of one or two short sentences, a caption of at most 14 words, in the language given.
+"fix" holds only what must change. Change words when the picture is right and a sentence is not. Change "params" when the picture must be another one to answer them: a number inside its range, a list with their things in it (write the whole list). "compare" is written whole, or null to drop it. "steps" has one entry for each picture, in order, {} where nothing changes. Never drop a thing they named: give it its own portion in the name instead ("1 cup of tea"). In "say", one or two short sentences, the first answers their question; what is said about the picture is what "seen" says; never write that something is not shown. A title has at most 8 words, a caption at most 14, in the language given.
 When neither words nor params can make it true, write "other": "what should be shown instead, and why" in place of "fix".`;
 
 /** Whether a word is drawn at all with these parameters (`used_when`). */
@@ -139,20 +142,29 @@ export function found(r: Reading): { /** Certain. */ found: string[]; /** Needs 
 		}
 	});
 	if (r.contrast && !r.plan.steps.some((step) => step.compare)) look.push('They seem to set one side against another, and nothing is compared. Are both sides seen in the picture? If not, give one picture a "compare": {"params": {what differs on the other side}, "name": "this side", "other": "the other side"}.');
+	if (disclaims(sentences(r.plan.say)[0] ?? "")) out.push('The first sentence of "say" tells what the picture does not show. It has to answer what they asked, in plain words, also when the picture does not draw the answer.');
 	const strange = strangeNumbers(r);
 	if (strange.length) look.push(`Numbers in the words that the picture does not show: ${strange.join("; ")}. Wrong where the picture shows another value for the same thing; fine where it is known from elsewhere.`);
 	return { found: out, look };
 }
 
 // ---------------------------------------------------------------- the prompt
-const show = (value: FactValue): string => (value === null ? "never" : value === true ? "yes" : value === false ? "no" : typeof value === "number" ? String(Number(value.toPrecision(4))) : brief(value));
+/** The default of a formula parameter looks like one. */
+const isFormula = (text: string) => /[*^()/]/.test(text);
+const plainly = (text: string) => text.toLowerCase().replace(/\s+/g, "");
+const show = (value: FactValue): string => (value === null ? "not within the picture" : value === true ? "yes" : value === false ? "no" : typeof value === "number" ? String(Number(value.toPrecision(4))) : brief(value));
 const unitOf = (spec: FactSpec | undefined) => (spec?.unit ? ` ${spec.unit}` : "");
 function stepText(r: Reading, i: number, { here, there }: { here?: FactRow; there?: FactRow }): string {
 	const step = r.plan.steps[i]!, manifest = r.manifests[i]!, kept = r.kept?.[i] ?? [], compare = step.compare;
 	const words = Object.entries(manifest.params).filter(([name, spec]) => (spec.type === "text" || (spec.type === "list" && spec.item === "text")) && String(step.params[name] ?? "") && isUsed(spec, step.params, manifest)).map(([name]) => `${name} = ${brief(step.params[name])}${kept.includes(name) ? " (stayed from the picture before)" : ""}`);
 	const numbers = Object.entries(manifest.params).filter(([, spec]) => !(spec.type === "text" || (spec.type === "list" && spec.item === "text"))).map(([name]) => `${name} = ${brief(step.params[name])}`);
 	const out = [`PICTURE ${i + 1}${r.plan.steps.length > 1 ? ` of ${r.plan.steps.length}` : ""}: ${r.line(manifest)}`, `WORDS IN IT: ${words.join("; ") || "none"}`, `SET: ${numbers.join(", ")}`];
-	if (compare) out.push(`COMPARED: this side "${compare.name}"; the other side "${compare.other}" has ${Object.entries(compare.params).map(([name, value]) => `${name} = ${brief(value)}`).join(", ")}`);
+	if (compare) {
+		const [left, right] = compare.first ? [compare.name, compare.other] : [compare.other, compare.name];
+		out.push(`COMPARED: this side "${compare.name}"; the other side "${compare.other}" has ${Object.entries(compare.params).map(([name, value]) => `${name} = ${brief(value)}`).join(", ")}${compareMode(manifest, compare) === "halves" ? `. "${left}" stands first (left or on top), "${right}" second: words such as gains, loses, more, less must hold read in that order` : ""}`);
+	}
+	const formulas = Object.entries(manifest.params).filter(([name, spec]) => spec.type === "text" && isFormula(spec.default) && /x/.test(String(step.params[name] ?? "")) && !plainly(`${r.text} ${r.about}`).includes(plainly(String(step.params[name])))).map(([name]) => name);
+	if (formulas.length) out.push(`${formulas.join(" and ")}: written by whoever wrote the words, so the numbers prove only that it was drawn. Does the real thing run this way at the start, in the middle and at the end? If the shape is made up, the caption or the axis says that it is a sketch.`);
 	if (here) {
 		const rows = Object.entries(here.facts).map(([name, value]) => {
 			const spec = manifest.facts?.[name], other = there?.facts[name];
@@ -171,15 +183,76 @@ export function checkPrompt(r: Reading): string {
 		...(r.about ? [`ABOUT THIS PART OF THE LESSON:\n${quoted(r.about.slice(0, 1500))}`] : []),
 		...r.plan.steps.map((_, i) => stepText(r, i, rows[i]!)),
 		`TITLE: ${brief(r.plan.title)}\nSAY: ${brief(r.plan.say)}`,
-		...(r.plan.missing ? ["No ready picture shows all of it, and they are told so. What is only left out is not wrong; what is claimed and not shown is."] : []),
+		...(r.plan.missing ? [`No ready picture shows all of it, and they are told so elsewhere. An explanation that goes beyond the picture is allowed; do not remove it. What a full picture would show, for the answer: ${quoted(r.plan.missing.slice(0, 400))}`] : []),
 		...(certain.length ? [`THE PROGRAM FOUND:\n${list(certain)}`] : []),
 		...(look.length ? [`LOOK AT THIS, it may be right:\n${list(look)}`] : []),
 		`LANGUAGE of the words: ${r.lang ? NAMES[r.lang] : "the one they asked in"}.`,
 	].join("\n\n");
 }
 
+// ---------------------------------------------------------------- a reading that makes things worse
+const sentences = (text: string): string[] => text.split(/(?<=[.!?])\s+/).filter((part) => part.trim());
+const flat = (text: string) => text.toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/\p{M}/gu, "").replace(/[’]/g, "'").trim();
+/** "This is not shown here" in place of an answer. Only about the picture: "for long nothing is seen" is about the thing. */
+const DISCLAIMER = [
+	/\bnie (?:jest|sa|zostal\w*) (?:(?:tu|tutaj|na (?:tym )?(?:obrazie|rysunku|wykresie)) )?(?:pokazan|narysowan|widoczn|przedstawion)/, /\b(?:obraz|obrazek|rysunek|wykres|animacja) (?:tego )?nie (?:pokazuje|mowi|tlumaczy|wyjasnia)\b/,
+	/^nie (?:pokazuje|widac)\b.*\b(?:tu|tutaj|na (?:tym )?(?:obrazie|rysunku|wykresie)|dlaczego|czemu|skad)\b/, /\bpokazuje (?:tu |tutaj )?(?:tylko|jedynie)\b/, /\b(?:ktor\w+|tego|go|jej|ich) (?:tu|tutaj) nie (?:ma|widac)\b/, /\b(?:tu|tutaj) tego nie (?:ma|widac)\b/, /\bnie (?:ma|widac) (?:\w+ )?na (?:tym )?(?:obrazie|rysunku|wykresie)\b/,
+	/\b(?:is|are) not (?:shown|drawn|pictured)\b/, /\b(?:isn't|aren't) (?:shown|drawn|pictured)\b/, /\b(?:picture|drawing|chart|graph|animation) (?:does not|doesn't|cannot|can't) (?:show|draw|say|tell|explain)\b/, /\b(?:only shows|shows only)\b/, /\bnot (?:in|on) (?:this|the) (?:picture|chart|graph)\b/,
+];
+export const disclaims = (text: string): boolean => DISCLAIMER.some((said) => said.test(flat(text)));
+/** The reader's complaint is only that the picture does not draw it. A complaint with a direction in it ("says it falls,
+ * and the picture shows only a rise") is about a contradiction, whatever else it says. */
+const UNDRAWN = /\bnie (?:pokazuje|widac|rysuje|ma)\b|\bpokazuj\w+ (?:tylko|jedynie)\b|\b(?:does not|doesn't) (?:show|draw|depict)\b|\bnot (?:shown|drawn|visible|there)\b|\bonly (?:shows|draws)\b|\bshows only\b/;
+const DENIES = /\b(?:odwrot\w*|przeciw\w*|sprzecz\w*|zaprzecz\w*|rosni\w*|wzrost\w*|spad\w*|male\w*|wyzej|nizej|wyzsz\w*|nizsz\w*|najpierw|zamiast|opposite|contradict\w*|den(?:y|ies)|instead|ris\w+|fall\w*|grow\w*|drop\w*|high\w*|low\w*|larg\w+|small\w+|first|before|after|settles?|never)\b/;
+const undrawn = (v: { why: string; kind: string }): boolean => v.kind === "not there" || ((v.kind === "" || v.kind === "opposite") && UNDRAWN.test(flat(v.why)) && !DENIES.test(flat(v.why)));
+/** Sends the eye to the picture. A caption always does. */
+const POINTS = /\b(?:patrz|popatrz|spojrz|zobacz|zauwaz|widac|widzisz|na (?:obrazie|rysunku|wykresie)|obraz pokazuje|look|watch|see|notice|the picture shows)\b/;
+
+const wordsIn = (steps: readonly { params?: unknown }[]): Set<string> => new Set(steps.flatMap(({ params }) => (isObject(params) ? Object.values(params) : [])).flat().filter((value): value is string => typeof value === "string").flatMap(subject));
+/** The same word in another case: "kawę" and "kawa" are too short for the stem to say so. */
+function alike(a: string, b: string): boolean {
+	let n = 0;
+	while (n < a.length && a[n] === b[n]) n++;
+	return a === b || (n >= 3 && n >= Math.max(a.length, b.length) - 1);
+}
+/** Things of the request that stood in the picture and are gone from it, whatever the sentences beside it say. */
+export function lostNames(asked: string, before: readonly { params?: unknown }[], after: readonly { params?: unknown }[]): string[] {
+	const had = [...wordsIn(before)], has = [...wordsIn(after)];
+	return [...new Set(subject(asked))].filter((word) => /\p{L}{3}/u.test(word) && had.some((one) => alike(one, word)) && !has.some((one) => alike(one, word)));
+}
+/** The corrections without those that would take something true away: an explanation because it is not drawn, the answer for
+ * "this is not shown here", a thing the learner named. */
+export function guarded(asked: string, answer: Record<string, unknown>, verdict: { why: string; kind: string }, fix: Record<string, unknown>): Record<string, unknown> {
+	const only = undrawn(verdict), kept = (value: unknown, old: unknown, points: boolean): string => {
+		if (typeof value !== "string" || !value.trim() || (only && !points)) return "";
+		if (!disclaims(value) || (typeof old === "string" && disclaims(old))) return value;
+		const rest = sentences(value).filter((part) => !disclaims(part)).join(" ");
+		// A sentence the numbers deny goes in any case.
+		return verdict.kind === "opposite" || DENIES.test(flat(verdict.why)) ? rest || value : "";
+	};
+	const steps = Array.isArray(answer.steps) ? answer.steps as unknown[] : [], next = corrected(answer, fix), lost = verdict.kind === "language" ? [] : lostNames(asked, steps.filter(isObject), (next.steps as unknown[]).filter(isObject));
+	return {
+		...fix, title: kept(fix.title, answer.title, false), say: kept(fix.say, answer.say, typeof answer.say === "string" && POINTS.test(flat(answer.say))),
+		steps: (Array.isArray(fix.steps) ? fix.steps : []).map((change: unknown, i) => {
+			const step = steps[i];
+			if (!isObject(change) || !isObject(step)) return change;
+			const old = isObject(step.params) ? step.params : {}, params = isObject(change.params) ? Object.fromEntries(Object.entries(change.params).filter(([name]) => !lost.some((word) => [...wordsIn([{ params: { [name]: old[name] } }])].some((one) => alike(one, word))))) : {};
+			// Numbers belong to the list of names beside them: without the names they would stand under others.
+			const whole = isObject(change.params) && Object.keys(params).length === Object.keys(change.params).length;
+			return { ...change, caption: kept(change.caption, step.caption, true), params: whole ? params : {} };
+		}),
+	};
+}
+const boxesOf = (plan: Plan) => plan.steps.map((step) => step.box).join();
+/** Whether another plan is worse than the one it would replace: the answer is gone, or a named thing out of the same kind of picture. */
+export const worse = (asked: string, before: Plan, after: Plan): boolean => (disclaims(after.say) && !disclaims(before.say)) || boxesOf(before) === boxesOf(after) && lostNames(asked, before.steps, after.steps).length > 0;
+/** The complaint leaves what the words say about the picture standing: when nothing better comes, they stay too. */
+export const harmless = (verdict: { why: string; kind: string; other?: string }): boolean => /^(?:question|lost|language|no answer)$/.test(verdict.kind) || undrawn(verdict) || (!verdict.kind && !!verdict.other && !DENIES.test(flat(verdict.why)));
+/** The reader wants another picture although this one only leaves something out, which is known already. */
+export const knownGap = (verdict: { why: string; kind: string }, plan: Plan): boolean => !!plan.missing && undrawn(verdict);
+
 // ---------------------------------------------------------------- the answer
-export type Verdict = { ok: true } | { ok: false; why: string; /** Laid over the planner's answer. */ fix?: Record<string, unknown>; other?: string };
+export type Verdict = { ok: true } | { ok: false; why: string; kind: string; /** Laid over the planner's answer. */ fix?: Record<string, unknown>; other?: string };
 /** Undefined: no answer that can be read. */
 export function verdictOf(answer: string): Verdict | undefined {
 	const said = jsonIn(answer, "wrong");
@@ -188,7 +261,7 @@ export function verdictOf(answer: string): Verdict | undefined {
 	// Small models write the word for "nothing" instead of nothing.
 	if (!why || /^\W*(?:none|nothing|no|ok|n\/a|null|nic|brak|-)\W*$/i.test(why)) return { ok: true };
 	const other = typeof said.other === "string" ? said.other.trim() : "";
-	return { ok: false, why: why.slice(0, 600), ...(other ? { other: other.slice(0, 600) } : isObject(said.fix) ? { fix: said.fix } : {}) };
+	return { ok: false, why: why.slice(0, 600), kind: typeof said.kind === "string" ? said.kind.trim().toLowerCase() : "", ...(other ? { other: other.slice(0, 600) } : isObject(said.fix) ? { fix: said.fix } : {}) };
 }
 /** The planner's answer with the corrections in it. Blank texts are the empty form, copied. */
 export function corrected(answer: Record<string, unknown>, fix: Record<string, unknown>): Record<string, unknown> {

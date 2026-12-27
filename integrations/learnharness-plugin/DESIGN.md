@@ -118,6 +118,7 @@ words break between syllables. A box whose layout changes gets new limits, never
   the other half as `versus` here too, so that both have the same scale; it draws no ghost then (`versus.halves` is True).
   Halves in draft are at least 540 px wide each; a halves film may take 9 s instead of 6.
 
+With `compare.first = "name"` (every new plan) "this" stands first instead, in the order in which they were named; "before" stands before "now".
 A slider moves "this" only. `width` is always that of the whole picture.
 
 ### Facts
@@ -176,7 +177,8 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
 1. Utterance (typed, dictated, or from the teacher's `show_on_board` tool). A whole sentence that is a button
    (`commandIn`) costs nothing: the page handles the film ones, back, forward and compare; "another" plans afresh.
    Otherwise normalize -> graph lookup. Known concept and wording -> plan reused, no model call.
-   Formulas and signs are part of the key; a short follow-up to the picture shown is never a known idea of its own.
+   Formulas and signs are part of the key; a short follow-up to the picture shown is never a known idea of its own,
+   unless the same words got the same picture beside two different ones.
    The three examples of the empty board come with their pictures (`ready-plans.ts`) and need no model.
 2. Otherwise one model call: compact catalog, evidence (past concept -> box), the current board, active
    context anchors, utterance -> `Plan`:
@@ -188,11 +190,11 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
 4. `fit` not "exact" and `missing` set -> author a new box in the background; when it passes, offer it in place.
 5. Record concept -> box -> params with uses / kept / rejected in `graph.json`.
 
-**The prompt.** One system prompt of at most 29,500 characters with 45 boxes (28,600 now; a test holds it; what makes it long is `always` and
+**The prompt.** One system prompt of at most 30,500 characters with 45 boxes (29,400 now; a test holds it; what makes it long is `always` and
 `regime`, which keep the pictures true; it is the same every time, so providers can cache it), byte-stable, built-in boxes first, user
 boxes by date after them; everything about the moment is in the user message. One box is two lines: `id - says. ALWAYS always. (regime) | param min..max=default "label"; ...`. Facts do not stand there: the reading computes and shows them. User boxes past
 the 20 most used are id and says only; the correction round sends the full line of one that was picked. A hint line of
-likely boxes appears only when something really matches.
+likely boxes appears only when at least two really match, and calls them boxes of a similar topic, not of the same shape.
 
 **Truth.** The planner is told: every `always` must be true in this subject, otherwise the box is no candidate however
 near it looks; a contrast in the request ("with and without") is a `compare`, not a caption. It does not promise numbers: it cannot know them.
@@ -201,8 +203,11 @@ Instead every plan of a model is read once more (`check.ts`, `Draft.check`), bes
   numbers, shares in % that make more than 100, sides of a comparison that come out equal or differ in one fact only, words that a view cuts, warnings of the box, words of
   the box's own example.
 - Then one model call of about 3,600 characters: the request, the words, the numbers set, the facts with their labels, what each curve does from beginning to end, both
-  sides of a comparison, and what the program found. It answers that all is well, or gives new words, new numbers for the box, or "another picture".
+  sides of a comparison, and what the program found. It answers that all is well, or names what is wrong and of what kind (`opposite`, `not there`, `question`, `lost`, `language`, `no answer`, `found`) and gives new words, new numbers for the box, or "another picture".
   12 s silent, 20 s in all. New numbers are read once more. What still contradicts them is replaced by the box's own `says`, and "exact" becomes "stretch".
+- Only a contradiction is wrong. An explanation that goes beyond the picture stays, and the first sentence of "say" answers the question even when no box draws the answer. In code (`guarded`, `worse`): words
+  are not taken away for being "not shown", an answer is never replaced by "this is not shown here", and a thing the learner named does not leave the picture.
+- A formula that the planner wrote is pointed out to the reader: numbers prove only that it was drawn.
 - Until it is back the board stays in phase "drawing", with the picture, sliders and film already there. A correction keeps the version, so one Undo leads to what was
   before the ask, and a slider moved meanwhile stays put. Only then is the picture remembered.
 - No answer in time: the picture stays as planned, except where the program itself is certain.
@@ -228,7 +233,7 @@ picture comes back. `theme` ("light" or nothing) goes with `board.get` as `view`
 
 **Versions.** Every change by words, by an accepted box or by slider makes a new version; slider moves within a minute
 on one unkept slider version go on in it. A version holds title, say, concept, fit, asked, steps, verdict, and which one it was made from.
-`board.back` goes to that one (while a change is drawn it takes back that change and nothing more); from the first version, to the board this one replaced in the scope. `board.forward`
+`board.back` goes to that one (while a change is drawn it takes back that change and nothing more; while the model still thinks it only stops the request); from the first version, to the board this one replaced in the scope. `board.forward`
 goes to the newest one made from here. A change after going back starts a new branch, the old one stays. At most 20;
 the oldest unkept go first. Files are named by what they show (box, params, compare, view, quality), so going back
 is instant. `kept` belongs to a version, and changing a kept one makes a new, unkept version. In the graph a kept
