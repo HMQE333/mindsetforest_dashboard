@@ -1,4 +1,4 @@
-import type { FactRow, FactSpec, FactValue, Lang, Manifest, Param, Params, Plan, PlanStep } from "../../shared/types.ts";
+import type { Course, FactRow, FactSpec, FactValue, Lang, Manifest, Param, Params, Plan, PlanStep } from "../../shared/types.ts";
 import { isObject } from "../input.ts";
 import { compareMode } from "../../shared/picture.ts";
 import { jsonIn } from "../services/models.ts";
@@ -25,13 +25,14 @@ Answer with one JSON object and nothing else, keys in this order:
 {"asked": "what they want to know or see",
 "told": {"each thing they name, saw or felt, in their words": "the words of SAY or of the picture that deal with it; or LEFT OUT; or DENIED"},
 "seen": "what the numbers say happens in the picture, from first to last: up or down, what comes first, what ends higher",
+"ends": "for each line under WHERE ITS LINES END: where the real thing ends, then SAME or OTHER; also OTHER when another picture here has it end elsewhere; or NONE",
 "where": "for each thing ITS CAPTION names, the word, line or number of the picture that is it, or NOWHERE",
 "reason": "the reason SAY gives, and whether it SUPPORTS the claim of SAY or proves the OPPOSITE; or NONE",
 "wrong": "", "kind": "",
 "fix": {"title": "", "say": "", "steps": [{"caption": "", "params": {}, "compare": {"params": {}, "name": "", "other": ""}}]}}
 
 "wrong" is "" when none of these is so; then leave "kind" and "fix" out. Otherwise it names in one sentence the first that you find, "kind" is the word before it:
-- "opposite": the title, "say", a caption or a name says something that the numbers deny: another direction, order, winner or amount, at any moment; or an analogy says of the known thing what it does not do.
+- "opposite": the title, "say", a caption or a name says something that the numbers deny: another direction, order, winner or amount, at any moment; an analogy says of the known thing what it does not do; or "ends" says OTHER.
 - "not there": the words tell them to look at something that the picture does not have.
 - "question": the picture is about something else than they asked.
 - "lost": a thing they named is missing, or a blank, a bare number or a thing nobody asked about stands in a list in its place.
@@ -254,7 +255,9 @@ export function found(r: Reading): { /** Certain. */ found: string[]; /** Needs 
 	});
 	if (r.contrast && !r.plan.steps.some((step) => step.compare) && !r.doubts.some((doubt) => doubt.includes(ONCE))) look.push('They seem to set one side against another, and nothing is compared. Are both sides seen in the picture? If not, give one picture a "compare": {"params": {what differs on the other side}, "name": "this side", "other": "the other side"}.');
 	if (disclaims(sentences(r.plan.say)[0] ?? "")) out.push('The first sentence of "say" tells what the picture does not show. It has to answer what they asked, in plain words, also when the picture does not draw the answer.');
-	out.push(...lostCrossing(r));
+	const hidden = hardlySeen(r);
+	out.push(...lostCrossing(r), ...hidden.found);
+	look.push(...hidden.look);
 	r.plan.steps.forEach((step, i) => { const gone = notInPicture(r.text, step, r.plan.title); if (gone.length) look.push(`steps[${i}].caption speaks of ${gone.map((word) => brief(word)).join(", ")}, and no word in the picture says so. Is it drawn there without a name?`); });
 	const strange = strangeNumbers(r);
 	if (strange.length) look.push(`Numbers in the words that the picture does not show: ${strange.join("; ")}. Wrong where the picture shows another value for the same thing; fine where it is known from elsewhere.`);
@@ -310,9 +313,34 @@ function stepText(r: Reading, i: number, { here, there }: { here?: FactRow; ther
 		if (rows.length) out.push(`COMPUTED FROM IT:\n${rows.join("\n")}`);
 		for (const [row, side] of [[here, compare?.name], [there, compare?.other]] as const) if (row?.course?.length) out.push(`FROM FIRST TO LAST${there ? `, "${side}"` : ""}:\n${row.course.map((c) => `- ${c.name}: starts at ${show(c.first)}, in the middle ${show(c.middle)}, ends at ${show(c.last)}; highest ${show(c.highest)} at ${c.x ? `${c.x} ` : ""}${show(c.highest_at)}, lowest ${show(c.lowest)} at ${c.x ? `${c.x} ` : ""}${show(c.lowest_at)}`).join("\n")}`);
 	}
+	for (const [row, side] of [[here, compare?.name], [there, compare?.other]] as const) { const ends = (row?.course ?? []).flatMap(endOf); if (ends.length) out.push(`WHERE ITS LINES END${there ? `, "${side}"` : ""}: ${ends.join("; ")}. Does the real thing end there too, or does it stay, or go on?${r.plan.steps.length > 1 ? " Does another picture here say otherwise?" : ""}`); }
+	if (here?.drawn?.length) out.push(`DRAWN IN IT besides the words, in % of the picture (under 5 is hardly seen): ${here.drawn.map((one) => `${one.n > 1 ? `${one.n} x ` : ""}${one.color}, ${one.w} wide, ${one.h} high, ${one.at}`).join("; ")}`);
 	if (r.chance?.[i]) out.push(r.chance[i]!);
 	out.push(`ITS CAPTION: ${brief(step.caption)}`);
 	return out.join("\n");
+}
+/** Where a line ends, when that says something of the real thing: back where it began, at nothing, at its highest. The box draws it so whatever the words are. */
+function endOf({ name, first, last, highest, lowest, highest_at, lowest_at }: Course): string[] {
+	const span = highest - lowest;
+	if (!(span > 0)) return [];
+	const near = (a: number, b: number) => Math.abs(a - b) <= 0.05 * span, far = Math.abs(highest - first) >= Math.abs(first - lowest) ? `up to ${show(highest)} at ${show(highest_at)}` : `down to ${show(lowest)} at ${show(lowest_at)}`;
+	const where = near(last, first) ? `goes ${far} and ends where it began, at ${show(last)}` : near(last, 0) && lowest >= 0 ? "ends at nothing" : near(last, highest) ? "ends at its highest" : near(last, lowest) ? "ends at its lowest" : "";
+	return where ? [`${brief(name)} ${where}`] : [];
+}
+/** What words for a color stand for, by the names that the engine gives them. */
+const COLORS: readonly (readonly [string, RegExp])[] = [["grey", /\b(?:szar(?:y|a|e|ego|ej|ym|a|ych|ymi)|gr[ae]y)\b/], ["red", /\b(?:czerwon\w+|red)\b/], ["green", /\b(?:zielon\w+|green)\b/], ["blue", /\b(?:niebiesk\w+|blekitn\w+|blue)\b/], ["yellow", /\b(?:zolt\w+|yellow)\b/], ["orange", /\b(?:pomaranczow\w+|orange)\b/], ["purple", /\b(?:fioletow\w+|purple|violet)\b/], ["pink", /\b(?:rozow\w+|pink)\b/], ["white", /\b(?:bial(?:y|a|e|ego|ej|ym|ych|ymi)|white)\b/]];
+/** Words that send the eye to something of a color of which the picture has only a trace, or nothing. A box that a model wrote was seen by nobody. */
+function hardlySeen(r: Reading): { found: string[]; look: string[] } {
+	const rows = sides(r.plan.steps, r.rows), drawn = rows.flatMap(({ here, there }) => [...(here?.drawn ?? []), ...(there?.drawn ?? [])]);
+	if (!drawn.length || r.plan.steps.some((_, i) => !rows[i]?.here?.drawn)) return { found: [], look: [] };
+	const out = { found: [] as string[], look: [] as string[] };
+	for (const text of [...sentences(r.plan.say).filter(pointsAtPicture), ...r.plan.steps.map((step) => step.caption)]) for (const [color, as] of COLORS) {
+		if (!as.test(flat(text))) continue;
+		const sizes = drawn.filter((one) => one.color === color).map((one) => Math.max(one.w, one.h)), most = Math.max(0, ...sizes);
+		if (most < 5) out.found.push(`${brief(text)} sends them to something ${color}, and ${sizes.length ? `the largest ${color} thing takes ${most}% of the picture: hardly anybody sees it` : `nothing ${color} is drawn`}. Point at something that is large in DRAWN IN IT.`);
+		else if (sizes.some((size) => size < 5)) out.look.push(`${brief(text)} speaks of something ${color}. There are several of that color, and the smallest takes ${Math.min(...sizes)}% of the picture. Do the words mean one that can be seen?`);
+	}
+	return out;
 }
 export function checkPrompt(r: Reading): string {
 	const rows = sides(r.plan.steps, r.rows), { found: certain, look } = found(r), list = (notes: string[]) => notes.slice(0, 10).map((note) => `- ${note}`).join("\n");
@@ -577,14 +605,14 @@ export function deniedBy(plan: Plan, sentence: string): Denied | undefined {
 export const knownGap = (verdict: { why: string; kind: string }, plan: Plan): boolean => !!plan.missing && undrawn(verdict);
 
 // ---------------------------------------------------------------- the answer
-export type Verdict = ({ ok: true } | { ok: false; why: string; kind: string; /** Laid over the planner's answer. */ fix?: Record<string, unknown>; other?: string }) & { /** What they saw or felt and "say" leaves out, as the reader itself wrote down. */ open?: string[]; /** And what it denies. */ denied?: string[]; /** What it found nowhere in the picture. */ nowhere?: string; /** A reason that proves the opposite of what it is given for. */ against?: string; /** A new "say" from the second look; it takes nothing away, so nothing guards it. */ say?: string };
+export type Verdict = ({ ok: true } | { ok: false; why: string; kind: string; /** Laid over the planner's answer. */ fix?: Record<string, unknown>; other?: string }) & { /** What they saw or felt and "say" leaves out, as the reader itself wrote down. */ open?: string[]; /** And what it denies. */ denied?: string[]; /** What it found nowhere in the picture. */ nowhere?: string; /** A line that the real thing ends elsewhere. */ ends?: string; /** A reason that proves the opposite of what it is given for. */ against?: string; /** A new "say" from the second look; it takes nothing away, so nothing guards it. */ say?: string };
 /** Undefined: no answer that can be read. */
 export function verdictOf(answer: string): Verdict | undefined {
 	const said = jsonIn(answer, "wrong");
 	if (!isObject(said)) return /^\W*ok\b/i.test(answer) ? { ok: true } : undefined;
 	const noted = (as: RegExp) => (isObject(said.told) ? Object.entries(said.told).filter(([, value]) => typeof value === "string" && as.test(value)).map(([thing]) => thing.slice(0, 120)).slice(0, 4) : []);
-	const open = noted(/^\W*(?:left out|pomini\w*)/i), denied = noted(/^\W*(?:denied|zaprzecz\w*)/i), more = { ...(open.length ? { open } : {}), ...(denied.length ? { denied } : {}), ...note("nowhere", said.where, /\b(?:nowhere|nigdzie)\b/i), ...note("against", said.reason, /\bopposite\b(?![^.]*\bsupports?\b)|\bprzeciwn\w+/i, /\bsupports?\b|\b(?:not|nie) (?:the )?(?:opposite|przeciwn\w+)/i) };
-	function note(name: "nowhere" | "against", value: unknown, as: RegExp, unless?: RegExp) { const text = typeof value === "string" ? value : value ? brief(value) : ""; return as.test(text) && !unless?.test(text) ? { [name]: text.slice(0, 300) } : {}; }
+	const open = noted(/^\W*(?:left out|pomini\w*)/i), denied = noted(/^\W*(?:denied|zaprzecz\w*)/i), more = { ...(open.length ? { open } : {}), ...(denied.length ? { denied } : {}), ...note("nowhere", said.where, /\b(?:nowhere|nigdzie)\b/i), ...note("ends", said.ends, /\bOTHER\b/), ...note("against", said.reason, /\bopposite\b(?![^.]*\bsupports?\b)|\bprzeciwn\w+/i, /\bsupports?\b|\b(?:not|nie) (?:the )?(?:opposite|przeciwn\w+)/i) };
+	function note(name: "nowhere" | "against" | "ends", value: unknown, as: RegExp, unless?: RegExp) { const text = typeof value === "string" ? value : value ? brief(value) : ""; return as.test(text) && !unless?.test(text) ? { [name]: text.slice(0, 300) } : {}; }
 	const why = typeof said.wrong === "string" ? said.wrong.trim() : said.wrong ? brief(said.wrong) : "";
 	// Small models write the word for "nothing" instead of nothing.
 	if (!why || /^\W*(?:none|nothing|no|ok|n\/a|null|nic|brak|-)\W*$/i.test(why)) return { ok: true, ...more };
@@ -608,7 +636,7 @@ function stands(thing: string, plan: Plan): boolean {
 	const words = subject(thing).filter((word) => /\p{L}{3}/u.test(word)), has = [...subject([plan.title, plan.say, ...plan.steps.map((step) => step.caption)].join(" ")), ...wordsIn(plan.steps)];
 	return words.length > 0 && words.filter((word) => has.some((one) => alike(one, word))).length * 2 >= words.length;
 }
-export interface Question { id: "denied" | "against" | "rule" | "nowhere" | "left" | "longer"; ask: string; /** The verdict with the answer in it, or as it was. */ put(answer: string): Verdict }
+export interface Question { id: "ends" | "denied" | "against" | "rule" | "nowhere" | "left" | "longer"; ask: string; /** The verdict with the answer in it, or as it was. */ put(answer: string): Verdict }
 /** The next thing that the reader has to look at once more, if there is any: it wrote down that the words deny or leave out something they saw, that a reason
  * proves the opposite or that the caption speaks of nothing in the picture, and called all well; or it made a rule out of one try. */
 export function question(verdict: Verdict, r: Reading, asked: ReadonlySet<string> = new Set()): Question | undefined {
@@ -630,6 +658,12 @@ export function question(verdict: Verdict, r: Reading, asked: ReadonlySet<string
 	const lost = verdict.nowhere ? r.plan.steps.findIndex((step) => step.caption && actsUnseen(r.text, step).length) : -1, recaptioned = steps.some((step) => isObject(step) && typeof step.caption === "string" && !!step.caption.trim());
 	const longer = r.plan.steps.findIndex(onlyLonger);
 	const all: (Question | false | undefined | "")[] = [
+		// No other words help here, the box draws this end by itself: the picture has to be another one.
+		!!verdict.ends && verdict.ok && {
+			id: "ends", ask: `You noted about where the lines end: ${brief(verdict.ends)}. Would a learner take something untrue from that end? Write in one sentence what the picture shows and what the real thing does instead. Answer NO if it only ends earlier, if the words say so, or if the difference is one of size.`,
+			// Said to the planner, not to the learner: in whatever language.
+			put: (answer) => { const said = jsonIn(answer, "sentence"), why = isObject(said) && typeof said.sentence === "string" && !/^\W*(?:no|nie|none)?\W*$/i.test(said.sentence) ? said.sentence.trim().slice(0, 400) : ""; return why ? { ok: false, kind: "opposite", why, other: "The box draws this end by itself, whatever the words are: take a box whose line ends as the real thing does, or leave this picture out if the others answer without it." } : verdict; },
+		},
 		!!denied && {
 			id: "denied", ask: `SAY denies what they saw or felt: ${brief(denied)}. It is true. Write the whole SAY anew, in at most three short sentences: first the answer to what they asked, and how it comes about that they see this. Answer NO if it is only something they believe, and wrong.`,
 			put: (answer) => says(written(answer, 500), `the words deny what they saw: ${denied}`),

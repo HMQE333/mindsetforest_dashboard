@@ -249,7 +249,7 @@ function readers(seed: number) {
 	const change = () => { const inside = random() < 0.3; return { caption: maybe(pick(["", "Tu jest iskra", "Obraz tego nie pokazuje.", "bez zmian", "...", 5]), 0.5), params: { ...params(), ...(inside ? { compare: compare() } : {}) }, ...(inside ? {} : { compare: maybe(compare(), 0.5) }), box: maybe(pick(["bars", "process_steps"]), 0.1), left: maybe(list(3), 0.1) }; };
 	const kinds = ["opposite", "not there", "question", "lost", "language", "no answer", "denies them", "found", "wording", "", "other"];
 	const sentence = () => ({ sentence: pick(["NO", "NO", "", ...sentences(say), "Dwa cylindry", "Zupełnie inne zdanie o czym innym.", "Tego obraz nie pokazuje."]) });
-	const verdict = () => ({ told: pick([undefined, { iskra: "LEFT OUT" }, { iskra: "DENIED" }]), where: pick([undefined, { powietrze: "NOWHERE" }]), reason: pick([undefined, "proves the OPPOSITE"]), wrong: pick(["", "the numbers deny it", "podpis mówi co innego", "SAY says it is a spark", "both sides are the same"]), kind: pick(kinds),
+	const verdict = () => ({ told: pick([undefined, { iskra: "LEFT OUT" }, { iskra: "DENIED" }]), where: pick([undefined, { powietrze: "NOWHERE" }]), reason: pick([undefined, "proves the OPPOSITE"]), ends: pick([undefined, undefined, { objętość: "stays, OTHER" }]), wrong: pick(["", "the numbers deny it", "podpis mówi co innego", "SAY says it is a spark", "both sides are the same"]), kind: pick(kinds),
 		...pick([{ other: "two bars" }, { fix: { title: maybe(pick(["", "Inny tytuł"])), say: maybe(pick(["", "Zapala je iskra.", "Obraz tego nie pokazuje.", "unchanged", "It is the hot air that lights it, not a spark.", "Zapala je 900 stopni.", 7])), steps: pick([[change()], [change(), change()], [], {}, [null], undefined, "x"]) } }, {}, { fix: "say it better" }]) });
 	return { pick, random, say: (look: boolean): string => {
 		const said = JSON.stringify(look ? sentence() : verdict());
@@ -296,7 +296,7 @@ test("no reader, however confused, leaves the board worse than the first plan", 
 		// Nobody answered anything that can be read: nothing happens, unless the box itself warns.
 		if (which !== 3 && !read.some(({ said }) => verdictOf(said))) assert.ok(stronger ? now.steps[0]!.box === "orbit" : after === undefined, tell());
 		// The answer goes only when somebody has found fault with the words.
-		const complained = read.some(({ said, system }) => { const v = verdictOf(said); return system === LOOK_SYSTEM || (v && (!v.ok || v.open || v.denied || v.against)); });
+		const complained = read.some(({ said, system }) => { const v = verdictOf(said); return system === LOOK_SYSTEM || (v && (!v.ok || v.open || v.denied || v.against || v.ends)); });
 		if (!complained && which !== 3) assert.equal(now.say, start.say, tell());
 		if (which === 3 && !complained) assert.match(now.say, /^Spada cały czas, tylko obok\./, tell());
 		// If the corrected picture cannot be drawn there is something whole to go back to.
@@ -343,4 +343,37 @@ test("a request to see the inside is known, and words in frames do not answer it
 	const read = (text: string, missing = "") => checkPlan(answer([engines], { missing, see: "a ring turns by one step" }), shelf, undefined, { text, lang: "pl" }).plan!;
 	assert.deepEqual([read("rozbierz to i pokaż w środku").fit, read("rozbierz to i pokaż w środku").missing], ["stretch", "a ring turns by one step"]);
 	assert.deepEqual([read("jak działa ustawa").fit, read("jak działa ustawa").missing], ["exact", undefined]);
+});
+
+// ---------------------------------------------------------------- where a line ends
+const course = (name: string, first: number, highest: number, last: number) => ({ name, first, middle: highest / 2, last, highest, highest_at: 2, lowest: 0, lowest_at: 0 });
+test("the reader is asked where the lines of a picture end, beside the other pictures", () => {
+	const r = readingOf([engines, { box: "orbit", params: { speed: 5, name: "Ziemia" }, caption: "Krąży" }]), rows = r.rows.map((one, i) => (i < 2 ? one : { ...one, course: [course("pomoc", 0, 0.15, 0.0002), course("dług", 0, 9, 9), course("ciepło", 8, 9, 0.1), { ...course("nic", 3, 3, 3), lowest: 3 }] }));
+	const prompt = checkPrompt({ ...r, rows });
+	assert.match(prompt, /WHERE ITS LINES END: "pomoc" goes up to 0\.15 at 2 and ends where it began, at 0\.0002; "dług" ends at its highest; "ciepło" ends at nothing\. Does the real thing end there too.* Does another picture here say otherwise\?/);
+	assert.ok(!checkPrompt(r).includes("WHERE ITS LINES END")); // no lines, no question
+	assert.match(CHECK_SYSTEM, /"ends": .*SAME or OTHER/);
+});
+test("a line that the real thing ends elsewhere: another picture is planned, or the false sentence goes", async () => {
+	const lines = async (steps: PlanStep[]) => (await facts()(steps)).map((one) => (one.facts.sum === 5 ? { ...one, course: [course("pomoc", 0, 9, 0)] } : one));
+	const noted = { ends: { pomoc: "zostaje na stałe, OTHER" }, wrong: "", kind: "" }, untrue = { sentence: "The help goes back to zero although the loss stays." };
+	const better = await planned([orbit, answer()], [noted, untrue, { wrong: "" }], { facts: lines });
+	assert.equal(better.now.steps[0]!.box, "process_steps");
+	assert.match(better.read[1]!.prompt, /ANSWER THIS ONLY:\nYou noted about where the lines end: "\{\\"pomoc\\"/);
+	assert.match(better.asked[1]!.prompt, /The help goes back to zero although the loss stays\.\n- Show instead: The box draws this end by itself/);
+	// The first glance was wrong, or nobody has a better picture.
+	assert.equal((await planned([orbit], [noted, { sentence: "NO" }], { facts: lines })).after, undefined);
+	const none = await planned([orbit, { steps: [] }], [noted, untrue, { sentence: "Ziemia odlatuje w dal" }], { facts: lines });
+	assert.deepEqual([none.now.steps[0]!.params.speed, none.now.steps[0]!.caption, none.now.fit, none.now.say.startsWith("Spada cały czas")], [5, "Prędkość decyduje o torze.", "stretch", true]);
+});
+test("words beside a new box that point at something hardly there", () => {
+	const step = { box: "orbit", params: { speed: 5, name: "Ziemia" }, caption: "Żółty tor i szary ślad" }, r = readingOf([step], {}, { say: "Krąży. Patrz na niebieską kropkę." });
+	const with_ = (drawn: object[]) => ({ ...r, rows: r.rows.map((one) => ({ ...one, drawn: drawn as never })) });
+	const yellow = { color: "yellow", w: 60, h: 30, at: "middle", n: 1 }, trace = { color: "grey", w: 0, h: 3, at: "left, bottom", n: 1 }, road = { color: "grey", w: 90, h: 1, at: "middle", n: 1 };
+	const { found: certain, look } = found(with_([yellow, trace]));
+	assert.deepEqual([certain.filter((note) => /sends them/.test(note)).length, look.filter((note) => /of that color/.test(note)).length], [2, 0]);
+	assert.match(certain.join("\n"), /niebieską kropkę\." sends them to something blue, and nothing blue is drawn[\s\S]*szary ślad" sends them to something grey, and the largest grey thing takes 3% of the picture/);
+	assert.match(found(with_([yellow, road, trace])).look.join(), /something grey\. There are several of that color, and the smallest takes 3%/);
+	assert.match(checkPrompt(with_([yellow, trace])), /DRAWN IN IT .*: yellow, 60 wide, 30 high, middle; grey, 0 wide, 3 high, left, bottom/);
+	assert.ok(!/sends them/.test(found(r).found.join())); // a built-in box tells no sizes
 });

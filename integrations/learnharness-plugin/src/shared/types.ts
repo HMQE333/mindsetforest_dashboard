@@ -117,7 +117,9 @@ export interface FactSpec {
 	why?: string;
 }
 /** Numbers of the final picture for one set of parameters, computed by the box, not read off by a model. */
-export interface FactRow { params: Params; facts: Record<string, FactValue>; /** English, for the model. Empty = fine. */ warnings: string[]; /** Only when asked with `words`: texts that a drawing cuts in either view, English, naming the parameter and what is seen. */ cuts?: string[]; /** Only when asked with `course`, for pictures with curves: at most 4. */ course?: Course[] }
+export interface FactRow { params: Params; facts: Record<string, FactValue>; /** English, for the model. Empty = fine. */ warnings: string[]; /** Only when asked with `words`: texts that a drawing cuts in either view, English, naming the parameter and what is seen. */ cuts?: string[]; /** Only when asked with `course`, for pictures with curves: at most 4. */ course?: Course[]; /** Only when asked with `words`, for a box that a model wrote: what is drawn besides the words. */ drawn?: Drawn[] }
+/** Things of one color and size in a picture: % of its width and height, and how many there are. */
+export interface Drawn { color: string; w: number; h: number; at: string; n: number }
 /** What one curve of the final picture does from its first point to its last. */
 export interface Course { name: string; /** Name of the axis it runs along. */ x?: string; first: number; middle: number; last: number; highest: number; highest_at: number; lowest: number; lowest_at: number }
 
