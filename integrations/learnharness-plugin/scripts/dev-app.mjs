@@ -18,6 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readRules, startFakeProvider } from "../tests/fake-provider.mjs";
 import { readZip } from "./pack.mjs";
+import { readRun } from "./run-file.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const { id } = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
@@ -32,14 +33,14 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
 if (command === "start") await start();
 else if (command === "stop" || command === "reload") {
 	if (!fs.existsSync(runFile)) die("nothing is running for this profile");
-	const { pid, reloads } = JSON.parse(fs.readFileSync(runFile, "utf8"));
+	const { pid, reloads } = await readRun(runFile);
 	if (!alive(pid)) { fs.rmSync(runFile); die("it had already ended"); }
 	// Windows has no signals: there the running half looks for a file.
 	if (process.platform === "win32") { fs.writeFileSync(path.join(profile, "do.new"), command); fs.renameSync(path.join(profile, "do.new"), path.join(profile, "do")); }
 	else process.kill(pid, command === "stop" ? "SIGTERM" : "SIGUSR2");
 	for (let i = 0; i < 600; i++) {
 		await new Promise((r) => setTimeout(r, 100));
-		if (command === "stop" ? !alive(pid) : JSON.parse(fs.readFileSync(runFile, "utf8")).reloads > reloads) { console.log(`[dev-app] ${command} done`); process.exit(0); }
+		if (command === "stop" ? !alive(pid) : (await readRun(runFile)).reloads > reloads) { console.log(`[dev-app] ${command} done`); process.exit(0); }
 	}
 	die(`${command} did not finish in 60 s; see ${path.join(profile, "app.log")}`);
 } else die("use start, reload or stop");
@@ -48,7 +49,7 @@ async function start() {
 	const app = path.resolve(process.env.LEARNHARNESS_DIR ?? die("set LEARNHARNESS_DIR to a LearnHarness checkout"));
 	if (!fs.existsSync(path.join(app, ".next", "BUILD_ID"))) die("the checkout is not built: run npm run plugins:setup && npm run build there once");
 	const port = Number(flag("port") ?? 3111), url = `http://localhost:${port}`, data = path.join(profile, "data");
-	if (fs.existsSync(runFile) && alive(JSON.parse(fs.readFileSync(runFile, "utf8")).pid)) die("this profile is already running");
+	if (fs.existsSync(runFile) && alive((await readRun(runFile)).pid)) die("this profile is already running");
 	if (await fetch(url).then(() => true, () => false)) die(`port ${port} is taken`);
 	if (!has("keep")) fs.rmSync(data, { recursive: true, force: true });
 	fs.mkdirSync(path.join(data, "plugins"), { recursive: true });

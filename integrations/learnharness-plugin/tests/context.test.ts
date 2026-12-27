@@ -402,7 +402,8 @@ test("folder errors in the editor do not offer the way to the editor; damaged pa
 	assert.deepEqual((await host.call("context.list")).packs.map((p) => p.id), ["p1", "p2"]);
 	assert.match(host.instructions("teacher")[0]!, /Chess/);
 	assert.equal((await host.call("context.briefing", { chatId: "chat_1" })).state, "none");
-	for (const call of [host.call("context.testFolder", { folder: "/no/such" }), host.call("context.save", { pack: { ...PACK, sources: [{ id: "s", kind: "obsidian", folder: "/no/such" }] } })])
+	// One after the other: a call that is refused before anybody waits for it counts as an unhandled rejection.
+	for (const call of [() => host.call("context.testFolder", { folder: "/no/such" }), () => host.call("context.save", { pack: { ...PACK, sources: [{ id: "s", kind: "obsidian", folder: "/no/such" }] } })])
 		await assert.rejects(call, (e) => isProblem(e, "no-vault") && e.problem.goTo === undefined);
 	await host.close(); fs.rmSync(dataDirectory, { recursive: true });
 });
