@@ -422,6 +422,8 @@ export const t = (key: WordKey, values: Record<string, string | number> = {}): s
 const options: Record<string, Bilingual> = {
 	above: { en: "above", pl: "powyżej" }, below: { en: "below", pl: "poniżej" }, within: { en: "within", pl: "pomiędzy" },
 	disc: { en: "disc", pl: "koło" }, square: { en: "square", pl: "kwadrat" }, post: { en: "post", pl: "słupek" },
+	circle: { en: "circle", pl: "okrąg" }, saw: { en: "saw", pl: "piła" }, triangle: { en: "triangle", pl: "trójkąt" }, heart: { en: "heart", pl: "serce" }, star: { en: "star", pl: "gwiazda" }, note: { en: "musical note", pl: "nuta" }, own: { en: "own", pl: "własny" },
+	sin: { en: "sin x", pl: "sin x" }, cos: { en: "cos x", pl: "cos x" }, exp: { en: "e to the x", pl: "e do potęgi x" }, "log(1+x)": { en: "log(1 + x)", pl: "ln(1 + x)" }, "1/(1-x)": { en: "1 / (1 − x)", pl: "1 / (1 − x)" }, "sqrt(1+x)": { en: "√(1 + x)", pl: "√(1 + x)" },
 	repels: { en: "repels them", pl: "odpycha" }, flows_round: { en: "they flow round it", pl: "opływają ją" }, stops: { en: "stops them", pl: "zatrzymuje" }, bounces: { en: "they bounce off", pl: "odbijają się" },
 	membrane: { en: "membrane", pl: "błona" }, piston: { en: "piston", pl: "tłok" }, valve: { en: "valve", pl: "zawór" },
 	ratchet: { en: "ratchet", pl: "zapadka" }, escapement: { en: "clock escapement", pl: "wychwyt zegara" }, rail: { en: "lift brake", pl: "hamulec windy" },

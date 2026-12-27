@@ -75,6 +75,13 @@ export const EXAMPLES_PL: Record<string, Params> = {
 	shifted_rows: { parts: ["wers 1", "wers 2", "wers 3", "wers 4"], rows: ["Ania", "Bartek", "Celina", "Darek"], now_name: "teraz", x_label: "wersy piosenki" },
 	taking_over: { names: ["Ewa", "Marek", "Zosia"], event_name: "na zwolnieniu", level_name: "zamówienia na czas, %", load_name: "kto wykonuje pracę", x_label: "dni" },
 	time_view: { sentence: "She had cooked before we came", event_name: "she cooks", seen_name: "we come", now_name: "teraz" },
+	circle_to_wave: { point_name: "ostatni czubek", x_label: "czas" },
+	circle_drawing: { arrows_name: "obracające się strzałki" },
+	complex_turn: { start_name: "początek", end_name: "po 10 krokach" },
+	signal_winding: { signal_name: "dwa tony naraz", found_name: "ile go jest", x_label: "ton, na sekundę" },
+	eigen_directions: { stays_name: "zachowuje kierunek" },
+	arrows_agree: { first_name: "droga sanek", second_name: "ciągnięcie za linę", shadow_name: "to, co pomaga", product_name: "praca" },
+	series_fit: { curve_name: "cosinus", fit_name: "suma potęg" },
 };
 /** General words that boxes come with. They fit any subject, so nobody is asked to write them. */
 const GENERAL: Record<string, string> = {
