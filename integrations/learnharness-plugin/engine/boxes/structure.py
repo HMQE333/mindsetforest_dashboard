@@ -276,7 +276,7 @@ class Tree(Box):
             color = SERIES[depth % len(SERIES)]
             free = 2 * min(self.ys[path] - rows[path][0], rows[path][-1] - self.ys[path]) + 1
             tall = min(max(row * free - 0.06, high), 1.15)
-            text = label(path[-1], 0.36, INK, at=(x, y), width=wide - 0.1, height=tall)
+            text = label(path[-1], 0.36, INK, at=(x, y), width=wide - 0.16, height=tall)
             tall = min(max(high, text.get_height() + 0.3), tall)
             box = Area(x - wide / 2, y - tall / 2, x + wide / 2, y + tall / 2)
             self.levels[depth] += [card(box, color, PANEL, 1, 2.5, 0.12), text]

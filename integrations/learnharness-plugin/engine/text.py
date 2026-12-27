@@ -283,7 +283,10 @@ def _split(word, size, weight, width):
     parts = []
     while _width(word, size, weight) > width:
         room = next((n for n in range(len(word) - 1, 0, -1) if _width(word[:n] + "-", size, weight) <= width), 0)
-        n = max((k for k in syllable_ends(word) if k <= room), default=min(room, len(word) - 2))
+        ends = [k for k in syllable_ends(word) if k <= room]
+        n = max(ends, default=min(room, len(word) - 2))
+        if ends and _width(word[n:], size, weight) <= width:       # two pieces do: near the middle, not two letters alone
+            n = min((k for k in ends if _width(word[k:], size, weight) <= width), key=lambda k: abs(2 * k - len(word)))
         if n < 2 or len(word) - n < 2:
             break
         parts.append(word[:n] + "-")

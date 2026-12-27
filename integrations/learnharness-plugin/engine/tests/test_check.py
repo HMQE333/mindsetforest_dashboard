@@ -43,6 +43,11 @@ def test_long_words_break_between_syllables():
     assert not mob.cut and "-" in mob.text
 
 
+def test_a_broken_word_leaves_no_two_letters_alone():
+    pieces = kit.label("bezgrzebieniowce", 0.36, width=2.5, lines=2)
+    assert not pieces.cut and min(map(len, pieces.text.split("- "))) > 5, pieces.text
+
+
 def test_a_word_is_broken_before_words_are_lost():
     tight = kit.label("po wschodnich krajach", 0.34, width=1.85, lines=2)
     assert not tight.cut and "wschod-" in tight.text
