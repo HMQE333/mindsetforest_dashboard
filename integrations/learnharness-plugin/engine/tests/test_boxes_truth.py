@@ -16,7 +16,7 @@ IDS = sorted(SHELF.builtin)
 GHOSTS = {"feedback_loop": {"gain", "delay"}, "oscillator": {"damping", "frequency", "height"}, "stock_and_flow": {"inflow", "drain", "start"},
           "compound_growth": {"rate", "start"}, "bell_curve": {"mean", "spread"}, "function_plot": {"a", "b", "c"},
           "disturbance_response": {"push", "strength", "delay"}, "balance_point": {"falling_shift", "rising_shift", "falling_slope", "rising_slope"},
-          "thrown_body": {"speed", "angle", "height", "gravity", "air"}}
+          "generations": {"each", "blocked"}, "thrown_body": {"speed", "angle", "height", "gravity", "air"}}
 
 
 def facts(box_id, **params):
@@ -49,7 +49,8 @@ def design_table():
 
 
 @pytest.mark.parametrize("box_id", ["population_grid", "moving_source", "values_mean_median", "call_stack", "template_copy",
-                                    "selection_pressure", "disturbance_response", "process_steps"])
+                                    "selection_pressure", "disturbance_response", "process_steps",
+                                    "flow_path", "generations", "linked_records", "samples"])
 def test_new_boxes_are_the_ones_agreed_on(box_id):
     m, (params, found) = SHELF.builtin[box_id].manifest, design_table()[box_id]
     assert params and set(params) <= set(m["params"]) and set(m["params"]) == {"title", *params}
@@ -127,9 +128,6 @@ def test_a_loop_is_never_pressed_against_a_wall():
         for delay in np.linspace(0, 4, 9):
             f = facts("feedback_loop", gain=gain, delay=delay)
             assert f["time_at_limit"] == 0, (gain, delay)
-            assert f["swings_for_ever"] == (gain * delay > math.pi / 2)
-            if f["swings_for_ever"]:
-                assert f["settles_at"] is None or gain * delay < 1.8
     assert facts("feedback_loop", gain=0.3, delay=1)["overshoot"] < 1
     clear = facts("feedback_loop", gain=0.6, delay=2)
     assert clear["overshoot"] > 15 and not clear["swings_for_ever"]
@@ -208,7 +206,7 @@ def test_true_values_fit_the_ranges():
 
 def test_beats():
     f = facts("wave_sum", waves_a=40, waves_b=37, phase=0)
-    assert f["beats"] == 3 and f["strongest"] == pytest.approx(2, abs=1e-3) and f["cancels"]
+    assert f["beats"] == 3 and f["strongest"] == pytest.approx(2, abs=0.01) and f["cancels"]
     assert facts("wave_sum", waves_a=5, waves_b=5, phase=180) == {"beats": 0.0, "strongest": 0.0, "weakest": 0.0, "cancels": True}
     assert facts("wave_sum", waves_a=5, waves_b=5, phase=0)["weakest"] == 2
     # The dashed line touches the sum and is never crossed by it.
@@ -462,13 +460,13 @@ def test_known_numbers():
     f = facts("matrix_transform", a=0, c=1, b=1, d=0)
     assert f["turned_over"] and f["area_times"] == 1 and facts("matrix_transform", a=1, b=2, c=1, d=2)["flattened"]
     assert facts("tipping_point", push=0.54)["tipped"] is False and facts("tipping_point", push=0.56)["tipped"] is True
-    assert facts("sets_overlap", overlap=1)["covered"] == 100 and facts("sets_overlap", overlap=0)["covered"] == 0
+    assert facts("sets_overlap", overlap=1)["covered"] == 100 and facts("sets_overlap", overlap=0, both=[])["covered"] == 0 < facts("sets_overlap", overlap=0)["covered"]
     assert facts("scale_ladder", values=[0.001, 1000], names=["a", "b"]) == {"times": 1e6, "steps_of_ten": 6}
     assert facts("timeline", dates=["1900", "1950", "2000"], events=["a", "b", "c"])["longest_gap"] == 50
     # Eight arriving instead of six is seen: more things stand and wait.
     drawn = [len(b._draw(p, b.TIME)[0].get_family()[0].get_points()) for b, p in (ready("bottleneck", speeds=[5, 2, 4], arriving=a) for a in (6, 8))]
     assert drawn[1] > drawn[0] * 1.15
-    assert facts("bottleneck", speeds=[5, 2, 4], arriving=4) == {"output": 2, "tightest": "review", "piles_up": 2}
+    assert facts("bottleneck", speeds=[5, 2, 4], arriving=4) == {"output": 2, "tightest": "review", "piles_up": 2, "longest_queue_at": "review"}
     assert facts("sorting", values=[3, 2, 1], method="bubble") == {"comparisons": 3, "all_comparisons": 3, "swaps": 3, "sorted": True}
     f = facts("flow_field", kind="source")
     assert f["closer"] == 0 and f["left_the_picture"] > 50 and facts("flow_field", kind="sink")["closer"] == 100

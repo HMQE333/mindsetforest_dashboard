@@ -113,7 +113,7 @@ words break between syllables. A box whose layout changes gets new limits, never
 - **ghost** when every compared param is in `manifest.ghost`: the engine sets `box.versus = Versus(p, name, other)`.
   The box draws the other curve still, from the first frame, as strong as its own and in a color nothing else has (`GHOST`), and writes each name at its curve (`CurveNames`); axes must fit both. What the box itself measures against (the lines before a shift) stays.
 - **halves** otherwise: two whole compact pictures, each under a 0.8-unit strip with its name; side by side
-  (19.2 x 8.8) when wide, one under the other (9.6 x 17.6) when compact. "This" is second (right / below). Both films
+  (19.2 x 8.8) when wide, one under the other (9.6 x 17.6) when compact. "This" is second (right / below), or first with `compare.first: "name"`, as a new plan names them. Both films
   run together; the shorter one holds its last picture. Axes: a box whose range depends on the numbers sees
   the other half as `versus` here too, so that both have the same scale; it draws no ghost then (`versus.halves` is True).
   Halves in draft are at least 540 px wide each; a halves film may take 9 s instead of 6.
@@ -127,7 +127,7 @@ A slider moves "this" only. `width` is always that of the whole picture.
 names in `manifest.facts`, computed from the same functions that draw it. `FactSpec = {label, unit?, min?, max?, is?,
 why?}`: outside `min`/`max`/`is` the picture misleads whatever it is about, and the row gets a warning
 `"<fact> is <value>: <why>"`. Example: `time_at_limit: {max: 0.05, why: "the curve is cut flat at its limit; lower gain or delay"}`.
-Facts do not depend on the view or the words. `check` refuses a box whose `facts` raises, returns other
+A fact in words (settles, grows, equal, largest) says what the picture shows, not what the equation would do later: `tests/test_boxes_words.py` reads each a second time from the drawing. Facts do not depend on the view or the words. `check` refuses a box whose `facts` raises, returns other
 names, or gives the same facts in every row. The table: the example, then each number param alone at its min and at its max, a main one also in the middle, and a row for each value of a word or yes-no fact that some place of a main slider gives; at most 16.
 No shipped example, English or Polish, may give a warning.
 
@@ -158,6 +158,10 @@ Params as `name: kind range = default`; `title` is in all. Percentages are 0..10
 | `thrown_body` | one thing thrown once, then only gravity and air act on it; the scale is the same up and across | `speed: number 1..100=15`, `angle: number 0..90=50`, `height: number 0..100=0`, `gravity: number 1..25=9.81`, `air: number 0..1=0`, `body_name=ball`, `x_label`, `y_label` | `lands_at`, `highest`, `time`, `speed_at_landing`, `falls_at` |
 | `route` | one thing goes from start to goal over drawn links only, always by the shortest way that is still open | `places: list text 2..9`, `links: list text 1..14` ("A - B: 5"), `start=""` (first place), `goal=""` (last place), `broken: int 0..14=0` (number of the link), `closed=""` (place), `thing_name=way`, `unit=""` | `way`, `length`, `usual_length`, `longer_by`, `arrives`, `lost_links` (`max: 0`) |
 | `exchange` | time runs down; each arrow is one message from one side to another, sent only after the one above it | `sides: list text 2..4`, `messages: list text 1..8` ("A > B: what"), `moment: int 0..8=8`, `lost: int 0..8=0` | `sent`, `arrived`, `waits`, `last_to`, `without_side` (`max: 0`) |
+| `flow_path` | one stream through the places in this order, what it carries changes only there; closed: it comes round again | `places: list text 2..6`, `closed: bool=true`, `upwards: bool=false`, `exchange: list number 0..6`, `at_start: number 0..100000=0`, `speed: number 0..2=1`, `driven_at: int 0..6=1`, `drive_name=drives it`, `carried_name=amount`, `unit=` | `taken_up`, `given_off`, `carries_most_after`, `left_at_end`, `flows`, `from_nowhere` |
+| `generations` | each one makes the same number on average; nothing runs out | `each: number 0..20=3`, `blocked: number 0..100=0`, `start: int 1..100=1`, `steps: int 2..15=5`, `one_name=new ones`, `blocked_name=blocked`, `x_label=steps` | `each_makes`, `course`, `last`, `together`, `blocked_to_stop`, `gone_at` |
+| `linked_records` | a mark is computed from the words and the mark before it; others hold a copy of the last one | `entries: list text 2..5`, `changed: int 0..5=1`, `new_text=Ann pays Bob 500`, `redone: int 0..5=0`, `mark_name=mark`, `copy_name=others hold` | `misfit_at`, `hang_on_it`, `to_redo`, `fits_itself`, `fits_copy` |
+| `samples` | one steady to-and-fro motion, caught at equal intervals; each still stays until the next | `stills: number 1..60=5`, `swings: number 0.2..12=1`, `seconds: number 1..4=2`, `motion_name=real motion`, `still_name=stills`, `x_label=seconds` | `count`, `each_lasts`, `per_swing`, `largest_jump`, `seems_to_swing`, `false_motion` |
 
 Rules behind them. `selection_pressure`, one round: ordinary x (1 - pressure), tough x (1 - pressure x (1 - resist)), then
 both x (1 + growth), together at most 100; it starts full. `disturbance_response`: `x' = -strength * y`, `y' = (x - y) / delay`,
@@ -167,7 +171,7 @@ level = normal + x, x(0) = push; it always settles for strength > 0 and swings p
 Changes to existing boxes: `bars` + `marks: choice none|mean|median|both=none`, `mean_name`, `median_name`;
 `stack_or_queue` + `results: list text 0..8=[]`; `network_spread` + `draw: int 1..20=1`; `stock_and_flow` `start` to 1000,
 `inflow` to 200, + `unit`; `balance_point` slopes 0.1..10; `wave_sum` waves to 40; `orbit` + `pull_name=pull`;
-`analogy_bridge` `breaks` max 240. Minimum `ghost` lists: feedback_loop `gain delay`, oscillator `damping frequency
+`analogy_bridge` `breaks` max 240, parts max 40, headings max 60, at most 4 pairs; `compare_curves` + `mark_x: list number 0..1` (both values written there). Minimum `ghost` lists: feedback_loop `gain delay`, oscillator `damping frequency
 height`, stock_and_flow `inflow drain start`, compound_growth `rate start`, bell_curve `mean spread`, function_plot `a b c`,
 disturbance_response `push strength delay`, balance_point the four shift/slope ones. New choice values need a Polish
 name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.

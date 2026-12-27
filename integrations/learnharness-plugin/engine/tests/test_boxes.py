@@ -2,6 +2,7 @@
 
 import os
 import random
+import re
 import subprocess
 
 import numpy as np
@@ -90,6 +91,8 @@ def test_every_word_is_a_parameter(box_id):
     for word in words:
         if box_id == "function_plot" and word.startswith("y = "):
             continue
+        if box_id == "linked_records":       # a mark computed from the entry
+            word = re.sub(r"\b[A-Z0-9]{3}\b", "", word)
         assert set(word) <= allowed, word
 
 

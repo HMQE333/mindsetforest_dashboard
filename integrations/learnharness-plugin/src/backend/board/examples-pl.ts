@@ -47,9 +47,14 @@ export const EXAMPLES_PL: Record<string, Params> = {
 	light_and_view: { source_name: "Słońce", body_name: "Księżyc", observer_name: "Ziemia", seen_name: "Księżyc na wieczornym niebie" },
 	ray_at_border: { first_name: "woda", second_name: "powietrze" },
 	thrown_body: { body_name: "piłka", x_label: "odległość, m", y_label: "wysokość, m" },
+	flow_path: { places: ["serce", "płuca", "serce", "mięśnie"], drive_name: "tłoczy", carried_name: "tlen", unit: "ml/min" },
+	generations: { one_name: "słyszeli plotkę", blocked_name: "nie podali dalej", x_label: "powtórzenia" },
+	linked_records: { entries: ["zapieczętowano o 9:00", "zawieziono do laboratorium", "zważono: 12 g", "oddano do sądu"], new_text: "zważono: 2 g", mark_name: "pieczęć", copy_name: "odpis w laboratorium" },
+	samples: { motion_name: "szprycha koła", still_name: "klatki filmu", x_label: "sekundy" },
 };
 /** General words that boxes come with. They fit any subject, so nobody is asked to write them. */
 const GENERAL: Record<string, string> = {
+	steps: "kroki", seconds: "sekundy", stills: "zdjęcia", amount: "ilość", "real motion": "prawdziwy ruch", "drives it": "napędza", "others hold": "inni mają", mark: "znak", blocked: "odpadli", "new ones": "nowi",
 	time: "czas", mean: "średnia", median: "mediana", waiting: "czeka", returns: "oddaje", fast: "szybko", slow: "wolno", pull: "przyciąganie", period: "okres",
 	threshold: "próg", "area ×": "pole ×", comparisons: "porównania", height: "wysokość", speed: "prędkość", value: "wartość", slope: "nachylenie", strips: "suma pasków", exact: "dokładnie", share: "część", again: "ponownie", "distance, m": "odległość, m", "height, m": "wysokość, m",
 };
