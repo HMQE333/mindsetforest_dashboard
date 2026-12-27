@@ -321,6 +321,8 @@ test("a short or slightly wrong quote is mended from the lesson, an invented one
 	assert.equal(locate("Neap tides come when they are at a right angle and the difference is the smallest", TIDES)!.quote, "Neap tides come when they stand at a right angle, and the difference is smallest.");
 	assert.equal(locate("Neap tides come when ships leave the harbour", TIDES), undefined);
 	assert.equal(locate("tides", TIDES), undefined);
+	// A tutor who says a sentence again does not make its condition disappear.
+	assert.equal(locate("On the ebb the water falls", `${TIDES}\n\n${TIDES}`)!.many, undefined);
 });
 test("items of one pass carry different points; more than one from the same sentence is one point (mind3)", () => {
 	const one = (title: string, point: string, quote: string, body: string) => ({ kind: "question", known: "", title, point, quote, body });
