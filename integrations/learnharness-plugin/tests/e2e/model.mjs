@@ -35,6 +35,8 @@ export const ASKS = {
 	another: "pokaż mi to inaczej",
 	teacher: "Pętla z opóźnieniem na przykładzie cukru we krwi: reakcja przychodzi za późno i poziom przestrzeliwuje cel.",
 };
+/** How long the reader takes over a new picture. Nobody may wait for it. */
+export const READING = 3000;
 /** The reader of the finished picture finds a heading that says too little of what the numbers show. */
 export const CORRECTED = "Spóźniona trzustka huśta cukrem";
 export const DNA_CONCEPT = "DNA replication from two templates";
@@ -55,7 +57,10 @@ export const FINDS = {
 	invented: "Insulina jako strażnik bramy",
 	repeat: "Grzejnik grzeje, choć jest wyłączony",
 	later: "Badanie, które długo kłamie",
+	palace: "Kuchnia, w której stoi lina",
 };
+/** Two sentences of the lesson that the memory palace stands for. */
+export const FACTS = ["Dwa hormony ciągną więc w przeciwne strony, jak dwie osoby trzymające linę", "Klucz pasuje, ale zamek się zaciął"];
 const first = [
 	item("video-idea", FINDS.video, "Pierwsze ujęcie: pusta miska po płatkach i zegar, godzina później. Widz myśli, że głód po słodkim to brak jedzenia. Zwrot: cukier spadł poniżej normy, bo insulina wypuszczona na szczycie działa dalej, choć trzustka już ucichła. Widz wychodzi z jednym zdaniem: głód po słodkim to spóźniony hamulec, nie pusty żołądek. Dla ciebie to wystawianie opcji: opłata przychodzi od razu, a rachunek później.", "Insulina, która już krąży, działa jeszcze przez chwilę po tym, jak trzustka ucichła"),
 	item("metaphor", FINDS.metaphor, "Gałka zakręca piec, ale kaloryfer jest pełen gorącej wody i grzeje jeszcze pół godziny, więc w pokoju robi się za ciepło. Gałka to trzustka, woda w kaloryferze to insulina już krążąca we krwi, temperatura to cukier, tyle że w drugą stronę. Podobieństwo kończy się na tym, że kaloryfer tylko grzeje, a organizm ma też drugi hormon, który ciągnie z powrotem.", "Pętla ma opóźnienie.  Insulina, która już krąży, działa jeszcze przez chwilę"),
@@ -64,6 +69,8 @@ const first = [
 const second = [
 	item("metaphor", FINDS.repeat, "Termostat wyłącza piec, ale kaloryfer pełen gorącej wody grzeje jeszcze pół godziny i w pokoju robi się za ciepło. Woda w kaloryferze to insulina krążąca we krwi, a termostat to trzustka. Kaloryfer umie tylko grzać, organizm umie ciągnąć w obie strony.", "Gdy reakcja przychodzi późno, organizm odpowiada na wczorajszy stan"),
 	item("video-idea", FINDS.later, "Pierwsze ujęcie: wynik badania z zieloną ramką i napis: norma. Widz myśli, że zielone znaczy zdrowe. Zwrot: cukier jest w normie tylko dlatego, że trzustka od lat pracuje coraz mocniej, a tego na tej kartce nie ma. Widz zostaje z pytaniem, o co jeszcze zapytać przy następnym badaniu.", "na wyniku badania cukier długo wygląda dobrze, a wysoki jest dopiero poziom insuliny"),
+	{ ...item("memory-palace", FINDS.palace, "Wchodzisz do swojej kuchni. Nad stołem wisi gruba lina, a dwaj kucharze ciągną ją każdy do siebie i czerwienieją z wysiłku, choć węzeł ani drgnie. Za nimi stoi spiżarnia: ktoś wciąż wpycha klucze do zardzewiałej kłódki, na podłodze leży ich już cała góra, a drzwi dalej są zamknięte.", FACTS[0]),
+		point: "two hormones hold the level, and cells can stop answering", place: "kuchnia", unpack: [{ part: "dwaj kucharze", fact: FACTS[0] }, { part: "zardzewiałej kłódki", fact: FACTS[1] }] },
 ];
 
 const asked = (words) => `/(?:LEARNER SAYS|FOR THE LEARNER):\\n"""[^"]*${words}/i`;
@@ -90,6 +97,7 @@ export function rules({ think = 1500 } = {}) {
 		planner("teacher", "Pętla z opóźnieniem", plan("delayed insulin loop", [{ box: "feedback_loop", params: { ...feedback, delay: 2 }, caption: "Reakcja przychodzi, gdy poziom już spadł" }], { title: "Reakcja, która się spóźnia" })),
 		{ name: "planner: the model is down", when: { system: PLANNER, user: asked("nie dowiezie") }, reply: { error: { status: 400, message: "model overloaded" } } },
 		{ name: "reader: a wrong heading", when: { system: READER, user: "/dwa razy później/i" }, delayMs: 2500, reply: { json: { asked: "a pancreas that answers twice as late", seen: "the level falls below the normal value, then swings and settles", wrong: "The title does not say that the level swings.", fix: { title: CORRECTED } } } },
+		{ name: "reader: slow over a first picture", when: { system: READER, user: "/jak insulina trzyma/i" }, delayMs: READING, reply: { json: { asked: "how insulin keeps sugar steady", seen: "the level comes back to the normal value", wrong: "" } } },
 		{ name: "reader", when: { system: READER }, delayMs: 200, reply: { json: { asked: "", seen: "", wrong: "" } } },
 		{ name: "author: is it true", when: { system: AUTHOR, user: "It can be drawn." }, delayMs: 200, reply: { text: "OK" } },
 		{ name: "author", when: { system: AUTHOR }, delayMs: think, replies: [{ text: code(`import numpy as np\nimport os\n\n${box}`) }, { text: code(box) }] },

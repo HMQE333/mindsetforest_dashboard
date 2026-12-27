@@ -17,7 +17,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { allWords } from "../src/frontend/i18n.ts";
 import { connect } from "./app-client.mjs";
-import { ASKS, BECOMING, CORRECTED, DNA_CONCEPT, FINDS, GOAL, rules, SECRET_LINE, VAULT } from "./e2e/model.mjs";
+import { ASKS, BECOMING, CORRECTED, DNA_CONCEPT, FACTS, FINDS, GOAL, READING, rules, SECRET_LINE, VAULT } from "./e2e/model.mjs";
 import { DEMO_NOTES } from "./fixtures/forest-notes.ts";
 import { startMockForest } from "./mock-forest.ts";
 import { engines, envPython, files, lendOpenGL, megabytes } from "./platform.mjs";
@@ -151,10 +151,15 @@ async function ask(scope, chat, text) {
 	await click(field);
 	await watchStage(scope);
 	await page.keyboard.type(text); await page.keyboard.press("Enter");
+	await until("something to see", async () => { const m = await marks(); return m.still || m.film; }, 30_000);
+	const early = (await app.op("board.get", { scope: chat })).phase;
 	const board = await ready(chat, text);
 	await until("the film to play in the page", async () => (await marks()).film, 20_000);
-	return { board, marks: await marks() };
+	/** `early`: what the board was doing when the first picture could be seen. */
+	return { board, early, marks: await marks() };
 }
+/** What a picture is painted on: near 251 on light paper, 16 on dark. */
+const paper = (selector) => page.$eval(selector, (n) => { const c = document.createElement("canvas").getContext("2d"); c.drawImage(n, 0, 0, 40, 40); return c.getImageData(0, 0, 1, 1).data[0]; });
 async function drag(scope, param, from, to, moves, pause = 25) {
 	const slider = await page.$(`${scope} [data-param="${param}"] input[type="range"]`);
 	await slider.evaluate((n) => n.scrollIntoView({ block: "center" }));
@@ -168,6 +173,7 @@ async function drag(scope, param, from, to, moves, pause = 25) {
 	const frames = await page.evaluate(() => window.mfcFrames.slice());
 	return { frames, letGo: () => page.mouse.up() };
 }
+const readerCalls = async () => (await app.requests()).filter((r) => r.system.includes("You are the last reader"));
 const plannerCalls = async () => (await app.requests()).filter((r) => r.system.includes("You run the board beside a lesson"));
 /** The tutor's request that answered this message. */
 const lessonCall = async (tool = "plan_init") => (await app.requests()).findLast((r) => r.tools.includes(tool));
@@ -349,18 +355,29 @@ async function walk() {
 
 	await chapter("Talk to the board", ["O7", "O8", "O9"], async () => {
 		await openPanel("board");
+		// The example of the empty board: its picture comes with the plugin.
+		await app.forget(); await visible(`${PANEL} .mfc-example`); await watchStage(PANEL);
+		await page.evaluate((s, words) => [...document.querySelectorAll(`${s} .mfc-example`)].find((n) => n.textContent === words).click(), PANEL, T("example1"));
+		const example = await ready(chat, T("example1")); await until("the example in the page", async () => (await marks()).film, 20_000);
+		await shot("06b-example");
+		const told = await marks();
+		check("O7", "the page's own example needs no model", !(await app.requests()).length && example.planBy === "graph", `picture ${told.still} ms, film ${told.film} ms after the click`);
+		await app.op("board.delete", { boardId: example.id }); await app.op("board.prune", { nodes: (await app.op("board.graph")).nodes.map((n) => n.id) });
+
 		await app.forget();
-		const { board, marks: m } = await ask(PANEL, chat, ASKS.insulin);
+		const { board, marks: m, early } = await ask(PANEL, chat, ASKS.insulin);
 		await shot("07-board-film");
 		const { plan, firstFrame, video } = board.timing;
 		check("O7", "plan to first real frame at most 1 s", firstFrame - plan <= 1000, `${firstFrame - plan} ms`);
 		check("O7", "plan to playable film at most 6 s", video - plan <= 6000, `${video - plan} ms`);
 		check("O7", "both are really seen in the page", m.still > 0 && m.film > 0, `picture ${m.still} ms and moving film ${m.film} ms after the first key press`);
 		note("O7", `first ask, seen in the page: picture ${(m.still / 1000).toFixed(1)} s, film ${(m.film / 1000).toFixed(1)} s, with a model that thinks 1.5 s`);
+		check("O7", "reading the words against the numbers holds nobody up", early === "drawing" && m.still < READING && (await readerCalls()).length === 1, `the reader took ${READING} ms, the picture was there after ${m.still} ms of which the plan ${plan} ms`);
 		const [call] = await plannerCalls();
 		const shelf = call.system.match(/^[a-z][a-z0-9_]+ - /gm)?.length ?? 0;
 		check("O9", "the planner sees at least 20 boxes and what this learner knows", shelf >= 20 && call.user.includes("Termostat"), `${shelf} boxes, ${call.system.length} characters`);
 
+		check("O18", "a first picture whose words hold is not called corrected", !(await page.$eval(`${PANEL} .mfc-corrected`, (n) => n.getClientRects().length)));
 		check("O18", "the picture comes with the numbers it was drawn from", Object.keys(board.steps[0].facts ?? {}).length > 0, JSON.stringify(board.steps[0].facts));
 
 		const { frames, letGo } = await drag(PANEL, "gain", 0.2, 0.9, 90);
@@ -373,6 +390,8 @@ async function walk() {
 
 		await app.forget();
 		const change = await ask(PANEL, chat, ASKS.delay);
+		const read = (await readerCalls())[0]?.user ?? "";
+		check("O18", "the reader sees the words and the numbers of the picture", read.includes("Spóźniona reakcja przestrzeliwuje cel") && /2\.4/.test(read) && /highest/.test(read), `${read.length} characters`);
 		await shot("09-change");
 		const gain = change.board.steps[0].params.gain;
 		check("O9", "a change moves one parameter and keeps the box and the dragged slider", change.board.id === board.id && change.board.steps[0].params.delay === 2.4 && gain > 1.2, `delay 2.4, gain ${gain}`);
@@ -405,6 +424,9 @@ async function walk() {
 		await until("the second film to follow by itself", () => page.$eval(PANEL, (n) => n.querySelector('.mfc-step[aria-current="true"]')?.textContent === "2" && n.querySelector(".mfc-film").currentTime > 0.2), 20_000);
 		await shot("10-chain");
 		check("O9", "two boxes in a chain, played one after another", chain.board.steps.length === 2, chain.board.steps.map((s) => s.box).join(" > "));
+		await page.$$eval(`${PANEL} .mfc-step`, (all) => all[0].click()); await visible(`${PANEL} [data-param="inflow"] input`);
+		const reach = await page.$eval(`${PANEL} [data-param="inflow"] input`, (n) => [Number(n.value), Number(n.max)]);
+		check("O8", "a slider spans what its value needs, not every number there is", reach[0] === 9 && reach[1] >= 27 && reach[1] <= 90, reach.join(" of "));
 
 		await app.forget();
 		const again = await ask(PANEL, chat, ASKS.insulinAgain);
@@ -569,7 +591,7 @@ async function walk() {
 
 	await chapter("Byproduct", ["O5", "O6"], async () => {
 		await openPanel("byproduct");
-		await click('[data-kind="video-idea"]'); await click('[data-kind="metaphor"]');
+		await click('[data-kind="video-idea"]'); await click('[data-kind="metaphor"]'); await click('[data-kind="memory-palace"]');
 		await click('[data-id="collect-start"]'); await until("the wishes", async () => (await app.op("byproduct.wishes", {})).on);
 		await click('.mfc-panel [data-tab="board"]');
 		// The learner is typing the next message while the collector works.
@@ -610,6 +632,10 @@ async function walk() {
 		const twice = await until("a second pass", async () => { const x = await app.op("byproduct.get", { chatId: chat }); return !x.working && x.lastPassAt !== state.lastPassAt && x; });
 		const after = twice.items.map((i) => i.title);
 		check("O6", "the same idea in other words is dropped, a new one is kept", after.includes(FINDS.later) && !after.includes(FINDS.repeat), after.join(" | "));
+		const palace = twice.items.find((i) => i.title === FINDS.palace)?.body ?? "";
+		check("O6", "under a memory palace stands what each part means, in the lesson's own words", FACTS.every((f) => palace.includes(f)), palace.split("\n\n").at(-1)?.slice(0, 160));
+		await click(".mfc-held"); await until("the new finds in the page", () => page.$eval(".mfc-panel", (n, words) => n.innerText.includes(words), FINDS.palace));
+		await page.evaluate((words) => [...document.querySelectorAll(".mfc-panel [data-item]")].find((n) => n.innerText.includes(words))?.scrollIntoView({ block: "center" }), FINDS.palace); await wait(400); await shot("17b-palace");
 
 		const saveTo = async (title, where) => {
 			const at = twice.items.find((i) => i.title === title).id;
@@ -649,6 +675,25 @@ async function walk() {
 		const freely = (await app.requests()).findLast((r) => r.after !== undefined);
 		check("O13", "the same in a free session, with the context", !!freely?.after.includes("Nawyki a tożsamość") && freely.system.includes(GOAL));
 		check("O13", "a free session can use the board as well", !!freely?.tools.includes("show_on_board"));
+	});
+
+	await chapter("On a light page", ["O16", "O17"], async () => {
+		const all = await app.api("GET", "/api/settings"), look = (all.settings ?? all)?.appearance ?? {};
+		await app.api("PUT", "/api/settings/appearance", { ...look, theme: "ivory" });
+		try {
+			await openPage(`/chat/${chat}`); await openPanel("board");
+			await ask(PANEL, chat, ASKS.insulinAgain);
+			const still = `${PANEL} .mfc-still`, film = `${PANEL} .mfc-film`;
+			await until("a light picture", async () => await paper(still) > 200); await until("a light film", async () => await paper(film) > 200, 20_000);
+			check("O17", "a light page gets light pictures and films", true, `paper ${await paper(still)} and ${await paper(film)}`);
+			await wait(3000); await shot("24-light-board");
+			await click(`${PANEL} [data-id="bigger"]`); await until("the wide picture", () => page.$eval(still, (n) => n.naturalWidth / n.naturalHeight > 1.6)); await wait(3500);
+			check("O17", "also when it is made bigger", await paper(still) > 200); await shot("25-light-wide");
+			await click(`${PANEL} [data-id="bigger"]`); await until("the compact picture", () => page.$eval(still, (n) => n.naturalWidth / n.naturalHeight < 1.3));
+			for (const tab of ["context", "byproduct"]) { await openPanel(tab); await wait(600); await shot(`26-light-${tab}`); }
+			await openPage(`/plugins/${id}/board`, "pl-PL", { width: 1400, height: 1100 }); await visible(".mfc-card .mfc-thumb"); await wait(6000);
+			await page.$eval(".mfc-home .mfc-tabs", (n) => n.scrollIntoView({ block: "start" })); await wait(700); await shot("27-light-gallery");
+		} finally { await app.api("PUT", "/api/settings/appearance", { ...look, theme: look.theme ?? "default" }); }
 	});
 
 	await chapter("Our own page", ["O12", "O16"], async () => {

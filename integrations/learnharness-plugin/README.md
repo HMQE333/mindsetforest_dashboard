@@ -6,14 +6,15 @@ It adds one button to the top bar of a lesson and one page called **Board**. [Po
 ## What it does
 
 **Board.** Say or type what you want to see: "how insulin keeps blood sugar steady". A picture drawn by
-[manim](https://github.com/3b1b/manim), the tool behind 3Blue1Brown, appears first, then its animation, with
-sliders that redraw it while you drag. "What if it reacts twice as late?" changes the same picture;
-**Undo** and **Compare with before** are one click away. **Bigger** widens the panel, so a large picture with
-its sliders stands beside the lesson and covers none of it. The board
-thinks in boxes: 40 ready animations whose words and numbers can be anything. A model picks the box, or a chain of
-up to three, and dresses it as your subject. What it has shown once it remembers, and draws again without a model.
-When nothing fits you get the nearest box now, while a new one is written, checked and offered. The tutor can use
-the board too, and the picture then stands in the lesson.
+[manim](https://github.com/3b1b/manim), the tool behind 3Blue1Brown, appears first, then its animation, with sliders
+that redraw it while you drag; light pages get light pictures. "What if it reacts twice as late?" changes the same
+picture; **Undo** and **Compare with before** are one click away. **Bigger** widens the panel, so a large picture with
+its sliders stands beside the lesson and covers none of it. The board thinks in boxes: 45 ready animations whose words
+and numbers can be anything. A model picks the box, or a chain of up to three, and dresses it as your subject. The
+program computes what the picture really shows, and while you already look at it the words are read against those
+numbers and corrected if they say something else. What it has shown once it remembers, and draws again without a
+model. When nothing fits you get the nearest box now, while a new one is written, checked and offered. The tutor can
+use the board too, and the picture then stands in the lesson.
 
 **Context.** Packs you switch on and off: what you are after, who you want to become, what you already know well.
 Typed by hand, read from an Obsidian folder, or taken from MindsetForest. While a pack is on, the tutor aims
@@ -23,7 +24,8 @@ Switched on inside a lesson, it writes a short note: why this subject matters fo
 **Byproduct.** Say what is useful to you: video ideas, metaphors, stories, anecdotes, memory-palace images,
 mnemonics, questions, or your own words. A background worker collects it from the lesson you are having anyway. It
 never interrupts: no message, no sound, one number on one button. Each find quotes the passage it came from and can
-go to Obsidian or to your Archive.
+go to Obsidian or to your Archive. Under a memory palace or a mnemonic stands what each part means, in the lesson's own
+sentences, so a memorable picture does not teach you something wrong.
 
 **MindsetForest.** "Based on my archive, what do I know about habits?" The tutor searches your Archive, reads
 notes, and saves one when you ask for it.
@@ -47,7 +49,7 @@ For a newer version replace `dist/` and restart LearnHarness. `data/` next to it
 |---|---|
 | Anything that thinks | Have a model in the app's Settings. The plugin uses your Cheap model, and your Strong one to write new boxes. Each use can get its own model in the plugin's settings. |
 | Speaking to the board | LearnHarness itself turns speech into text. Press **Speak** once: if it is not set up yet, the board says so and a button opens **Settings > Providers** at Dictation. Choose **Parakeet (on-device)** and press Download: free, local, and it recognises Polish by itself. Other engines need a key and the right Dictation language. |
-| Board | Open the board and press **Prepare the board**. It installs manim into the plugin's own folder: no terminal, no LaTeX, no ffmpeg. Roughly 500 to 800 MB on disk (have 1.5 GB free), and Python is downloaded when the computer has none that fits. |
+| Board | Open the board and press **Prepare the board**. It installs manim into the plugin's own folder: no terminal, no LaTeX, no ffmpeg. Roughly 350 to 800 MB on disk (have 1.5 GB free), and Python is downloaded when the computer has none that fits. |
 | Obsidian | Paste or pick the vault folder in a context. To save finds, choose the vault in the plugin's settings. |
 | MindsetForest | In MindsetForest open **Settings > Agents (MCP)**, copy the server address, make a key, and paste both into the plugin's settings (one paste that holds both is fine too). Give it `read`, and `notes` if it may save. |
 
@@ -65,7 +67,7 @@ the Tab key off, so Up and Down move between our controls.
 There is no server of ours and no telemetry. Your data goes to three places, each only when you use that part:
 
 - **Your model provider**, through LearnHarness. The plugin never sees the provider's key.
-  - Board: your request, the marked passage, what is on the board, and goal and anchors of active packs.
+  - Board: your request, the marked passage, what is on the board and what the picture shows in numbers, and goal and anchors of active packs.
   - Context: when a pack is switched on or changed, up to 48,000 characters of its text and notes, once per
     content. After that a profile of about 1,000 tokens goes with every lesson turn, and a search in your notes
     returns passages to the tutor.
@@ -80,7 +82,8 @@ MindsetForest key lies unencrypted in `data/credentials.json`, readable by your 
 
 | Model call | When | Size |
 |---|---|---|
-| Plan of a picture | a request the board does not remember | about 10,000 tokens in, of which most are the same each time and can come from the provider's cache; a second call if the answer cannot be used |
+| Plan of a picture | a request the board does not remember | about 10,000 tokens in, of which most are the same each time and can come from the provider's cache; a second call if the answer cannot be used. The page's own three examples cost nothing |
+| Reading the picture | beside the drawing of every new or changed picture; you do not wait for it | about 1,000 tokens in, 100 out; once more if it changed the numbers |
 | New box, Strong model | nothing fits, at most 5 a day by itself; can be switched off | 1 to 4 calls, and one that reads the box's numbers against your request |
 | Profile, note at the side | a pack is switched on or changed; a new lesson | one call each, sometimes a second |
 | Byproduct | off until you say what to collect; after about 3,000 characters of new lesson text and 5 minutes, or a pause of 3 minutes with at least 900 | one call, sometimes a second, at most 3 finds; the panel shows what an hour costs; pauses while 12 are unread |
@@ -107,6 +110,8 @@ readable files in `data/board/boxes/` and can be deleted in the gallery.
 - **Bigger** pulls the edge of the app's own side panel. If a later LearnHarness changes that panel, or there is no
   room beside the lesson, the button opens the full screen instead.
 - The MindsetForest part was tested against a stand-in written from the server's source.
+- The reading of words against numbers catches contradictions, not everything: a picture can be true and still not be the best one for
+  your question. How often it helps depends on the model. When it does not answer in time, the picture stays as it was planned.
 - Remembered requests match by word stems, not by meaning. Another way of saying it costs one call.
 
 ## Development
@@ -123,7 +128,7 @@ npm run pack                        # dist/ and release/<id>-<version>.zip, chec
 
 ```
 node scripts/dev-app.mjs start --profile /tmp/try      # the real app, a throw-away profile, a scripted model
-node tests/e2e.mjs                                     # the whole walk, 3 to 5 minutes, one line per objective
+node tests/e2e.mjs                                     # the whole walk, 4 to 6 minutes, one line per objective
 ```
 
 `tests/e2e.mjs` installs the packed ZIP, drives the real interface in Chrome with the real engine, and prints
@@ -136,18 +141,20 @@ Wtyczka do LearnHarness. Cztery rzeczy:
 
 - **Tablica**: mówisz, co chcesz zobaczyć, i po chwili masz obraz, a potem animację z manima z suwakami. Dalej
   wystarczy mówić, co zmienić; każdą zmianę można cofnąć albo porównać z poprzednim obrazem. „Powiększ”
-  poszerza panel: duży obraz z suwakami stoi obok lekcji i niczego nie zasłania. Tablica składa obrazy z gotowych klocków, pamięta to, co już pokazała, a gdy
-  niczego nie ma, pokazuje najbliższy klocek i w tle robi nowy.
+  poszerza panel: duży obraz z suwakami stoi obok lekcji i niczego nie zasłania. Tablica składa obrazy z 45 gotowych klocków, pamięta to,
+  co już pokazała, a gdy nic nie pasuje, pokazuje najbliższy klocek i w tle robi nowy. Gdy już patrzysz na obraz, podpisy są
+  sprawdzane z liczbami, które program z niego policzył, i w razie potrzeby poprawiane. Na jasnej stronie obrazy też są jasne.
 - **Kontekst**: włączane paczki z twoim celem, tym, kim chcesz się stać, i tym, co już umiesz (wpisane, z Obsidiana
   albo z MindsetForest). Nauczyciel celuje w twój cel i tłumaczy nowe przez znane, a przy każdej analogii mówi,
   gdzie się łamie.
 - **Przy okazji**: w tle zbiera z lekcji to, o co poprosisz: pomysły na filmy, metafory, historie, obrazy do
-  pałacu pamięci. Nie przerywa, widać tylko liczbę na przycisku.
+  pałacu pamięci. Nie przerywa, widać tylko liczbę na przycisku. Pod obrazem do zapamiętania stoi, co znaczy każda jego część,
+  zdaniami z lekcji.
 - **MindsetForest**: pytania „na podstawie mojego archiwum” w trakcie lekcji.
 
 **Instalacja.** W LearnHarness wejdź w Settings > Community plugins, wyłącz Restricted mode i otwórz folder wtyczek.
 Rozpakuj ZIP do `mindsetforest-companion/dist/`, naciśnij Refresh plugins i włącz wtyczkę. Potem otwórz Tablicę i
-naciśnij **Przygotuj tablicę**: manim zainstaluje się sam, bez terminala (od 500 do 800 MB). Gdy karta graficzna w Windowsie
+naciśnij **Przygotuj tablicę**: manim zainstaluje się sam, bez terminala (od 350 do 800 MB). Gdy karta graficzna w Windowsie
 jest za stara, pojawi się drugi przycisk, **Rysuj bez karty graficznej**. Klucz do Archiwum robisz w
 MindsetForest, w Settings > Agents (MCP), i wklejasz razem z adresem w ustawieniach wtyczki.
 
@@ -158,7 +165,8 @@ na tym komputerze i sam rozpoznaje polski. Potem wystarczy nacisnąć raz, powie
 **Przydatne zdania.** „Wolniej”, „jeszcze raz”, „cofnij”, „porównaj”, „powiększ” i „pokaż inaczej” działają jak przyciski.
 Wszystkie poza ostatnim nic nie kosztują. Gdy model długo myśli, kwadrat w polu pytania go zatrzymuje, a obraz zostaje.
 
-**Koszty.** Nowy obraz to zwykle jedno zapytanie do modelu, a pokazany wcześniej wraca bez zapytania. Zbieranie „przy
+**Koszty.** Nowy obraz to zwykle dwa zapytania do modelu: jedno układa obraz, drugie, krótkie, sprawdza podpisy, gdy już go widzisz.
+Obraz pokazany wcześniej i trzy przykłady z pustej tablicy nie kosztują nic. Zbieranie „przy
 okazji” jest wyłączone, dopóki nie napiszesz, czego szukać; panel pokazuje wtedy, ile kosztuje godzina.
 
 **Prywatność.** Dane idą tylko do modelu, którego używasz w LearnHarness, i do twojego MindsetForest. Notatki, które

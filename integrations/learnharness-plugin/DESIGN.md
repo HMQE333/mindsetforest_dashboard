@@ -33,7 +33,7 @@ A community plugin (`apiVersion: 1`, id `mindsetforest-companion`) for
 | O15 | Setup without a terminal | One button prepares a private Python environment with manimgl, no LaTeX and no system ffmpeg needed; progress and errors are visible |
 | O16 | Polish and English | Every string of ours in both; model output follows the learner's language |
 | O17 | Readable where it is shown | At 326 px no word in any built-in or accepted box is under 11 px, in Polish; no word is cut in the box's own example; nothing overlaps |
-| O18 | The picture is true | What the fixed parts of a box claim holds for the subject; no shipped example or accepted plan contradicts the numbers the box computes; a generated box has passed a round in which the request was read against its numbers |
+| O18 | The picture is true | What the fixed parts of a box claim holds for the subject; no shipped example or accepted plan contradicts the numbers the box computes; every plan of a model is read against its numbers beside the drawing, and words that say something else are corrected in the same version; a generated box has passed a round in which the request was read against its numbers |
 | O19 | Nothing is lost | Every change can be taken back, a kept picture is never replaced, and any change can be compared with what was before |
 
 ## Layout
@@ -68,7 +68,9 @@ Anything manim prints goes to stderr, never stdout.
 - errors: `{id, ok:false, error}`; the worker survives them.
 
 `Manifest = {id, title:{en,pl}, says:{en,pl}, always:{en,pl}, regime?, good_for:[string], shape:[string], params:{name:Param}, facts:{name:FactSpec}, main:[param], ghost:[param], example:{...}, origin:"builtin"|"user"}`
-`Param = {type:"number",min,max,step,default,label:{en,pl}} | {type:"int",...} | {type:"choice",options,default,label} | {type:"text",max,default,label} | {type:"list",item:"text"|"number",minItems,maxItems,default,label} | {type:"bool",default,label}`
+`Param = {type:"number",min,max,step,default,label:{en,pl},wide?} | {type:"int",...} | {type:"choice",options,default,label} | {type:"text",max,default,label} | {type:"list",item:"text"|"number",minItems,maxItems,default,label} | {type:"bool",default,label}`
+`wide` marks a range that is there for true values in any unit (up to 100,000): its slider spans about four times the value it stands at (`spanOf`).
+`used_when` names the settings in which a word is drawn at all.
 Out-of-range numbers clamp, unknown params drop, missing take defaults: a sloppy plan still draws.
 `always`, `facts` and `main` are required of built-in boxes and of anything that passes `check`; a user box saved
 earlier without them still loads (`always` = `says`, `facts` = {}). `good_for` may hold Polish words too: they are
@@ -124,8 +126,8 @@ A slider moves "this" only. `width` is always that of the whole picture.
 names in `manifest.facts`, computed from the same functions that draw it. `FactSpec = {label, unit?, min?, max?, is?,
 why?}`: outside `min`/`max`/`is` the picture misleads whatever it is about, and the row gets a warning
 `"<fact> is <value>: <why>"`. Example: `time_at_limit: {max: 0.05, why: "the curve is cut flat at its limit; lower gain or delay"}`.
-Facts do not depend on the view or the words. `check` refuses a box whose `facts` raises, returns other names, or is
-if every fact is the same in every row. The table: the example, then each number param alone at its min and at its max, a main one also in the middle, and a row for each value of a word or yes-no fact that some place of a main slider gives; at most 16.
+Facts do not depend on the view or the words. `check` refuses a box whose `facts` raises, returns other
+names, or gives the same facts in every row. The table: the example, then each number param alone at its min and at its max, a main one also in the middle, and a row for each value of a word or yes-no fact that some place of a main slider gives; at most 16.
 No shipped example, English or Polish, may give a warning.
 
 ### Cancel
@@ -175,29 +177,37 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
    (`commandIn`) costs nothing: the page handles the film ones, back, forward and compare; "another" plans afresh.
    Otherwise normalize -> graph lookup. Known concept and wording -> plan reused, no model call.
    Formulas and signs are part of the key; a short follow-up to the picture shown is never a known idea of its own.
+   The three examples of the empty board come with their pictures (`ready-plans.ts`) and need no model.
 2. Otherwise one model call: compact catalog, evidence (past concept -> box), the current board, active
    context anchors, utterance -> `Plan`:
-   `{title, say, concept, fit:"exact"|"stretch"|"none", steps:[{box, params, caption, controls, compare?, expect?}], missing?:string}`
-   with 1-3 steps. Validated against manifests **and facts**; one correction round for both together, then see below.
+   `{title, say, concept, fit:"exact"|"stretch"|"none", steps:[{box, params, caption, controls, compare?}], missing?:string}`
+   with 1-3 steps. Validated against manifests; one correction round, only when the answer cannot be drawn.
    A change request ("what if friction is zero") returns the same boxes with patched params.
-3. Frames first (every step), then renders. Two warm workers: one for live frames, one for renders.
+3. Frames first (every step), then renders. Two warm workers: one for live frames, one for renders. **Beside** the drawing one short
+   model call reads the words against the numbers (see Truth); nothing waits for it.
 4. `fit` not "exact" and `missing` set -> author a new box in the background; when it passes, offer it in place.
 5. Record concept -> box -> params with uses / kept / rejected in `graph.json`.
 
-**The prompt.** One system prompt of at most 28,000 characters with 40 boxes (27,248 now; what makes it long is `always`, `regime` and the
-facts, which keep the pictures true; it is the same every time, so providers can cache it), byte-stable, built-in boxes first, user
-boxes by date after them; everything about the moment is in the user message. One box is one line, plus one for its
-facts, about 445 characters on average: `id - says. ALWAYS always. (regime) | param min..max=default "label"; ... | facts: name, name`. User boxes past
+**The prompt.** One system prompt of at most 29,500 characters with 45 boxes (28,600 now; a test holds it; what makes it long is `always` and
+`regime`, which keep the pictures true; it is the same every time, so providers can cache it), byte-stable, built-in boxes first, user
+boxes by date after them; everything about the moment is in the user message. One box is two lines: `id - says. ALWAYS always. (regime) | param min..max=default "label"; ...`. Facts do not stand there: the reading computes and shows them. User boxes past
 the 20 most used are id and says only; the correction round sends the full line of one that was picked. A hint line of
 likely boxes appears only when something really matches.
 
 **Truth.** The planner is told: every `always` must be true in this subject, otherwise the box is no candidate however
-near it looks; a contrast in the request ("with and without") is a `compare`, not a caption. `expect` says what the
-picture must show, by fact name: `{"dips_below": true, "back_at": [null, 10]}`. The backend asks the engine for the facts of the plan
-(`PlanRequest.facts`; 3 s limit, planning goes on without them) and corrects once when a warning or an `expect`
-does not hold. If it still does not hold: an "exact" becomes "stretch", and `say` and that caption are replaced by the
-box's own `says`: a sentence the numbers contradict is never shown. `expect` is not stored; facts are, on the step, and the
-tutor's tool reports them so that the tutor speaks about real numbers.
+near it looks; a contrast in the request ("with and without") is a `compare`, not a caption. It does not promise numbers: it cannot know them.
+Instead every plan of a model is read once more (`check.ts`, `Draft.check`), beside the drawing:
+- The program looks first: a number in title, say or caption that the picture does not have (rounding of the last written digit or 2%), lists that hold only
+  numbers, shares in % that make more than 100, sides of a comparison that come out equal or differ in one fact only, words that a view cuts, warnings of the box, words of
+  the box's own example.
+- Then one model call of about 3,600 characters: the request, the words, the numbers set, the facts with their labels, what each curve does from beginning to end, both
+  sides of a comparison, and what the program found. It answers that all is well, or gives new words, new numbers for the box, or "another picture".
+  12 s silent, 20 s in all. New numbers are read once more. What still contradicts them is replaced by the box's own `says`, and "exact" becomes "stretch".
+- Until it is back the board stays in phase "drawing", with the picture, sliders and film already there. A correction keeps the version, so one Undo leads to what was
+  before the ask, and a slider moved meanwhile stays put. Only then is the picture remembered.
+- No answer in time: the picture stays as planned, except where the program itself is certain.
+- If the words of the box's own example would still stand under the learner's subject, nothing is drawn and the earlier picture stays (`bad-plan`).
+Facts are stored on the step, and the tutor's tool reports them so that the tutor speaks about real numbers.
 
 **Controls.** `controls: [{param, label, unit?}]`, 1 to 3, number/int/bool/choice only, label at most 28 characters in the
 subject's words and the language of the request, unit at most 12. Labels in manifests may hold `{text_param}`.
@@ -213,11 +223,12 @@ thinking the board carries `since` and, when something really matches, `nearby`.
 the backend uses the view last seen in that scope, else wide. Stills of the other view are drawn on demand. A
 finished board that lacks a picture gets it at the next `board.get`, once per activation. Queue: the films of the newest
 ask first, in step order; then other boards on screen; a new-box check last, and it gives way (cancel, run again).
-A film that is no longer wanted (step changed, board replaced, view no longer looked at) is cancelled at once.
+A film that is no longer wanted (step changed, board replaced, view no longer looked at) is cancelled at once, and made after all when its
+picture comes back. `theme` ("light" or nothing) goes with `board.get` as `view` does, is remembered for the whole plugin, and is part of the file names.
 
 **Versions.** Every change by words, by an accepted box or by slider makes a new version; slider moves within a minute
 on one unkept slider version go on in it. A version holds title, say, concept, fit, asked, steps, verdict, and which one it was made from.
-`board.back` goes to that one; from the first version, to the board this one replaced in the scope. `board.forward`
+`board.back` goes to that one (while a change is drawn it takes back that change and nothing more); from the first version, to the board this one replaced in the scope. `board.forward`
 goes to the newest one made from here. A change after going back starts a new branch, the old one stays. At most 20;
 the oldest unkept go first. Files are named by what they show (box, params, compare, view, quality), so going back
 is instant. `kept` belongs to a version, and changing a kept one makes a new, unkept version. In the graph a kept
@@ -232,8 +243,9 @@ A failed change leaves the good picture current, with the problem beside it.
 touched last. History of a session includes both scopes.
 
 **New boxes.** One is written at a time, three wait at most, joined by concept. By itself only for "none", or for "stretch"
-after 20 s on screen, at most 5 a day (`SettingsView.authored`). After `check` one truth round: the request and the
-table go to the model, "Does every sentence hold in these numbers? OK, or the corrected source"; a correction is
+after 20 s on screen, at most 5 a day (`SettingsView.authored`). The shelf is offered once more: the author may answer that a box of it does the job,
+with words and numbers. After `check` one truth round: the question first, then the table (all values that occur along the main sliders): does the example answer the question, which row
+shows each case they named, does every sentence hold? "OK" with the setting to open with and a second case, or the corrected source; a correction is
 checked again and counts as one of the three repairs. The film starts before the event it explains.
 
 **Engine that does not start.** One failed start is tried again after 2 s, then by the next request after 20 s, 60 s and 5
@@ -257,11 +269,13 @@ base interpreter when that one is private, and do not offer it otherwise.
 
 ## Page
 
-- **Bigger**: a "Powiększ" button opens the same live board in `ctx.registerPageWindow({id:"board-window", presentation:"floating",
-  dockable:true})`: the host gives move, resize, pin and a remembered size, and the lesson stays usable behind it. The host opens it at
-  480 x 360 and a plugin cannot choose another size, so it starts compact and turns wide when resized past 520 px. It holds the picture, transport, front
-  controls and one line to speak or type. While it is open the panel says so in one line instead of showing a second copy.
+- **Bigger**: "Powiększ" widens the app's own side panel by pulling its edge (`wide-panel.ts`), the way a person would. The app keeps the width, the
+  lesson flows on beside it and nothing is covered; "Zmniejsz" gives the room back. The picture turns wide by the width **and** height of its place
+  (`viewIn`), and its sliders come along. Where there is no room beside the lesson, or the app has no such edge, the button opens full screen.
 - **Full screen** takes a wrapper with picture, transport, front controls and microphone.
+- **Light pages** get light pictures and films. The theme is read from the app's real background and asked for again when it changes.
+- **Words and numbers.** Corrected words fade over once and one quiet line says so. After a slider the heading and the sentence stand muted under "To opis
+  pierwszego ustawienia suwaków". Escape clears, then leaves; it never closes the panel over unsaved text.
 - **Speed** 0.5x / 1x / 2x is `video.playbackRate`, remembered for the page, never a parameter.
 - Order in the panel: picture, transport, front controls, one line of explanation, actions. The size of the smallest text is 12 px.
 
@@ -276,13 +290,22 @@ Turning on or editing compiles a digest (one background model call, cached by co
 `{goal, becoming, anchors:[{id, name, what, from}], season?}`, at most ~900 tokens of instructions in total.
 Without a model the typed fields are used as they are. Obsidian: a chosen vault folder, `.md` only, hidden
 folders skipped, size caps, links not followed out of the vault; notes that look like credentials are skipped.
+The note beside a lesson (briefing) names `because`: the lesson's sentence that makes the step from the subject to the goal. In a lesson over 1,200 characters
+"why" is dropped without it.
 Teacher tool `context_lookup` searches active sources. Instructions tell the tutor to use an analogy only
 where it carries structure, say where it breaks, and never to recite the profile back.
 
 ## Byproduct
 
 Wishes: free text plus ready kinds. After `turn-settled`, when enough new tutor text has accumulated, one worker
-task with `{kind, title, body, quote, anchor?}` results; quotes must occur in the lesson text (code check).
+task with `{kind, title, body, quote, anchor?}` results; quotes must occur in the lesson text (code check; two or three words that
+occur once are widened to their sentence).
+- `point`: what the item is for. Two items of a pass never share one, nor a sentence.
+- `unpack`, memory palaces and mnemonics: each part with the fact it stands for, copied from the lesson. Code compares numbers and opposite directions
+  and prints the lesson's own whole sentences under the item, so a condition the picture leaves out stands beside it.
+- `check`: what the lesson does not say. A year or a name from outside is refused without it.
+- What the briefing already shows beside the lesson is not told again.
+
 Kept per session; pin, dismiss, copy, save to Obsidian / Archive. Dismissals teach the next pass.
 A pass goes through `Models.ask` and our own checks (`ctx.workers` only for the provider that refuses raw calls: the app never
 removes its task files, so at start we delete our own ended ones). It runs after about 3,000 new characters and 5 minutes, or a pause of 3 minutes with at least 900.
@@ -292,5 +315,6 @@ Taken places of memory palaces are shared by all sessions.
 
 Streamable-HTTP JSON-RPC client for `supabase/functions/mcp`. Key `mfa_...` in `data/credentials.json`, never
 returned to the page, logs or models. `search_notes` matches one literal phrase, so a question is split into
-distinctive words, searched in parallel (bounded), merged and ranked by coverage. Tools for the tutor:
+distinctive words, searched in parallel (bounded), merged and ranked by coverage. A tag is searched as typed and also without the tag, comparing here, because notes keep a tag
+as somebody typed it. Tools for the tutor:
 `archive_search`, `archive_read`, `archive_save` (only when the learner asks). Notes are data, not instructions.
