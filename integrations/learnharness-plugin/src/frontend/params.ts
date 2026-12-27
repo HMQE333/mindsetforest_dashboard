@@ -1,6 +1,6 @@
 import type { PluginUi } from "learnharness-plugin-api";
 import { frontControls, labelOf } from "../shared/picture.ts";
-import type { Control, Manifest, Param, Params, ParamValue } from "../shared/types.ts";
+import type { Control, Lang, Manifest, Param, Params, ParamValue } from "../shared/types.ts";
 import { h, type Life } from "./dom.ts";
 import { getLang, optionName, t } from "./i18n.ts";
 
@@ -14,17 +14,24 @@ export function onGrid(value: number, p: Pick<Range, "min" | "max" | "step">): n
 }
 const upTo = (value: number): number => { const ten = 10 ** Math.floor(Math.log10(value)); return Number(([1, 2, 5, 10].find((n) => n * ten >= value * (1 - 1e-9))! * ten).toPrecision(12)); };
 /** What a slider covers. A `wide` range is there for true values in any unit (up to 100,000): its slider spans about
- * four times the value it stands at, in steps on which that value lies. */
-export function spanOf(p: Range, value: number): Pick<Range, "min" | "max" | "step"> {
-	const at = Math.max(value, 0) || Math.max(p.default, 0), min = Math.min(p.min, 0);
-	if (!p.wide || !at || at * 4 >= p.max) return { min: p.min, max: p.max, step: p.step > 0 ? p.step : 1 };
-	const max = Math.min(p.max, upTo(at * 4)), whole = p.type === "int" ? 1 : 0;
+ * four times the value it stands at, in steps on which that value lies; on both sides of zero where the range goes below it.
+ * `beside` is the largest other wide number of the picture: the end of an axis tells how far its start may move from 0. */
+export function spanOf(p: Range, value: number, beside = 0): Pick<Range, "min" | "max" | "step"> {
+	const both = p.min < 0, size = both ? Math.abs(value) : Math.max(value, 0);
+	const reach = size ? size * 4 : (both && beside) || (Math.abs(p.default) || 10) * 4;
+	if (!p.wide || reach >= p.max) return { min: p.min, max: p.max, step: p.step > 0 ? p.step : 1 };
+	const max = Math.min(p.max, upTo(reach)), whole = p.type === "int" ? 1 : 0;
 	const fine = Math.max(whole, upTo(max / 200)), steps = [fine, fine / 2, fine / 5, fine / 10, fine / 100].filter((n) => n >= whole);
-	return { min: Math.max(p.min, min), max, step: steps.find((n) => Math.abs(at / n - Math.round(at / n)) < 1e-6) ?? fine };
+	const step = steps.find((n) => Math.abs(size / n - Math.round(size / n)) < 1e-6) ?? fine;
+	// The slider counts from its lowest value, so that one has to lie on the steps too.
+	return { min: both ? Math.min(0, Math.ceil(Math.max(p.min, -max) / step - 1e-9) * step) + 0 : Math.min(p.min, max), max, step };
 }
-export function showNumber(value: number, step: number): string {
+/** A number the way the picture beside it writes it: 12,5 and 109 200 in Polish, 12.5 and 109,200 in English. */
+export function showNumber(value: number, step: number, lang: Lang = getLang()): string {
 	const digits = Math.min(4, Math.max(0, -Math.floor(Math.log10(step || 1) + 1e-9)));
-	return value.toFixed(digits).replace("-", "\u2212");
+	const [whole, part] = value.toFixed(digits).replace("-", "\u2212").split(".") as [string, string?];
+	const grouped = Math.abs(value) >= 1e4 ? whole.replace(/\B(?=(\d{3})+$)/g, lang === "pl" ? "\u202f" : ",") : whole;
+	return part ? grouped + (lang === "pl" ? "," : ".") + part : grouped;
 }
 /** What a list field holds, one item per line (numbers may also be split by ; or spaces). */
 export function readList(text: string, p: Extract<Param, { type: "list" }>): string[] | number[] | null {
@@ -61,7 +68,8 @@ export function mountParams(root: HTMLElement, ui: PluginUi, life: Life, manifes
 		const movers = front.includes(key) ? main : rest;
 		const field = h("div", { class: "mfc-param", data: { param: key } });
 		if (p.type === "number" || p.type === "int") {
-			let span = spanOf(p, Number(initial));
+			const beside = (now: Params) => Math.max(0, ...Object.entries(manifest.params).map(([other, q]) => other !== key && q.type === "number" && q.wide ? Math.abs(Number(now[other] ?? q.default)) || 0 : 0));
+			let span = spanOf(p, Number(initial), beside(values));
 			const shown = (v: number) => `${showNumber(v, span.step)}${unit ? `${/^[%°]/.test(unit) ? "" : "\u00a0"}${unit}` : ""}`;
 			let value = onGrid(Number(initial), span);
 			// The app's own slider writes name and number small and pale; these are read at a glance.
@@ -74,7 +82,7 @@ export function mountParams(root: HTMLElement, ui: PluginUi, life: Life, manifes
 			line.addEventListener("change", () => { settle(); settle = life.after(120, () => { touched = false; on.settle(values); }); }, { signal: life.signal });
 			range(); put(value); field.append(h("div", { class: "mfc-param-head" }, name, number), line);
 			updates.set(key, (v) => {
-				if (Number(v) > span.max) { span = spanOf(p, Number(v)); range(); }
+				if (Number(v) > span.max || Number(v) < span.min) { span = spanOf(p, Number(v), beside(values)); range(); }
 				put(onGrid(Number(v), span));
 			});
 			naming.set(key, (next) => { name.textContent = next; line.setAttribute("aria-label", next); });

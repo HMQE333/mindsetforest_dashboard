@@ -49,7 +49,24 @@ test("any planned number lands on the slider's grid", () => {
 			assert.ok(x >= min && x <= max && Math.abs(n - Math.round(n)) <= 1e-7, `${v} on ${min}..${max}/${step} gave ${x}`);
 		}
 	}
-	assert.equal(showNumber(-0.5, 0.05), "\u22120.50"); assert.equal(showNumber(4, 1), "4");
+	assert.equal(showNumber(-0.5, 0.05, "en"), "\u22120.50"); assert.equal(showNumber(4, 1, "en"), "4");
+});
+test("the number at a slider is written as in the picture beside it", () => {
+	assert.deepEqual([showNumber(12.5, 0.5, "pl"), showNumber(109_200, 100, "pl"), showNumber(-10_000, 1, "pl"), showNumber(1600, 1, "pl")], ["12,5", "109\u202f200", "\u221210\u202f000", "1600"]);
+	assert.deepEqual([showNumber(12.5, 0.5, "en"), showNumber(109_200, 100, "en"), showNumber(10_000.25, 0.01, "en")], ["12.5", "109,200", "10,000.25"]);
+});
+test("the ends of an axis get sliders that can be moved by hand, below zero too", () => {
+	const from = { type: "number", min: -100_000, max: 100_000, step: 0.5, default: 0, wide: true, label: { en: "", pl: "" } } as const, to = { ...from, min: -100, default: 10 };
+	for (const at of [-23_000, -1250, -40, -7.35, -0.5, 3, 40, 1600]) for (const p of [from, to]) {
+		if (at < p.min) continue;
+		const { min, max, step } = spanOf(p, at, 1600);
+		assert.ok(min <= at && min <= 0 && min >= -Math.abs(at) * 10 && max >= at && max <= Math.abs(at) * 10, `${at}: ${min}..${max}/${step}`);
+		assert.equal(onGrid(at, { min, max, step }), at, "the picture's own number stands on the slider");
+		assert.equal(onGrid(0, { min, max, step }), 0, "and zero can be reached");
+	}
+	assert.deepEqual([spanOf(from, 0, 1600).min, spanOf(from, 0, 1600).max], [-2000, 2000], "from 0 it goes as far as the other end of the axis");
+	assert.equal(spanOf(from, 0).max, 50); assert.equal(spanOf(to, 90_000).max, 100_000);
+	assert.equal(spanOf({ ...from, min: 0 }, 0, 1600).max, 50, "a start of nothing, where nothing can be less");
 });
 test("a range made for true values in any unit gives a slider that can be moved by hand", () => {
 	const wide = { type: "number", min: 0, max: 100_000, step: 0.1, default: 4, wide: true, label: { en: "", pl: "" } } as const;
