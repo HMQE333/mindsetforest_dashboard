@@ -68,6 +68,16 @@ test("a tag alone lists the newest notes; the note with a password never comes o
 	await close();
 });
 
+test("a tag is found however it was typed, and an empty tag search is not called a finding (adversary4)", async () => {
+	const { host, forest, titles, close } = await connected();
+	const add = (title: string, tags: string[], day: string) => forest.notes.push({ id: `00000000-0000-4000-8000-${title.length.toString().padStart(12, "0")}`, title, content: "Sen naprawia pamięć.", tags, source_url: null, created_at: day, updated_at: "" } as never);
+	add("Duża litera", ["Zdrowie"], "2026-01-03T00:00:00Z"); add("Mała", ["zdrowie"], "2026-01-02T00:00:00Z"); add("Inny znacznik", ["Praca"], "2026-01-04T00:00:00Z");
+	for (const tag of ["Zdrowie", "zdrowie", "#ZDROWIE"]) { assert.deepEqual((await titles("", tag)).sort(), ["Duża litera", "Mała"], tag); assert.deepEqual((await titles("sen", tag)).sort(), ["Duża litera", "Mała"], tag); }
+	const search = host.tools("teacher").find((t) => t.name === "archive_search")!;
+	const none = ((await search.execute("1", { question: "sen", tag: "joga" })).content[0] as { text: string }).text;
+	assert.match(none, /once more without the tag/); assert.ok(!none.includes("That is a finding"));
+	await close();
+});
 test("tools: notes arrive fenced as data, writing is not given to the prober, nothing without a key", async () => {
 	const { host, forest, close } = await connected();
 	const names = (agent: "teacher" | "prober" | "free") => host.tools(agent).map((t) => t.name).filter((n) => n.startsWith("archive_"));

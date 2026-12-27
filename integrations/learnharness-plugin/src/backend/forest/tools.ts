@@ -52,7 +52,7 @@ export function forestTools(s: Services, forest: Pick<ForestApi, "read" | "save"
 		async execute({ question, tag, limit }, signal) {
 			const { notes, hidden } = await forest.find(question, { ...(tag ? { tag } : {}), limit: Math.min(15, limit ?? 6), ...(signal ? { signal } : {}) });
 			const left = hidden ? `\n${hidden} note(s) left out because they seem to hold passwords or keys. Do not ask for them.` : "";
-			if (!notes.length) return { text: `No note matches.${left} That is a finding: do not make up what the learner has written.`, details: { question, notes } };
+			if (!notes.length) return { text: tag ? `No note with the tag "${tag}" was found.${left} It may be under another tag: search once more without the tag before you say there is nothing.` : `No note matches.${left} That is a finding: do not make up what the learner has written.`, details: { question, notes } };
 			const list = notes.map((n) => quoted("note", { id: n.id, title: n.title, date: day(n.createdAt), tags: n.tags.join(", ") }, n.excerpt)).join("\n\n");
 			return { text: `${notes.length} note(s), best match first; each shows the passage closest to the question. Read one in full with ${TOOL.read}. ${DATA_RULE}${left}\n\n${list}`, details: { question, notes } };
 		},

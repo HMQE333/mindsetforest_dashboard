@@ -8,7 +8,7 @@ import { flat, fold, holds, passage, wordsOf, type Word } from "./words.ts";
 
 /** The server returns this much of a note's text. */
 export const SERVER_EXCERPT = 600;
-const PAGE = 50; // the server's largest limit
+export const PAGE = 50; // the server's largest limit
 const MAX_WORDS = 7, MAX_PAIRS = 3, PARALLEL = 4;
 
 export interface RawNote { id: string; title: string; content: string; tags: string[]; created_at: string }

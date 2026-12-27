@@ -4,7 +4,7 @@ import { count, isObject, needText, optionalText } from "../input.ts";
 import type { BackendModule, ForestApi } from "../module.ts";
 import { looksLikeCredential } from "../services/redact.ts";
 import { createClient, PROTOCOL, readEndpoint } from "./client.ts";
-import { searchNotes, type RawNote } from "./search.ts";
+import { PAGE, searchNotes, type RawNote } from "./search.ts";
 import { forestTools } from "./tools.ts";
 
 const KEY = "forest";
@@ -13,6 +13,7 @@ type Saved = Pick<ForestStatus, "endpoint" | "agent" | "scopes" | "checkedAt">;
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 const texts = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+const plainTag = (t: string) => t.trim().replace(/^#/, "").toLowerCase();
 const rawNote = (v: unknown): RawNote[] => (isObject(v) && typeof v.id === "string" ? [{ id: v.id, title: text(v.title), content: text(v.content), tags: texts(v.tags), created_at: text(v.created_at) }] : []);
 
 /** MCP client for the MindsetForest Archive. */
@@ -54,8 +55,13 @@ export const forest: BackendModule<"forest", ForestApi> = {
 			const all = AbortSignal.any([AbortSignal.timeout(15_000), ...(signal ? [signal] : [])]);
 			return searchNotes({
 				find: async (query, size) => {
-					const { notes } = await client.tool(to, "search_notes", { query, limit: size, ...(tag ? { tag } : {}) }, { signal: all, again: true });
-					return (Array.isArray(notes) ? notes : []).flatMap(rawNote);
+					const ask = async (more: object) => { const { notes } = await client.tool(to, "search_notes", { query, limit: size, ...more }, { signal: all, again: true }); return (Array.isArray(notes) ? notes : []).flatMap(rawNote); };
+					if (!tag) return ask({});
+					const found = await ask({ tag });
+					if (found.length >= size) return found;
+					// The app keeps tags as typed, the server compares them with the small-letter form only.
+					const wanted = plainTag(tag), seen = new Set(found.map((n) => n.id));
+					return [...found, ...(await ask({ limit: PAGE })).filter((n) => !seen.has(n.id) && n.tags.some((t) => plainTag(t) === wanted))].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, size);
 				},
 				read: (id) => readNote(id, all),
 				hidden: looksLikeCredential,
