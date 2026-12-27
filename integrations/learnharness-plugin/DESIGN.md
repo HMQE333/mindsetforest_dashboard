@@ -25,7 +25,7 @@ A community plugin (`apiVersion: 1`, id `mindsetforest-companion`) for
 | O7 | Talk to picture in 15 s | Everything we control (not the model call): plan accepted to first real frame <= 1 s, to playable animation <= 6 s for a single box, on 4 CPU cores with software GL. A concept seen before needs no model call at all |
 | O8 | Live sliders | Drag to new manim frame p50 <= 150 ms; latest wins, never queues |
 | O9 | Thinks in boxes | The planner sees the boxes and past concept->box evidence, prefers reuse, may chain up to 3 boxes, may patch only parameters of what is on the board. >= 20 built-in boxes |
-| O10 | The library grows | When nothing fits: the nearest box is shown now, a new box is authored in the background, validated, test-rendered, repaired up to 3 times, saved, and reused next time. Words in frames are marked as a description and make room for it by themselves |
+| O10 | The library grows | When nothing fits: the nearest box is shown now, a new box is authored in the background, validated, test-rendered, repaired up to 3 times, looked at, saved, and reused next time. It takes the place of what only came close by itself, one Undo from it; words in frames are marked as a description until then |
 | O11 | Generated code is fenced | AST allow-list (no imports, dunders, file/process/network access, attribute escapes), separate process, timeouts, memory limit where the OS has one. Documented as a fence, not a sandbox |
 | O12 | Graph of understanding | Concepts, boxes and the parameters that worked persist as a graph, are used for routing, and can be seen and pruned |
 | O13 | Archive questions | "Based on my archive, ..." works in teaching and free sessions through tools; multi-word questions find notes although the server matches one literal phrase; credentials never reach a model |
@@ -33,7 +33,7 @@ A community plugin (`apiVersion: 1`, id `mindsetforest-companion`) for
 | O15 | Setup without a terminal | One button prepares a private Python environment with manimgl, no LaTeX and no system ffmpeg needed; progress and errors are visible |
 | O16 | Polish and English | Every string of ours in both; model output follows the learner's language |
 | O17 | Readable where it is shown | At 326 px no word in any built-in or accepted box is under 11 px, in Polish; no word is cut in the box's own example; nothing overlaps |
-| O18 | The picture is true | What the fixed parts of a box claim holds for the subject; no shipped example or accepted plan contradicts the numbers the box computes; every plan of a model is read against its numbers beside the drawing, and words that say something else are corrected in the same version; a generated box has passed a round in which the request was read against its numbers |
+| O18 | The picture is true | What the fixed parts of a box claim holds for the subject; no shipped example or accepted plan contradicts the numbers the box computes; every picture of a model is looked at when it is finished, with its numbers and words, and what does not fit is corrected in the same version; a generated box was looked at and held against its numbers before anybody sees it |
 | O19 | Nothing is lost | Every change can be taken back, a kept picture is never replaced, and any change can be compared with what was before |
 
 ## Layout
