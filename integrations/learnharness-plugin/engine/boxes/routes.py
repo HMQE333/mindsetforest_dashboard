@@ -82,14 +82,14 @@ class Route(Box):
                  "pl": "To, co podróżuje, wybiera najtańszą drogę w sieci; gdy łącze padnie, idzie naokoło, o ile jest którędy."},
         "always": {"en": "one thing from start to goal over drawn links, the shortest way still open",
                    "pl": "jedna rzecz idzie od startu do celu tylko po narysowanych połączeniach, zawsze najkrótszą otwartą drogą"},
-        "regime": "links as \"A - B: 5\" (length, time or cost)",
+        "regime": "links as \"A - B: 5\" (length, time or cost) or with a name \"A - B: bridge 5\"; lengths are fixed: not for roads that slow down when full",
         "good_for": ["internet packet", "routing", "undersea cable cut", "roads and detours", "supply chain", "power grid", "metro map", "blocked artery", "shortest path", "trade route",
                      "pakiet w internecie", "trasa", "objazd", "zerwany kabel", "łańcuch dostaw", "sieć energetyczna", "metro", "zator w żyle", "najkrótsza droga", "szlak handlowy"],
         "shape": ["network", "path", "failure and detour"],
         "params": {
             "title": TITLE,
             "places": items(["home", "bridge", "tunnel", "work"], "Places", "Miejsca", 2, 9, max=14),
-            "links": items(["home - bridge: 5", "home - tunnel: 8", "bridge - work: 4", "tunnel - work: 6"], "Links", "Połączenia: A - B: długość", 1, 14, max=80),
+            "links": items(["home - bridge: 5", "home - tunnel: 8", "bridge - work: 4", "tunnel - work: 6"], "Links", "Połączenia: A - B: nazwa długość", 1, 14, max=80),
             "start": words("", "Start (empty = first)", "Start (puste = pierwsze miejsce)", max=14),
             "goal": words("", "Goal (empty = last)", "Cel (puste = ostatnie miejsce)", max=14),
             "broken": integer(0, 14, 0, "The broken link (0 = none)", "Które połączenie zerwane (0 = żadne)"),
@@ -102,7 +102,7 @@ class Route(Box):
             "usual_length": fact("length when nothing has failed", "długość, gdy nic nie zawiodło"), "longer_by": fact("how much longer the detour is", "o ile dłuższy jest objazd"),
             "arrives": fact("there is still a way to the goal", "do celu nadal da się dojść"),
             "lost_links": fact("links that name no place of the list", "połączenia, które nie nazywają miejsc z listy", max=0,
-                               why="write every link as \"A - B\" or \"A - B: 5\" with names exactly as in places"),
+                               why="write every link as \"A - B\", \"A - B: 5\" or \"A - B: bridge 5\" with names exactly as in places"),
         },
         "main": ["broken"], "ghost": [],
         "example": {"places": ["Lisbon", "Madrid", "Paris", "Munich", "Milan", "Vienna"],
@@ -120,6 +120,7 @@ class Route(Box):
                 names.append(name)
         index = {_key(n): k for k, n in enumerate(names)}
         links, lost, seen = [], 0, set()
+        self.said = {}              # the name of a link, where it has one
         for number_, text in enumerate(p.links, 1):
             found = self._parse(text, index)
             if found is None or found[0] == found[1]:
@@ -128,22 +129,25 @@ class Route(Box):
             pair = tuple(sorted(found[:2]))
             if pair not in seen:
                 seen.add(pair)
-                links.append((*found, number_))
+                links.append((*found[:3], number_))
+                self.said[number_] = found[3]
         first, last = index.get(_key(p.start), 0), index.get(_key(p.goal), len(names) - 1)
         return names, links, lost, first, last
 
     @staticmethod
     def _parse(text, index):
-        """(a, b, length) of "A - B: 5". A name may hold a hyphen itself, so every split is tried."""
+        """(a, b, length, name) of "A - B: 5" or "A - B: bridge 5". A place may hold a hyphen itself, so every split is tried."""
         text = clean(text)
-        length = 1.0
-        found = re.search(r"[:=(]\s*(\d+(?:[.,]\d+)?)[^:]*$", text)
+        length, name = 1.0, ""
+        found = re.search(r"[:=(]\s*((?:[^\d:=(]*[^\W\d_][^:=(]*?)?)[\s,]*(?<![\d.,])(\d+(?:[.,]\d+)?)\D*$", text) or re.search(r"[:=(]\s*()(\d+(?:[.,]\d+)?)[^:]*$", text)
         if found:
-            length, text = float(found.group(1).replace(",", ".")), text[:found.start()]
+            name, length, text = found.group(1).strip(" ,"), float(found.group(2).replace(",", ".")), text[:found.start()]
+        elif found := re.search(r":\s*([^:\d]+)$", text):         # a name and no length
+            name, text = found.group(1), text[:found.start()]
         for cut in re.finditer(r"\s*(?:<?[-–—→]+>?|>)\s*", text):
             a, b = _key(text[:cut.start()]), _key(text[cut.end():])
             if a in index and b in index:
-                return index[a], index[b], length
+                return index[a], index[b], length, name
         return None
 
     @staticmethod
@@ -223,20 +227,63 @@ class Route(Box):
             self.paths[number_] = self._path(a, b)
         self.on = {tuple(sorted(pair)): number_ for *pair, _, number_ in self.links}
         self.lengths, taken = {}, [(*(spot - self.half), *(spot + self.half)) for spot in self.spots]
-        for a, b, length, number_ in self.links:
+        for a, b, length, number_ in sorted(self.links, key=lambda link_: link_[3] != p.broken):       # the one that fails chooses first
+            if self.said.get(number_) and (word := self._named(number_, length, taken + self._cross(p, number_), number_ == p.broken)) is not None:
+                taken.append(frame_of(word))
+                x0, y0, x1, y1 = frame_of(word)
+                self.lengths[number_] = [card(Area(x0 - 0.07, y0 - 0.05, x1 + 0.07, y1 + 0.05), BG, BG, 1, 0, 0.06), word]
+                continue
             # In the middle of its link, or as near to it as no other number and no place stands.
             for share in (0.5, 0.42, 0.58, 0.34, 0.66, 0.27, 0.73, 0.2, 0.8):
                 word = label(fmt(length), 0.32, INK, at=point_along(self.paths[number_], share), width=1.2)
                 x0, y0, x1, y1 = frame_of(word)
                 if not any(x0 < u1 + 0.08 and x1 > u0 - 0.08 and y0 < v1 + 0.08 and y1 > v0 - 0.08 for u0, v0, u1, v1 in taken):
+                    if self.said.get(number_):          # the name found no room, and whoever wrote it learns that
+                        word.cut, word.asked = True, clean(p.links[number_ - 1])
                     taken.append((x0, y0, x1, y1))
                     self.lengths[number_] = plate(word)
                     break
-        self.weighed = any(length != 1 for *_, length, _ in self.links)
+        self.weighed = any(length != 1 for *_, length, _ in self.links) or any(self.said.values())
         self.cards = [self._card(k, first, last) for k in range(len(self.names))]
         self.base = [title(p.title)]
         self.failed = p.broken if p.broken in self.paths else 0
         self.fails = bool(self.failed) or self.closed >= 0
+
+    def _cross(self, p, number_):
+        """Where the red cross will stand, if this is the link that fails: its name stays readable beside it."""
+        x, y = point_along(self.paths[number_], 0.5)
+        return [(x - 0.25, y - 0.25, x + 0.25, y + 0.25)] if number_ == p.broken else []
+
+    def _named(self, number_, length, taken, fails=False):
+        """"bridge" over "40", on its link or right beside it, where it touches no place, no other word and no other link."""
+        path, name = self.paths[number_], self.said[number_]
+        numbered = any(v != 1 for *_, v, _ in self.links)
+        others = np.concatenate([v[2:-2] for k, v in self.paths.items() if k != number_] or [np.zeros((0, 2))])
+        f = self.field
+        for text, wide in (((f"{name}: {fmt(length)}" if numbered else name), 5.0), ([name, fmt(length)] if numbered else name, 1.7), *([(name, 5.0)] if fails else [])):
+            two = isinstance(text, list)
+            word = label(" ".join(text) if two else text, 0.32, INK, width=max(text_width(name, 0.32) + 0.05, 0.6) if two else wide, lines=3 if two else 1)
+            if word.cut:
+                continue
+            half = np.array([word.get_width(), word.get_height()]) / 2
+            # A short link would vanish under a long word: that one stands beside it.
+            free = float(np.hypot(*np.diff(path, axis=0).T).sum()) - 2 * self.half[0]
+            for off in (None, 0.12, 0.3, 0.5) if free > 2 * half[0] + 0.5 else (0.12, 0.3, 0.5):
+                for share in (0.5, 0.42, 0.58, 0.34, 0.66, 0.27, 0.73, 0.2, 0.8):
+                    on, along = point_along(path, share), point_along(path, share + 0.02) - point_along(path, share - 0.02)
+                    across = np.array([-along[1], along[0]]) / max(np.hypot(*along), 1e-9)
+                    for way in ((1, -1) if off else (0,)):
+                        # So far beside the line that the corner of the word does not touch it.
+                        at = on + way * across * (abs(across[0]) * half[0] + abs(across[1]) * half[1] + (off or 0))
+                        lo, hi = at - half, at + half
+                        if lo[0] < f.x0 or hi[0] > f.x1 or lo[1] < f.y0 or hi[1] > f.y1:
+                            continue
+                        if any(lo[0] < u1 + 0.08 and hi[0] > u0 - 0.08 and lo[1] < v1 + 0.08 and hi[1] > v0 - 0.08 for u0, v0, u1, v1 in taken):
+                            continue
+                        if len(others) and (np.abs(others - at) < half + 0.06).all(1).any():
+                            continue
+                        return word.shift(np.array([*(at - np.array(word.get_center()[:2])), 0.0]))
+        return None
 
     def _path(self, a, b):
         p, q = self.spots[a], self.spots[b]
@@ -294,8 +341,10 @@ class Route(Box):
         words_ = []
         if self.weighed:
             for a, b, length, number_ in self.links:
-                if number_ == broken:
-                    continue
+                if number_ == broken:           # a name beside it stays: which one is closed is what they ask
+                    word = self.lengths.get(number_, [None])[-1]
+                    if not self.said.get(number_) or word is None or word.cut:
+                        continue
                 words_ += self.lengths.get(number_, [])
         cards = [m for k, c in enumerate(self.cards) for m in (c if k != self.closed or t >= 1 else [c[0], c[1]])]
         length = self.usual if t <= 1 or not self.fails else self.length
@@ -306,7 +355,7 @@ class Route(Box):
                 words_.append(reading(p.thing_name, said + more, 0.4, color if length is not None else RED, at=self.foot.center, width=self.foot.w))
         elif length is None and t >= 2:
             words_.append(reading(p.thing_name, "∞", 0.4, RED, at=self.foot.center, width=self.foot.w))
-        return [*parts, *cards, *words_, *traveller]
+        return [*parts, *traveller, *cards, *words_]         # it goes in behind a place, never over its name
 
     def build(self, p):
         self._setup(p)
@@ -314,9 +363,15 @@ class Route(Box):
 
     def animate(self, scene, p):
         self._setup(p)
-        live = Live(lambda t: self._draw(p, t), 0)
+        # Beside its other side, what has failed has failed from the first picture on.
+        failed = bool(self.versus and self.fails)
+        live = Live(lambda t: self._draw(p, t), 2 if failed else 0)
         scene.add(*self.base, live)
         scene.wait(0.4)
+        if failed:
+            scene.wait(0.4)
+            scene.play(live.to(3 if self.now else 2.999, 2.2, linear))
+            return
         scene.play(live.to(1, 2.0, linear))
         if not self.fails:
             scene.play(live.to(3, 0.8, linear))
@@ -334,7 +389,7 @@ class Exchange(Box):
                  "pl": "Kilka stron i wiadomość po wiadomości: kto zaczyna, kto musi odpowiedzieć i co na co czeka."},
         "always": {"en": "time runs down; an arrow is one message, sent after the one above it",
                    "pl": "czas biegnie w dół; każda strzałka to jedna wiadomość od strony do strony, wysłana dopiero po tej nad nią"},
-        "regime": "after a lost message nothing more is sent",
+        "regime": "after a lost message nothing more is sent; not for things done at the same time",
         "good_for": ["protocol", "handshake", "HTTPS", "court case", "who files what", "negotiation", "payment by card", "nerve signal", "doctor and patient", "e-mail delivery", "login",
                      "protokół", "sprawa w sądzie", "kto składa wniosek", "negocjacje", "płatność kartą", "sygnał nerwowy", "logowanie", "wymiana wiadomości", "procedura w urzędzie"],
         "shape": ["conversation", "order of messages", "several sides"],

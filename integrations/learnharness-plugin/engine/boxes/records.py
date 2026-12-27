@@ -147,7 +147,8 @@ class LinkedRecords(Box):
         self._setup(p)
         scene.add(*self.base)
         steps = min(p.redone, max(len(p.entries) - p.changed + 1, 0)) if p.changed else 0
-        for redone, seconds in [(None, 1.2), (0, 2.2), *((k, 0.9) for k in range(1, steps + 1))]:
+        # Beside its other side the altered chain is altered from the first picture on.
+        for redone, seconds in [*([] if self.versus else [(None, 1.2)]), (0, 2.2), *((k, 0.9) for k in range(1, steps + 1))]:
             now = Group(*layers(self._draw(p, redone)))
             scene.add(now)
             scene.wait(seconds)
