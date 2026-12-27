@@ -321,6 +321,7 @@ class Bars(Box):
             "sort": switch(False, "Largest first", "Od największego"),
             "sketch": switch(False, "Made-up sizes: no numbers", "Szkic: wielkości zmyślone, bez liczb"),
             "sketch_name": words("sketch", "Word for a sketch", "Słowo: szkic", max=16, used_when={"sketch": [True]}),
+            "zoom_name": words("ends, magnified", "Words over nearly equal ends, magnified", "Napis nad powiększeniem prawie równych końców", max=30, used_when={"sketch": [False]}),
             "marks": choice(["none", "mean", "median", "both"], "none", "Lines across the bars", "Linie przez słupki"),
             "mean_name": words("mean", "Word for the mean", "Słowo: średnia", max=24, used_when={"marks": ["mean", "both"]}),
             "median_name": words("median", "Word for the median", "Słowo: mediana", max=24, used_when={"marks": ["median", "both"]}),
@@ -329,6 +330,7 @@ class Bars(Box):
             "largest": fact("largest", "największe"), "smallest": fact("smallest", "najmniejsze"), "total": fact("all together", "razem"),
             "mean": fact("mean", "średnia"), "median": fact("median", "mediana"), "stressed_share": fact("the stressed bar, part of all together", "wyróżniony słupek, część całości", unit="%"),
             "times": fact("each bar as a multiple of one of them", "każdy słupek jako wielokrotność jednego z nich"),
+            "apart": fact("the largest above the smallest", "o ile największe przewyższa najmniejsze", unit="%"),
         },
         "main": ["highlight", "sort", "marks"], "ghost": [],
         "example": {"names": ["car", "train", "plane"], "values": [170, 35, 245], "unit": "g CO2/km", "highlight": 2},
@@ -354,12 +356,48 @@ class Bars(Box):
         # The measure: the bar named for it, else the stressed one, else the largest.
         by = self._by(p) or next(((r[0], r[1]) for r in rows if r[2]), None) or max(((r[0], r[1]) for r in rows), key=lambda r: r[1])
         times = f"{by[0]} = 1: " + ", ".join(f"{r[0]} {float(f'{r[1] / by[1]:.3g}'):g}" for r in rows if r[0] != by[0]) if by[1] > 0 and len(rows) > 1 else None
-        return {"times": times, "largest": big, "smallest": small, "total": round(sum(values), 4), "mean": round(sum(values) / len(values), 4),
+        apart = float(f"{100 * (max(values) / min(values) - 1):.3g}") if min(values) > 0 and len(values) > 1 else None
+        return {"apart": apart, "times": times, "largest": big, "smallest": small, "total": round(sum(values), 4), "mean": round(sum(values) / len(values), 4),
                 "median": round(float(np.median(values)), 4), "stressed_share": round(100 * stressed / together, 1) if stressed is not None and together > 0 and min(values) >= 0 else None}
+
+    def _zoom(self, p, rows, area):
+        """Bars that nobody can tell apart: their ends once more, as if through a magnifier. (picture, the rest of the area)."""
+        seen = [v for q in same_scale(self, p) for _, v, _ in self._rows(q)]
+        low, high = min(seen), max(seen)
+        if p.sketch or not 2 <= len(rows) <= 4 or low <= 0 or not 0 < (high - low) / high < 0.05:
+            return [], area
+        each = sized(0.34) * 1.45
+        share = (area.w - 0.3) * (0.5 if narrow() else 0.4)
+        words_ = [label(name, 0.34, YELLOW if strong else INK, width=share, lines=2) for name, _, strong in rows]
+        each_row = max([each, *(w.get_height() + 0.14 for w in words_)])
+        strip, rest = area.cut("bottom", each + each_row * len(rows) + 0.25, 0.2)
+        inner = strip.inset(0.15, 0.08)
+        head, inner = inner.cut("top", each, 0.02)
+        names, field = inner.cut("left", max(min(share, max(w.get_width() for w in words_) + 0.05), 0.5), 0.15)
+        wide = text_width(p.zoom_name, 0.34)
+        least, most = min(r[1] for r in rows), max(r[1] for r in rows)
+        parts = [card(strip, MUTED, PANEL, 1, 2, 0.12), label(p.zoom_name, 0.34, MUTED, at=(head.x0, head.cy), width=head.w * 0.62, align="left")]
+        if most > least:
+            parts.append(label(f"+{amount(float(f'{most - least:.4g}'), p.unit)} ({fmt(100 * (most / least - 1), 2)}%)", 0.34, RED,
+                               at=(head.x1, head.cy), width=min(head.w * 0.38, head.w - min(wide, head.w * 0.62) - 0.1), align="right", weight="SemiBold"))
+        scale = field.w * 0.92 / (1.5 * (high - low))
+        at = lambda v: field.x0 + field.w * 0.92 + (v - high) * scale        # noqa: E731
+        for (_, value, strong), word, row in zip(rows, words_, inner.rows(len(rows))):
+            y0, y1, x = row.cy - each * 0.3, row.cy + each * 0.3, at(value)
+            tooth = 0.1         # a torn left edge: the beginning of the bar is not here
+            edge = [(field.x0 + (tooth if k % 2 else 0), y0 + (y1 - y0) * k / 4) for k in range(5)]
+            parts += [word.shift(np.array([names.x1 - word.get_width() / 2, row.cy, 0.0])),
+                      polygon([(x, y0), (x, y1), *reversed(edge)], YELLOW if strong else BLUE, 0.9)]
+            if value == least and most > least:
+                parts.append(line([(x, row.cy), (at(most), row.cy)], RED, 5))
+        if most > least:
+            parts.append(dashed((at(most), inner.y0), (at(most), inner.y1), RED, 2.5))
+        return parts, rest
 
     def _setup(self, p):
         rows = self._rows(p)
         area, n = body(p), len(rows)
+        self.zoom, area = self._zoom(p, rows, area)
         self.values = [r[1] for r in rows]
         self.means = p.marks in ("mean", "both")
         self.medians = p.marks in ("median", "both")
@@ -419,7 +457,7 @@ class Bars(Box):
 
     def _draw(self, p, t):
         """0 to 1: the bars grow, one after another. 1 to 2: the lines find their places."""
-        parts, n = [], len(self.rows)
+        parts, n = [*(self.zoom if t >= 0.999 else [])], len(self.rows)
         for k, (y, value, color, thick, word) in enumerate(self.rows):
             s = ease(min(t, 1) * (1 + 0.12 * n) - 0.12 * k)
             end = self.zero + value * self.scale * s
@@ -465,6 +503,8 @@ class Bars(Box):
         scene.play(live.to(1, 2.6, linear))
         if self.means or self.medians or self.by:
             scene.play(live.to(2, 1.4, linear))
+        elif self.zoom:         # time to look through the magnifier
+            scene.wait(1.2)
 
 
 class Layers(Box):

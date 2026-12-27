@@ -1,5 +1,7 @@
 """Boxes about things that happen step by step: calls that return, strands that are copied, stages that change one thing."""
 
+import re
+
 import numpy as np
 
 from box import *
@@ -298,7 +300,7 @@ class ProcessSteps(Box):
             "changes": items(["smaller", "soft", "on the plate"], "What it does to the thing", "Co każdy etap z tym robi", 2, 6, max=24),
             "left": items([], "Left after each stage, % (empty = all)", "Ile zostaje po każdym etapie, % początku (puste = wszystko)", 0, 6, item="number"),
             "left_name": words("", "Word for what is left", "Słowo na to, co zostało", max=24),
-            "start_name": words("before", "What goes in", "Co wchodzi", max=28), "end_name": words("after", "What comes out", "Co wychodzi", max=28),
+            "start_name": words("", "What goes in", "Co wchodzi", max=28), "end_name": words("", "What the last stage gives", "Co daje ostatni etap", max=28),
             "back_from": integer(0, 6, 0, "Back from stage (0 = none)", "Etap, z którego może wrócić (0 = żaden)"),
             "back_to": integer(1, 6, 1, "Back to stage", "Etap, do którego wraca"),
             "back_name": words("again", "Name of the way back", "Nazwa drogi powrotnej", max=24, used_when={"back_from": [1, 2, 3, 4, 5, 6]}),
@@ -318,6 +320,14 @@ class ProcessSteps(Box):
     def _count(self, p):
         n = min(len(p.stages), len(p.changes))
         return n, min(p.moment, n)
+
+    def _end(self, p):
+        """The name of what comes out, unless it is something that already stood behind an earlier stage: then it is not what the last one gave."""
+        n = self._count(p)[0]
+        stems = lambda text: {w[:5] for w in re.findall(r"\w{3,}", clean(text).lower())}      # noqa: E731
+        end, before = stems(p.end_name), stems(" ".join([*p.stages[:n - 1], *p.changes[:n - 1]]))
+        last = stems(f"{p.stages[n - 1]} {p.changes[n - 1]}")
+        return "" if end and end <= before and not end & last else p.end_name
 
     def _left(self, p):
         """How much there is at the start and after every stage, in %."""
@@ -367,7 +377,7 @@ class ProcessSteps(Box):
                 self.names.append(label(p.stages[k], 0.36, colors[k], at=(road + 0.75, s.cy), width=half - 0.12, height=strips[0].h, align="left", weight="SemiBold"))
                 self.notes.append(label(p.changes[k], 0.34, INK, at=(road + 0.78 + half, s.cy), width=area.x1 - road - 0.78 - half, height=strips[0].h, align="left"))
             self.ends = [label(p.start_name, 0.36, MUTED, at=(road + 0.75, head.cy), width=area.x1 - road - 0.75, align="left"),
-                         label(p.end_name, 0.4, YELLOW, at=(road + 0.75, foot.cy), width=area.x1 - road - 0.75, align="left", weight="SemiBold")]
+                         label(self._end(p), 0.4, YELLOW, at=(road + 0.75, foot.cy), width=area.x1 - road - 0.75, align="left", weight="SemiBold")]
         else:
             side = 1.8
             over, area = area.cut("top", 1.0, 0.0) if back else (None, area)
@@ -387,7 +397,7 @@ class ProcessSteps(Box):
                 note = label(p.changes[k], 0.34, INK, width=c.w - 0.06, height=y - tall - 0.15 - area.y0)
                 self.notes.append(note.shift(np.array([c.cx, y - tall - 0.2 - note.get_height() / 2, 0.0])))
             self.ends = [label(p.start_name, 0.34, MUTED, at=(first.cx, y - tall - 0.7), width=side, height=1.8),
-                         label(p.end_name, 0.36, YELLOW, at=(last.cx, y - tall - 0.7), width=side, height=1.8, weight="SemiBold")]
+                         label(self._end(p), 0.36, YELLOW, at=(last.cx, y - tall - 0.7), width=side, height=1.8, weight="SemiBold")]
         if back:
             a, b = (self.gates[k] for k in back)
             if narrow():

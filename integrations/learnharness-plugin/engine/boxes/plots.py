@@ -225,6 +225,7 @@ class CompareCurves(Box):
             "show_gap": switch(True, "Shade the gap", "Zacieniuj różnicę"),
             "sketch": switch(False, "Made-up curves: no numbers", "Szkic: krzywe zmyślone, bez liczb"),
             "sketch_name": words("sketch", "Word for a sketch", "Słowo: szkic", max=16, used_when={"sketch": [True]}),
+            "floor_zero": switch(False, "Cut at 0: light, amounts, debt", "Utnij na zerze: światło, ilości, dług"),
             "mark_x": items([], "x where both values are written", "x, przy którym zapisać obie wartości", 0, 1, item="number"),
         },
         "facts": {
@@ -237,19 +238,30 @@ class CompareCurves(Box):
                     "x_min": 0, "x_max": 10, "x_label": "years", "y_label": "result"},
     }
 
+    @staticmethod
+    def _curves(p):
+        """Both formulas as functions; with `floor_zero` what cannot be negative stops at nothing."""
+        def held(f):
+            return lambda x: np.maximum(f(x), 0.0) if p.floor_zero else f(x)
+
+        return held(curve_function(p.first)), held(curve_function(p.second))
+
     def _both(self, p):
         """(x, first, second, places where they meet)."""
         xs = np.linspace(*_span(p), 401)
-        first, second = curve_function(p.first)(xs), curve_function(p.second)(xs)
+        f, g = self._curves(p)
+        first, second = f(xs), g(xs)
         size = np.nan_to_num(np.abs(first) + np.abs(second))
         d, cross = np.where(np.abs(first - second) <= 1e-12 * size, 0.0, first - second), []
-        gap = lambda x: curve_function(p.first)(x) - curve_function(p.second)(x)        # noqa: E731
+        gap = lambda x: f(x) - g(x)        # noqa: E731
         for i in range(400):
             if np.isfinite(d[i]) and np.isfinite(d[i + 1]) and d[i] != d[i + 1] and (d[i] == 0 or d[i] * d[i + 1] < 0 and _meets(gap, xs[i], xs[i + 1])):
                 t = d[i] / (d[i] - d[i + 1])
                 cross.append((xs[i] + t * (xs[i + 1] - xs[i]), first[i] + t * (first[i + 1] - first[i])))
         if d[-1] == 0 and d[-2] != 0:
             cross.append((xs[-1], first[-1]))
+        if p.floor_zero:        # where both are gone nobody overtakes anybody
+            cross = [(x, y) for x, y in cross if y > 1e-9 * (1 + np.nanmax(np.abs(first)))]
         return xs, first, second, cross
 
     def facts(self, p):
@@ -275,7 +287,8 @@ class CompareCurves(Box):
         if not p.mark_x or not lo <= p.mark_x[0] <= hi:
             return None
         x = np.array([float(p.mark_x[0])])
-        return float(x[0]), float(curve_function(p.first)(x)[0]), float(curve_function(p.second)(x)[0])
+        f, g = self._curves(p)
+        return float(x[0]), float(f(x)[0]), float(g(x)[0])
 
     def _mark(self, p):
         """A line up from the marked x, and beside it what each curve is worth there."""
@@ -554,7 +567,7 @@ class WaveSum(Box):
                  "pl": "Dwa rytmy dodają się punkt po punkcie: wzmacniają się, znoszą albo dudnią."},
         "always": {"en": "both waves are at the same place at the same time",
                    "pl": "obie fale są w tym samym miejscu w tym samym czasie, a ich suma jest zawsze narysowana"},
-        "regime": "equal waves: phase 0 doubles, 180 cancels; unequal ones beat as often as they differ",
+        "regime": "equal waves: phase 0 doubles, 180 cancels; nearly equal ones beat as often as they differ",
         "good_for": ["interference", "superposition", "beats", "noise cancelling", "sound", "cycles in and out of phase", "guitar tuning",
                      "interferencja", "dudnienia", "dźwięk", "fale", "strojenie gitary", "wygłuszanie hałasu", "faza"],
         "shape": ["wave", "sum", "phase"],
@@ -570,12 +583,18 @@ class WaveSum(Box):
             "phase": number(0, 360, 90, "{second_name}: shift, degrees", "{second_name}: przesunięcie, stopnie", 5),
         },
         "facts": {
-            "beats": fact("times it swells on screen", "ile razy wzbiera na ekranie"), "strongest": fact("greatest height of the sum", "największa wysokość sumy"),
+            "beats": fact("times it swells on screen (two nearly equal rhythms)", "ile razy wzbiera na ekranie (dwa prawie równe rytmy)"), "strongest": fact("greatest height of the sum", "największa wysokość sumy"),
             "weakest": fact("height of the sum where it swells least", "wysokość sumy tam, gdzie wzbiera najmniej"), "cancels": fact("somewhere they cancel out", "gdzieś się znoszą"),
         },
         "main": ["waves_b", "phase", "height_b"], "ghost": [],
         "example": {"waves_a": 20, "waves_b": 23, "phase": 0, "sum_name": "what you hear"},
     }
+
+    @staticmethod
+    def _beating(p):
+        """Two rhythms are heard as one that swells only when they are nearly equal and there is time for several waves in each swell."""
+        near = 0.05 < abs(p.waves_a - p.waves_b) <= 0.3 * min(p.waves_a, p.waves_b)
+        return bool(near and p.height_a and p.height_b and min(p.waves_a, p.waves_b) >= 3)
 
     def _swell(self, p, u, travel=0.0):
         """Height of the sum of two waves around each place: exact for any two waves."""
@@ -590,7 +609,8 @@ class WaveSum(Box):
         # They cancel where the sum lies still for a whole wave, not where it only passes the middle.
         near = np.abs(u - u[int(np.argmin(height))]) <= 0.5 / max(p.waves_a, p.waves_b)
         still = both[near].max() < 0.35 * high
-        return {"beats": round(abs(p.waves_a - p.waves_b), 2) if p.height_a and p.height_b else 0, "strongest": round(high, 3), "weakest": round(low, 3),
+        beats = round(abs(p.waves_a - p.waves_b), 2) if p.height_a and p.height_b else 0
+        return {"beats": beats if not beats or self._beating(p) else None, "strongest": round(high, 3), "weakest": round(low, 3),
                 "cancels": bool(low < 0.05 * max(p.height_a, p.height_b) and (still or high < 0.05))}
 
     def _setup(self, p):
@@ -625,7 +645,7 @@ class WaveSum(Box):
         # Both travel at the same speed, so the pattern moves without changing.
         b = p.height_b * np.sin(2 * np.pi * (p.waves_b * u - travel * p.waves_b / p.waves_a) + np.radians(p.phase))
         parts = [line(np.stack([f.x0 + u * f.w, mid + wave * self.unit], 1), color, width) for (mid, color, width), wave in zip(self.rows, (a, b, a + b))]
-        if abs(p.waves_a - p.waves_b) > 0.05 and p.height_a and p.height_b and min(p.waves_a, p.waves_b) >= 3:
+        if self._beating(p):
             # What the ear follows when two tones beat.
             x, mid = np.linspace(0, 1, 241), self.rows[2][0]
             swell = self._swell(p, x, travel) * self.unit

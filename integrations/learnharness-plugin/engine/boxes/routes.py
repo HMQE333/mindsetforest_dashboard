@@ -361,12 +361,12 @@ class Exchange(Box):
         """(names, messages as (from, to, words), how many name nobody)."""
         index, out, lost = {_key(n): k for k, n in enumerate(p.sides)}, [], 0
         for text in p.messages:
-            found = re.match(r"\s*(.+?)\s*(?:->|→|>)\s*(.+?)\s*:\s*(.*)$", clean(text))
+            found = re.match(r"\s*(.+?)\s*(?:->|→|>)\s*(.+?)\s*(?::\s*(.*))?$", clean(text))
             a, b = (index.get(_key(found.group(k))) for k in (1, 2)) if found else (None, None)
             if a is None or b is None:
                 lost += 1
                 continue
-            out.append((a, b, found.group(3)))
+            out.append((a, b, found.group(3) or ""))
         return p.sides, out, lost
 
     def _state(self, p):
