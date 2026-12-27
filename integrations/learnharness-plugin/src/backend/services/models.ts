@@ -45,6 +45,8 @@ export interface Models {
 	/** One request, no tools: the text of the answer. Throws `no-model`, `model-failed` or
 	 * `cancelled`. Long background work that should survive belongs in ctx.workers. */
 	ask(request: AskOptions): Promise<string>;
+	/** This model takes pictures, as far as the app and what happened so far tell. */
+	sees(use: ModelUse, strong?: boolean): Promise<boolean>;
 	/** The same with pictures, when this model takes them. When it does not, when the provider refuses them or none reached the model, it is asked
 	 * `without` them, and that model gets no more pictures until the next start. `saw`: which of the two was answered. */
 	look(request: AskOptions & { images: readonly string[]; without: { system: string; prompt: string } }): Promise<{ text: string; saw: boolean }>;
@@ -145,10 +147,13 @@ export function createModels(inference: PluginInference, settings: SettingsServi
 			if (!text) throw failed("empty answer");
 			return text;
 		},
+		async sees(use, strong) {
+			const { spec } = await resolve(use, strong);
+			return !blind.has(`${spec.provider}/${spec.id}`) && !!(await inference.catalog()).models.find((m) => m.provider === spec.provider && m.id === spec.id)?.input?.includes("image");
+		},
 		async look({ images, without, ...request }) {
 			const { spec } = await resolve(request.use, request.strong), name = `${spec.provider}/${spec.id}`;
-			const takes = images.length > 0 && !blind.has(name) && !!(await inference.catalog()).models.find((m) => m.provider === spec.provider && m.id === spec.id)?.input?.includes("image");
-			if (takes) try {
+			if (images.length && await models.sees(request.use, request.strong)) try {
 				const text = await models.ask({ ...request, images });
 				if (!text.includes(NO_IMAGE)) return { text, saw: true };
 				blind.add(name);

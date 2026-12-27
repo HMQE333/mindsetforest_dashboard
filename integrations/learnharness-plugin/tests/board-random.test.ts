@@ -17,7 +17,7 @@ async function play(seed: number, clicks: number) {
 	const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)]!;
 	const value = () => Math.round(random() * 480) / 100;
 	let asked = 0;
-	const host = await boardHost({ ask: async (r) => {
+	const host = await boardHost({ sees: seed % 2 === 0, ask: async (r) => {
 		const said = JSON.stringify(r.context.messages), title = pick(["", "", "slow", "long", "refuse"]), change = said.includes("ON THE BOARD NOW") && random() < 0.6;
 		const answer = random() < 0.08 ? "no idea" : change
 			? plan({ mode: "change", steps: [...said.split("ON THE BOARD NOW")[1]!.matchAll(/\d\. (feedback_loop|growth_curve) \{/g)].map(([, box]) => ({ box, params: { ...(box === "feedback_loop" ? { gain: value() } : { rate: value() / 5 }), title }, caption: "" })) })
@@ -42,7 +42,7 @@ async function play(seed: number, clicks: number) {
 	let page: Board | null = null, base: Board | undefined, read = 0;
 	const see = (b: Board | null) => {
 		if (b?.steps.length) {
-			assert.ok(b.steps.every((step) => step.caption.trim()), tell("a picture without a sentence"));
+			assert.ok(b.say.trim() || b.steps.every((step) => step.caption.trim()), tell("a picture without a word"));
 			if (!last.has(b.id)) {
 				// What came between and was refused by the engine is gone: the way back leads to what stood there at the ask.
 				if (base) { boards.set(b.id, base.id); last.set(base.id, id(base)); }

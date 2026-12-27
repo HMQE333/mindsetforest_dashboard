@@ -117,7 +117,7 @@ export interface FactSpec {
 	why?: string;
 }
 /** Numbers of the final picture for one set of parameters, computed by the box, not read off by a model. */
-export interface FactRow { params: Params; facts: Record<string, FactValue>; /** English, for the model. Empty = fine. */ warnings: string[]; /** Only when asked with `words`: texts that a drawing cuts in either view, English, naming the parameter and what is seen. */ cuts?: string[]; /** Only when asked with `course`, for pictures with curves: at most 4. */ course?: Course[]; /** Only when asked with `words`, for a box that a model wrote: what is drawn besides the words. */ drawn?: Drawn[] }
+export interface FactRow { params: Params; facts: Record<string, FactValue>; /** English, for the model. Empty = fine. */ warnings: string[]; /** Only when asked with `words`: texts that a drawing cuts in either view, English, naming the parameter and what is seen. */ cuts?: string[]; /** Only when asked with `course`, for pictures with curves: at most 4. */ course?: Course[]; /** Only when asked with `words`, for a box that a model wrote: what is drawn besides the words. */ drawn?: Drawn[]; /** One sentence about this very picture, built from what is switched on in it. */ says?: Record<Lang, string>; /** With `words`, for a box that a model wrote: where each moving part goes, in % of the picture from the left and from below. */ moves?: { part: string; from: [number, number]; middle: [number, number]; to: [number, number]; seconds: [number, number] }[]; /** And which parts were declared to touch, and measured. */ touching?: { parts: string[]; seconds: [number, number] }[] }
 /** Things of one color and size in a picture: % of its width and height, and how many there are. */
 export interface Drawn { color: string; w: number; h: number; at: string; n: number }
 /** What one curve of the final picture does from its first point to its last. */
@@ -238,9 +238,11 @@ export interface AuthorJob {
 	state: "waiting" /* others are written first */ | "writing" | "checking" | "repairing" | "ready" | "failed" | "cancelled";
 	/** 1..4: the first try and up to three repairs. */
 	attempt: number;
-	/** "ready", and it stands on the board already: it took the place of a stopgap that held only words. The stopgap is one step back. */
+	/** A model has looked at the finished drawing and found nothing wrong in it. */
+	seen?: true;
+	/** "ready", and it stands on the board already: it took the place of a picture that only came close. That one is one step back. */
 	shown?: true;
-	/** Set when ready: offer it. The backend swaps by itself only a stopgap of words that nobody has touched. */
+	/** Set when ready: offer it. The backend swaps by itself, when nobody has touched the picture that only came close: words in frames always, anything else when the new one was `seen`. */
 	box?: Manifest;
 	/** The setting that answers the learner's question, its second case, and what to watch. */
 	params?: Params;

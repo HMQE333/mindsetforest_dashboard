@@ -72,23 +72,6 @@ export const wantsScene = (missing: string): boolean => missing.replace(/\b(?:to
 /** The planner wishes for what already stands there: bars again, or something that it says itself stays in words. A thing that does something is another wish. */
 export const needsNoBox = (missing: string, steps: readonly PlanStep[]): boolean => steps.length > 0 && !wantsScene(missing) && steps.every((step) => CHARTS.test(step.box)) && (CHART_WORDS.test(missing) || /\b(?:stays?|left|kept) in (?:the )?words\b/i.test(missing));
 
-// ---------------------------------------------------------------- where the learner stands
-const STILL = /\b(?:nadal|wciaz|ciagle|dalej|jeszcze|na razie|still|for now|not yet|yet)\b/;
-const wordsOf = (text: unknown): string[] => (flat(String(text ?? "")).match(/\p{L}{4,}/gu) ?? []);
-const begins = (a: string, b: string): number => { let n = 0; while (n < a.length && a[n] === b[n]) n++; return n; };
-/** A caption that says how things still are after an earlier stage ("after emptying the bin they are still there"): the film ends on that stage and not on
- * one that they have not come to. The number of the stage, or undefined when the words do not say it plainly or speak of a later one too. */
-export function heldAt(manifest: Manifest, params: Params, caption: string): number | undefined {
-	const { stages, changes, end_name: end } = params;
-	if (manifest.params.moment?.type !== "int" || !Array.isArray(stages) || stages.length < 2 || !STILL.test(flat(caption))) return undefined;
-	const said = wordsOf(caption), near = (word: string) => said.some((one) => begins(one, word) >= Math.max(4, 0.6 * Math.min(one.length, word.length)));
-	const at = stages.findLastIndex((stage) => { const words = wordsOf(stage); return words.length > 0 && words.every(near); });
-	if (at === -1 || at === stages.length - 1) return undefined;
-	// A thing may lie in the same place later on; a later stage is spoken of when most of its words are.
-	const later = [...stages.slice(at + 1), ...(Array.isArray(changes) ? changes.slice(at + 1) : []), end].map(wordsOf);
-	return later.some((words) => words.filter((word) => said.some((one) => begins(one, word) >= 4)).length * 2 > words.length) ? undefined : at + 1;
-}
-
 // ---------------------------------------------------------------- analogies
 const listOf = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
 /** An analogy between two parts of one thing (this tooth, that pin): the same few words down the side, told apart by a number only, or
@@ -99,20 +82,6 @@ export function oneMechanism(params: Params, at: string): string[] {
 	if (!(same(known) && same(fresh)) && !(links.length > 2 && same(links))) return [];
 	return [`${at}: analogy_bridge sets something they know well beside something new, pair by pair, and each pair has something else in common. ${brief(known)} and ${brief(fresh)} are parts of one thing that act on each other. Take a box that draws how they act on each other; if there is none, the nearest one that is true, "fit": "none" and "missing".`];
 }
-/** The pair of which the text of the break speaks, when it plainly speaks of another than the one marked. What does not hold is said first
- * ("a balloon has a middle, space has none"), so the beginning counts. Undefined: it cannot be told by the words. */
-export function brokenPair(params: Params): number | undefined {
-	const [known, fresh, links] = [listOf(params.known_parts), listOf(params.new_parts), listOf(params.links)], marked = Number(params.break_at ?? 0);
-	if (!marked || typeof params.breaks !== "string" || !params.breaks.trim()) return undefined;
-	const heads = subject(`${params.known ?? ""} ${params.new ?? ""}`), first = params.breaks.split(/[,;:.]\s|\s(?:a|ale|but|while)\s/)[0]!;
-	// The name of the whole stands in every pair and tells none of them.
-	const speaks = (text: string) => { const words = subject(text).filter((word) => /\p{L}{3}/u.test(word) && !heads.some((head) => alike(head, word))); return known.map((part, k) => { const own = subject(`${part} ${fresh[k] ?? ""} ${links[k] ?? ""}`); return words.some((word) => own.some((one) => alike(one, word))); }); };
-	const hit = speaks(first);
-	if (hit[marked - 1] || speaks(params.breaks).every((one) => !one)) return undefined;
-	const others = hit.flatMap((one, k) => (one ? [k + 1] : []));
-	return others.length === 1 ? others[0] : undefined;
-}
-
 // ---------------------------------------------------------------- chance
 const numeric = (rows: readonly FactRow[], name: string): number[] => rows.map((row) => row.facts[name]).filter((value): value is number => typeof value === "number");
 const middle = (values: readonly number[]): number => { const sorted = [...values].sort((a, b) => a - b); return sorted[(sorted.length - 1) >> 1]!; };

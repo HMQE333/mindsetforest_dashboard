@@ -5,7 +5,6 @@ import { MAX_JPEG_BYTES, tutorScope, type AskSource, type Board, type BoardScope
 import { ProblemError } from "../../shared/problem.ts";
 import type { Services } from "../services/index.ts";
 import type { Engine, FrameResult } from "./engine.ts";
-import { drawnAlike } from "./author.ts";
 import { exampleOf } from "./examples-pl.ts";
 import { createFilms } from "./films.ts";
 import type { Memory } from "./graph.ts";
@@ -162,7 +161,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		return { id: randomUUID(), scope, revision: 0, phase: "thinking", asked, source, planBy: "model", title: "", say: "", concept: "", fit: "exact", steps: [], timing: {}, createdAt: at, updatedAt: at };
 	};
 	const stepOf = (step: PlanStep, manifest: Manifest): Step => ({
-		id: randomUUID().slice(0, 8), box: step.box, params: complete(manifest, step.params), caption: step.caption.trim() || manifest.says[s.lang()], manifest, still: 0, films: { wide: { state: "none" }, compact: { state: "none" } },
+		id: randomUUID().slice(0, 8), box: step.box, params: complete(manifest, step.params), caption: step.caption.trim(), manifest, still: 0, films: { wide: { state: "none" }, compact: { state: "none" } },
 		...(step.controls?.length ? { controls: step.controls } : {}), ...(step.compare ? { compare: step.compare, comparedBy: "plan" as const } : {}), ...(step.short ? { short: step.short } : {}),
 	});
 	/** What the planner and the graph know of a step: not a comparison the learner made for a moment. */
@@ -241,6 +240,17 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			return manifestOf(box) ? engine.facts(box, sides, signal, { words: true, course: true }) : sides.map((side) => ({ params: side, facts: {}, warnings: [] }));
 		}))).flat();
 	}
+	/** The finished film of each step as one picture for the reader, in the view somebody looks at. A film that is being made is waited for; for a picture that is
+	 * not on the board yet the engine makes a draft. */
+	const sheetsOf = (scope: BoardScope, steps: readonly PlanStep[], signal: AbortSignal): Promise<string[]> => {
+		const view = views(scope)[0]!, colours = theme;
+		return Promise.all(steps.map(async (step) => {
+			const content = contentKey(step), here = () => { const board = shown(scope), mine = board?.steps.find((item) => contentKey(item) === content); return board && mine && { board, mine }; };
+			for (let now = here(); now && films.awaited(now.board, now.mine, view); now = here()) { await new Promise((resolve) => setTimeout(resolve, 60)); signal.throwIfAborted(); }
+			const file = () => { const now = here(); return now && media.bestFilm(now.board.id, content, view, colours); };
+			return engine.sheet(step.box, paramsFor(step, view), file, { view, compare: step.compare, theme: colours, signal });
+		}));
+	};
 	/** The numbers of the picture shown, for the tutor. Quietly: a picture is good without them. */
 	async function facts(board: Board): Promise<void> {
 		await Promise.all(board.steps.map(async (step) => {
@@ -414,8 +424,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 				if (likely.length) { mine.nearby = likely.slice(0, 2).map(({ id, title }) => ({ box: id, title })); touch(mine); }
 				const packs = s.peers.context?.active() ?? [];
 				draft = await makePlan(s, {
-					text, about: about.slice(0, 3000), board: before, another, boxes, signal, lang: s.lang(), byTutor: source === "teacher",
-					full: memory.inFull(boxes), evidence: memory.near(like), likely: likely.slice(0, 5).map((m) => m.id), facts: (steps) => factsOf(steps, manifestOf, signal), tries: (box, all) => engine.facts(box, all, signal), alike: (step) => drawnAlike(engine, step, signal),
+					text, about: about.length > 3000 ? `${about.slice(0, 2400)} … ${about.slice(-550)}` : about, board: before, another, boxes, signal, lang: s.lang(), byTutor: source === "teacher",
+					full: memory.inFull(boxes), evidence: memory.near(like), likely: likely.slice(0, 5).map((m) => m.id), facts: (steps) => factsOf(steps, manifestOf, signal), tries: (box, all) => engine.facts(box, all, signal), sheets: (steps) => sheetsOf(scope, steps, signal),
 					context: packs.length ? { goal: packs.map((p) => p.digest.goal).filter(Boolean).join("; ").slice(0, 400), anchors: (s.peers.context?.anchors() ?? []).slice(0, 16) } : undefined,
 				});
 			}
@@ -432,7 +442,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 						const next = plan.steps[i]!, was = before.steps[i]!.params;
 						const names = d.named?.[i] ?? Object.keys(next.params).filter((name) => JSON.stringify(next.params[name]) !== JSON.stringify(was[name]));
 						const { facts: _facts, compare: _compare, comparedBy: _by, own: _own, ...rest } = step as Step;
-						return { ...rest, params: { ...step.params, ...Object.fromEntries(names.map((name) => [name, next.params[name]!])) }, caption: next.caption || step.caption || step.manifest.says[s.lang()], ...(next.controls?.length ? { controls: next.controls } : {}), ...(next.compare ? { compare: next.compare, comparedBy: "plan" as const } : {}), ...(next.short ? { short: next.short } : {}) };
+						return { ...rest, params: { ...step.params, ...Object.fromEntries(names.map((name) => [name, next.params[name]!])) }, caption: next.caption || step.caption, ...(next.controls?.length ? { controls: next.controls } : {}), ...(next.compare ? { compare: next.compare, comparedBy: "plan" as const } : {}), ...(next.short ? { short: next.short } : {}) };
 					});
 					if (base !== mine) board = place(steps.map(({ drawn: _drawn, ...step }) => ({ ...step, id: randomUUID().slice(0, 8), still: 0, films: { wide: { state: "none" }, compact: { state: "none" } } })));
 					else { const version = beginVersion(board, pastOf(board), "words", text, source, about); board.steps = steps; run.undo = undoVersion(board, version.n); }
@@ -540,7 +550,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			if (!(error instanceof EngineRefusal)) throw error;
 			// The better picture cannot be drawn. The one before is true as a picture, and so are its words, but for those that were denied.
 			const first = better.first;
-			board.steps = before.steps.map((step, i) => ({ ...step, caption: first?.steps[i]?.caption || step.caption }));
+			board.steps = before.steps.map((step, i) => ({ ...step, caption: first?.steps[i]?.caption ?? step.caption }));
 			Object.assign(board, { title: first?.title ?? before.title, say: first?.say ?? before.say, fit: "stretch" });
 			await draw(board, signal, () => {}, false);
 		}
@@ -562,9 +572,10 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		// Only now, because it is what they look at: this idea is shown with its own box from here on, unless they kept another picture.
 		if (board.concept) void memory.record({ plan: { concept: board.concept, title: board.title, say: board.say, fit: "exact", steps: [planStep(step)] }, wordings: [] }).catch(() => {});
 	}
-	/** A stopgap of words that the learner has only read makes room by itself. With a slider moved, a verdict given, a comparison
+	/** A picture that only comes close and that the learner has only looked at makes room by itself for the one made for their question, once somebody has looked at that
+	 * one too; words in frames do in any case. With a slider moved, a verdict given, a comparison
 	 * open, something being asked or another board on the screen it is their place, and the new box is only offered. */
-	const untouched = (board: Board) => isShown(board) && board.phase === "ready" && !runs.has(board.scope) && !board.verdict && !board.moved && wordsOnly(board.steps) && board.steps.every((step) => step.comparedBy !== "learner");
+	const untouched = (board: Board) => isShown(board) && board.phase === "ready" && !runs.has(board.scope) && !board.verdict && !board.moved && (wordsOnly(board.steps) || (board.fit !== "exact" && !!board.author?.seen)) && board.steps.every((step) => step.comparedBy !== "learner");
 	async function swap(board: Board) {
 		const job = board.author, version = pastOf(board).now, mine = () => untouched(board) && board.author === job && pastOf(board).now === version && !s.signal.aborted;
 		if (job?.state !== "ready" || !job.box || !mine()) return;
@@ -667,7 +678,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			const steps = wanted.map(({ box, params, caption }) => {
 				const manifest = boxes.find((m) => m.id === box);
 				if (!manifest) throw s.problem("not-found", { en: "There is no box called {box}.", pl: "Nie ma wizualizacji {box}." }, { values: { box } });
-				return stepOf({ box, params: params ?? exampleOf(manifest, s.lang()), caption: caption ?? "" }, manifest);
+				return stepOf({ box, params: params ?? exampleOf(manifest, s.lang()), caption: caption || manifest.says[s.lang()] }, manifest);
 			});
 			see(scope, view);
 			halt(scope);

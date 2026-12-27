@@ -2,7 +2,7 @@ import type { Lang } from "../../shared/types.ts";
 import { subject } from "./words.ts";
 
 /** What can be seen in a sentence without a model: slips of Polish that have one right form, words that claim a
- * proportion, words that say "usually" or "this is a sketch". */
+ * proportion or "this is a sketch". */
 
 export const flat = (text: string): string => text.toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/\p{M}/gu, "").replace(/[’]/g, "'").trim();
 
@@ -82,8 +82,6 @@ export function alike(a: string, b: string): boolean {
 	return a === b || (n >= 3 && n >= Math.max(a.length, b.length) - 1);
 }
 
-/** A chance picture shows one try: words that say so are not to be taken away. */
-export const hedged = (text: string): boolean => /\b(?:zwykle|zazwyczaj|przewaznie|przecietnie|srednio|najczesciej|czesto|usually|mostly|typically|often|on average)\b/.test(flat(text));
 /** The words themselves call it a sketch. */
 export const isSketch = (text: string): boolean => /\b(?:schemat\w*|szkic\w*|pogladow\w*|sketch\w*|schematic\w*)\b/.test(flat(text));
 

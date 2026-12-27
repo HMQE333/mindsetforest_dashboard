@@ -35,7 +35,7 @@ export function aspectOf(view: View, halves = false): number {
 /** Boxes that put words into frames and draw nothing of the thing itself. */
 const WORD_BOXES = new Set(["analogy_bridge", "cycle", "tree", "timeline", "process_steps", "exchange", "sets_overlap", "quadrants", "layers", "memory_palace"]);
 /** All that is to be seen are words in frames. Where the picture only comes close, that is a stopgap: a box made for the question
- * is begun at once and takes its place. Something that shrinks from stage to stage is drawn. */
+ * is begun at once. Something that shrinks from stage to stage is drawn. */
 export const wordsOnly = (steps: readonly Pick<PlanStep, "box" | "params">[]): boolean =>
 	steps.length > 0 && steps.every(({ box, params }) => WORD_BOXES.has(box) && !(Array.isArray(params.left) && typeof params.left[0] === "number"));
 

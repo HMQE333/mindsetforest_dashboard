@@ -1,9 +1,10 @@
 /** What the learner said before belongs to the picture on the board: its numbers, its crossing, its names. And who plans it. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CHECK_SYSTEM, checkPrompt, found, guarded, LOOK_SYSTEM, question, verdictOf, type Reading } from "../src/backend/board/check.ts";
+import { CHECK_SYSTEM, checkPrompt, found, LOOK_SYSTEM, openNote, verdictOf, type Reading } from "../src/backend/board/check.ts";
 import { boxLine, checkPlan, makePlan, userPrompt, type PlanRequest } from "../src/backend/board/planner.ts";
 import { brokenProduct, numbersSaid } from "../src/backend/board/spoken-numbers.ts";
+import { multiplesIn } from "../src/backend/board/what-if.ts";
 import { answerIn } from "../src/backend/board/wording.ts";
 import { createServices, type Services } from "../src/backend/services/index.ts";
 import type { FactRow, Manifest, Param, Params, PlanStep } from "../src/shared/types.ts";
@@ -37,7 +38,7 @@ const change = (params: object, more: object = {}) => ({ see: "x", mode: "change
 type Asked = { prompt: string; system: string; strong?: boolean };
 async function planned(answers: object[], request: Partial<PlanRequest>, reader: object[] = [], stronger = false) {
 	const asked: Asked[] = [], reading: Asked[] = [], logged: string[] = [];
-	const s = { log: { info: (line: string) => logged.push(line), warn() {} }, problem: (code: string) => new Error(code), models: { stronger: async () => stronger, ask: async (r: Asked) => {
+	const s = { log: { info: (line: string) => logged.push(line), warn() {} }, problem: (code: string) => new Error(code), models: { stronger: async () => stronger, sees: async () => false, look: async ({ images: _images, without, ...r }: any) => ({ text: await s.models.ask({ ...r, ...without }) as string, saw: false }), ask: async (r: Asked): Promise<string> => {
 		if (r.system === CHECK_SYSTEM || r.system === LOOK_SYSTEM) { reading.push(r); return JSON.stringify(reader[reading.length - 1] ?? { wrong: "" }); }
 		asked.push(r);
 		return JSON.stringify(answers[asked.length - 1] ?? answers.at(-1));
@@ -101,6 +102,34 @@ test("a crossing that a change pushes to the edge or out of the picture stays in
 	assert.equal((await planned([change({ second: "1200+60*x" })], { board })).draft.plan.steps[0]!.params.x_max, 60); // no engine yet: as it was planned
 });
 
+// ---------------------------------------------------------------- the rule they have just learned
+const tank = box("stock_and_flow", { stock_name: word("level"), inflow: num(0, 1000, 10), drain: num(0, 100, 10), start: num(0, 1000, 100) }, { main: ["inflow", "drain", "start"], regime: "settles at 100 x inflow / drain", facts: { settles_at: { label: both("level it settles at") } } });
+const level = (params: Params): FactRow => ({ params, facts: { settles_at: Number(params.inflow) * 100 / Number(params.drain) }, warnings: [] });
+const library = { title: "Wypożyczone książki", concept: "books out", say: "Co tydzień wraca co piąta wypożyczona książka.", asked: ["wypożyczamy sto książek na tydzień, a co piąta wraca"], steps: [{ box: "stock_and_flow", params: { stock_name: "książki u ludzi", inflow: 100, drain: 20, start: 500 }, caption: "x", controls: [{ param: "drain", label: "ile wraca", unit: "%" }] }] as never as NonNullable<PlanRequest["board"]>["steps"] };
+test("a change by multiples is worked out with the rule on the board, and another rule goes back once", async () => {
+	assert.deepEqual(["dwa razy tyle, a zapisze się o połowę więcej", "twice as many", "half as many again", "o połowę mniej", "trzy razy wolniej", "o 20 procent więcej", "raz na dwa dni", "pół roku"].map(multiplesIn), [[2, 1.5], [2], [1.5], [0.5], [1 / 3], [1.2], [], []]);
+	const line = (last: number) => ({ name: "książki", first: 500, middle: 300, last, highest: 500, highest_at: 0, lowest: last, lowest_at: 12 });
+	const falls = { see: "x", mode: "new", fit: "exact", missing: "", concept: "books out", title: "Znikną", say: "Po dziesięciu tygodniach nie będzie żadnej.", also: [], steps: [{ box: "compare_curves", params: { first: "500-40*x", second: "500+0*x", first_name: "książki u ludzi", second_name: "jak dotąd", x_label: "tygodnie" }, caption: "Książki wracają" }] };
+	const kept = { ...falls, mode: "change", say: "Ustali się niżej, przy 375.", steps: [{ box: "stock_and_flow", params: { inflow: 150, drain: 40 }, caption: "Ustala się niżej" }] };
+	const run = (answers: object[], text = "a jakby wracało dwa razy tyle, a wypożyczali o połowę więcej", end = 0) => planned(answers, { text, board: library, boxes: [...shelf, tank], tries: async (_box, all) => all.map(level), facts: async (all) => all.map(({ box: id, params }) => (id === "stock_and_flow" ? level(params) : { ...lines({ ...params, first: "1*x", second: "2*x" }), course: [line(end)] })) });
+	const { draft, asked, reading: seen } = await run([falls, kept]);
+	assert.match(asked[0]!.prompt, /THE RULE ON THE BOARD: stock_and_flow \(settles at 100 x inflow \/ drain\), with drain = 20 "ile wraca", inflow = 100.*It was told so: "Co tydzień wraca co piąta/);
+	assert.match(asked[0]!.prompt, /\n- drain = 40 and inflow = 150: level it settles at 375\n/);
+	assert.match(asked[1]!.prompt, /this picture ends at 0, and the rule that they were just shown does not come there/);
+	assert.deepEqual([asked.length, draft.mode, draft.plan.steps[0]!.box], [2, "change", "stock_and_flow"]);
+	await draft.check();
+	assert.match(seen[0]!.prompt, /WORKED OUT by the program with this rule[\s\S]*Then SAY tells openly that the rule before was too simple/);
+	// It goes back once; what comes then stands, for the reader to judge.
+	const stubborn = await run([falls, falls]);
+	assert.deepEqual([stubborn.asked.length, stubborn.draft.plan.steps[0]!.box], [2, "compare_curves"]);
+	// Another drawing that comes to the same end is no other rule; without a multiple nothing is worked out.
+	assert.equal((await run([falls], undefined, 372)).asked.length, 1);
+	const plain = await run([falls], "a co z książkami w wakacje");
+	assert.ok(plain.asked.length === 1 && !plain.asked[0]!.prompt.includes("WORKED OUT"));
+	// Another subject has nothing to do with that rule.
+	assert.ok(!(await run([falls], "czemu gepard biega dwa razy szybciej od konia")).asked[0]!.prompt.includes("WORKED OUT"));
+});
+
 const reading = (step: PlanStep, more: Partial<Reading> = {}, plan: object = {}): Reading => ({ text: "x", about: "", lang: "pl", plan: { title: "Tytuł", say: "Tak to działa.", concept: "x", fit: "exact", steps: [step], ...plan }, manifests: [shelf.find((m) => m.id === step.box)!], rows: [], line: boxLine, contrast: false, remarks: [], doubts: [], ...more });
 test("words that point at a crossing the picture does not have are told", () => {
 	const at = (x_max: number, say: string) => { const step = { ...drawn, params: { ...drawn.params, x_max }, caption: "Patrz" }; return found(reading(step, { rows: [lines(step.params)] }, { say })).found.join(); };
@@ -109,75 +138,30 @@ test("words that point at a crossing the picture does not have are told", () => 
 	assert.equal(at(20, "Tu linie nigdy się nie przecinają."), "");
 });
 
-test("a caption that lets something undrawn act is mended, a true one stays, and a refusal is called one", async () => {
-	const take = (asked: string, stages: string[], old: string, now: string, say = "S.") => (guarded(asked, { title: "T", say, steps: [{ caption: old, params: { stages } }] }, { kind: "not there", why: "the picture does not draw it" }, { steps: [{ caption: now }] }).steps as { caption: string }[])[0]!.caption;
-	// From two exams: what readers wrote about real captions.
-	assert.equal(take("jadę pociągiem i gadam, czemu maszt mnie nie rozłącza", ["Maszt 1", "Maszt 2"], "Pociąg jedzie, a rozmowę przejmuje kolejny maszt", "Każdy kolejny maszt przejmuje rozmowę po poprzednim", "Gdy pociąg się oddala, telefon zmienia maszt."), "Każdy kolejny maszt przejmuje rozmowę po poprzednim");
-	assert.equal(take("czy żółty siedzi w liściu całe lato", ["zieleń", "rozpad"], "Zieleń znika, aż żółć wychodzi", "Zieleń z dnia na dzień znika, prawie do zera", "Żółty barwnik jest tam całe lato."), "Zieleń z dnia na dzień znika, prawie do zera");
-	assert.equal(take("skąd pszczoły znają kierunek i odległość", ["prosty bieg", "obrót"], "Prosty bieg wskazuje kierunek, jego czas mówi o odległości", "Prosty bieg to etap, który niesie kierunek tańca", "Czas biegu to odległość."), "");
-	assert.equal(take("jak klucz otwiera zamek", ["ząbek", "szpilka"], "Każdy ząbek podnosi swoją szpilkę do linii", "Ząbki pasują do szpilek aż do trzeciej"), "");
-	// Not for a caption that says less, names nothing of the picture, or takes away the only word about it.
-	assert.equal(take("jadę pociągiem", ["maszt 1", "maszt 2"], "Pociąg jedzie, a rozmowę przejmuje kolejny maszt", "Maszt i maszt", "Pociąg jedzie."), "");
-	assert.equal(take("jadę pociągiem", ["maszt 1", "maszt 2"], "Pociąg jedzie, a rozmowę przejmuje kolejny maszt", "Telefon sam wybiera to, co lepsze w danej chwili", "Pociąg jedzie."), "");
-	assert.equal(take("jadę pociągiem", ["maszt 1", "maszt 2"], "Pociąg jedzie, a rozmowę przejmuje kolejny maszt", "Każdy kolejny maszt przejmuje rozmowę po poprzednim"), "");
-	const first = change({}, { mode: "new", steps: [{ box: "process_steps", params: { stages: ["ząbek", "szpilka"] }, caption: "Każdy ząbek podnosi swoją szpilkę do linii" }] });
-	const refused = await planned([first], { text: "jak klucz otwiera zamek" }, [{ wrong: "the picture does not draw the lifting", kind: "not there", fix: { steps: [{ caption: "Ząbki pasują do szpilek" }] } }]);
-	assert.equal(await refused.draft.check(), undefined);
-	assert.match(refused.logged.join("\n"), /the correction was refused/);
-	assert.ok(!refused.logged.join("\n").includes("is corrected"));
-});
-
-test("a name that stands for one case is not made a class", () => {
-	const names = (asked: string, was: string[], now: string[], kind = "lost") => (guarded(asked, { title: "T", say: "S.", steps: [{ caption: "x", params: { names: was, values: was.map(() => 5) } }] }, { kind, why: "a bare number" }, { steps: [{ params: { names: now } }] }).steps as { params: { names: string[] } }[])[0]!.params.names;
-	assert.deepEqual(names("czy 2 4 6 wypada rzadziej", ["2 4 6", "3 9 14"], ["dwójka i dalej: 2 4 6", "wymieszane liczby"]), ["dwójka i dalej: 2 4 6", "3 9 14"]);
-	assert.deepEqual(names("co było w 1410", ["1410", "1525"], ["bitwa", "hołd, 1525"]), ["1410", "hołd, 1525"]);
-	assert.deepEqual(names("gdzie drożej", ["Kraków", "wieś"], ["miasto", "wieś"]), ["Kraków", "wieś"]);
-	// A bare amount that nobody named may get the name of its thing, another word may mean the same, and a language may change.
-	assert.deepEqual(names("jak daleko do gwiazd", ["10 mln km", "Słońce"], ["Wenus", "Słońce"]), ["Wenus", "Słońce"]);
-	assert.deepEqual(names("herbata", ["Zielona herbata", "kawa"], ["herbata zielona", "kawa"]), ["herbata zielona", "kawa"]);
-	assert.deepEqual(names("a trip to Rome", ["Rome", "sea"], ["miasto", "morze"], "language"), ["miasto", "morze"]);
-	// And the program does not ask for it.
-	const rows = (list: string[]) => found(reading({ box: "bars", params: { names: list, values: [5, 5] }, caption: "Patrz" })).look.join();
-	assert.ok(!rows(["1 2 3 4", "3 9 14 20"]).includes("holds only numbers"));
-	assert.match(rows(["10 mln km", "20 mln km"]), /holds only numbers/);
-});
-
 test("a colour of the thing itself does not take the answer away with the old picture", () => {
 	assert.equal(answerIn("Czerwone wino ma garbniki ze skórek, a białe prawie nie. Czerwona linia rośnie szybciej."), "Czerwone wino ma garbniki ze skórek, a białe prawie nie.");
 	assert.equal(answerIn("Green tea is the same leaf. Watch the green line."), "Green tea is the same leaf.");
 });
 
-test("the reader says where the caption's things are and what the reason proves; what is nowhere or proves the opposite is asked about", async () => {
-	assert.match(CHECK_SYSTEM, /"where": .*NOWHERE/);
+test("a reason that proves the opposite is asked about once more", async () => {
 	assert.match(CHECK_SYSTEM, /"reason": .*SUPPORTS.*OPPOSITE/);
-	const of = (more: object) => verdictOf(JSON.stringify({ wrong: "", ...more }))!;
-	assert.equal(of({ reason: "It SUPPORTS the claim, not the opposite" }).against, undefined);
-	assert.equal(of({ reason: "NONE" }).against, undefined);
-	assert.ok(of({ reason: "80 h against 120 h: OPPOSITE" }).against);
-	const first = change({}, { mode: "new", say: "Liczy się droga, nie czas. Auto jedzie tylko godzinę.", steps: [{ box: "bars", params: { names: ["auto", "rower"], values: [60, 20] }, caption: "Pieszy zostaje w tyle, auto ucieka" }] }), text = "pieszy, rower i auto, co się liczy";
+	const of = (more: object) => verdictOf(JSON.stringify({ wrong: "", ...more }))!.notes;
+	assert.deepEqual([of({ reason: "It SUPPORTS the claim, not the opposite" }), of({ reason: "NONE" }), of({ reason: "80 h against 120 h: OPPOSITE" }).length], [[], [], 1]);
+	const first = change({}, { mode: "new", say: "Liczy się droga, nie czas. Auto jedzie tylko godzinę.", steps: [{ box: "bars", params: { names: ["auto", "rower"], values: [60, 20] }, caption: "Auto ucieka" }] }), text = "rower i auto, co się liczy";
 	const { draft, reading: seen } = await planned([first], { text }, [
-		{ told: { "myślę, że auto jest zepsute": "LEFT OUT" }, where: "auto: the first bar; pieszy: NOWHERE", reason: "an hour is time: OPPOSITE", wrong: "" },
-		{ sentence: "Liczy się droga. W godzinę auto przejeżdża jej trzy razy więcej." }, { sentence: "Słupek auta jest trzy razy wyższy niż roweru" }, { sentence: "never asked" }]);
+		{ told: { "myślę, że auto jest zepsute": "LEFT OUT" }, reason: "an hour is time: OPPOSITE", wrong: "" }, { sentence: "Liczy się droga. W godzinę auto przejeżdża jej trzy razy więcej." }, { sentence: "never asked" }]);
 	const better = (await draft.check())!.plan;
-	assert.equal(seen.length, 3); // two narrow questions, never more
+	assert.equal(seen.length, 2);
 	assert.match(seen[1]!.prompt, /the reason in SAY proves the opposite.*an hour is time/s);
-	assert.match(seen[2]!.prompt, /names what the picture has nowhere/);
 	assert.equal(better.say, "Liczy się droga. W godzinę auto przejeżdża jej trzy razy więcej.");
-	assert.equal(better.steps[0]!.caption, "Pieszy zostaje w tyle, auto ucieka"); // the walker would be gone from the board: the guard holds
-	const calm = await planned([first], { text }, [{ where: "auto: the first bar", reason: "SUPPORTS", wrong: "" }]);
-	assert.equal(await calm.draft.check(), undefined);
-	assert.equal(calm.reading.length, 1);
-	assert.match(checkPrompt(reading({ box: "bars", params: { names: ["auto"], values: [1] }, caption: "Pieszy zostaje w tyle" }, { text })), /speaks of "Pieszy", and no word in the picture says so/);
+	const calm = await planned([first], { text }, [{ reason: "SUPPORTS", wrong: "" }]);
+	assert.deepEqual([await calm.draft.check(), calm.reading.length], [undefined, 1]);
 });
 test("a wrong belief that would explain what they saw gets its sentence", () => {
-	const r = reading({ box: "bars", params: { names: ["a"], values: [1] }, caption: "Patrz" }), open = question(verdictOf('{"told":{"to wina taniego głośnika":"LEFT OUT"},"wrong":""}')!, r)!;
-	assert.equal(open.id, "left");
+	const r = reading({ box: "bars", params: { names: ["a"], values: [1] }, caption: "Patrz" }), open = openNote(verdictOf('{"told":{"to wina taniego głośnika":"LEFT OUT"},"wrong":""}')!, r)!;
 	assert.match(open.ask, /What they believe, and it is wrong.*how much of it is true/);
-	assert.ok(!/NO if it is only the topic or a mistaken belief/.test(open.ask));
-	assert.deepEqual(open.put('{"sentence":"Głośnik zmienia tu niewiele, dobry da to samo."}').say, "Tak to działa. Głośnik zmienia tu niewiele, dobry da to samo.");
-	// A sentence written before it stays.
-	const twice = question({ ok: false, why: "x", kind: "x", fix: {}, say: "Nowe zdanie.", open: ["to wina taniego głośnika"] }, r)!;
-	assert.equal(twice.put('{"sentence":"Głośnik zmienia niewiele."}').say, "Nowe zdanie. Głośnik zmienia niewiele.");
+	assert.equal(open.say('{"sentence":"Głośnik zmienia tu niewiele, dobry da to samo."}'), "Tak to działa. Głośnik zmienia tu niewiele, dobry da to samo.");
+	assert.equal(open.say('{"sentence":"NO"}'), "");
 });
 
 test("pictures are planned by the Strong model, unless the learner wants them faster or chose another", async () => {

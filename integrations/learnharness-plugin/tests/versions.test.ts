@@ -482,7 +482,7 @@ test("words read against the numbers and corrected: the same version, one undo, 
 	// The correction cannot be drawn: the first picture, with words of the box itself.
 	reader = () => right({ params: { title: "refuse" } });
 	const fourth = await ask(host, "the fourth thing of its own");
-	assert.deepEqual([fourth.phase, fourth.fit, fourth.say, fourth.steps[0]!.params.title, fourth.steps[0]!.films.wide.state], ["ready", "stretch", "Shows feedback", "", "ready"]);
+	assert.deepEqual([fourth.phase, fourth.fit, fourth.say, fourth.steps[0]!.params.title, fourth.steps[0]!.films.wide.state], ["ready", "stretch", "The rise calls its own end.", "", "ready"]);
 	await host.close();
 });
 
@@ -540,7 +540,7 @@ test("light pages get light pictures, dark ones stay for later, and two pages th
 // ---------------------------------------------------------------- a stopgap that is only words
 const WRITES = "You write one new box";
 /** A planner that has only words in frames for it, and an author who takes a moment. */
-const stopgap = (written: { n: number }, ms = 0, more: Record<string, unknown> = {}, say = "", reader?: () => Promise<string>) => boardHost({ ...(reader ? { reader } : {}), ask: async (r) => {
+const stopgap = (written: { n: number }, ms = 0, more: Record<string, unknown> = {}, say = "", reader?: (() => Promise<string>) | undefined, sees = false) => boardHost({ ...(reader ? { reader } : {}), sees, ask: async (r) => {
 	if (!r.context.systemPrompt!.includes(WRITES)) return plan({ fit: "stretch", missing: "pins lifted to a line", concept: "pin lock", steps: [{ box: "tree", params: { paths: ["zamek > szpilka"] }, caption: "Patrz na szpilki" }], say: "Klucz podnosi szpilki do jednej linii. Na rysunku widać je pod zamkiem.", ...more });
 	if (JSON.stringify(r.context.messages).includes("It can be drawn")) return `OK ${JSON.stringify({ params: { speed: 6 }, caption: "Szpilki stają równo.", sketch: false, ...(say ? { say } : {}) })}`;
 	written.n++; await wait(ms);
@@ -639,7 +639,26 @@ test("nobody's place is taken: moved, rated, comparing, asking or elsewhere, the
 		await host.close();
 	}
 });
-test("what is drawn is only offered; with new boxes switched off nothing is written for words either", async () => {
+test("a picture that only came close makes room for the box that somebody has looked at, one Undo from the old one", async () => {
+	const written = { n: 0 }, host = await stopgap(written, 60, { fit: "none", steps: [{ box: "feedback_loop", params: { parts: ["a1", "b1", "c1"] }, caption: "" }] }, "", undefined, true);
+	try {
+		await ask(host, "jak zamek poznaje klucz");
+		const now = await host.until(async () => { const b = await host.board("home"); return b.steps[0]!.box === "pin_lock" && b.phase === "ready" && b; });
+		assert.deepEqual([now.author!.shown, now.fit, written.n], [true, "exact", 1]);
+		assert.equal((await host.call("board.back", { boardId: now.id })).steps[0]!.box, "feedback_loop");
+	} finally { await host.close(); }
+});
+test("the reader gets the finished film of each step as one picture, once", async () => {
+	const host = await boardHost({ sees: true, ask: () => plan() });
+	try {
+		await ask(host, "insulin");
+		const [{ context }] = host.readings as never as [{ context: { messages: { content: { type: string; data?: string; mimeType?: string }[] }[] } }], images = context.messages[0]!.content.filter(({ type }) => type === "image");
+		assert.deepEqual([host.readings.length, images.map(({ data, mimeType }) => [Buffer.from(data!, "base64").toString(), mimeType])], [1, [["sheet film feedback_loop", "image/jpeg"]]]); // out of the film that the learner sees
+		assert.equal(host.sent("sheet").length, 1);
+		assert.equal(host.sent("render").length, 1);
+	} finally { await host.close(); }
+});
+test("what is drawn is only offered when nobody could look at the new one; with new boxes switched off nothing is written for words either", async () => {
 	const written = { n: 0 }, drawn = await stopgap(written, 0, { fit: "none", steps: [{ box: "feedback_loop", params: { parts: ["a1", "b1", "c1"] }, caption: "" }] });
 	await ask(drawn, "jak zamek poznaje klucz");
 	await drawn.until(async () => (await drawn.board("home")).author?.state === "ready");

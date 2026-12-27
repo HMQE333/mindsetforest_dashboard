@@ -3,18 +3,19 @@ import { compareMode, wordsOnly } from "../../shared/picture.ts";
 import { isObject } from "../input.ts";
 import type { Services } from "../services/index.ts";
 import { jsonIn } from "../services/models.ts";
-import { CHECK_SYSTEM, checkPrompt, corrected as fixed, cutWhenNarrow, deniedBy, deniedIn, found, guarded, harmless, invented, isBlank, isGiven, isUsed, knownGap, lifted, LOOK_SYSTEM, misleading, numbersIn, ONCE, question, quoted, replaced, sameSides, sound, strangeNumbers, suspects, verdictOf, worse, type Denied, type Reading, type Verdict } from "./check.ts";
+import { CHECK_SYSTEM, checkPrompt, corrected as fixed, deniedIn, invented, isBlank, isGiven, isGrave, isUsed, lifted, LOOK_SYSTEM, misleading, numbersIn, ONCE, openNote, parts, quoted, sentenceIn, sides, SIGHT_SYSTEM, verdictOf, worse, type Denied, type Reading, type Verdict } from "./check.ts";
 import { generalWord } from "./examples-pl.ts";
 import { carriesWords, complete, readParam } from "./params.ts";
 import { IN_FULL, type Evidence } from "./graph.ts";
 import { EXAMPLES } from "./planner-examples.ts";
-import { brokenPair, heldAt, isAside, needsNoBox, ONE_TRY, oneMechanism, reachFor, tryWords, typicalTry, whereItEnds } from "./plan-checks.ts";
+import { isAside, needsNoBox, ONE_TRY, oneMechanism, reachFor, tryWords, typicalTry, whereItEnds } from "./plan-checks.ts";
 import { brokenProduct, numbersSaid } from "./spoken-numbers.ts";
-import { asksInside, goesOn, languageOf, pointsElsewhere, wrongLanguage } from "./words.ts";
-import { answerIn, disclaims, isSketch, mendPolish, pointsAtPicture, sentences, sideName, wholeSentences } from "./wording.ts";
+import { asksInside, goesOn, languageOf, pointsElsewhere, subject, wrongLanguage } from "./words.ts";
+import { alike, disclaims, isSketch, mendPolish, sentences, sideName, wholeSentences } from "./wording.ts";
+import { anotherRule, questionLeft, workedOut, type WorkedOut } from "./what-if.ts";
 
 /** One model call from "what the learner said" to "which boxes, with which parameters", and beside the drawing a
- * short one that reads the words against the numbers of the picture (check.ts).
+ * short one that looks at the finished picture and reads its words (check.ts).
  *
  * The system prompt is the same for every request until the library changes, so that providers can
  * reuse it from their cache; everything about this moment is in the user message. */
@@ -40,8 +41,8 @@ export interface PlanRequest {
 	facts?: (steps: PlanStep[]) => Promise<FactRow[]>;
 	/** Facts of one box with many settings, nothing laid out: a few milliseconds. For pictures of chance. */
 	tries?: (box: string, all: Params[]) => Promise<FactRow[]>;
-	/** Whether the two sides of this comparison are drawn exactly alike, looked at as pictures. Asked only when their numbers are the same. */
-	alike?: (step: PlanStep) => Promise<boolean>;
+	/** The finished picture of each step as one sheet of moments, JPEG as base64, in order. Slow where a film has to be made first. */
+	sheets?: (steps: readonly PlanStep[]) => Promise<string[]>;
 	/** Ids of the learner's own boxes to describe in full, `memory.inFull(boxes)`; absent: the newest 20. */
 	full?: string[];
 }
@@ -58,7 +59,7 @@ export interface Draft {
 	lang?: Lang | undefined;
 	/** For another round when the engine cannot draw it. */
 	again(problems: string[]): Promise<Draft>;
-	/** The words read against what the picture shows. Start it beside the drawing: the first picture does not wait. Gives the
+	/** The picture looked at, and its words read. Start it beside the drawing: the first picture does not wait. Gives the
 	 * corrected plan, or undefined when everything holds. Rejects only when the request is stopped. */
 	check(): Promise<Draft | undefined>;
 	/** In a plan that `check` gives: per step, the parameters that are not those of the first one. Absent when it has other boxes. */
@@ -170,14 +171,16 @@ export function languageFor(r: Pick<PlanRequest, "text" | "about" | "lang" | "by
 }
 const NAMES: Record<Lang, string> = { pl: "Polish", en: "English" };
 
-export function userPrompt(r: PlanRequest): string {
-	const { lang, sure } = languageFor(r);
+export function userPrompt(r: PlanRequest, rule?: string): string {
+	const { lang, sure } = languageFor(r), left = questionLeft(r.text, r.about);
 	const parts = [`${r.byTutor ? "THE TUTOR ASKS FOR A PICTURE FOR THE LEARNER" : "THE LEARNER SAYS"}:\n${quoted(r.text)}`];
-	if (r.about) parts.push(`IT IS ABOUT THIS PART OF THE LESSON:\n${quoted(r.about)}`);
+	if (r.about) parts.push(`IT IS ABOUT THIS PART OF THE LESSON:\n${quoted(r.about)}\nPicture what this part has explained, with its own numbers, and mark the places that it names.`);
+	if (left) parts.push(`IT LEAVES A QUESTION TO THE LEARNER: ${quoted(left)}\nThat one is theirs. Do not answer it, neither in the words nor with a second picture: "say" tells what was explained, and may leave the question open.`);
 	if (r.board?.steps.length) {
 		const { asked = [], say } = r.board, numbers = [...new Set(asked.flatMap(numbersSaid))];
 		parts.push(`ON THE BOARD NOW: "${r.board.title}" (concept: ${r.board.concept || "none"})\n${r.board.steps.map(stepText).join("\n")}${say ? `\nWhat was said beside it: ${brief(say)}` : ""}${asked.length ? `\nIT WAS MADE FOR THESE WORDS:\n${asked.map((text) => quoted(text.slice(0, 600))).join("\n")}` : ""}`);
 		if (numbers.length) parts.push(`Their numbers so far: ${numbers.join(", ")}. These are no sketch, and they still hold where nothing new is said. A number in the picture may be made of several of them: when one changes (a price, a rate, an amount), work it out again from its parts. Write that out as one more key before "see": "sum": "before: a x b = c; now: d x b = e".`);
+		if (rule && !r.another) parts.push(`${rule}\nThey have just learned this rule. Keep it and its box, mode "change", with the numbers that fit what they say. Another rule or box only if this one no longer holds; then "say" tells openly, in one clause, what was different before and why it changes.`);
 		if (r.another) parts.push(`They have seen this and want ANOTHER WAY of showing the same idea: mode "new", other boxes than ${[...new Set(r.board.steps.map((step) => step.box))].join(", ")}. Look for another side of the idea: its parts, its course in time, its numbers, one case followed through, or something everyday with the same structure.`);
 	} else parts.push('THE BOARD IS EMPTY: mode is "new".');
 	if (holdsContrast(r.text)) parts.push('The request seems to set one side against another: see "compare".');
@@ -338,15 +341,10 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 			if (bare.length) problems.push(`${at}: ${manifest.id} would show words of its own example: write ${bare.join(", ")} for this subject.${manifest.origin === "user" && asked.full && !asked.full.has(manifest.id) ? ` Its parameters:\n${boxLine(manifest)}` : ""}`);
 		}
 		const params = complete(manifest, { ...given, ...general }, base);
-		if (!base && given.moment === undefined && isBlank(raw.compare ?? "")) { const held = heldAt(manifest, params, text(raw.caption, 200)); if (held) params.moment = held; }
 		// A sketch writes no amounts but the learner's own: the box is told which these are.
 		const own = manifest.params.given;
 		if (own?.type === "text" && isGiven("given", own)) params.given = params.sketch === true ? [...new Set([...(asked.earlier ?? []), asked.text].flatMap(numbersSaid))].join(" ").slice(0, own.max) : "";
-		if (manifest.id === "analogy_bridge" && (!base || ["known_parts", "new_parts", "links", "breaks", "break_at"].some((name) => given[name] !== undefined))) {
-			problems.push(...oneMechanism(params, at));
-			const pair = brokenPair(params);
-			if (pair) params.break_at = pair;
-		}
+		if (manifest.id === "analogy_bridge" && (!base || ["known_parts", "new_parts", "links"].some((name) => given[name] !== undefined))) problems.push(...oneMechanism(params, at));
 		const controls = readControls(raw.controls, manifest, at, asides) ?? old?.controls;
 		// The comparison the learner made with "before" was about the numbers of before.
 		const kept = (old as { comparedBy?: string } | undefined)?.comparedBy === "learner" ? undefined : old?.compare;
@@ -398,21 +396,18 @@ const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringi
  * this long is gone. The words are read while the picture is up. */
 const PLAN = { silent: 45_000, total: 120_000 }, AGAIN = { silent: 30_000, total: 75_000 }, READ = { silent: 20_000, total: 40_000 };
 const FACTS_MS = 8000;
+/** So long the reader waits for the pictures; then it reads the words alone. The films are usually there after two or three seconds. */
+const SHEETS_MS = 25_000;
 /** The first picture waits no longer than this for a look at the other tries. */
 const TRIES_MS = 1500;
-async function inTime(rows: Promise<FactRow[]>, ms: number): Promise<FactRow[]> {
+async function inTime<T>(rows: Promise<T[]>, ms: number): Promise<T[]> {
 	let timer: NodeJS.Timeout | undefined;
-	try { return await Promise.race([rows, new Promise<FactRow[]>((resolve) => { timer = setTimeout(() => resolve([]), ms); })]); } finally { clearTimeout(timer); }
+	try { return await Promise.race([rows, new Promise<T[]>((resolve) => { timer = setTimeout(() => resolve([]), ms); })]); } finally { clearTimeout(timer); }
 }
 async function factsOf(request: PlanRequest, steps: PlanStep[], ms = FACTS_MS): Promise<FactRow[]> {
 	if (!request.facts) return [];
 	return inTime(request.facts(steps), ms).catch(() => []);
 }
-/** What a picture shows apart from its words: the numbers it computes and those it is set to. */
-const figures = (steps: readonly PlanStep[], rows: readonly FactRow[]): string => brief([
-	rows.map((row) => Object.values(row.facts).filter((value) => typeof value !== "string")),
-	steps.map(({ params, compare }) => [params, compare?.params ?? {}].map((all) => Object.entries(all).filter(([, value]) => typeof value !== "string" && typeof (value as unknown[])[0] !== "string"))),
-]);
 /** A picture drawn from amounts that nobody gave: a sketch, or mostly numbers that stand in no word of theirs. */
 function inventsNumbers(steps: readonly PlanStep[], r: PlanRequest): boolean {
 	const given = [r.text, r.about, ...(r.board?.asked ?? [])].flatMap(numbersSaid);
@@ -424,18 +419,19 @@ function inventsNumbers(steps: readonly PlanStep[], r: PlanRequest): boolean {
 }
 /** Narrow questions after a reading, in all: each is one short call while the picture is up. */
 const QUESTIONS = 2;
-/** The answer to a narrow question: "NO", a sentence, or "" when there is none. */
-function sentenceIn(answer: string): string {
-	const said = jsonIn(answer, "sentence"), text = isObject(said) ? (typeof said.sentence === "string" ? said.sentence.trim() : "") : answer.trim();
-	return /^\W*(?:no|nie|none)\W*$/i.test(text) ? "NO" : isObject(said) ? text : "";
-}
-/** Rounds of reading: one, and a second one when it changed the numbers or the boxes. */
+/** Rounds of reading: one, and a second one when it changed the picture. */
 const ROUNDS = 2;
+/** Where everything that was said of a picture is untrue, and nothing better was written. */
+const GONE: Record<Lang, string> = { en: "What was written about this picture was not right, so it is gone. Ask again in other words, or ask for another picture.", pl: "To, co było napisane o tym obrazie, nie zgadzało się z nim, więc zniknęło. Zapytaj innymi słowami albo poproś o inny obraz." };
 
 export async function makePlan(s: Services, request: PlanRequest): Promise<Draft> {
 	const full = request.full && new Set(request.full), { lang, sure } = languageFor(request);
-	const system = systemPrompt(request.boxes, full), first = userPrompt(request);
-	const manifestOf = (id: string) => request.boxes.find((m) => m.id === id)!;
+	const manifestOf = (id: string) => request.boxes.find((m) => m.id === id)!, { board, tries: rowsOf } = request;
+	/** "Twice as many": worked out with the rule on the board before anybody plans. A few milliseconds. */
+	const words = board && subject([board.title, board.say, ...(board.asked ?? [])].join(" ")), goes = !!words && (goesOn(request.text) || pointsElsewhere(request.text) || subject(request.text).some((word) => /\p{L}{4}/u.test(word) && words.some((one) => alike(one, word))));
+	const rule: WorkedOut | undefined = board && goes && rowsOf && !request.another ? await workedOut(request.text, board.steps, manifestOf, (box, all) => inTime(rowsOf(box, all), TRIES_MS), board.say).catch(() => undefined) : undefined;
+	request.signal.throwIfAborted();
+	const system = systemPrompt(request.boxes, full), first = userPrompt(request, rule?.text);
 	/** The app's Strong model has taken over from the one chosen for pictures: what comes after is asked of it too. */
 	let strong = false;
 	const ask = (prompt: string, limits: { silent: number; total: number }, instructions = system) => s.models.ask({ use: "planner", ...(strong ? { strong } : {}), purpose: "user", system: instructions, prompt, signal: request.signal, limits, options: { maxRetries: 0, cacheRetention: "long" } });
@@ -495,16 +491,14 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 		}
 		return { plan: whole(plan, mode), mode, also, named, lang: sure ? lang : undefined, corrected, again: async (reasons) => { const next = await correction(answer, reasons); return draftOf(...await settled(next, read(next)), true); }, check: () => check(answer, now) };
 	}
-	const says = (step: PlanStep) => manifestOf(step.box).says[lang];
-	/** No picture comes on the board without a sentence: where nobody wrote one, or it was false, the box says what it shows. */
+	/** A caption that a change leaves out is the one that stood there. Nobody else's sentence takes the place of one that is missing: what a box says of itself knows nothing of this picture. */
 	function whole(plan: Plan, mode: Draft["mode"]): Plan {
-		const before = mode === "change" ? request.board?.steps : undefined;
-		return plan.steps.every((step) => step.caption.trim()) ? plan : { ...plan, steps: plan.steps.map((step, i) => (step.caption.trim() ? step : { ...step, caption: before?.[i]?.caption.trim() || says(step) })) };
+		const old = mode === "change" ? request.board?.steps : undefined;
+		return !old || plan.steps.every((step) => step.caption.trim()) ? plan : { ...plan, steps: plan.steps.map((step, i) => (step.caption.trim() ? step : { ...step, caption: old[i]?.caption ?? "" })) };
 	}
-	/** A plan without the sentences that are denied, and nothing else gone from it. Nobody is told any more that it fits, unless only a word was cut short or badly put. */
-	function without(plan: Plan, denied: Denied, fits = false): Plan {
-		const title = plan.steps.map((step) => manifestOf(step.box).title[lang]).join(" + ").slice(0, 120), say = sentences(plan.say).filter((part) => !denied.say.includes(part)).join(" ");
-		return { ...plan, title: denied.title ? title : plan.title, say: say || (plan.say ? says(plan.steps[0]!) : ""), fit: plan.fit === "exact" && !fits ? "stretch" : plan.fit, steps: plan.steps.map((step, i) => (denied.captions.includes(i) ? { ...step, caption: says(step) } : step)) };
+	/** A plan without the sentences that are untrue, and nothing else gone from it. */
+	function without(plan: Plan, denied: Denied): Plan {
+		return { ...plan, title: denied.title ? wholeSentences(request.text, 80) || request.text.slice(0, 80) : plan.title, say: sentences(plan.say).filter((part) => !denied.say.includes(part)).join(" ") || (plan.say.trim() ? GONE[lang] : ""), steps: plan.steps.map((step, i) => (denied.captions.includes(i) ? { ...step, caption: "" } : step)) };
 	}
 
 	/** The learner chose a faster model for pictures, and it says itself that this one only half fits. When nothing of the thing is drawn, or the
@@ -522,130 +516,124 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 		return undefined;
 	}
 	/** The reading. Whatever the reader answers, the board is not worse for it than with the first plan alone:
-	 * - a repair is made whole or not at all (`guarded`), and new numbers stand only after somebody has read them;
-	 * - when nothing better holds, the board goes back to the plan it began with (`base`), and of its words only those go that are denied;
-	 * - something is always said, and no picture is without its sentence (`whole`, `without`). */
+	 * - another picture stands only after somebody has looked at it, and so do words with a number that the picture does not have;
+	 * - when nothing better holds, the board goes back to the plan it began with (`base`), and of its words only those go that the reader copied as false;
+	 * - what cannot be made of a correction leaves the rest of it alone (`parts`). */
 	async function check(answer: string, start: ReturnType<typeof read>): Promise<Draft | undefined> {
-		interface State { text: string; now: ReturnType<typeof read>; /** Read once, with this result. */ read?: { reading: Reading; verdict?: Verdict | undefined } }
-		const before = whole(start.plan!, start.mode), asked = new Set<string>(), second = await secondPlan(start);
+		interface State { text: string; now: ReturnType<typeof read>; reading?: Promise<Reading>; sheets?: Promise<string[]>; /** What was found when it was read. */ verdict?: Verdict | undefined }
+		const before = whole(start.plan!, start.mode), second = await secondPlan(start), about = questionLeft(request.text, request.about);
 		/** What the board goes back to: the first plan, or the one that the strong model made in its place. */
-		const base: State = second ? { text: second[0], now: second[1] } : { text: answer, now: start };
-		let state = base;
-		// A reader that does not answer costs nothing.
-		const reader = (prompt: string, system = CHECK_SYSTEM) => ask(prompt, READ, system).catch((error) => { request.signal.throwIfAborted(); s.log.info(`the picture was not read again: ${error instanceof Error ? error.message : error}`); return ""; });
-		const refusedBy = (reading: Reading) => misleading(reading.plan.steps, reading.rows).flat();
-		async function readingOf({ now }: State): Promise<Reading> {
-			const plan = now.plan!, manifests = plan.steps.map((step) => manifestOf(step.box)), rows = await factsOf(request, plan.steps), maybe = sameSides(plan.steps, rows, manifests);
-			// The numbers are the same and nothing else tells them apart: only the drawings know.
-			const same = request.alike ? (await Promise.all(maybe.map(async (i) => ((await request.alike!(plan.steps[i]!).catch(() => true)) ? [i] : [])))).flat() : maybe;
+		const base: State = second ? { text: second[0], now: second[1] } : { text: answer, now: start }, sees = !!request.sheets && await s.models.sees("planner", strong).catch(() => false);
+		let state = base, questions = 0;
+		const readingOf = (at: State): Promise<Reading> => at.reading ??= (async () => {
+			const { now } = at, plan = now.plan!, manifests = plan.steps.map((step) => manifestOf(step.box)), rows = await factsOf(request, plan.steps);
 			const chance = await Promise.all(plan.steps.map(async (step) => { const tries = await triesOf(step); return tries ? tryWords(manifestOf(step.box), tries.sides, step.compare) : manifestOf(step.box).params.draw && manifestOf(step.box).facts?.usually ? ONE_TRY : ""; }));
-			request.signal.throwIfAborted();
-			return { text: request.text, about: request.about, ...(request.board?.asked?.length && (now.mode === "change" || request.another || goesOn(request.text) || pointsElsewhere(request.text)) ? { earlier: request.board.asked } : {}), lang: sure ? lang : undefined, plan, manifests, rows, same, line: boxLine, remarks: [...now.problems, ...now.remarks], doubts: now.doubts, contrast: holdsContrast(request.text), chance,
+			return { text: request.text, about: request.about, ...(board?.asked?.length && (now.mode === "change" || request.another || goesOn(request.text) || pointsElsewhere(request.text)) ? { earlier: board.asked } : {}), lang: sure ? lang : undefined, plan, manifests, rows, line: boxLine, remarks: [...now.problems, ...now.remarks], doubts: now.doubts, contrast: holdsContrast(request.text), chance, rule: rule?.text, lessonAsks: about,
 				...(now.mode === "change" ? { kept: plan.steps.map((step, i) => Object.keys(step.params).filter((name) => !now.named[i]?.includes(name))) } : {}) };
-		}
-		/** What the board has to change against the first plan; undefined when that is nothing. */
-		function done({ text, now }: State, plan = whole(now.plan!, now.mode)): Draft | undefined {
-			if (!plan.say.trim() && before.say.trim()) plan = { ...plan, say: answerIn(before.say) || says(plan.steps[0]!) };
-			if (sameValue(plan, before)) return undefined;
-			const sameBoxes = plan.steps.map((step) => step.box).join() === before.steps.map((step) => step.box).join(), known = !second && base.read?.verdict && !base.read.verdict.ok ? deniedIn(base.read.reading, base.read.verdict) : undefined;
-			return { ...draftOf(text, now, true), plan, first: known ? without(before, known) : before, ...(sameBoxes ? { changed: plan.steps.map((step, i) => Object.keys(step.params).filter((name) => !sameValue(step.params[name], before.steps[i]!.params[name]))) } : {}) };
-		}
-		/** Only these sentences go. */
-		const less = (at: State, denied: Denied, fits = false) => done(at, whole(without(at.now.plan!, denied, fits), at.now.mode));
-		/** It stands as it is. When the box itself says that these numbers mislead, nothing sends the eye to the picture; the answer is no less true. */
-		function stands(at: State): Draft | undefined {
-			const reading = at.read!.reading, bad = misleading(reading.plan.steps, reading.rows);
-			if (!bad.flat().length) return done(at);
-			s.log.info(`the numbers of the picture mislead: ${bad.flat().join(" ")}`);
-			return less(at, { title: false, say: sentences(reading.plan.say).filter(pointsAtPicture), captions: bad.flatMap((all, i) => (all.length ? [i] : [])) });
-		}
-		/** Of the words of a plan that was read, only the denied ones go. The reader says which, when its complaint does not. */
-		async function settle(at: State, only?: readonly number[]): Promise<Draft | undefined> {
-			const { reading, verdict } = at.read!;
-			if (!verdict || verdict.ok) return stands(at);
-			let denied = deniedIn(reading, verdict, only);
-			if (!denied && asked.size < QUESTIONS) {
-				asked.add("which");
-				const said = await reader(`${checkPrompt(reading)}\n\nANSWER THIS ONLY:\nYou noted: ${brief(verdict.why)}. Which sentence of TITLE, SAY or a caption do the numbers deny? Copy that one sentence, word for word. Answer NO if none of them is denied.`, LOOK_SYSTEM), sentence = sentenceIn(said);
-				request.signal.throwIfAborted();
-				if (sentence === "NO") denied = { title: false, say: [], captions: [] };
-				else if (sentence) denied = deniedBy(reading.plan, sentence);
-			}
-			denied ??= suspects(reading, verdict.kind);
-			const bad = misleading(reading.plan.steps, reading.rows);
-			if (bad.flat().length) denied = { ...denied, say: [...denied.say, ...sentences(reading.plan.say).filter(pointsAtPicture)], captions: [...denied.captions, ...bad.flatMap((all, i) => (all.length ? [i] : []))] };
-			s.log.info(`the plan stays, without what is denied (${[...(denied.title ? ["title"] : []), ...denied.say.map(() => "sentence"), ...denied.captions.map(() => "caption")].join(", ") || "nothing"}): ${verdict.why}`);
-			return less(at, denied, /^(?:found|wording)$/.test(verdict.kind) && !denied.title && !denied.say.length && !denied.captions.length);
-		}
-		/** Nothing better came, or nobody has read it. */
-		const back = (why: string) => { if (state !== base) s.log.info(`back to the first plan: ${why}`); return settle(base); };
-		/** New numbers with no round left for a whole reading, or in the words only: one question about them. */
-		async function holds(next: State, where = "The picture has just got other numbers."): Promise<boolean> {
-			const reading = await readingOf(next), was = state.read!.reading;
-			if (refusedBy(reading).length || reading.same!.length || invented(was, reading).some((note) => note.includes("the picture has"))) return false;
-			const said = await reader(`${checkPrompt(reading)}\n\nANSWER THIS ONLY:\n${where} Is there a sentence in TITLE, SAY, a caption or the names that they deny, or a number that is not so in the real thing? Write it. Answer NO if all of it holds.`, LOOK_SYSTEM);
+		})();
+		/** The reader's answer about a plan: the whole form, or to one question about it. "" when there is none: that costs nothing. */
+		async function reader(at: State, question?: string, looks = true): Promise<string> {
+			const reading = await readingOf(at), prompt = `${checkPrompt(reading)}${question ? `\n\nANSWER THIS ONLY:\n${question}` : ""}`;
+			const images = sees && looks ? await (at.sheets ??= inTime(request.sheets!(reading.plan.steps), SHEETS_MS).catch(() => [])) : [];
 			request.signal.throwIfAborted();
-			next.read = { reading, verdict: { ok: true } };
-			return sentenceIn(said) === "NO";
+			const said = await s.models.look({ use: "planner", ...(strong ? { strong } : {}), purpose: "user", system: question ? LOOK_SYSTEM : SIGHT_SYSTEM, prompt, images, without: { system: question ? LOOK_SYSTEM : CHECK_SYSTEM, prompt }, signal: request.signal, limits: READ, options: { maxRetries: 0, cacheRetention: "long" } })
+				.catch((error) => { request.signal.throwIfAborted(); s.log.info(`the picture was not read again: ${error instanceof Error ? error.message : error}`); return { text: "", saw: false }; });
+			request.signal.throwIfAborted();
+			if (said.saw && !question) s.log.info(`the reader looked at the picture (${images.length})`);
+			return said.text;
+		}
+		const misled = (reading: Reading) => misleading(reading.plan.steps, reading.rows).flat();
+		/** What the board has to change against the first plan; undefined when that is nothing. "exact" is not said of a picture in which something is untrue. */
+		async function done(at: State, plan = whole(at.now.plan!, at.now.mode), grave = false): Promise<Draft | undefined> {
+			const bad = misled(await readingOf(at));
+			if (bad.length) s.log.info(`the numbers of the picture mislead: ${bad.join(" ")}`);
+			if (plan.fit === "exact" && (grave || bad.length)) plan = { ...plan, fit: "stretch" };
+			// Where no caption stands, the box tells what this very picture shows, with what is switched on in it.
+			const rows = sides(plan.steps, (await readingOf(at)).rows);
+			if (!sameValue(plan, before)) plan = { ...plan, steps: plan.steps.map((step, i) => (step.caption.trim() ? step : { ...step, caption: rows[i]!.here?.says?.[lang] ?? "" })) };
+			if (sameValue(plan, before)) return undefined;
+			const sameBoxes = plan.steps.map((step) => step.box).join() === before.steps.map((step) => step.box).join(), known = !second && base.verdict && !base.verdict.ok ? deniedIn(before, base.verdict.denied) : undefined;
+			return { ...draftOf(at.text, at.now, true), plan, first: known ? without(before, known) : before, ...(sameBoxes ? { changed: plan.steps.map((step, i) => Object.keys(step.params).filter((name) => !sameValue(step.params[name], before.steps[i]!.params[name]))) } : {}) };
+		}
+		/** It stands, without the sentences that the reader copied as false. Nothing else goes: where something is wrong and nobody says which sentence, that is asked once. */
+		async function settle(at: State, verdict = at.verdict, was = at): Promise<Draft | undefined> {
+			if (!verdict || verdict.ok) return done(at);
+			const plan = whole(at.now.plan!, at.now.mode), old = whole(was.now.plan!, was.now.mode);
+			let denied = deniedIn(old, verdict.denied);
+			// A sentence that was written anew is no longer the one that was untrue.
+			if (denied && was !== at) denied = { title: denied.title && plan.title === old.title, say: denied.say.filter((part) => sentences(plan.say).includes(part)), captions: denied.captions.filter((i) => plan.steps[i]?.caption === old.steps[i]!.caption) };
+			if (!denied && was === at && !verdict.denied.length && verdict.kind === "opposite" && questions++ < QUESTIONS) {
+				const sentence = sentenceIn(await reader(at, `You noted: ${brief(verdict.why)}. Which sentence of TITLE, SAY or a caption is untrue? Copy that one sentence, word for word. Answer NO if none of them is.`, false));
+				if (sentence && sentence !== "NO") denied = deniedIn(plan, [sentence]);
+			}
+			s.log.info(`the plan stays, without what is untrue (${denied ? [...(denied.title ? ["title"] : []), ...denied.say.map(() => "sentence"), ...denied.captions.map(() => "caption")].join(", ") : "nothing"}): ${verdict.why}`);
+			return done(at, denied ? without(plan, denied) : plan, was === at ? isGrave(verdict) : !!denied && (denied.title || denied.say.length + denied.captions.length > 0));
+		}
+		/** Nothing better came, or nobody has looked at it. */
+		const back = (why: string) => { if (state !== base) s.log.info(`back to the first plan: ${why}`); return settle(base); };
+		/** A picture or a number with no round left for a whole reading: one question about it. */
+		async function holds(next: State, where: string): Promise<boolean> {
+			const reading = await readingOf(next);
+			if (misled(reading).length || invented(await readingOf(state), reading).some((note) => note.includes("the picture has"))) return false;
+			return sentenceIn(await reader(next, `${where} Is there a sentence in TITLE, SAY, a caption or the names that the picture or its numbers deny, or something in it that is not so in the real thing? Write it. Answer NO if all of it holds.`)) === "NO";
 		}
 		for (let round = 1; ; round++) {
-			const { now, text } = state, plan = now.plan!, reading = await readingOf(state), prompt = checkPrompt(reading);
-			let verdict = sound(verdictOf(await reader(prompt)), reading);
-			request.signal.throwIfAborted();
-			// Nobody waits for the second look: the picture is up.
-			for (let open = verdict && question(verdict, reading, asked); verdict && open && asked.size < QUESTIONS; open = question(verdict, reading, asked)) {
-				asked.add(open.id);
-				verdict = open.put(await reader(`${prompt}\n\nANSWER THIS ONLY:\n${open.ask}`, LOOK_SYSTEM));
-				request.signal.throwIfAborted();
+			const { now, text } = state, plan = now.plan!, reading = await readingOf(state);
+			let verdict = verdictOf(await reader(state));
+			const open = verdict && questions < QUESTIONS ? openNote(verdict, reading) : undefined;
+			if (verdict && open) {
+				questions++;
+				const say = open.say(await reader(state, open.ask, false));
+				if (say) verdict = verdict.ok ? { ok: false, kind: "denies them", why: "the words leave out or deny what they said", denied: [], notes: [], fix: { say } } : verdict.other ? verdict : { ...verdict, fix: { ...verdict.fix, say } };
 			}
-			state.read = { reading, verdict };
-			if (!verdict) return state === base ? stands(base) : back("nobody has read the other numbers");
-			if (verdict.ok || (!verdict.fix && knownGap(verdict, plan))) return state !== base && refusedBy(reading).length > refusedBy(base.read!.reading).length ? back("the numbers of the correction mislead") : stands(state);
-			/** Words that were not denied stay with their answer, and so do numbers that were read; what else was made on the way goes. */
-			const rest = () => (state !== base && harmless(verdict!) && !refusedBy(reading).length && !worse(request.text, base.now.plan!, plan) ? settle(state) : back(verdict!.ok ? "" : verdict!.why));
+			state.verdict = verdict;
+			if (!verdict) return state === base ? done(base) : back("nobody has looked at the other picture");
+			if (verdict.ok) return state !== base && misled(reading).length > misled(await readingOf(base)).length ? back("the numbers of the correction mislead") : done(state);
+			/** A picture that was looked at and has no grave fault stays; what else was made on the way goes. */
+			const bad = verdict, rest = async (another = false) => (state !== base && !another && !isGrave(bad) && !misled(reading).length && !worse(request.text, base.now.plan!, plan) ? settle(state) : back(bad.why));
 			if (!verdict.fix) {
-				if (round >= ROUNDS) return rest();
+				// That this one leaves something out is known, and a box for it is written already.
+				if (verdict.other && plan.missing && !verdict.denied.length && !/^(?:picture|opposite)$/.test(verdict.kind)) return done(state);
+				if (!verdict.other || round >= ROUNDS) return rest();
 				s.log.info(`the picture is planned again: ${verdict.why}`);
-				const next = await correction(text, [verdict.why, ...(verdict.other ? [`Show instead: ${verdict.other}`] : []), ...refusedBy(reading), ...now.remarks, ...now.doubts]).catch((error) => { request.signal.throwIfAborted(); s.log.info(`no better picture was planned: ${error instanceof Error ? error.message : error}`); return ""; });
+				const next = await correction(text, [verdict.why, `Show instead: ${verdict.other}`, ...misled(reading), ...now.remarks, ...now.doubts]).catch((error) => { request.signal.throwIfAborted(); s.log.info(`no better picture was planned: ${error instanceof Error ? error.message : error}`); return ""; });
 				const [made, other] = await settled(next, read(next));
 				if (!other.plan || other.foreign || other.problems.length) return rest();
-				if (!refusedBy(reading).length && worse(request.text, plan, other.plan)) { s.log.info("the other picture would lose something they named, or the answer"); return rest(); }
+				if (!misled(reading).length && worse(request.text, plan, other.plan)) { s.log.info("the other picture would lose something they named, or the answer"); return rest(); }
 				state = { text: made, now: other };
 				continue;
 			}
-			const certain = found(reading).found.some((note) => !/^(?:"say"|The first sentence|steps\[\d\]\.caption)/.test(note));
-			const fix = guarded(request.text, now.said as Record<string, unknown>, verdict, verdict.fix, strangeNumbers(reading), plan.steps, { manifests: reading.manifests, found: certain, contrast: reading.contrast, narrow: cutWhenNarrow(reading) }), refused = Object.entries(fix.refused ?? {});
-			for (const [i, why] of refused) s.log.info(`the correction of picture ${Number(i) + 1} was not made, and half a correction is worse than none: ${why}`);
-			let next = JSON.stringify(fixed(now.said as Record<string, unknown>, verdict.say ? { ...fix, say: verdict.say } : fix)), changed = read(next);
+			const made = parts(reading, verdict.fix);
+			for (const why of made.refused) s.log.info(`a part of the correction was not made: ${why}`);
+			let next = JSON.stringify(fixed(now.said as Record<string, unknown>, made.fix)), changed = read(next);
 			// A corrected number can move the crossing as far as a wrong one did.
-			if (now.mode === "change") [next, changed] = await reached(next, changed);
-			if (!changed.plan || changed.foreign || changed.problems.length > now.problems.length) return rest();
-			const nothing = sameValue(changed.plan, plan);
-			if (nothing) {
-				s.log.info(`the correction was refused, because it would take something true away: ${verdict.why}`);
-				if (state !== base) return rest();
-				// Every new text was turned down as no better, and nothing was left undone: what stands there stays.
-				if (verdict.kind === "found" && !certain) return stands(base); // a fault that the program never found
-				return refused.length || (verdict.kind === "opposite" && isBlank(verdict.fix)) ? settle(base) : stands(base);
-			}
-			s.log.info(`the picture is corrected: ${verdict.why}`);
-			// New words were written beside the numbers they are about. New numbers have to be read once more.
-			const later = await factsOf(request, changed.plan.steps), moved = figures(changed.plan.steps, later) !== figures(plan.steps, reading.rows) || replaced(plan.steps, changed.plan.steps, reading.manifests), after: State = { text: next, now: changed };
-			request.signal.throwIfAborted();
-			if (!moved) {
-				// A number that came with the new words is not in the picture: it is no better read than new numbers of the picture. Where nothing was answered before, it is better than that.
-				const unsaid = !plan.say.trim() || disclaims(plan.say), strange = invented(reading, { ...reading, plan: changed.plan, rows: later }).filter((note) => !unsaid || note.includes("the picture has"));
-				if (strange.length && !(await holds(after, `The words have just got a number that the picture does not show: ${strange.join("; ")}.`))) return rest();
-				after.read = { reading: { ...reading, plan: changed.plan, rows: later }, verdict: refused.length ? { ...verdict, fix: {} } : { ok: true } };
-				return refused.length ? settle(after, refused.map(([i]) => Number(i))) : stands(after);
-			}
-			if (round >= ROUNDS) return (await holds(after)) ? stands(after) : rest();
-			state = after;
+			if (now.mode === "change" && made.picture) [next, changed] = await reached(next, changed);
+			if (!changed.plan || changed.foreign || changed.problems.length > now.problems.length) return rest(made.picture);
+			if (sameValue(changed.plan, plan)) return settle(state);
+			s.log.info(`corrected: ${verdict.why}`);
+			const after: State = { text: next, now: changed }, plain = !made.picture && !made.refused.length;
+			// Words written for the very picture that was looked at. A number that came with them is not in it, and words for a picture that did not come may be about that one.
+			const strange = plain ? invented(reading, { ...reading, plan: changed.plan }) : [];
+			if (plain && !strange.length) return settle(after, verdict, state);
+			if (round < ROUNDS) { state = after; continue; }
+			if (!(await holds(after, made.picture ? "The picture has just become another one." : "The words have just been written anew."))) return rest(made.picture);
+			return done(after);
 		}
 	}
 
+	/** Planned with another rule than the one they were just taught: it goes back once, and then stands as it is, told openly or read so. */
+	async function sameRule(answer: string, now: ReturnType<typeof read>): Promise<[string, ReturnType<typeof read>, boolean]> {
+		if (!rule || !now.plan || now.foreign || now.mode !== "new") return [answer, now, false];
+		const plan = now.plan, rows = await factsOf(request, plan.steps.map(({ compare: _compare, ...step }) => step), TRIES_MS), why = rows.length === plan.steps.length ? anotherRule(rule, plan.steps, rows) : undefined;
+		request.signal.throwIfAborted();
+		if (!why) return [answer, now, false];
+		s.log.info(`another rule than on the board: ${why}`);
+		const next = await correction(answer, [why]).catch(() => { request.signal.throwIfAborted(); return ""; }), other = read(next);
+		return other.plan && !other.foreign && other.problems.length <= now.problems.length ? [next, other, true] : [answer, now, false];
+	}
+
 	const answer = await ask(first, PLAN), now = read(answer);
-	if (!now.problems.length) return draftOf(...await settled(answer, now), false);
+	if (!now.problems.length) { const [text, kept, again] = await sameRule(answer, now); return draftOf(...await settled(text, kept), again); }
 	const next = await correction(answer, [...now.problems, ...now.remarks, ...now.doubts, ...now.asides]);
 	return draftOf(...await settled(next, read(next)), true);
 }
