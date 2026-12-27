@@ -40,7 +40,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - run: git config --global core.autocrlf false # releases are packed with plain line ends
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,7 +115,7 @@ jobs:
       - name: Engine tests (without the slow ones)
         if: ${{ !cancelled() && steps.setup.outcome != 'skipped' }}
         working-directory: ${{ env.PLUGIN }}
-        timeout-minutes: 8
+        timeout-minutes: 14 # 5 to 8 with 73 boxes, depending on the machine
         env:
           PYTHONDONTWRITEBYTECODE: "1"
           PYTHONUTF8: "1"
