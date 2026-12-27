@@ -15,7 +15,7 @@ many may me might more most much must my need no nor not now one only other our 
 those through too under until us use used using very want was we were what when where which while who whom why will would you your yours dont doesnt whats really something anything
 explain teach learn help say said says know find using based basis according
 i a aby albo ale ani az bardzo bez bo by byc byl byla bylo byly bym byl bylem ci cie co cokolwiek cos czego czemu czy czyli dla dlaczego dlatego do dzieki gdy gdyby gdyz gdzie go ich ile im
-inne innych inny ja jak jaka jakas jaki jakie jakies jakis jako je jego jej jest jestem jesli jesteś jeszcze juz kazda kazde kazdy kiedy kim kto ktora ktore ktorego ktorej ktory ktorych ktorym
+inne innych inny ja jeden jedna jedno jednego jednej jednym jedna jedne niczego niczym nikt nikogo nikomu nigdy nigdzie jak jaka jakas jaki jakie jakies jakis jako je jego jej jest jestem jesli jesteś jeszcze juz kazda kazde kazdy kiedy kim kto ktora ktore ktorego ktorej ktory ktorych ktorym
 ku lecz lub ma maja mam masz mi mial miala miec miedzy mna mnie moge moga moi moich moim moj moja moje mojego mojej moze mozna my na nad nam nami nas nasz nasza nasze nawet nia nic nich nie niech
 nim niz no o od oni ono oraz pan po pod podczas poniewaz powinien prosze przed przez przy raz sa sam sama sie skad soba sobie swoj swoja swoje ta tak taka taki takie takze tam te tego tej ten tez to toba tobie tu
 twoj twoja twoje ty tych tylko tym u w we wedlug wiec wszystkich wszystko wtedy wy z za zawsze ze zeby znow czym
@@ -61,6 +61,31 @@ export function wordsOf(text: string): Word[] {
 /** Is a form of this word in a text prepared with `flat`? Two-letter words must match whole. */
 export const holds = (flatText: string, word: Pick<Word, "plain">): boolean =>
 	flatText.includes(word.plain.length <= 2 ? ` ${word.plain} ` : ` ${word.plain}`);
+
+/** The last consonant changes in Polish before some endings: "noga" - "nodze", "ręka" - "ręce". */
+const SOFT: Record<string, string> = { k: "(?:k|c|cz)", g: "(?:g|dz|z)", r: "(?:r|rz)", t: "(?:t|c)", d: "dz?", h: "(?:h|z)", c: "(?:c|s)" };
+/** As `holds`, and also where only a short word's ending differs: "guma" and "gumie". For words that a text is
+ * known to be about, not for searching. */
+export function saysWord(flatText: string, word: Pick<Word, "plain" | "text">): boolean {
+	if (holds(flatText, word)) return true;
+	const base = fold(word.text).replace(/[aeiouy]+$/, "");
+	if (!/^[a-z]{3,}$/.test(base)) return false;
+	const end = base.at(-1)!;
+	return new RegExp(` ${base.slice(0, -1)}${SOFT[end] ?? end}[a-z]{0,4} `).test(flatText);
+}
+/** What happens or is the case, not a thing that could set a scene: "obciążenie", "tension". */
+const ABSTRACT = /(?:[ae]ni[eauo]\w{0,2}|osc\w{0,3}|[ts]ions?|ness|ments?|ity)$/;
+/** Does a text really speak of the thing the learner holds? It names it, or a thing out of its description that
+ * the lesson does not have. A common verb or "load" stands in any text. */
+export function speaksOf(text: string, thing: { name: string; what: string }, lesson: string): boolean {
+	const said = flat(text), taught = flat(lesson);
+	return wordsOf(thing.name).some((w) => saysWord(said, w)) || wordsOf(thing.what).some((w) => !ABSTRACT.test(fold(w.text)) && !saysWord(taught, w) && saysWord(said, w));
+}
+/** Words a text takes from the lesson and not from what the learner wrote about the thing: what the lesson adds. */
+export const adds = (text: string, thing: { name: string; what: string }, lesson: string): number => {
+	const own = flat(`${thing.name} ${thing.what}`), taught = flat(lesson);
+	return wordsOf(text).filter((w) => holds(taught, w) && !saysWord(own, w)).length;
+};
 
 /** How many different words of `text` occur, in any form, in a text prepared with `flat`. */
 export const sharedWords = (text: string, flatText: string): number => wordsOf(text).filter((w) => holds(flatText, w)).length;

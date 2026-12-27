@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { aliases, readBriefing, worthAnotherTry } from "../src/backend/context/briefing.ts";
+import { aliases, briefingPrompt, BRIEFING_SYSTEM, readBriefing, together, worthAnotherTry } from "../src/backend/context/briefing.ts";
 import { DIGEST_SYSTEM, typedAnchors } from "../src/backend/context/digest.ts";
 import { tokens } from "../src/backend/context/instructions.ts";
 import { appendNote, fileName, knownVaults } from "../src/backend/context/vault.ts";
@@ -31,7 +31,7 @@ const DIGEST = { goal: "x", becoming: "y", season: "Runs a channel until spring"
 	{ name: "Chess", what: "Every move spends time and gives the other side a choice", source: "S1" },
 	{ name: "Quantum computing", what: "Not in the material at all", source: "S1" },
 ] };
-const BRIEFING = (known: string[]) => ({ why: "The delay after a snack is your story.", tips: ["Watch for the delay."], analogies: known.map((k) => ({ known: k, maps: [{ known: "sensor", fresh: "pancreas" }, { known: "heater", fresh: "insulin" }], text: `Your ${k === "K2" ? "chess" : "thermostat"} compares and pushes back, and so does the pancreas; expect an overshoot.`, breaks: "A thermostat has one heater; the body has two opposing hormones." })) });
+const BRIEFING = (known: string[]) => ({ why: "The delay after a snack is your story: insulin keeps working in the blood.", because: "The loop has a delay.", tips: ["Watch for the delay."], analogies: known.map((k) => ({ known: k, maps: [{ known: "sensor", fresh: "pancreas" }, { known: "heater", fresh: "insulin" }], text: `Your ${k === "K2" ? "chess" : "thermostat"} compares and pushes back, and so does the pancreas; expect an overshoot.`, breaks: "A thermostat has one heater; the body has two opposing hormones." })) });
 const agents = ["teacher", "prober", "practice", "free"] as const;
 
 test("on: goal, identity and anchors are in the next prompt at once; off: not one byte is left (O2)", async () => {
@@ -270,6 +270,72 @@ test("the step from the subject to the goal stands on a sentence of the lesson, 
 		assert.equal(w.why, "", String(because)); assert.match(w.faults[0]!, /under "because"/); assert.equal(worthAnotherTry(w), true);
 	}
 	assert.equal(read({ why }, "Naucz mnie o insulinie").why, why, "nothing taught yet: nothing to quote");
+});
+const LONG = "Mapa jest mniejsza od kraju, więc coś z niej wypada. Kartograf nigdy nie pokaże wszystkiego. Decyduje, co wypada, i nie zawsze o tym mówi. Rzekę rysuje grubszą, niż jest, bo cienkiej nikt by nie zobaczył. ";
+const MAPS = `${LONG}${"Dalej mowa o skali, o siatce południków i o tym, jak dawniej mierzono odległość krokami konia. ".repeat(12)}`;
+test("a sentence copied letter for letter is ground enough for a why in other words; a mended one is not (round 3, mind0)", () => {
+	// The same thought, no word in common with the sentence itself, two and more with the lesson.
+	const why = "Gdy klient pyta, dlaczego na planie brakuje szczegółów, powiedz, że zbyt cienkiej linii nie widać, a skala wymusza wybór.";
+	const exact = read({ why, because: "Kartograf nigdy nie pokaże wszystkiego." }, MAPS);
+	assert.equal(exact.why, why); assert.deepEqual([exact.whyLost, exact.left], [false, []]);
+	const mended = read({ why, because: "Kartograf na mapie nigdy nie pokaże wszystkiego", tips: ["Zapytaj, kto decyduje, co z mapy wypada i jak gruba jest rzeka."] }, MAPS);
+	assert.equal(mended.why, "");
+	const other = read({ why: "Twój zespół szybciej skończy sprint, jeśli wcześniej ustalisz priorytety.", because: "Kartograf nigdy nie pokaże wszystkiego.", tips: ["Zapytaj, kto decyduje, co z mapy wypada i jak gruba jest rzeka."] }, MAPS);
+	assert.equal(other.why, ""); assert.deepEqual(other.left, ["why: not from the lesson"]);
+});
+test("a refused why is asked for once more, and the analogies of the first answer stay (round 3, mind0)", async () => {
+	const first = read({ why: "Plan zespołu.", because: "Tego lekcja nie mówi wcale.", analogies: [GUITAR] }, `${MAPS} struna cukru insuliny poziom`), second = read({ why: "Rzekę na planie rysuj grubiej: cienkiej nikt nie zobaczy.", because: "Rzekę rysuje grubszą, niż jest, bo cienkiej nikt by nie zobaczył.", analogies: [] }, MAPS);
+	assert.ok(first.whyLost && first.analogies.length === 1); assert.equal(worthAnotherTry(first), true);
+	const both = together(first, second)!;
+	assert.equal(both.why, second.why); assert.deepEqual(both.analogies, first.analogies);
+	// Through the plugin: the second request keeps the analogy, and a second answer that never comes takes nothing away.
+	const lines: string[] = [], real = console.log; console.log = (line: string) => { lines.push(String(line)); };
+	try {
+		for (const again of [JSON.stringify({ ...BRIEFING([]), analogies: [] }), undefined]) {
+			const answers = [JSON.stringify({ ...BRIEFING(["K1"]), because: "The liver sings in the evening." }), again];
+			const host = await createHost({ sessions: { chat_1: lesson() }, ask: (r) => { if (isDigest(r)) return JSON.stringify(DIGEST); const a = answers.shift(); if (!a) throw new Error("overloaded"); return a; } });
+			await host.activate();
+			const { id } = await host.call("context.save", { pack: PACK });
+			await host.call("context.toggle", { id, on: true, chatId: "chat_1" });
+			const made = await until(async () => { const b = await host.call("context.briefing", { chatId: "chat_1" }); return b.state === "ready" && b; });
+			assert.equal(made.analogies.length, 1); assert.equal(!!made.why, !!again);
+			assert.match(promptOf(host.requests.at(-1)!), /Its analogies stay as they are[\s\S]*"because"/);
+			await host.close();
+		}
+	} finally { console.log = real; }
+	const said = lines.filter((l) => /left out/.test(l));
+	assert.ok(said.some((l) => /why: no quote/.test(l)), said.join()); assert.ok(!said.some((l) => /liver|Thermostat|snack/.test(l)), "no words of the lesson in the log");
+});
+test("an analogy whose part the lesson refutes is left out, and that is no reason to ask again (round 3, mind1)", () => {
+	const refuted = read({ analogies: [{ ...BOAT, maps: [BOAT.maps[0], { ...BOAT.maps[1], stands: false }, BOAT.maps[2]] }] });
+	assert.deepEqual([refuted.analogies, refuted.faults, refuted.left], [[], [], ["refuted by the lesson"]]); assert.equal(worthAnotherTry(refuted), false);
+	assert.equal(read({ analogies: [{ ...BOAT, maps: BOAT.maps.map((m) => ({ ...m, stands: true })) }] }).analogies.length, 1);
+	assert.match(BRIEFING_SYSTEM, /what the lesson turns on, or the step the learner is stuck on/); assert.match(BRIEFING_SYSTEM, /"stands": read the lesson to its end/);
+});
+test("a thought told beside one lesson is not told again beside the next; the learner's own words are no news (round 3, mind5)", async () => {
+	const twice = [{ anchorId: "a2", anchorName: "żeglarstwo", point: "skutek decyzji przychodzi późno" }];
+	const tell = (point: string, known = "K2") => readBriefing(JSON.stringify({ analogies: [{ ...BOAT, known, point }] }), HELD, "", twice)!;
+	assert.deepEqual(tell("późny skutek decyzji").left, ["told beside another lesson"]); assert.deepEqual(tell("późny skutek decyzji").faults, []);
+	assert.equal(tell("kurs trzeba prostować wcześniej").analogies.length, 1); assert.equal(tell("późny skutek decyzji", "K4").analogies.length, 1, "on another thing it is another story");
+	// Nothing but the learner's own note.
+	const held = aliases([{ id: "b", name: "Szlifowanie noży", what: "Pod złym kątem ostrze tępi się szybciej, a kamień trzeba moczyć co kilka ruchów", from: "t" }]);
+	const map = [{ known: "kąt ostrza", fresh: "skala mapy" }, { known: "kamień", fresh: "siatka południków" }], breaks = "Nóż po złym ruchu poprawisz, a wydrukowanej mapy już nie: trzeba ją narysować od nowa.";
+	const say = (text: string) => readBriefing(JSON.stringify({ why: "", tips: ["Zapytaj, kto decyduje, co z mapy wypada i jak gruba jest rzeka."], analogies: [{ known: "K1", maps: map, breaks, text }] }), held, MAPS)!;
+	assert.match(say("Pod złym kątem ostrze tępi się szybciej, a kamień trzeba moczyć co kilka ruchów. Tak samo jest i tutaj.").faults[0]!, /only says again/);
+	assert.equal(say("Przy złym kącie psujesz ostrze każdym ruchem. Zła skala też psuje całą mapę: rzeka i odległość wychodzą fałszywe.").analogies.length, 1);
+	// Through the plugin: the second lesson is told what stood beside the first, also after a restart.
+	const answer = { ...BRIEFING(["K1"]), analogies: [{ ...BRIEFING(["K1"]).analogies[0], point: "the correction comes late" }] };
+	const options: HostOptions = { sessions: { chat_1: lesson(), chat_2: lesson() }, ask: (r) => JSON.stringify(isDigest(r) ? DIGEST : answer) }, host = await createHost(options);
+	await host.activate();
+	const { id } = await host.call("context.save", { pack: PACK });
+	const ready = (h: typeof host, chatId: string) => until(async () => { const b = await h.call("context.briefing", { chatId }); return b.state === "ready" && b; });
+	await host.call("context.toggle", { id, on: true, chatId: "chat_1" });
+	assert.equal((await ready(host, "chat_1")).analogies.length, 1); assert.ok(!promptOf(host.requests.at(-1)!).includes("<told>"));
+	host.turnSettled("chat_2");
+	assert.deepEqual((await ready(host, "chat_2")).analogies, [], "the same thought on the same thing");
+	assert.match(promptOf(host.requests.at(-1)!), /<told>\n- Thermostat: the correction comes late\n<\/told>/);
+	await host.close();
+	assert.match(briefingPrompt([], HELD, { title: "", learner: [], tutor: [], plan: [], probing: false }, [{ anchorId: "a", anchorName: "x</told>", point: "y" }]), /x‹\/told>/);
 });
 test("a pair that pushes the opposite way must be named where it breaks (mind3)", () => {
 	const opposite = { ...DOUGH, maps: [{ ...DOUGH.maps[0]!, way: "opposite" }, { ...DOUGH.maps[1]!, way: "same" }] };

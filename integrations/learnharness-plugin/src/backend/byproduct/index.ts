@@ -13,7 +13,7 @@ import { jsonIn } from "../services/models.ts";
 import { tokens } from "../context/instructions.ts";
 import type { ContextWithVaults } from "../context/index.ts";
 import { checkItems, spotOf, type Checked } from "./check.ts";
-import { byproductPrompt, byproductSystem, correction, KINDS, pickKnown, RESULT_SCHEMA, type Taste } from "./prompt.ts";
+import { byproductPrompt, byproductSystem, correction, KINDS, pickKnown, RESULT_SCHEMA, type Spot, type Taste } from "./prompt.ts";
 import { pruneTasks } from "./tasks.ts";
 
 /** When a pass is worth its cost. One call reads several messages of the tutor: after `enough` new
@@ -32,8 +32,6 @@ const WORKER = "byproduct";
 const WORKERS_ONLY = "antigravity";
 
 interface Chat { items: ByproductItem[]; /** Tutor messages already looked through. */ done: string[]; lastPassAt?: string; /** How many so far: whose turn it is among the things known. */ passes?: number }
-/** A spot of the memory palace, shared by all lessons. A dismissed picture frees its spot. */
-interface Spot { id: string; place: string; free?: boolean }
 type Rules = Parameters<typeof checkItems>[1];
 const LABELS: Record<WishKind, { en: string; pl: string }> = {
 	"video-idea": { en: "Video idea", pl: "Pomysł na film" }, metaphor: { en: "Metaphor", pl: "Metafora" }, story: { en: "Story", pl: "Historia" }, anecdote: { en: "Anecdote", pl: "Anegdota" },
@@ -68,7 +66,7 @@ export const byproduct: BackendModule<"byproduct", ByproductApi> = {
 		});
 		const walkStore = s.store<{ spots: Spot[] }>({
 			file: "byproduct/walk.json", version: 1, empty: () => ({ spots: [] }),
-			migrate: (d) => ({ spots: isObject(d) && Array.isArray(d.spots) ? d.spots.filter((x): x is Spot => isObject(x) && typeof x.id === "string" && typeof x.place === "string") : [] }),
+			migrate: (d) => ({ spots: isObject(d) && Array.isArray(d.spots) ? d.spots.filter((x): x is Spot => isObject(x) && typeof x.id === "string" && typeof x.place === "string" && [x.title, x.point, x.lesson].every((t) => t === undefined || typeof t === "string")) : [] }),
 		});
 		let wishes = await wishStore.read();
 		/** Free words alone are a wish too. */
@@ -171,16 +169,19 @@ export const byproduct: BackendModule<"byproduct", ByproductApi> = {
 				const context = wishes.useContext ? (s.peers.context as ContextWithVaults | undefined) : undefined, known = pickKnown(aliases(context?.anchors() ?? []), passage, chat.passes ?? 0), beside = context?.beside(chatId) ?? [];
 				const taste = await tasteStore.read(), { spots } = await walkStore.read();
 				// Pictures collected before spots were kept have theirs in the first words.
-				const older = chat.items.filter((i) => i.kind === "memory-palace" && i.state !== "dismissed" && !spots.some((x) => x.id === i.id)).map((i) => spotOf(i.body)).reverse();
-				const walk = [...older, ...spots.filter((x) => !x.free).map((x) => x.place)];
-				const by: Rules = { passage, kinds, known, earlier: chat.items, shown: beside, walk, foreign: FOREIGN.test(wishes.text) };
+				const older = chat.items.filter((i) => i.kind === "memory-palace" && i.state !== "dismissed" && !spots.some((x) => x.id === i.id)).map((i): Spot => ({ id: i.id, place: spotOf(i.body), title: i.title, lesson: lesson.title })).reverse();
+				const walk = [...older, ...spots.filter((x) => !x.free)];
+				const by: Rules = { passage, kinds, known, earlier: chat.items, shown: beside, walk: walk.map((x) => x.place), foreign: FOREIGN.test(wishes.text) };
 				const prompt = byproductPrompt({ wishes, kinds, title: lesson.title, passage, packs: context?.active() ?? [], known, collected: chat.items, beside, pinned: taste.pinned.slice(0, 4), dismissed: taste.dismissed.slice(0, 12), walk: walk.slice(-30) });
 				const result = spec.provider === WORKERS_ONLY ? await byWorker(prompt, by, asked, signal) : await byAsking(kinds, prompt, by, asked, signal);
 				signal.throwIfAborted();
 				let added: { id: string; checked: Checked }[] = [];
+				let faults = 0, repeats = 0;
 				await store.update((d) => {
 					// Checked again here: a dismissal may have come in between.
-					added = checkItems(result, { ...by, earlier: d.items }).items.map((checked) => ({ id: randomUUID(), checked }));
+					const last = checkItems(result, { ...by, earlier: d.items });
+					faults = last.faults.length; repeats = last.repeats;
+					added = last.items.map((checked) => ({ id: randomUUID(), checked }));
 					const at = new Date().toISOString();
 					d.items = [...added.map(({ id, checked }): ByproductItem => ({ ...checked.item, id, chatId, state: "new", createdAt: at })), ...d.items];
 					while (d.items.length > MAX_ITEMS) {
@@ -191,7 +192,8 @@ export const byproduct: BackendModule<"byproduct", ByproductApi> = {
 					d.lastPassAt = at;
 					d.passes = (d.passes ?? 0) + 1;
 				});
-				const taken = added.flatMap(({ id, checked }) => (checked.place ? [{ id, place: checked.place }] : []));
+				if (faults || repeats) log.info(`kept ${added.length}, refused ${faults}, said already ${repeats}`);
+				const taken = added.flatMap(({ id, checked: { item, place, point } }): Spot[] => (place ? [{ id, place, title: item.title.slice(0, 100), ...(point ? { point } : {}), lesson: lesson.title.slice(0, 80) }] : []));
 				if (taken.length) await walkStore.update((d) => { d.spots = [...d.spots, ...taken].slice(-WALK); });
 				failures.delete(chatId);
 			} catch (error) {

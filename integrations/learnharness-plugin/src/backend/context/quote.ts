@@ -15,7 +15,7 @@ export function occurs(quote: string, passage: string): boolean {
 	const q = bare(quote);
 	return q.length >= 12 && count(q) >= 4 && read(passage).includes(q);
 }
-export interface Place { /** The quote, mended if it had to be. */ quote: string; /** The whole sentence it stands in, with its conditions. */ sentence: string; /** Which sentence. */ at: number; /** A few words that stand in other sentences too. */ many?: true }
+export interface Place { /** The quote, mended if it had to be. */ quote: string; /** The whole sentence it stands in, with its conditions. */ sentence: string; /** Which sentence. */ at: number; /** Where in the text it begins and ends, to compare the order of two. */ from: number; to: number; /** Copied letter for letter, not mended. */ exact?: true; /** A few words that stand in other sentences too. */ many?: true }
 /** `least`: a quote of fewer words is widened to its sentence, if it can be only that one. */
 export function locate(quote: string, passage: string, least = 4): Place | undefined {
 	const q = bare(quote);
@@ -31,7 +31,7 @@ export function locate(quote: string, passage: string, least = 4): Place | undef
 		from = ends.findIndex((e) => e > starts[0]!);
 		const to = ends.findIndex((e) => e >= starts[0]! + q.length), whole = (a: number, b: number) => clean(all.slice(a, b + 1).map((s) => clean(s.raw)).join(" "));
 		const sentence = whole(from, to);
-		return { quote: !short ? quote.replace(/\s+/g, " ").trim() : count(sentence) >= least ? sentence : from > 0 ? whole(from - 1, to) : whole(from, to + 1), sentence, at: from, ...(starts.length > 1 && count(q) < 4 ? { many: true as const } : {}) };
+		return { quote: !short ? quote.replace(/\s+/g, " ").trim() : count(sentence) >= least ? sentence : from > 0 ? whole(from - 1, to) : whole(from, to + 1), sentence, at: from, from: starts[0]!, to: starts[0]! + q.length, ...(short ? {} : { exact: true as const }), ...(starts.length > 1 && count(q) < 4 ? { many: true as const } : {}) };
 	}
 	// Nearly right: one sentence holds almost every word of it, and only one does.
 	const words = wordsOf(quote);
@@ -39,5 +39,6 @@ export function locate(quote: string, passage: string, least = 4): Place | undef
 	const shares = all.map((s, at) => ({ at, share: words.filter((w) => holds(flat(s.plain), w)).length / words.length })).sort((a, b) => b.share - a.share);
 	if (!shares[0] || shares[0].share < 0.8 || shares[0].share === shares[1]?.share) return undefined;
 	const sentence = clean(all[shares[0].at]!.raw);
-	return { quote: sentence, sentence, at: shares[0].at };
+	const start = all.slice(0, shares[0].at).reduce((n, s) => n + s.plain.length + 1, 0);
+	return { quote: sentence, sentence, at: shares[0].at, from: start, to: start + all[shares[0].at]!.plain.length };
 }

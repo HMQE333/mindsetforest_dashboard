@@ -5,14 +5,14 @@ import type { Anchor, Briefing, Digest, Pack, PackInput, PackSource, Problem } f
 import { isProblem } from "../../shared/problem.ts";
 import { isObject, needId, needText, oneOf, optionalText } from "../input.ts";
 import type { BackendModule, ContextApi } from "../module.ts";
-import { aliases, briefingPrompt, BRIEFING_SYSTEM, correction, readBriefing, worthAnotherTry } from "./briefing.ts";
+import { aliases, briefingPrompt, BRIEFING_SYSTEM, correction, readBriefing, together, worthAnotherTry, type Told } from "./briefing.ts";
 import { digestPrompt, DIGEST_SYSTEM, gather, hashOf, readDigest, soundDigest, typedDigest } from "./digest.ts";
 import { profile, proberText, teacherText, type ActivePack } from "./instructions.ts";
 import { hasSubject, readLesson } from "./lesson.ts";
 import { lookupTool } from "./lookup.ts";
 import { appendNote, checkFolder, createVaultReader, knownVaults, vaultRoot } from "./vault.ts";
 
-const MAX_PACKS = 40, MAX_SOURCES = 12, MAX_BRIEFINGS = 200;
+const MAX_PACKS = 40, MAX_SOURCES = 12, MAX_BRIEFINGS = 200, TOLD = 12;
 const DAY = 24 * 3600_000;
 /** Enough of a lesson to say something about it without being asked. */
 const LESSON_BEGAN = 200;
@@ -21,9 +21,9 @@ const LESSON_ON_ITS_WAY = 1200;
 /** Nobody waits for these two; a model that says nothing for a minute will not. */
 const LIMITS = { silent: 60_000, total: 180_000 };
 
-interface Kept { key: string; briefing: Briefing; /** Written before the tutor had taught anything. */ opening?: true }
+interface Kept { key: string; briefing: Briefing; /** Written before the tutor had taught anything. */ opening?: true; /** The idea of each analogy, in their order. */ points?: string[] }
 /** One thing the briefing says, with the anchor it stands on if it is an analogy. */
-export interface Beside { anchorId?: string; anchorName?: string; text: string }
+export interface Beside { anchorId?: string; anchorName?: string; text: string; /** The idea of the subject it carries. */ point?: string }
 /** For the byproduct. */
 export interface ContextWithVaults extends ContextApi {
 	/** Where a find could be saved while no vault is chosen in settings. */
@@ -50,6 +50,7 @@ function soundPack(v: unknown): Pack[] {
 }
 function soundBriefing(v: unknown): v is Kept {
 	if (!isObject(v) || !isObject(v.briefing)) return false;
+	if (v.points !== undefined && !(Array.isArray(v.points) && v.points.every((p) => typeof p === "string"))) delete v.points;
 	const b = v.briefing, texts = (o: unknown, ...keys: string[]) => isObject(o) && keys.every((k) => typeof o[k] === "string");
 	return texts(b, "chatId", "state") && (b.why === undefined || typeof b.why === "string") && Array.isArray(b.packs) && b.packs.every((p) => texts(p, "id", "name"))
 		&& (b.tips === undefined || (Array.isArray(b.tips) && b.tips.every((t) => typeof t === "string")))
@@ -151,6 +152,10 @@ export const context: BackendModule<"context", ContextWithVaults> = {
 			if (problem && on.length) return { ...(shown ?? { chatId, analogies: [], packs: about }), state: "failed", problem };
 			return shown ?? { chatId, state: "none", analogies: [], packs: about };
 		}
+		/** The thoughts of the last notes beside other lessons, newest first. Notes written before points were kept have none. */
+		const toldElsewhere = (chatId: string): Told[] => Object.entries(kept).filter(([id]) => id !== chatId).map(([, k]) => k)
+			.sort((a, b) => (b.briefing.madeAt ?? "").localeCompare(a.briefing.madeAt ?? ""))
+			.flatMap(({ briefing: b, points }) => b.analogies.flatMap((a, i) => (points?.[i] ? [{ anchorId: a.anchorId, anchorName: a.anchorName, point: points[i]! }] : []))).slice(0, TOLD);
 		const tell = (chatId: string) => s.emit("briefing.changed", { chatId, state: briefingNow(chatId).state });
 		function brief(chatId: string, again: boolean) {
 			if (!active().length) return;
@@ -176,19 +181,26 @@ export const context: BackendModule<"context", ContextWithVaults> = {
 			const key = keyOf(on), before = kept[chatId];
 			const lesson = readLesson(chat), taught = lesson.tutor.reduce((n, t) => n + t.text.length, 0);
 			if (!again && before?.key === key && !(before.opening && !before.briefing.analogies.length && taught >= LESSON_ON_ITS_WAY)) return;
-			const known = aliases(anchors()), prompt = briefingPrompt(on, known, lesson), said = [lesson.title, ...lesson.learner, ...lesson.tutor.map((t) => t.text)].join("\n");
+			const known = aliases(anchors()), told = toldElsewhere(chatId), prompt = briefingPrompt(on, known, lesson, told), said = [lesson.title, ...lesson.learner, ...lesson.tutor.map((t) => t.text)].join("\n");
 			const ask = (text: string) => s.models.ask({ use: "digest", system: BRIEFING_SYSTEM, prompt: text, purpose: again ? "user" : "background", signal, limits: LIMITS });
-			let answer = await ask(prompt), written = readBriefing(answer, known, said);
+			let answer = await ask(prompt), written = readBriefing(answer, known, said, told);
+			if (written?.left.length) log.info(`briefing: left out ${written.left.join(", ")}`);
 			if (worthAnotherTry(written)) {
-				answer = await ask(correction(prompt, answer, written));
-				const second = readBriefing(answer, known, said);
-				if (second && (!written || second.analogies.length >= written.analogies.length)) written = second;
+				try {
+					answer = await ask(correction(prompt, answer, written));
+					const second = readBriefing(answer, known, said, told);
+					if (second?.left.length) log.info(`briefing, second answer: left out ${second.left.join(", ")}`);
+					written = together(written, second);
+				} catch (error) {
+					// What the first answer had is not lost with the second.
+					if (signal.aborted || !(written?.analogies.length || written?.why)) throw error;
+				}
 			}
 			if (!written) throw s.problem("model-failed", { en: "The model's answer could not be used.", pl: "Odpowiedzi modelu nie dało się użyć." }, { goTo: "models" });
 			signal.throwIfAborted();
 			const made: Briefing = { chatId, state: "ready", ...(written.why ? { why: written.why } : {}), analogies: written.analogies, ...(written.tips.length ? { tips: written.tips } : {}), packs: on.map(({ id, name }) => ({ id, name })), madeAt: new Date().toISOString() };
 			kept = (await briefings.update((d) => {
-				d.chats[chatId] = { key, briefing: made, ...(taught < LESSON_BEGAN ? { opening: true as const } : {}) };
+				d.chats[chatId] = { key, briefing: made, ...(written.analogies.length ? { points: written.points } : {}), ...(taught < LESSON_BEGAN ? { opening: true as const } : {}) };
 				const old = Object.entries(d.chats).sort((a, b) => (b[1].briefing.madeAt ?? "").localeCompare(a[1].briefing.madeAt ?? "")).slice(MAX_BRIEFINGS);
 				for (const [id] of old) delete d.chats[id];
 			})).chats;
@@ -252,8 +264,8 @@ export const context: BackendModule<"context", ContextWithVaults> = {
 			api: {
 				active, anchors,
 				beside(chatId) {
-					const { why, analogies, tips = [] } = briefingNow(chatId);
-					return [...analogies.map(({ anchorId, anchorName, text }) => ({ anchorId, anchorName, text })), ...[...(why ? [why] : []), ...tips].map((text) => ({ text }))];
+					const { why, analogies, tips = [] } = briefingNow(chatId), points = kept[chatId]?.points;
+					return [...analogies.map(({ anchorId, anchorName, text }, i) => ({ anchorId, anchorName, text, ...(points?.[i] ? { point: points[i] } : {}) })), ...[...(why ? [why] : []), ...tips].map((text) => ({ text }))];
 				},
 				async vaults() {
 					const out = new Map<string, { name: string; folder: string }>();

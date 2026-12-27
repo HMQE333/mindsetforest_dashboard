@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { amounts, pieces } from "../src/backend/byproduct/amounts.ts";
 import { checkItems, sameSpot } from "../src/backend/byproduct/check.ts";
 import { PACE } from "../src/backend/byproduct/index.ts";
 import { byproductSystem, KINDS, pickKnown } from "../src/backend/byproduct/prompt.ts";
@@ -104,7 +105,7 @@ test("seen, pinned, dismissed: they change the next prompt and never come back",
 test("anchors come from the active context; nobody reading means no more passes", async () => {
 	let n = 0;
 	const word = () => [...(1000 + 37 * n++).toString(26)].map((c) => "bcdfghjklmnpqrstvwxzaeiouy"[parseInt(c, 26)]).join("").repeat(2);
-	const { host, sessions, passes, settled } = await collecting(() => ({ items: Array.from({ length: 3 }, (_, i) => item(`${word()} ${word()}`, `insulin sugar ${Array.from({ length: 26 }, word).join(" ")}`, ["the pancreas releases less insulin", "The result of the action weakens the action", "The loop has a delay."][i]!, { known: "K1" })) }));
+	const { host, sessions, passes, settled } = await collecting(() => ({ items: Array.from({ length: 3 }, (_, i) => item(`${word()} ${word()}`, `thermostat insulin sugar ${Array.from({ length: 26 }, word).join(" ")}`, ["the pancreas releases less insulin", "The result of the action weakens the action", "The loop has a delay."][i]!, { known: "K1" })) }));
 	const { id } = await host.call("context.save", { pack: { name: "x", goal: "Explain the body", becoming: "", knows: "Thermostat", sources: [] } });
 	await host.call("context.toggle", { id, on: true });
 	const { items } = await settled(1);
@@ -385,10 +386,78 @@ test("a memory palace goes on where the last lesson stopped; a dismissed picture
 	const [first] = await items("chat_1", 1);
 	assert.ok(!promptOf(passes()[0]).includes("<walk>"));
 	assert.deepEqual((await items("chat_2", 3)).map((i) => i.title), [SWING.title], "the taken spot is refused and asked for again");
-	assert.match(promptOf(passes()[1]), /<walk>\n- front door\n<\/walk>/); assert.match(promptOf(passes()[2]), /spot "the front door" is taken/);
+	assert.match(promptOf(passes()[1]), /<walk>\n- front door: The key that melts at home \(lesson: Insulin\)\n<\/walk>/); assert.match(promptOf(passes()[2]), /spot "the front door" is taken/);
 	await host.call("byproduct.mark", { chatId: "chat_1", itemId: first!.id, as: "dismissed" });
 	assert.deepEqual((await items("chat_3", 4)).map((i) => i.title), [DOG.title]);
 	assert.ok(sameSpot("Lustro w przedpokoju", "przedpokój, lustro")); assert.ok(!sameSpot("kitchen table", "kitchen window"));
+	await host.close();
+});
+
+// ---------------------------------------------------------------- round 4: labels, order, amounts, warnings
+const SAILS = [{ id: "a1", name: "Dziki kot", what: "Kot siada tam, gdzie ma wyjście za plecami; głodny waży obciążenie inaczej niż najedzony", from: "t" }];
+const TIDE_PL = "Księżyc ściąga morze w dwa wybrzuszenia. Gdy Słońce i Księżyc stoją w jednej linii, woda sięga najwyżej. Port napełnia się dwa razy na dobę, bo Ziemia obraca się pod wybrzuszeniem. Woda nigdzie nie wędruje dookoła świata.";
+const pl = (raw: object, more: object = {}) => checkItems({ items: [raw] }, { passage: TIDE_PL, kinds: [...KINDS], known: aliases(SAILS), earlier: [], ...more });
+const BATH = { kind: "metaphor", point: "port podjeżdża pod wodę", known: "K1", title: "Port podjeżdża pod wysoką wodę", body: "Wyobraź sobie prysznic, który leje w jednym miejscu, a ty stoisz na karuzeli. Co obrót wjeżdżasz pod strumień, choć on stoi. Obciążenie głowy rośnie i maleje, a woda nie wędruje: to port na Ziemi, pod wybrzuszeniem.", quote: "Port napełnia się dwa razy na dobę" };
+const CAT = { ...BATH, title: "Kot wie, gdzie stanie woda", body: "Kot w porcie kładzie się zawsze na tej samej belce. Nie goni wody: czeka, aż Ziemia podwiezie go pod wybrzuszenie, dwa razy na dobę. Człowiek mówi „przypływ przyszedł”, kot wie, że to on przyjechał. Woda nie ma pleców ani wyjścia." };
+test("a K the text never speaks of is taken off, the item stays; the same K beside the lesson is no reason to drop another thought (mind2)", () => {
+	const bath = pl(BATH);
+	assert.deepEqual(bath.faults, []); assert.equal(bath.items[0]!.item.anchorId, undefined, "one abstract word in common, no cat");
+	assert.equal(pl(CAT).items[0]!.item.anchorId, "a1"); assert.equal(pl(BATH, { foreign: true }).items[0]!.item.anchorId, "a1", "in another language nothing can be compared");
+	const beside = (point: string) => [{ anchorId: "a1", anchorName: "Dziki kot", text: "Kot szuka wyjścia, zanim usiądzie.", point }];
+	assert.equal(pl(BATH, { shown: beside("port podjeżdża pod wodę") }).items.length, 1, "a wrong label hides nothing");
+	assert.equal(pl(CAT, { shown: beside("dwa ciała w jednej linii") }).items.length, 1);
+	const told = pl(CAT, { shown: beside("port sam podjeżdża pod wodę") });
+	assert.deepEqual([told.items.length, told.faults.length, told.repeats], [0, 0, 1]);
+	assert.match(pl({ ...BATH, known: "K9" }).faults[0]!, /not on the list/);
+});
+test("an item that only says the learner's own note again is refused (mind5)", () => {
+	const note = { ...CAT, title: "Kot siada przy wyjściu", body: "Kot nigdy nie siada na środku pokoju. Siada tam, gdzie ma wyjście za plecami, a najedzony i głodny wybierają co innego. Tak robi od pierwszego dnia i nikt go tego nie uczył, a woda i port to dla niego jedno." };
+	assert.deepEqual(pl(note, { known: aliases([{ ...SAILS[0]!, what: `${SAILS[0]!.what}, z dala od wody w porcie` }]) }).faults.map((f) => /only says again/.test(f)), [true]);
+	assert.match(byproductSystem(["story"]), /the item must bring what the passage adds/);
+});
+const ROW = "Barwy w tęczy stoją zawsze tak samo, od czerwonej do fioletowej. **Czerwona** jest na zewnątrz łuku. **Pomarańczowa** leży zaraz za nią. **Żółta** jest najjaśniejsza. **Zielona** stoi pośrodku. **Niebieska** ugina się mocniej. **Fioletowa** leży na szkle od środka. Drugi łuk ma dziewięć razy mniej światła, a widać z niego czerwień, żółć i pół zieleni.";
+const FACT: Record<string, string> = { Czapla: "**Czerwona** jest na zewnątrz łuku.", Połyka: "**Pomarańczowa** leży zaraz za nią.", Żaby: "**Żółta** jest najjaśniejsza.", Zanim: "**Zielona** stoi pośrodku.", Noc: "**Niebieska** ugina się mocniej.", Finiszuje: "**Fioletowa** leży na szkle od środka." };
+const phrase = (words: string, more: object = {}, facts = FACT) => checkItems({ items: [{ kind: "mnemonic", known: "", point: "kolejność barw w tęczy", title: "Czapla i sześć barw", body: `${words}. Powiedz to, kiedy patrzysz na łuk od zewnątrz do środka.`, quote: "Barwy w tęczy stoją zawsze tak samo", alone: "Sześć słów to sześć barw po kolei.", unpack: Object.entries(facts).map(([part, fact]) => ({ part, fact })), ...more }] }, { passage: ROW, kinds: ["mnemonic"], known: new Map(), earlier: [] });
+test("the words of a phrase stand in the order of the passage when the phrase gives an order (mind3)", () => {
+	assert.deepEqual(phrase("Czapla Połyka Żaby, Zanim Noc Finiszuje").faults, []);
+	assert.match(phrase("Czapla Żaby Połyka, Zanim Noc Finiszuje").faults[0]!, /"Żaby" comes before "Połyka", but the passage has .*Pomarańczowa.* before .*Żółta/);
+	assert.match(phrase("Finiszuje Czapla, Połyka Żaby Zanim Noc").faults[0]!, /Put the parts in the order of the passage/);
+	assert.equal(phrase("Czapla Żaby Połyka, Zanim Noc Finiszuje", { order: false }).items.length, 1, "it only tells which is which");
+	assert.equal(phrase("Finiszuje Noc, Zanim Żaby Połyka Czapla").items.length, 1, "backwards as a whole is another order, not a slip");
+	assert.match(byproductSystem(["mnemonic"]), /"order": true if/);
+});
+const scene = (part: string, fact: string, body = `Parapet: ${part} skrzypi na mokrej szybie.`) => checkItems({ items: [{ kind: "memory-palace", known: "", place: "Parapet", title: "Łuk na parapecie", body: `${body} Obok żółta lampa huczy tak, że drży całe okno, a czerwony wąż syczy na zewnątrz i kapie na podłogę, aż robi się kałuża.`, quote: "Barwy w tęczy stoją zawsze tak samo", unpack: [{ part, fact }, { part: "żółta lampa", fact: "**Żółta** jest najjaśniejsza." }] }] }, { passage: ROW, kinds: ["memory-palace"], known: new Map(), earlier: [] }).faults;
+test("amounts in words, a direction from one end to the other, on and under are compared with the fact (mind3)", () => {
+	const NINE = "Drugi łuk ma dziewięć razy mniej światła", HALF = "widać z niego czerwień, żółć i pół zieleni";
+	for (const good of ["dziewięć świerszczy", "dziewięcioma świerszczami", "9 świerszczy", "świerszcze"]) assert.deepEqual(scene(good, NINE), [], good);
+	for (const wrong of ["siedem świerszczy", "7 świerszczy", "dziewięćdziesiąt świerszczy"]) assert.match(scene(wrong, NINE)[0] ?? "", /its fact says 9/, wrong);
+	assert.match(scene("świerszcze", NINE, "Parapet: siedem świerszczy skrzypi na mokrej szybie, bo świerszcze marzną.")[0] ?? "", /says 7/, "the number stands before the part");
+	assert.deepEqual(scene("dwa i pół słoika", HALF), []); assert.match(scene("trzy i pół słoika", HALF)[0] ?? "", /says 3\.5, its fact says 9, 2\.5/);
+	const WAY = "od czerwonej do fioletowej";
+	assert.deepEqual(scene("schody od czerwonego dywanu", WAY), []); assert.match(scene("schody od fioletowego dywanu", WAY)[0] ?? "", /goes against its fact: "od fioletowego/);
+	assert.deepEqual(scene("fiołek leży na słoiku", "**Fioletowa** leży na szkle od środka."), []); assert.match(scene("fiołek wisi pod słoikiem", "**Fioletowa** leży na szkle od środka.")[0] ?? "", /goes against its fact/);
+	const values = (t: string, polish: boolean) => amounts(pieces(t), polish).map((n) => n.value);
+	assert.deepEqual(values("Ten dom ma dwadzieścia jeden okien, sto dwadzieścia pięć schodów, 3,5 metra i półtorej tony; dwa tysiące lat i jeden kot", true), [21, 125, 3.5, 1.5, 2000]);
+	assert.deepEqual(values("ten cats, twenty-one dogs, one and a half fish, 12 000 birds, one cow", false), [10, 21, 1.5, 12000]);
+});
+test("a part may be named in its basic form; the text bends it (mind7)", () => {
+	assert.deepEqual(scene("mokra guma", "**Zielona** stoi pośrodku.", "Parapet: na mokrej gumie kołysze się zielona butelka."), []);
+	assert.deepEqual(scene("gruba noga", "**Zielona** stoi pośrodku.", "Parapet: na grubej nodze kołysze się zielona butelka."), []);
+	assert.match(scene("mokra ryba", "**Zielona** stoi pośrodku.", "Parapet: na mokrej gumie kołysze się zielona butelka.")[0]!, /not in the title or the body/);
+	assert.match(byproductSystem(["memory-palace"]), /in their basic form/); assert.match(byproductSystem(["memory-palace"]), /aloud as one text/);
+});
+test("a warning the model wrote stands under a story too (mind4)", () => {
+	const story = { ...CAT, kind: "story", known: "", check: "Fragment mówi o porcie, nie o rzece: przed opowiedzeniem sprawdź, czy tam też są pływy." };
+	assert.ok(pl(story).items[0]!.item.body.endsWith(`\n\n${story.check}`)); assert.equal(pl({ ...story, check: "" }).items[0]!.item.body, CAT.body);
+});
+test("the walk says what stands on each spot and from which lesson, so a series goes on with its next member (mind6)", async () => {
+	const palace = item("The key that melts at home", "Front door. A key of ice sings in the lock and melts on your fingers: insulin opens the cells for one night, sugar runs inside past your legs, and the door slams shut by itself.", "it opens channels in muscle and fat cells", { kind: "memory-palace", place: "Front door", point: "insulin is the first of two", unpack: [{ part: "key of ice", fact: "It works like a key" }, { part: "sugar runs inside", fact: "sugar moves inside, where it is burned or stored" }] });
+	const answers = [{ items: [palace] }, { items: [] }], { host, passes } = await collecting(() => answers.shift(), { sessions: { chat_1: lesson(), chat_2: lesson() } as never });
+	await host.call("byproduct.wishes", { wishes: { kinds: ["memory-palace"] } });
+	host.turnSettled("chat_1"); await until(async () => (await host.call("byproduct.get", { chatId: "chat_1" })).items.length === 1);
+	host.turnSettled("chat_2"); await until(() => passes().length === 2);
+	assert.match(promptOf(passes()[1]), /<walk>\n- Front door: The key that melts at home = insulin is the first of two \(lesson: Insulin\)\n<\/walk>/);
+	assert.match(passes()[1]!.context.systemPrompt!, /one member on one spot, in that order[\s\S]*no member of it goes into another room/);
 	await host.close();
 });
 test("every thing the learner holds gets its turn, those the passage touches come first (mind9)", () => {
