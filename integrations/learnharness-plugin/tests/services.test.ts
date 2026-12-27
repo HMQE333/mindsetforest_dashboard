@@ -15,6 +15,11 @@ test("jsonIn takes the answer, not a footnote, a draft or an example before it",
 	assert.deepEqual(jsonIn('[{"id":1}]'), [{ id: 1 }]);
 	assert.equal(jsonIn('{"other":1}', "steps"), undefined);
 });
+test("jsonIn does not take a value nested without end (adversary7)", () => {
+	const deep = "[".repeat(5000) + "]".repeat(5000);
+	for (const answer of [`{"steps":${deep}}`, `{"steps":[{"box":"a","params":{"gain":${deep}}}]}`]) assert.equal(jsonIn(answer, "steps"), undefined);
+	assert.deepEqual(jsonIn(`{"note":${deep}} {"steps":[[[1]]]}`, "steps"), { steps: [[[1]]] });
+});
 test("jsonIn forgives trailing commas, line breaks in strings and single quotes", () => {
 	assert.deepEqual(jsonIn(`{'say': 'it\\'s "here"', "caption": "two\nlines",\n "steps": [1, 2,],}`, "steps"), { say: 'it\'s "here"', caption: "two\nlines", steps: [1, 2] });
 	assert.deepEqual(jsonIn('{"text":"a, ] b","path":"C:\\\\x\\\\y"}'), { text: "a, ] b", path: "C:\\x\\y" });

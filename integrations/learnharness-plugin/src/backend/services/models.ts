@@ -154,6 +154,8 @@ export function plainly(why: string): string {
 
 /** `MAX_WORK` characters looked at in all keep the app responsive (some 30 ms), whatever a looping model writes. */
 const MAX_SCAN = 200_000, MAX_TRIES = 50, MAX_WORK = 400_000;
+/** A looping model can nest without end; nothing we ask for goes deeper than 8. */
+const MAX_DEPTH = 40;
 /** Reads one JSON value that starts at `start`, forgiving what models often write: trailing commas, line breaks
  * inside strings, single quotes. Linear. Gives the text as real JSON and where it ends. */
 function readFrom(text: string, start: number): { json: string; end: number } | undefined {
@@ -174,7 +176,7 @@ function readFrom(text: string, start: number): { json: string; end: number } | 
 			last = '"'; comma = -1;
 			continue;
 		}
-		if (c === "{" || c === "[") open.push(c);
+		if (c === "{" || c === "[") { if (open.push(c) > MAX_DEPTH) return undefined; }
 		else if (c === "}" || c === "]") {
 			if (open.pop() !== (c === "}" ? "{" : "[")) return undefined;
 			if (comma !== -1) out[comma] = "";
