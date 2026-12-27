@@ -141,6 +141,8 @@ export class Engine {
 
 	/** For pictures whose words show no language. */
 	fallback: (() => Lang) | undefined;
+	/** Hears which files of boxes were left out, by packs/<name>/... or file name, and why. */
+	onLeftOut: ((problems: Record<string, string>) => void) | undefined;
 	#lang(params: Params | undefined, compare?: Compare): { lang?: Lang } {
 		const lang = (params && spokenIn(params, compare)) ?? this.fallback?.();
 		return lang ? { lang } : {};
@@ -158,7 +160,7 @@ export class Engine {
 
 	catalog(): Promise<Manifest[]> {
 		if (!this.#catalog) {
-			const reading = this.#lanes.frames.run({ op: "catalog" }, { first: true }).then((reply) => reply.boxes);
+			const reading = this.#lanes.frames.run({ op: "catalog" }, { first: true }).then((reply) => { if (reply.problems && Object.keys(reply.problems).length) this.onLeftOut?.(reply.problems); return reply.boxes; });
 			this.#catalog = reading;
 			reading.catch(() => { if (this.#catalog === reading) this.#catalog = undefined; });
 		}

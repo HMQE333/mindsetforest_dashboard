@@ -9,6 +9,10 @@ sys.path.insert(0, ENGINE)
 import studio  # noqa: E402
 
 SHELF = studio.Shelf()
+if os.environ.get("BOARD_PACKS"):
+    # The boxes of extra packs go through every test that runs over the whole shelf:
+    #   BOARD_PACKS=1 python -m pytest tests -k "one_box or another_box"
+    SHELF.builtin.update({i: pack.boxes[i] for i, pack in SHELF.packs.items()})
 
 
 def pytest_configure(config):

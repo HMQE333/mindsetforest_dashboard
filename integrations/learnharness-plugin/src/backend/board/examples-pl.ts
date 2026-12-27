@@ -101,4 +101,4 @@ const GENERAL: Record<string, string> = {
 /** The box's own word in the language of the picture, when it is a general one. */
 export const generalWord = (word: string, lang: Lang): string | undefined => (Object.hasOwn(GENERAL, word) ? lang === "en" ? word : GENERAL[word] : undefined);
 export const exampleOf = (box: Manifest, lang: Lang): Params =>
-	lang === "pl" && box.origin === "builtin" ? { ...Object.fromEntries(Object.entries(box.params).flatMap(([name, spec]) => { const word = spec.type === "text" ? generalWord(spec.default, lang) : undefined; return !word ? [] : [[name, word]]; })), ...box.example, ...EXAMPLES_PL[box.id] } : box.example;
+	lang === "pl" && box.origin !== "user" ? { ...Object.fromEntries(Object.entries(box.params).flatMap(([name, spec]) => { const word = spec.type === "text" ? generalWord(spec.default, lang) : undefined; return !word ? [] : [[name, word]]; })), ...box.example, ...EXAMPLES_PL[box.id], ...box.example_pl } : box.example;

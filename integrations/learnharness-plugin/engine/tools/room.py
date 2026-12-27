@@ -94,7 +94,7 @@ def room(cls, name, view, top=80, seeds=2):
 def main(ids):
     shelf = studio.Shelf()
     for box_id in ids or shelf.builtin:
-        cls = shelf.builtin[box_id]
+        cls, _ = shelf.find(box_id)
         m = cls.manifest
         # Alone first: with everything else short, what could this one have?
         short = {n: polish(4) if s["type"] == "text" and n not in FORMULAS else [polish(4)] * s["maxItems"] if s["type"] == "list" and s["item"] == "text"

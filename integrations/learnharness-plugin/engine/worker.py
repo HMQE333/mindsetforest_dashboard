@@ -1,6 +1,8 @@
 """The board engine: JSON lines on stdin, one JSON line back per request. See DESIGN.md, Engine contract.
 
-    python worker.py --user-boxes <folder>
+    python worker.py --user-boxes <folder> [--packs <folder>]
+
+`--packs` names another folder of extra packs than packs/ beside this file; tests use it.
 
 Only protocol JSON may reach stdout, and manimgl, ffmpeg and GL drivers all like to print, so the
 first thing that happens here, before any import, is that file descriptor 1 becomes stderr.
@@ -120,29 +122,29 @@ def cancelled(request_id) -> dict:
     return {"id": request_id, "ok": False, "cancelled": True, "error": "cancelled"}
 
 
-def _user_boxes(argv) -> "str | None":
-    if "--user-boxes" in argv:
-        at = argv.index("--user-boxes") + 1
+def _folder(argv, option) -> "str | None":
+    if option in argv:
+        at = argv.index(option) + 1
         if at < len(argv):
             return os.path.abspath(argv[at])
     return None
 
 
 def main() -> int:
-    folder = _user_boxes(sys.argv[1:])
+    folder, extra = _folder(sys.argv[1:], "--user-boxes"), _folder(sys.argv[1:], "--packs")
     try:
         import fence
         import headless
         import studio
         headless.gl_context()
-        shelf = studio.Shelf(folder)
+        shelf = studio.Shelf(folder, extra) if extra else studio.Shelf(folder)
         # The first picture compiles shaders and loads fonts: pay for that before anybody waits.
         studio.jpeg(studio.picture(shelf.builtin["function_plot"], {})[0])
         headless.ffmpeg_path()
     except Exception as err:
         send({"ready": False, "error": f"{type(err).__name__}: {err}"[:600]})
         return 1
-    send({"ready": True, "manim": headless.MANIM_VERSION, "boxes": len(shelf.builtin) + len(shelf.user)})
+    send({"ready": True, "manim": headless.MANIM_VERSION, "boxes": len(shelf.ids())})
 
     inbox = Inbox(_requests)
     headless.wanted = lambda: not inbox.cancelled
@@ -161,7 +163,7 @@ def main() -> int:
             return reply
         if op == "reload":
             shelf.reload()
-            return {"boxes": len(shelf.builtin) + len(shelf.user), "problems": shelf.problems}
+            return {"boxes": len(shelf.ids()), "problems": shelf.problems}
         view = request.get("view") or "wide"
         if op == "frame":
             cls, generated = shelf.find(request.get("box"))
@@ -204,7 +206,7 @@ def main() -> int:
             stage = "load"
             with fence.limits(studio.GENERATED_SECONDS["load"], on_kill):
                 cls = fence.load(source)
-            if cls.manifest["id"] in shelf.builtin:
+            if cls.manifest["id"] in shelf.builtin or cls.manifest["id"] in shelf.packs:
                 raise ValueError(f"{cls.manifest['id']} is the name of a built-in box: choose another id")
             kit.check_manifest(studio.manifest_of(cls), full=True)
             stage = "facts"

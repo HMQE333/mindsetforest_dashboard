@@ -12,9 +12,12 @@ export function createCatalog(s: Services, engine: Engine, boxFolder: string): (
 	/** Changes whenever a box or the engine does. */
 	const key = () => {
 		const hash = createHash("sha256");
-		for (const folder of [s.engineDirectory, path.join(s.engineDirectory, "boxes"), boxFolder]) {
+		const packs = path.join(s.engineDirectory, "packs");
+		let extra: string[] = [];
+		try { extra = fs.readdirSync(packs).sort().flatMap((name) => [path.join(packs, name), path.join(packs, name, "boxes")]); } catch { /* most have none */ }
+		for (const folder of [s.engineDirectory, path.join(s.engineDirectory, "boxes"), ...extra, boxFolder]) {
 			let names: string[] = [];
-			try { names = fs.readdirSync(folder).filter((name) => name.endsWith(".py")).sort(); } catch { /* none yet */ }
+			try { names = fs.readdirSync(folder).filter((name) => name.endsWith(".py") || (extra.includes(folder) && /^(?:pack\.json|LICENSE|NOTICE\.md)$/.test(name))).sort(); } catch { /* none yet */ }
 			for (const name of names) { const stat = fs.statSync(path.join(folder, name)); hash.update(`${name}:${stat.size}:${stat.mtimeMs}\n`); }
 		}
 		return hash.digest("hex");

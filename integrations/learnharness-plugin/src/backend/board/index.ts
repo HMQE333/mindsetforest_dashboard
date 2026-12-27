@@ -20,6 +20,7 @@ export const board: BackendModule<"board" | "setup", BoardApi> = {
 		const boxFolder = path.join(s.dataDirectory, "board", "boxes");
 		const engine = new Engine(() => { s.signal.throwIfAborted(); return setup.launch(); }, undefined, () => setup.started());
 		engine.fallback = () => s.lang();
+		engine.onLeftOut = (problems) => { for (const [place, why] of Object.entries(problems)) s.log.warn(`boxes left out: ${place}: ${why}`); };
 		const memory = await openMemory(s);
 		const setup = await createSetup(s, () => engine, () => changed());
 		const catalog = createCatalog(s, engine, boxFolder);

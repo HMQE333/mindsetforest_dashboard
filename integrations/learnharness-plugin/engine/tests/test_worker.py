@@ -17,9 +17,9 @@ GOOD_BOX = source("return [title('ok'), dot((p.x, 0), 0.5, BLUE)]", animate="sce
 
 
 class Worker:
-    def __init__(self, folder):
+    def __init__(self, folder, *more):
         env = {k: v for k, v in os.environ.items() if k != "DISPLAY"}
-        self.process = subprocess.Popen([sys.executable, os.path.join(ENGINE, "worker.py"), "--user-boxes", str(folder)],
+        self.process = subprocess.Popen([sys.executable, os.path.join(ENGINE, "worker.py"), "--user-boxes", str(folder), *more],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd="/")
         self.ready = json.loads(self.process.stdout.readline())
         self.next = 0

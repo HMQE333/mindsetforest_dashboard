@@ -45,11 +45,12 @@ try {
 	console.log(`[build] assets/engine: ${[...files.keys()].filter((f) => f.startsWith("assets/engine/")).length} files`);
 } finally { fs.rmSync(stage, { recursive: true, force: true }); }
 
-/** Tests, caches, virtual environments and rendered media stay out of the package. */
+/** Tests, caches, virtual environments and rendered media stay out of the package, and so do extra packs of
+ * boxes: they have licences of their own. `npm run pack -- --personal` puts them into a second ZIP. */
 function copyEngine(from, to) {
 	const skip = /^(?:\..*|tests?|__pycache__|venv|media|videos|images|texts|.*\.(?:pyc|pyo|mp4|log|egg-info))$/i;
 	for (const name of fs.readdirSync(from).sort()) {
-		if (skip.test(name)) continue;
+		if (skip.test(name) || (from === path.join(root, "engine") && name === "packs")) continue;
 		const source = path.join(from, name), stat = fs.lstatSync(source);
 		if (stat.isSymbolicLink()) throw new Error(`Refusing a link in engine/: ${source}`);
 		if (stat.isDirectory()) { copyEngine(source, path.join(to, name)); continue; }

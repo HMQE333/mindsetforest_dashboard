@@ -97,7 +97,7 @@ export function mountParams(root: HTMLElement, ui: PluginUi, life: Life, manifes
 			const slot = h("span");
 			field.classList.add("mfc-param-row"); const name = h("span", { class: "mfc-param-name" }, label); field.append(name, slot); naming.set(key, (next) => { name.textContent = next; });
 			const known = (v: unknown) => p.options.includes(String(v)) ? String(v) : p.default;
-			const handle = ui.mountSelect(slot, { label, value: known(initial), options: p.options.map((o) => ({ value: o, label: optionName(o) })), onChange(next) { handle.update({ value: next }); change(key, next, 120); } }, { signal: life.signal });
+			const handle = ui.mountSelect(slot, { label, value: known(initial), options: p.options.map((o) => ({ value: o, label: optionName(o, manifest.option_names) })), onChange(next) { handle.update({ value: next }); change(key, next, 120); } }, { signal: life.signal });
 			updates.set(key, (v) => handle.update({ value: known(v) }));
 			movers.append(field);
 		} else if (p.type === "text") {

@@ -58,7 +58,7 @@ integrations/learnharness-plugin/
 `python worker.py --user-boxes <dir>` prints `{"ready":true,"manim":"1.7.2","boxes":n}` once imported.
 Anything manim prints goes to stderr, never stdout.
 
-- `{id, op:"catalog"}` -> `{id, ok:true, boxes:[Manifest]}`
+- `{id, op:"catalog"}` -> `{id, ok:true, boxes:[Manifest], problems?:{file:why}}`
 - `{id, op:"frame", box, params, width, view?, compare?}` -> `{id, ok:true, jpeg:<base64>, params:<normalized>, width, height, ms}` final state of the box
 - `{id, op:"render", box, params, quality:"draft"|"good", out:<abs mp4 path>, view?, compare?}` -> `{id, ok:true, path, seconds, width, height, ms}`
 - `{id, op:"facts", box, params:[Params]}` -> `{id, ok:true, rows:[{params, facts, warnings}]}`, no drawing, at most 200 rows. A number beyond a limit, a mark outside the axis and a pointer to a bar or stage that does not exist are warnings. `words:true` adds `row.cuts` (texts that a view would cut, with the view or both and the length that fits) and, for a box that a model wrote, `row.drawn` (what is drawn besides the words: color, size in % of the picture, place), `course:true` adds `row.course` (what each curve does)
@@ -71,7 +71,7 @@ Anything manim prints goes to stderr, never stdout.
   Whole amounts are not rounded; "109,2 tys." or "109.2k" stands only where there is no room. Facts stay plain numbers.
 - errors: `{id, ok:false, error}`; the worker survives them.
 
-`Manifest = {id, title:{en,pl}, says:{en,pl}, always:{en,pl}, regime?, good_for:[string], shape:[string], params:{name:Param}, facts:{name:FactSpec}, main:[param], ghost:[param], example:{...}, origin:"builtin"|"user"}`
+`Manifest = {id, title:{en,pl}, says:{en,pl}, always:{en,pl}, regime?, good_for:[string], shape:[string], params:{name:Param}, facts:{name:FactSpec}, main:[param], ghost:[param], example:{...}, origin:"builtin"|"pack"|"user"}`
 `Param = {type:"number",min,max,step,default,label:{en,pl},wide?} | {type:"int",...} | {type:"choice",options,default,label} | {type:"text",max,default,label} | {type:"list",item:"text"|"number",minItems,maxItems,default,label} | {type:"bool",default,label}`
 `wide` marks a range that is there for true values in any unit (up to 100,000): its slider spans about four times the value it stands at, on both sides of zero where the range goes below it (`spanOf`).
 `used_when` names the settings in which a word is drawn at all.
@@ -84,6 +84,23 @@ Every box is **re-skinnable**: all wording inside it is a `text`/`list` param, s
 insulin, thermostats or a trading habit. A box is `class X(Box)` with `manifest`, `build(p) -> Mobject`
 (the final state, used by `frame`), `animate(scene, p)` and `facts(p)`. Colors are roles (`INK`, `BLUE`) of a dark palette in `box.py`; for a light page every role has a second value (`LIGHT`), `theme` on `frame` and `render` chooses, and `real(color)` marks what is bright or dark by nature and never changes.
 Formulas go through `formula.py` (matplotlib mathtext -> SVG), never LaTeX.
+
+### Extra packs
+
+`engine/packs/<name>/` may hold more boxes under a licence of their own (`extras.py`): `boxes/*.py` written like ours, `LICENSE`,
+`NOTICE.md` (whose work, from where, what was changed) and `pack.json` = `{licence, examples_pl: {box: {param: words}}, options:
+{choice: {en, pl}}}`, the words that `examples-pl.ts` and `i18n.ts` hold for our own boxes. In the catalogue such a box has `origin:
+"pack"`, `pack`, `example_pl` and `option_names`; it stands after ours and before the learner's, so the prompt only grows at that place.
+
+- The plugin is whole without a pack, and nothing of one is in this repository: the folder is git-ignored and `build.mjs` leaves it out.
+  `npm run pack -- --personal` makes a second ZIP, `...-personal.zip`, that holds it with its licence and notice. That one is
+  for whoever made it: a pack under a non-commercial licence cannot be passed on together with this AGPL plugin.
+- A pack is trusted like our own files, not fenced. Without licence, notice or a readable `pack.json` it is left out whole; a file that does not load
+  (15 s at most) or a box with the name of one we have is left out alone. If the learner already has a box of that name, theirs is shown.
+  The reply to `catalog` names all of it in `problems`, the worker on stderr and the app in its log; the board starts all the same.
+- Every test over the whole shelf also takes the boxes of a pack: `BOARD_PACKS=1 python -m pytest tests -k "one_box or another_box"`
+  (a run without `-k` also meets the lists of what our own shelf holds, and fails there). `tests/board-engine.test.ts` reads those that are there: at most 600
+  characters for a line in the prompt, at most 49,000 for all of it (43,000 without packs).
 
 ### Views
 

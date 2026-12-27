@@ -89,7 +89,10 @@ export interface Manifest {
 	shape: string[];
 	params: Record<string, Param>;
 	example: Params;
-	origin: "builtin" | "user";
+	/** "pack": of an extra pack in engine/packs, with a licence of its own; only a personal build has any. */
+	origin: "builtin" | "pack" | "user";
+	/** Only of a pack: its name, the words of the example in Polish, and what its choices are called. */
+	pack?: string; example_pl?: Params; option_names?: Record<string, Bilingual>;
 	// The rest is required of every built-in box and every new one. It is optional here only because
 	// boxes and boards saved before it existed do not have it.
 	/** What the fixed parts of the picture claim whatever the words are: "always shows the sum of both
@@ -154,7 +157,7 @@ export type EngineRequest = { id: number } & (
 export interface EngineCancel { op: "cancel"; target: number }
 export interface EngineReady { ready: true; manim: string; boxes: number }
 export interface EngineResults {
-	catalog: { boxes: Manifest[] };
+	catalog: { boxes: Manifest[]; /** Files that were left out, and why: English, for the log. */ problems?: Record<string, string> };
 	frame: { jpeg: string; params: Params; ms: number; width?: number; height?: number };
 	render: { path: string; seconds: number; ms: number; width?: number; height?: number };
 	sheet: { jpeg: string; width: number; height: number; moments: { at?: number; what: string }[]; ms: number };

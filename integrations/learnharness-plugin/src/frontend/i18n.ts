@@ -438,7 +438,7 @@ const options: Record<string, Bilingual> = {
 	stack: { en: "stack", pl: "stos" }, queue: { en: "queue", pl: "kolejka" }, reinforcing: { en: "reinforcing", pl: "wzmacniająca" }, balancing: { en: "balancing", pl: "równoważąca" },
 };
 export const knownOptions = Object.keys(options);
-export const optionName = (option: string): string => Object.hasOwn(options, option) ? pick(options[option]!) : option.replaceAll("_", " ");
+export const optionName = (option: string, own?: Record<string, Bilingual>): string => own && Object.hasOwn(own, option) ? pick(own[option]!) : Object.hasOwn(options, option) ? pick(options[option]!) : option.replaceAll("_", " ");
 export const quoted = (text: string): string => lang === "pl" ? `\u201e${text}\u201d` : `\u201c${text}\u201d`;
 /** For the test that checks both languages. */
 export const allWords: Record<string, Bilingual> = words;

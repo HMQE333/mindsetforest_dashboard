@@ -1,5 +1,7 @@
 /** Release ZIP of dist/ contents: release/<id>-<version>.zip, then a self-check that reads
- * the written archive back. Plain deflate, no directory entries, no ZIP64, forward slashes. */
+ * the written archive back. Plain deflate, no directory entries, no ZIP64, forward slashes.
+ * With --personal also release/<id>-<version>-personal.zip, which holds the extra packs of engine/packs with
+ * their licences and notices. It is for the one who made it: never publish it. */
 import fs from "node:fs";
 import path from "node:path";
 import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
@@ -60,6 +62,21 @@ export function zipProblems(zip, filename) {
 	return problems;
 }
 
+const PACKS = "assets/engine/packs/";
+/** The extra packs in a folder as files of a package, and what is wrong with them. Only what the engine reads goes along. */
+export function readPacks(folder) {
+	const files = new Map(), problems = [];
+	const names = fs.existsSync(folder) ? fs.readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !/^[._]/.test(entry.name)).map(({ name }) => name).sort() : [];
+	for (const name of names) {
+		const own = [...collect(path.join(folder, name))].filter(([file]) => /^(?:LICENSE|NOTICE\.md|pack\.json|boxes\/[A-Za-z0-9][A-Za-z0-9_]*\.py)$/.test(file));
+		for (const needed of ["LICENSE", "NOTICE.md", "pack.json"]) if (!own.some(([file, bytes]) => file === needed && bytes.toString("utf8").trim())) problems.push(`packs/${name}: ${needed} is missing`);
+		if (!own.some(([file]) => file.startsWith("boxes/"))) problems.push(`packs/${name}: it holds no boxes`);
+		for (const [file, bytes] of own) files.set(`${PACKS}${name}/${file}`, bytes);
+	}
+	if (!names.length) problems.push(`there is no pack in ${folder}`);
+	return { files, problems };
+}
+
 function collect(directory, prefix = "", files = new Map()) {
 	for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
 		const file = path.join(directory, entry.name);
@@ -73,12 +90,20 @@ function collect(directory, prefix = "", files = new Map()) {
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
 	const root = fileURLToPath(new URL("../", import.meta.url)), dist = path.join(root, "dist");
 	if (!fs.existsSync(path.join(dist, "manifest.json"))) throw new Error("Run npm run build first.");
-	const files = collect(dist), manifest = JSON.parse(files.get("manifest.json"));
+	const files = collect(dist), manifest = JSON.parse(files.get("manifest.json")), personal = process.argv.includes("--personal");
 	const name = `${manifest.id}-${manifest.version}.zip`, zip = writeZip(files), problems = zipProblems(zip, name);
+	if ([...files.keys()].some((file) => file.startsWith(PACKS))) problems.push(`${PACKS} is in dist/: a release holds no extra pack`);
 	if (!files.get("assets/engine/worker.py")) problems.push("assets/engine/worker.py is missing: a release without the engine cannot draw");
 	if (!files.get("assets/engine/THIRD_PARTY.md")) problems.push("assets/engine/THIRD_PARTY.md is missing: the notices of the ported works must go along");
+	const second = `${manifest.id}-${manifest.version}-personal.zip`, extra = personal ? readPacks(path.join(root, "engine", "packs")) : undefined, all = new Map([...files, ...(extra?.files ?? [])]);
+	const both = extra && writeZip(all);
+	if (both) problems.push(...extra.problems, ...zipProblems(both, second));
 	if (problems.length) { console.error(`[pack] not a valid release:\n  ${problems.join("\n  ")}`); process.exit(1); }
 	fs.mkdirSync(path.join(root, "release"), { recursive: true });
 	fs.writeFileSync(path.join(root, "release", name), zip);
 	console.log(`[pack] release/${name}: ${zip.length} bytes, ${files.size} files, layout rules passed`);
+	if (both) {
+		fs.writeFileSync(path.join(root, "release", second), both);
+		console.log(`[pack] release/${second}: ${both.length} bytes, ${all.size} files, with ${extra.files.size} of extra packs. For yourself only: their licences do not allow passing it on together with the plugin.`);
+	}
 }
