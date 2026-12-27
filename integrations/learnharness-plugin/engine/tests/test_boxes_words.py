@@ -345,14 +345,33 @@ def parts(p, f, seen):
     assert (f["stressed"] is None) == (not 0 < p.highlight <= len(p.parts))
 
 
-CHECKS = {"parts_of_whole": parts,"feedback_loop": feedback, "oscillator": oscillator, "disturbance_response": disturbance, "stock_and_flow": stock, "compound_growth": compound, "function_plot": function,
+def lifted(p, f, seen):
+    joints = [m for m in seen.mobs if len(m.data) and m.data["stroke_width"].max() == 6 and str(m.get_stroke_color()).lower() == kit.GREEN.lower()]
+    assert f["on_line"] == len(joints) and f["free"] == (f["on_line"] == f["parts"] and p.pushed >= 99.5)
+    assert (p.free_name in seen.words) == f["free"] and (p.stuck_name in seen.words) == (not f["free"])
+    assert not f["free"] or f["too_high"] is None and f["too_low"] is None
+
+
+def ways(p, f, seen):
+    a, b = (points[-1] for points in seen.box.points)
+    assert f["meet"] == (f["gap"] == 0) == (f["further"] is None)
+    if not f["meet"] and abs(a - b) > 0.01:
+        assert f["further"] == (p.first_name if a > b else p.second_name)
+
+
+def recipe(p, f, seen):
+    assert f["same"] == (f["other_letters"] == 0) == (f["other_cells"] == 0) == (p.same_name in seen.words) != (p.other_name in seen.words)
+    assert f["text_kept"] == ("?" not in "".join(seen.words))
+
+
+CHECKS = {"lifted_parts": lifted, "two_ways": ways, "same_recipe": recipe, "parts_of_whole": parts,"feedback_loop": feedback, "oscillator": oscillator, "disturbance_response": disturbance, "stock_and_flow": stock, "compound_growth": compound, "function_plot": function,
           "compare_curves": compare, "orbit": orbit, "diffusion": diffusion, "matrix_transform": matrix, "wave_sum": waves, "selection_pressure": selection, "bottleneck": bottleneck,
           "bars": bars, "sets_overlap": sets, "quadrants": quadrants, "process_steps": process, "light_and_view": light, "ray_at_border": ray, "tipping_point": tipping,
           "network_spread": network, "moving_source": source, "population_grid": population, "sorting": sorting, "template_copy": template, "call_stack": calls, "bell_curve": bell,
           "analogy_bridge": bridge, "flow_path": flow, "generations": generations, "linked_records": linked, "samples": samples}
 # Facts of these are counts and measures that test_boxes*.py compute a second time, or repeat a word or a switch of the learner's own.
 NO_CLAIM = {"area_under_curve", "balance_point", "cycle", "exchange", "flow_field", "layers", "memory_palace", "pendulum", "route", "sampling_bell", "scale_ladder", "stack_or_queue",
-            "tangent_slope", "thrown_body", "timeline", "tree", "values_mean_median"}
+            "places_on_map", "sun_height", "tangent_slope", "thrown_body", "timeline", "tree", "values_mean_median"}
 
 
 def test_no_box_is_forgotten():

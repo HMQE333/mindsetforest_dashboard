@@ -51,13 +51,18 @@ export const EXAMPLES_PL: Record<string, Params> = {
 	generations: { one_name: "słyszeli plotkę", blocked_name: "nie podali dalej", x_label: "powtórzenia" },
 	linked_records: { entries: ["zapieczętowano o 9:00", "zawieziono do laboratorium", "zważono: 12 g", "oddano do sądu"], new_text: "zważono: 2 g", mark_name: "pieczęć", copy_name: "odpis w laboratorium" },
 	parts_of_whole: { wholes: ["autem", "pociągiem"], parts: ["pieszo", "czekanie", "jazda", "parkowanie"] },
+	places_on_map: { places: ["Lizbona", "Wyspy Zielone", "Dobra Nadzieja", "Malindi", "Kalikat"], when: ["lipiec 1497", "lipiec", "listopad", "kwiecień 1498", "maj 1498"] },
+	sun_height: { place_name: "Oslo", light_name: "światło w południe", day_name: "dzień" },
+	lifted_parts: { profile_name: "klucz sąsiadki", part_name: "kołki", line_name: "linia obrotu", free_name: "zamek się obraca", stuck_name: "zamek stoi" },
+	two_ways: { first_name: "lata po 12 księżyców", second_name: "lata słoneczne", gap_name: "spóźnienie", unit: "dni" },
+	same_recipe: { first_text: "faktura: 900", second_text: "faktura: 900", added: "", then_name: "tak wysłano", now_name: "tak doszło", recipe_name: "młynek", same_name: "nietknięta", other_name: "ktoś ją zmienił" },
 	samples: { motion_name: "szprycha koła", still_name: "klatki filmu", x_label: "sekundy" },
 };
 /** General words that boxes come with. They fit any subject, so nobody is asked to write them. */
 const GENERAL: Record<string, string> = {
 	sketch: "szkic", "ends, magnified": "końce w powiększeniu", before: "przed", after: "po", target: "cel", steps: "kroki", seconds: "sekundy", stills: "zdjęcia", amount: "ilość", "real motion": "prawdziwy ruch", "drives it": "napędza", "others hold": "inni mają", mark: "znak", blocked: "odpadli", "new ones": "nowi",
 	time: "czas", mean: "średnia", median: "mediana", waiting: "czeka", returns: "oddaje", fast: "szybko", slow: "wolno", pull: "przyciąganie", period: "okres",
-	threshold: "próg", "area ×": "pole ×", comparisons: "porównania", height: "wysokość", speed: "prędkość", value: "wartość", slope: "nachylenie", strips: "suma pasków", exact: "dokładnie", share: "część", again: "ponownie", "distance, m": "odległość, m", "height, m": "wysokość, m",
+	threshold: "próg", "area ×": "pole ×", comparisons: "porównania", height: "wysokość", speed: "prędkość", value: "wartość", slope: "nachylenie", strips: "suma pasków", exact: "dokładnie", gap: "różnica", then: "wtedy", now: "teraz", recipe: "przepis", "the same": "takie same", different: "różne", "light at noon": "światło w południe", day: "dzień", line: "linia", share: "część", again: "ponownie", "distance, m": "odległość, m", "height, m": "wysokość, m",
 };
 /** The box's own word in the language of the picture, when it is a general one. */
 export const generalWord = (word: string, lang: Lang): string | undefined => (Object.hasOwn(GENERAL, word) ? lang === "en" ? word : GENERAL[word] : undefined);
