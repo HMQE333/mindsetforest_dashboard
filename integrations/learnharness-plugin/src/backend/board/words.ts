@@ -104,3 +104,10 @@ export function slug(text: string): string {
 	for (const char of text) hash = ((hash * 33) ^ char.codePointAt(0)!) >>> 0;
 	return `x${hash.toString(36)}`;
 }
+
+/** "Take it apart and show me", "what is inside": only a drawing of the thing answers that. "how": how it works, which words in frames may answer. */
+export function asksInside(text: string): "inside" | "how" | undefined {
+	const plain = text.toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/\p{M}/gu, "");
+	if (/\brozbierz\w*|\brozloz\w* (?:\w+ ){0,3}na czesci|\bprzekroj\w*|\bprzekroi\w*|\bprzetnij\w*|\bbebech\w*|\bw srodku\b(?! (?:nocy|dnia|tygodnia|zimy|lata|miasta|zdania|lekcji))|\bod srodka\b|\btake (?:it|this|that|one|the \w+) apart\b|\bcut ?away\b|\bcut (?:it )?open\b|\bcross[- ]section\b|\bwhat(?:'s| is) inside\b|\binside (?:it|of|a|an|the)\b/.test(plain)) return "inside";
+	return /\bjak (?:to |ten |ta |ona |on )?(?:\w+ ){0,3}dziala\w*|\bjak jest zbudowan\w+|\bjaki mechanizm|\bhow (?:does|do|is|are) (?:\w+ ){1,5}(?:works?|built|made)\b/.test(plain) ? "how" : undefined;
+}

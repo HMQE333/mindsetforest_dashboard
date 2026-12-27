@@ -540,7 +540,7 @@ test("light pages get light pictures, dark ones stay for later, and two pages th
 // ---------------------------------------------------------------- a stopgap that is only words
 const WRITES = "You write one new box";
 /** A planner that has only words in frames for it, and an author who takes a moment. */
-const stopgap = (written: { n: number }, ms = 0, more: Record<string, unknown> = {}, say = "") => boardHost({ ask: async (r) => {
+const stopgap = (written: { n: number }, ms = 0, more: Record<string, unknown> = {}, say = "", reader?: () => Promise<string>) => boardHost({ ...(reader ? { reader } : {}), ask: async (r) => {
 	if (!r.context.systemPrompt!.includes(WRITES)) return plan({ fit: "stretch", missing: "pins lifted to a line", concept: "pin lock", steps: [{ box: "tree", params: { paths: ["zamek > szpilka"] }, caption: "Patrz na szpilki" }], say: "Klucz podnosi szpilki do jednej linii. Na rysunku widać je pod zamkiem.", ...more });
 	if (JSON.stringify(r.context.messages).includes("It can be drawn")) return `OK ${JSON.stringify({ params: { speed: 6 }, caption: "Szpilki stają równo.", sketch: false, ...(say ? { say } : {}) })}`;
 	written.n++; await wait(ms);
@@ -562,6 +562,20 @@ test("a stopgap of words: the author starts at once, and its box takes the place
 		assert.equal((await host.board("home")).steps[0]!.box, "tree");
 		assert.equal(written.n, 1);
 	} finally { patience.ms = before; await host.close(); }
+});
+test("asked for the inside and answered with words: the drawing is begun before anybody has read the words, and still takes the place", async () => {
+	const written = { n: 0 };
+	let answer = () => {};
+	const read = new Promise<string>((ok) => { answer = () => ok('{"wrong":""}'); }), host = await stopgap(written, 0, { fit: "exact", missing: "", see: "a key lifts pins" }, "", () => read);
+	try {
+		await host.call("board.ask", { scope: "home", text: "rozbierz mi zamek i pokaż, co jest w środku", source: "typed" });
+		const early = await host.until(async () => { const b = await host.board("home"); return b?.author?.state === "ready" && b; });
+		// The words are still being read: the page says that a drawing is coming, and nothing is swapped under the reader's hands.
+		assert.deepEqual([early.phase, early.steps[0]!.box, early.author!.missing, written.n], ["drawing", "tree", "a key lifts pins", 1]);
+		answer();
+		await host.until(async () => (await host.board("home")).steps[0]!.box === "pin_lock");
+		assert.equal(written.n, 1);
+	} finally { answer(); await host.close(); }
 });
 test("the words that the author wrote for the new box come with it", async () => {
 	const say = "Klucz poznaje się po ząbkach. Każdy podnosi jedną szpilkę.", host = await stopgap({ n: 0 }, 0, {}, say);

@@ -120,16 +120,17 @@ test("numbers that are changed are read once more; what still does not fit is ne
 	assert.deepEqual([better!.plan.steps[0]!.params.delay, better!.changed, better!.plan.say], [0, [["delay"]], "Cukier wraca do normy."]);
 	assert.match(good.read[1]!.prompt, /settles: yes/);
 	const stubborn = await planned([answer()], { facts: real }, [calmer, { wrong: "still", fix: { steps: [{ params: { delay: 3 } }] } }]);
+	// Nobody says that the last numbers hold, nor which sentence is denied: the first plan, and the box speaks for what sends the eye to it.
 	const plain = await stubborn.draft.check();
-	assert.equal(stubborn.read.length, 2);
-	assert.deepEqual([plain!.plan.title, plain!.plan.say, plain!.plan.steps[0]!.caption, plain!.plan.fit], ["Pętla", "Skutek osłabia swoją przyczynę.", "", "stretch"]);
+	assert.equal(stubborn.read.length, 4);
+	assert.deepEqual([plain!.plan.steps[0]!.params.delay, plain!.plan.title, plain!.plan.say, plain!.plan.steps[0]!.caption, plain!.plan.fit], [1, "Insulina", "Cukier wraca do normy.", "Skutek osłabia swoją przyczynę.", "stretch"]);
 });
 test("other names in the same picture need no second reading", async () => {
 	const { draft, read } = await planned([answer()], { facts: real }, [{ wrong: "level_name is about something else", fix: { steps: [{ params: { level_name: "glukoza" } }] } }]);
 	assert.deepEqual([(await draft.check())!.changed, read.length], [[["level_name"]], 1]);
 });
 test("a picture that answers something else is planned again, once", async () => {
-	const other = answer({ title: "Ile czego", steps: [{ box: "bars", params: { names: ["rano", "wieczór"], values: [2, 3] }, caption: "Wieczorem więcej" }] });
+	const other = answer({ title: "Ile czego", steps: [{ box: "bars", params: { names: ["rano", "wieczór"], values: [2, 3] }, caption: "Wieczorem cukier stoi wyżej" }] });
 	const { draft, asked, read } = await planned([answer(), other], {}, [{ wrong: "they asked how much, not how it returns", other: "two amounts side by side" }]);
 	const better = await draft.check();
 	assert.match(asked[1]!.prompt, /YOUR ANSWER WAS:[\s\S]*they asked how much, not how it returns\n- Show instead: two amounts side by side/);
@@ -141,7 +142,10 @@ test("a reader that is down, or finds fault without a reason, costs nothing; a p
 		assert.equal(await draft.check(), undefined, JSON.stringify(said));
 	}
 	const cut = facts(() => ({ facts: { peak: 1 }, warnings: ["time_at_limit is 0.6: the curve is cut flat"] }));
-	for (const said of ["down", "OK"]) assert.equal((await (await planned([answer()], { facts: cut }, [said])).draft.check())!.plan.say, "Skutek osłabia swoją przyczynę.");
+	for (const said of ["down", "OK"]) {
+		const { plan } = (await (await planned([answer({ say: "Cukier wraca do normy. Patrz, jak krzywa opada." })], { facts: cut }, [said])).draft.check())!;
+		assert.deepEqual([plan.say, plan.steps[0]!.caption, plan.fit], ["Cukier wraca do normy.", "Skutek osłabia swoją przyczynę.", "stretch"]); // the answer is no less true
+	}
 	// No engine yet: the names are read all the same.
 	const early = await planned([answer()], { facts: async () => { throw new Error("starting"); } });
 	assert.equal(await early.draft.check(), undefined);
@@ -170,9 +174,9 @@ test("both sides of a comparison stand next to each other, and one without a dif
 });
 test("the program itself sees lists of bare numbers, shares of nothing and numbers the picture does not have", () => {
 	const row: FactRow = { params: {}, facts: { peak: 54.83 }, warnings: [] };
-	const list = (names: string[], values: number[], unit = "") => { const r = reading({ steps: [{ box: "bars", params: { names, values }, caption: "" }] }); r.plan.steps[0]!.params.unit = unit; return found(r); };
+	const list = (names: string[], values: number[], unit = "") => { const r = reading({ steps: [{ box: "bars", params: { names, values }, caption: "Patrz" }] }); r.plan.steps[0]!.params.unit = unit; return found(r); };
 	assert.match(list(["1 mln km", "10 mld km", "bilion km"], [1, 2, 3]).look.join(), /holds only numbers/);
-	assert.deepEqual(list(["Księżyc", "pH 4", "2 dom"], [1, 2, 3]).look, []);
+	assert.deepEqual(list(["Księżyc", "pH 4", "2 dom"], [1, 2, 3], "km").look, []);
 	assert.match(list(["a", "b"], [100, 50], "%").look.join(), /make 150 together/);
 	assert.deepEqual(list(["a", "b"], [100, 50], "% of the first").look, []);
 	assert.deepEqual(list(["a", "b"], [60, 40], "%").found, []);

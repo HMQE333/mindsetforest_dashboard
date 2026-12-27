@@ -16,12 +16,12 @@ const row = (taken: number, left: number, tough: number, warnings: string[] = []
 const wrongTable = [row(16, 160, 159), row(0, 160, 3), row(4, 160, 72)], rightTable = [row(16, 0, 0), row(0, 160, 3), row(4, 90, 72)];
 const source = (rule: string) => `\`\`\`python\nclass Survivors(Box):\n    rule = "${rule}"\n\`\`\``;
 
-async function write(answers: string[], more: { nearest?: Manifest; texts?: string[]; table?: FactRow[]; rows?: (params: Record<string, unknown>[]) => FactRow[] } = {}) {
+async function write(answers: string[], more: { nearest?: Manifest; texts?: string[]; table?: FactRow[]; rows?: (params: Record<string, unknown>[]) => FactRow[]; frame?: (box: string, params: Record<string, unknown>) => Promise<object>; manifest?: Manifest } = {}) {
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-author-")), prompts: string[] = [], states: string[] = [], checked: string[] = [], opens: Partial<AuthorJob> = {};
 	fs.writeFileSync(path.join(folder, "AUTHORING.md"), "the kit");
 	const s = { engineDirectory: folder, log: { info() {}, warn() {} }, say: (t: { en: string }, v: Record<string, string>) => t.en.replace(/\{(\w+)\}/g, (_, k) => v[k]!), models: { resolve: async () => ({ spec: { id: "strong" } }), ask: async ({ prompt }: { prompt: string }) => { prompts.push(prompt); return answers.shift() ?? "OK"; } } };
 	const boxes = path.join(folder, "boxes");
-	const engine = { catalog: async () => [...(more.nearest ? [more.nearest] : []), ...(fs.existsSync(boxes) && fs.readdirSync(boxes).length ? [manifest] : [])], facts: async (_box: string, params: Record<string, unknown>[]) => more.rows?.(params) ?? params.map((p) => ({ params: p, facts: { left: Number(p.taken) }, warnings: [] })), reload: async () => {}, check: async (code: string) => { checked.push(code); return { manifest, jpeg: "", table: more.table ? more.table : code.includes("right") ? rightTable : wrongTable, ...(more.texts ? { texts: more.texts } : {}) }; } };
+	const engine = { catalog: async () => [...(more.nearest ? [more.nearest] : []), ...(fs.existsSync(boxes) && fs.readdirSync(boxes).length ? [more.manifest ?? manifest] : [])], facts: async (_box: string, params: Record<string, unknown>[]) => more.rows?.(params) ?? params.map((p) => ({ params: p, facts: { left: Number(p.taken) }, warnings: [] })), reload: async () => {}, ...(more.frame ? { frame: more.frame } : {}), check: async (code: string) => { checked.push(code); return { manifest, jpeg: "", table: more.table ? more.table : code.includes("right") ? rightTable : wrongTable, ...(more.texts ? { texts: more.texts } : {}) }; } };
 	const work = writeBox(s as unknown as Services, engine as unknown as Engine, boxes, { missing: "If the course is completed, the field is empty.", asked: "czemu nie wolno przerwać antybiotyku", concept: "selection", nearest: more.nearest?.id ?? "", lang: "pl" }, new AbortController().signal, (change) => { if (change.state) states.push(change.state); const { state: _s, attempt: _a, error: _e, ...rest } = change; Object.assign(opens, rest); });
 	const result = await work.then((box) => ({ box, error: undefined }), (error: Error) => ({ box: undefined, error }));
 	const saved = fs.existsSync(boxes) ? fs.readdirSync(boxes).map((f) => fs.readFileSync(path.join(boxes, f), "utf8")) : [];
@@ -66,10 +66,18 @@ test("a new box opens with the setting that answers the question, and its second
 	// The question stands first, and the example has to answer it.
 	assert.match(r.prompts[1]!, /^THEY ASKED:\n"""czemu nie wolno przerwać antybiotyku"""/);
 	assert.match(r.prompts[1]!, /Does the picture of THE EXAMPLE answer it/);
+	for (const asked of [/fill at least a third of it, in each half/, /carry its name right there/, /every number that the rule counts or uses drawn/]) assert.match(r.prompts[1]!, asked);
 	// A setting that misleads, compares nothing or cannot be read is not used: the example is.
 	const flat = (params: Record<string, unknown>[]) => params.map((p) => ({ params: p as never, facts: { left: 1 }, warnings: [] }));
-	assert.deepEqual((await write([source("right"), open(good)], { rows: flat })).opens, {});
-	assert.deepEqual((await write([source("right"), "OK"])).opens, {});
+	// Then the box says itself what it shows: no picture is without a sentence.
+	assert.deepEqual((await write([source("right"), open(good)], { rows: flat })).opens, { caption: "Who survives multiplies." });
+	assert.deepEqual((await write([source("right"), "OK"])).opens, { caption: "Who survives multiplies." });
+	// A word that the example leaves to the default of a box written for this question belongs to the question.
+	const partly = { ...manifest, example: { taken: 16 } };
+	assert.deepEqual((await write([source("right"), open(good)], { manifest: partly })).opens.params, { taken: 12, name: "germs" });
+	// The same numbers and two different drawings are two cases.
+	const frame = async (_box: string, params: Record<string, unknown>) => ({ jpeg: String(params.taken), params: {}, ms: 1 });
+	assert.equal((await write([source("right"), open(good)], { rows: flat, frame })).opens.compare?.other, "przerwany");
 });
 test("when a box of the shelf does it after all, it is used and no code is written", async () => {
 	const ladder: Manifest = { ...manifest, id: "scale_ladder", origin: "builtin", params: { names: { type: "list", item: "text", minItems: 2, maxItems: 8, default: ["atom"], label: both("names") } }, example: { names: ["atom"] } };
@@ -98,9 +106,9 @@ test("a clock in the last picture that says another time than the fact is shown 
 	assert.ok(!(await write([source("right"), "OK"])).prompts[1]!.includes("THE PROGRAM FOUND")); // an engine that tells no texts
 	assert.match(authorSystem("the kit"), /Once an event has happened, its time and its count stay/);
 });
-test("a caption with another number than the picture is left out", async () => {
+test("in place of a caption with another number than the picture, the box says what it shows", async () => {
 	const open = (caption: string) => `OK {"params": {"taken": 12}, "caption": "${caption}"}`;
-	assert.equal((await write([source("right"), open("Zostaje 11 bakterii")])).opens.caption, undefined);
+	assert.equal((await write([source("right"), open("Zostaje 11 bakterii")])).opens.caption, "Who survives multiplies.");
 	assert.equal((await write([source("right"), open("Zostaje 12 bakterii")])).opens.caption, "Zostaje 12 bakterii");
 });
 
