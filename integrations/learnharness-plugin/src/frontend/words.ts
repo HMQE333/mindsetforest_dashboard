@@ -16,7 +16,8 @@ export function mountWords(life: Life, heading?: (text: string) => void) {
 			const version = `${board?.id}/${board?.version ?? 1}`;
 			const settle = () => { corrected.hidden = correctedIn !== version || !!board?.moved; };
 			// Checked against the picture and put right while it was already there: said once, quietly, and it stays.
-			const changed = rewrite(JSON.stringify([name, text, more]), version, () => {
+			// The first words of a board that was empty correct nothing.
+			const changed = rewrite(name || text ? JSON.stringify([name, text, more]) : "", version, () => {
 				if (heading) heading(name); else { title.textContent = name; title.hidden = !name; }
 				say.hidden = !text; say.replaceChildren(text, ...(more ? [h("span", { class: "mfc-only" }, more)] : []));
 				settle();
