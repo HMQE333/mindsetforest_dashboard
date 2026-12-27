@@ -173,7 +173,11 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		if (error instanceof ProblemError) return error;
 		if (!film && error instanceof EngineGone && error.why === "start") return setup.failedToStart(error);
 		if (film && error instanceof EngineGone) return s.problem("engine-failed", { en: "The film could not be made this time.", pl: "Tym razem nie udało się zrobić filmu." }, { detail: error.message.slice(0, 300) });
-		if (error instanceof EngineGone || error instanceof EngineRefusal) return s.problem("engine-failed", { en: "This picture could not be drawn: {why}", pl: "Nie udało się narysować tego obrazu: {why}" }, { values: { why: error.message.slice(0, 300) }, fix: { en: "Move a slider or ask for it in other words.", pl: "Przesuń suwak albo poproś o to innymi słowami." } });
+		// The engine speaks English and to a programmer, so what it said goes under "details".
+		if (error instanceof EngineGone) return s.problem("engine-failed", error.why === "timeout"
+			? { en: "Drawing this picture took too long, so it was stopped.", pl: "Rysowanie tego obrazu trwało zbyt długo, więc zostało przerwane." }
+			: { en: "The drawing engine stopped in the middle of this picture.", pl: "Silnik rysujący zatrzymał się w połowie tego obrazu." }, { detail: error.message.slice(0, 300), fix: { en: "Try again: the engine starts by itself.", pl: "Spróbuj jeszcze raz: silnik uruchomi się sam." } });
+		if (error instanceof EngineRefusal) return s.problem("engine-failed", { en: "This picture could not be drawn with these numbers and words.", pl: "Nie udało się narysować tego obrazu z tymi liczbami i słowami." }, { detail: error.message.slice(0, 300), fix: { en: "Move a slider or ask for it in other words.", pl: "Przesuń suwak albo poproś o to innymi słowami." } });
 		s.log.warn("the board failed", error);
 		return s.problem("internal", { en: "Something went wrong on the board.", pl: "Coś poszło nie tak na tablicy." });
 	};

@@ -31,6 +31,8 @@ export const ASKS = {
 	burnout: "jak dochodzi do wypalenia",
 	dna: "jak nić DNA robi swoją kopię",
 	broken: "pokaż coś, czego model nie dowiezie",
+	slow: "pokaż coś, nad czym model myśli bardzo długo",
+	another: "pokaż mi to inaczej",
 	teacher: "Pętla z opóźnieniem na przykładzie cukru we krwi: reakcja przychodzi za późno i poziom przestrzeliwuje cel.",
 };
 export const DNA_CONCEPT = "DNA replication from two templates";
@@ -54,7 +56,7 @@ export const FINDS = {
 };
 const first = [
 	item("video-idea", FINDS.video, "Pierwsze ujęcie: pusta miska po płatkach i zegar, godzina później. Widz myśli, że głód po słodkim to brak jedzenia. Zwrot: cukier spadł poniżej normy, bo insulina wypuszczona na szczycie działa dalej, choć trzustka już ucichła. Widz wychodzi z jednym zdaniem: głód po słodkim to spóźniony hamulec, nie pusty żołądek.", "Insulina, która już krąży, działa jeszcze przez chwilę po tym, jak trzustka ucichła"),
-	item("metaphor", FINDS.metaphor, "Termostat wyłącza piec, ale kaloryfer jest pełen gorącej wody i grzeje jeszcze pół godziny, więc w pokoju robi się za ciepło. Termostat to trzustka, woda w kaloryferze to insulina już krążąca we krwi, temperatura to cukier, tyle że w drugą stronę. Podobieństwo kończy się na tym, że kaloryfer tylko grzeje, a organizm ma też drugi hormon, który ciągnie z powrotem.", "Pętla ma opóźnienie.  Insulina, która już krąży, działa jeszcze przez chwilę", "K1"),
+	item("metaphor", FINDS.metaphor, "Termostat wyłącza piec, ale kaloryfer jest pełen gorącej wody i grzeje jeszcze pół godziny, więc w pokoju robi się za ciepło. Termostat to trzustka, woda w kaloryferze to insulina już krążąca we krwi, temperatura to cukier, tyle że w drugą stronę. Podobieństwo kończy się na tym, że kaloryfer tylko grzeje, a organizm ma też drugi hormon, który ciągnie z powrotem.", "Pętla ma opóźnienie.  Insulina, która już krąży, działa jeszcze przez chwilę", "K3"),
 	item("metaphor", FINDS.invented, "Insulina stoi przy bramie komórki jak strażnik i sprawdza, kto może wejść, a kto musi zaczekać na zewnątrz. Gdy strażnik zaśnie, przed bramą robi się tłok i wszyscy stoją we krwi zamiast być w środku.", "insulina jest strażnikiem, który pilnuje bramy do komórki"),
 ];
 const second = [
@@ -71,6 +73,8 @@ export function rules({ think = 1500 } = {}) {
 	const planner = (name, words, answer) => ({ name: `planner: ${name}`, when: { system: PLANNER, user: asked(words) }, delayMs: think, reply: { json: answer } });
 	const tool = (word, name, args) => ({ name: `tutor calls ${name}`, when: { user: `/^${word}/i`, tool: name, toolsRun: 0 }, reply: { tool: name, args } });
 	return [
+		{ ...planner("another way", "inaczej", plan("insulin feedback loop", [{ box: "disturbance_response", params: { title: "", push: 60, strength: 0.6, delay: 1.5, normal: 90, event_name: "posiłek", level_name: "cukier we krwi", answer_name: "insulina", normal_name: "norma", x_label: "godziny" }, caption: "Jeden posiłek i jedna odpowiedź" }], { title: "Jeden posiłek, jedna odpowiedź", say: "Posiłek podnosi cukier, a insulina odpowiada z opóźnieniem i ściąga go z powrotem." })), when: { system: PLANNER, user: "want ANOTHER WAY" } },
+		{ ...planner("slow", "myśli bardzo długo", plan("never shown", [{ box: "cycle", params: {}, caption: "" }])), delayMs: 30_000 },
 		planner("insulin", "jak insulina trzyma", plan("insulin feedback loop", [{ box: "feedback_loop", params: feedback, caption: "Reakcja słabnie, gdy poziom wraca" }], { also: ["insulina a cukier we krwi", "regulacja cukru", "dlaczego cukier wraca do normy"] })),
 		planner("change", "dwa razy później", plan("insulin feedback loop", [{ box: "feedback_loop", params: { delay: 2.4 }, caption: "Spóźniona reakcja przestrzeliwuje cel" }], { mode: "change", title: "Cukier, gdy trzustka się spóźnia" })),
 		planner("chain", "do wypalenia", plan("burnout as accumulated strain", [
@@ -95,9 +99,9 @@ export function rules({ think = 1500 } = {}) {
 		{ name: "briefing", when: { system: BRIEFING }, delayMs: 500, reply: { json: {
 			why: "Insulina działa dalej, gdy trzustka już ucichła, i to dlatego godzinę po słodkim bywa się głodnym. Ta godzina to twój film: widz zna uczucie, a nie zna przyczyny.",
 			analogies: [
-				{ known: "K1", maps: [{ known: "czujnik temperatury", fresh: "komórki trzustki" }, { known: "piec", fresh: "insulina" }, { known: "ustawione 21 stopni", fresh: "norma cukru" }], text: "Termostat włącza piec, gdy robi się zimno, a ciepło samo go wyłącza. Trzustka robi to samo z cukrem, tylko w dół. Skoro kaloryfer grzeje jeszcze po wyłączeniu, spodziewaj się, że cukier zejdzie trochę za nisko.", breaks: "Termostat umie tylko grzać. Organizm ma dwa hormony, jeden ściąga cukier, drugi go oddaje." },
+				{ known: "K3", maps: [{ known: "czujnik temperatury", fresh: "komórki trzustki" }, { known: "piec", fresh: "insulina" }, { known: "ustawione 21 stopni", fresh: "norma cukru" }], text: "Termostat włącza piec, gdy robi się zimno, a ciepło samo go wyłącza. Trzustka robi to samo z cukrem, tylko w dół. Skoro kaloryfer grzeje jeszcze po wyłączeniu, spodziewaj się, że cukier zejdzie trochę za nisko.", breaks: "Termostat umie tylko grzać. Organizm ma dwa hormony, jeden ściąga cukier, drugi go oddaje." },
 				{ known: "K9", maps: [{ known: "zanurzenie", fresh: "posiłek" }, { known: "dekompresja", fresh: "trawienie" }], text: "Nurkowanie uczy, że powrót musi być powolny, i tak samo jest z cukrem po posiłku.", breaks: "Pod wodą to ty decydujesz o tempie, a tu decyduje organizm." },
-				{ known: "K3", maps: [{ known: "kurek", fresh: "insulina" }, { known: "rura między kurkiem a wodą", fresh: "czas działania insuliny" }], text: "Prysznic w starej kamienicy parzy i mrozi, bo reagujesz na wodę sprzed kilku sekund. Trzustka też widzi stan sprzed chwili, więc im dłuższa rura, tym większe wahania.", breaks: "Ty uczysz się kręcić mniej. Trzustka się nie uczy, jej czułość zmienia się latami." },
+				{ known: "K2", maps: [{ known: "kurek", fresh: "insulina" }, { known: "rura między kurkiem a wodą", fresh: "czas działania insuliny" }], text: "Prysznic w starej kamienicy parzy i mrozi, bo reagujesz na wodę sprzed kilku sekund. Trzustka też widzi stan sprzed chwili, więc im dłuższa rura, tym większe wahania.", breaks: "Ty uczysz się kręcić mniej. Trzustka się nie uczy, jej czułość zmienia się latami." },
 			],
 			tips: ["Gdy padnie słowo opóźnienie, zapytaj, co w tej pętli jest rurą."],
 		} } },

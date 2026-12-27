@@ -323,6 +323,7 @@ async function walk() {
 		const names = pack.digest.anchors.map((a) => a.name);
 		check("O4", "an anchor that stands nowhere in the material is dropped", !names.some((n) => /nurkow/i.test(n)) && names.length === 4, names.join(", "));
 		check("O4", "an analogy to it is dropped, the others name anchors of the pack", briefing.analogies.every((a) => pack.digest.anchors.some((x) => a.anchorId.endsWith(x.id) && x.name === a.anchorName)), briefing.analogies.map((a) => a.anchorName).join(", "));
+		check("O4", "each analogy stands under the thing it is about", briefing.analogies.every((a) => a.text.includes(a.anchorName.split(" ")[0])), briefing.analogies.map((a) => a.anchorName).join(", "));
 		check("O2", "a note with a password is left out", pack.digest.skipped?.some((x) => x.why === "looks-secret") && !JSON.stringify(await app.requests()).includes(SECRET_LINE), pack.digest.skipped?.map((x) => x.name).join());
 		await shot("06-briefing");
 
@@ -414,6 +415,80 @@ async function walk() {
 		const b = await until("the failure", async () => { const x = await app.op("board.get", { scope: chat }); return x.problem && x.phase !== "thinking" && x; });
 		await visible(`${PANEL} [data-problem]`); await shot("11-model-failed");
 		check("O14", "a model that fails is named, with a way to another one; the picture stays", b.problem?.goTo === "models" && b.steps.length > 0, b.problem?.message);
+	});
+
+	await chapter("Playing with the picture", ["O7", "O8", "O9", "O14", "O19"], async () => {
+		/** A sentence on the line of the board, by hand. */
+		const say = async (text, scope = PANEL) => { await click(`${scope} .mfc-composer-shell :is([contenteditable], textarea)`); await page.keyboard.type(text); await page.keyboard.press("Enter"); };
+		const speed = () => page.$eval(`${PANEL} .mfc-film`, (n) => n.playbackRate), now = () => app.op("board.get", { scope: chat });
+		await app.op("board.cancel", { scope: chat }); // closes the message of the failed ask
+		await ask(PANEL, chat, ASKS.insulinAgain);
+		await app.forget();
+		const id = (await now()).id;
+		await say("wolniej"); await until("half the speed", async () => await speed() === 0.5);
+		await shot("11b-slower");
+		await say("jeszcze raz"); await until("the film from the start", () => page.$eval(`${PANEL} .mfc-film`, (n) => !n.paused && n.currentTime < 1.5));
+		await say("szybciej"); await until("the usual speed", async () => await speed() === 1);
+		await click(`${PANEL} [data-id="speed"]`); check("O19", "the film slows, repeats and speeds up, said or pressed, and the picture stays the same", await speed() !== 1 && (await now()).id === id && !(await plannerCalls()).length);
+		for (let i = 0; i < 3 && await speed() !== 1; i++) await click(`${PANEL} [data-id="speed"]`);
+
+		await say("powiększ"); await until("the wide picture in the window", () => page.evaluate(() => { const n = document.querySelector(".mfc-window .mfc-still"); return n && n.naturalWidth / n.naturalHeight > 1.6; }));
+		const { frames, letGo } = await drag(".mfc-window", "gain", 0.8, 0.3, 40);
+		await shot("11c-window-dragging"); await letGo();
+		check("O8", "sliders move the picture in the large window too", frames.length > 5 && quantile(frames, 0.5) <= 150, `p50 ${quantile(frames, 0.5)} ms, ${frames.length} frames in 40 moves`);
+		await until("the wide film of the new value", async () => { const step = (await now()).steps[0]; return step.films.wide.state === "ready" && step.films.wide.params.gain === step.params.gain; });
+		await until("the undo button in the window", () => page.$eval('.mfc-window [data-id="back"]', (n) => n.getClientRects().length > 0));
+		const moved = (await now()).steps[0].params.gain;
+		await click('.mfc-window [data-id="back"]'); await until("the value before", async () => (await now()).steps[0].params.gain !== moved);
+		check("O19", "a slider can be taken back in the large window", true, `${moved} > ${(await now()).steps[0].params.gain}`);
+		await click("[data-floating-window-close]"); await visible(`${PANEL} :is(.mfc-still, .mfc-film):not([hidden])`);
+
+		await app.forget();
+		const shown = JSON.stringify((await now()).steps.map((s) => [s.box, s.params]));
+		await say(ASKS.slow); await until("the board to think", async () => (await now()).phase === "thinking"); await wait(6500);
+		await shot("11d-thinking");
+		check("O14", "while the model thinks the picture and its sliders stay, and the seconds are counted", await page.$eval(PANEL, (n) => /\d+ s/.test(n.innerText) && n.querySelector(".mfc-still").naturalWidth > 100 && !!n.querySelector(".mfc-front input[type=range]")));
+		const pressed = Date.now(); await click(`${PANEL} .mfc-composer-shell button[aria-label*="top" i]`);
+		const calm = await until("the board to be itself again", async () => { const b = await now(); return b.phase === "ready" && b; }, 3000);
+		check("O14", "a slow model can be stopped and nothing is lost", JSON.stringify(calm.steps.map((s) => [s.box, s.params])) === shown && !calm.problem, `${Date.now() - pressed} ms after the click`);
+
+		await app.forget();
+		await say(ASKS.another);
+		const other = await until("another picture", async () => { const b = await now(); return b.steps[0]?.box === "disturbance_response" && b.phase === "ready" && b.steps.every(filmed) && b; }, 30_000);
+		await wait(1500); await shot("11e-another-way");
+		check("O9", "'another way' brings another box, not the same picture", (await plannerCalls())[0]?.user.includes("ANOTHER WAY") && other.id !== id);
+		await say("cofnij"); await until("the first picture", async () => (await now()).id === id);
+		check("O19", "'cofnij' leads back over a whole new picture", (await now()).steps[0].box === "feedback_loop");
+	});
+
+	await chapter("Interrupted and broken", ["O14", "O19"], async () => {
+		// The app is closed, or the plugin switched off, in the middle of drawing.
+		const asked = await app.op("board.show", { scope: "home", steps: [{ box: "network_spread" }], view: "wide" });
+		await app.enable(false);
+		// The app says "still stopping" for a moment.
+		const off = Date.now(); await until("the plugin to be on again", () => app.enable(true).then(() => true, () => false), 6000, 100);
+		note("O1", `on again ${Date.now() - off} ms after it was switched off in the middle of drawing`);
+		const at = Date.now(), healed = await until("the interrupted picture", async () => { const b = await app.op("board.get", { scope: "home", view: "wide" }).catch(() => undefined); return b?.steps[0]?.still && filmed(b.steps[0]) && b; }, 40_000, 200);
+		check("O19", "a picture interrupted in the middle is finished when somebody looks", healed.id === asked.id && healed.phase === "ready" && asked.steps[0].films.wide.state !== "ready", `${((Date.now() - at) / 1000).toFixed(1)} s, engine start included`);
+
+		// The engine dies and cannot start at first; nobody presses anything.
+		const worker = path.join(app.run.data, "plugins", id, "dist/assets/engine/worker.py"), hidden = `${worker}.away`;
+		const drawn = async () => (await app.op("board.frame", { boardId: healed.id, stepId: healed.steps[0].id, params: { ...healed.steps[0].params }, width: 480, view: "wide" })).jpeg?.length > 1000;
+		fs.renameSync(worker, hidden);
+		let why;
+		try {
+			for (const p of pythons()) process.kill(p.pid, "SIGKILL");
+			await until("no engine", () => !pythons().length, 5000);
+			// The first try may still meet the engine that just ended; the next one has to start a new one, twice.
+			why = await until("a start that fails", () => drawn().then(() => undefined, (e) => e.problem?.goTo === "setup" ? e.problem : undefined), 20_000, 200);
+		} finally { fs.renameSync(hidden, worker); }
+		check("O14", "an engine that does not start is named, with something to do", !!why?.message && !!why.fix, why?.message);
+		await openPage(`/chat/${chat}`); await openPanel("board"); await wait(600); await shot("11f-engine-stopped");
+		const from = Date.now();
+		await until("the engine to come back by itself", () => drawn().catch(() => false), 60_000, 1000);
+		check("O14", "it comes back by itself at the next try", (await app.op("setup.status")).state === "ready", `${((Date.now() - from) / 1000).toFixed(1)} s after the cause was gone`);
+		await until("the board in the page", () => page.$eval(PANEL, (n) => !n.querySelector(".mfc-setup .mfc-primary") && n.querySelector(".mfc-still")?.getClientRects().length > 0), 20_000);
+		await shot("11g-engine-back");
 	});
 
 	await chapter("Nothing fits: a new box", ["O10", "O11"], async () => {
@@ -511,7 +586,7 @@ async function walk() {
 		check("O6", "a find whose quote is not in the lesson is dropped", titles.includes(FINDS.video) && titles.includes(FINDS.metaphor) && !titles.includes(FINDS.invented), titles.join(" | "));
 		const lesson = app.messages(chat).filter((m) => m.role === "assistant").flatMap((m) => m.content).map((b) => b.text ?? "").join("\n").replace(/\s+/g, " ");
 		check("O6", "each one cites its passage", state.items.every((i) => lesson.includes(i.quote.replace(/\s+/g, " "))));
-		check("O6", "tied to what the learner knows", state.items.some((i) => ["Termostat", "Wystawianie opcji", "Prysznic w starej kamienicy", "Szachy z dziećmi"].includes(i.anchorName)), state.items.map((i) => i.anchorName ?? "-").join(", "));
+		check("O6", "tied to what the learner knows", state.items.some((i) => i.anchorName === "Termostat"), state.items.map((i) => i.anchorName ?? "-").join(", "));
 		const pass = (await app.requests()).filter((r) => r.system.includes("[byproduct collector]"));
 		check("O5", "one pass for one turn of new material", pass.length === 1, `${pass.length} model call`);
 
