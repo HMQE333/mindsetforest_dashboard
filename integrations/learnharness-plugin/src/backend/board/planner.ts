@@ -520,7 +520,7 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 	 * - when nothing better holds, the board goes back to the plan it began with (`base`), and of its words only those go that the reader copied as false;
 	 * - what cannot be made of a correction leaves the rest of it alone (`parts`). */
 	async function check(answer: string, start: ReturnType<typeof read>): Promise<Draft | undefined> {
-		interface State { text: string; now: ReturnType<typeof read>; reading?: Promise<Reading>; sheets?: Promise<string[]>; /** What was found when it was read. */ verdict?: Verdict | undefined; /** Its film was looked at. */ seen?: boolean }
+		interface State { text: string; now: ReturnType<typeof read>; reading?: Promise<Reading>; sheets?: Promise<string[]>; /** What was found when it was read. */ verdict?: Verdict | undefined; /** Its film was looked at. */ seen?: boolean; /** Its words were written beside a picture that could not be made: they stand only when all is found well. */ loose?: boolean }
 		const before = whole(start.plan!, start.mode), second = await secondPlan(start), about = questionLeft(request.text, request.about);
 		/** What the board goes back to: the first plan, or the one that the strong model made in its place. */
 		const base: State = second ? { text: second[0], now: second[1] } : { text: answer, now: start }, sees = !!request.sheets && await s.models.sees("planner", strong).catch(() => false);
@@ -592,7 +592,7 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 			if (!verdict) return state === base ? done(base) : back("nobody has looked at the other picture");
 			if (verdict.ok) return state !== base && misled(reading).length > misled(await readingOf(base)).length ? back("the numbers of the correction mislead") : done(state);
 			/** A picture that was looked at and has no grave fault stays; what else was made on the way goes. */
-			const bad = verdict, rest = async (another = false) => (state !== base && !another && !isGrave(bad) && !misled(reading).length && !worse(request.text, base.now.plan!, plan) ? settle(state) : back(bad.why));
+			const bad = verdict, rest = async (another = false) => (state !== base && !state.loose && !another && !isGrave(bad) && !misled(reading).length && !worse(request.text, base.now.plan!, plan) ? settle(state) : back(bad.why));
 			if (!verdict.fix) {
 				// That this one leaves something out is known, and a box for it is written already.
 				if (verdict.other && plan.missing && !verdict.denied.length && !/^(?:picture|opposite)$/.test(verdict.kind)) return done(state);
@@ -611,9 +611,9 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 			// A corrected number can move the crossing as far as a wrong one did.
 			if (now.mode === "change" && made.picture) [next, changed] = await reached(next, changed);
 			if (!changed.plan || changed.foreign || changed.problems.length > now.problems.length) return rest(made.picture);
-			if (sameValue(changed.plan, plan)) return settle(state);
+			if (sameValue(changed.plan, plan)) return state.loose ? back(verdict.why) : settle(state);
 			s.log.info(`corrected: ${verdict.why}`);
-			const after: State = { text: next, now: changed }, plain = !made.picture && !made.refused.length;
+			const after: State = { text: next, now: changed, loose: made.refused.length > 0 }, plain = !made.picture && !made.refused.length && !state.loose;
 			// Words written for the very picture that was looked at. A number that came with them is not in it, and words for a picture that did not come may be about that one.
 			const strange = plain ? invented(reading, { ...reading, plan: changed.plan }) : [];
 			if (plain && !strange.length) return settle(after, verdict, state);

@@ -105,6 +105,9 @@ test("a picture that cannot be made as it is written is not made at all, and the
 		const read = await planned([answer()], [wrong, { wrong: "" }]);
 		assert.deepEqual([read.now.title, read.now.steps[0]!.caption, read.now.steps[0]!.params], ["Nowy tytuł", "Tu zostaje sześć", draft.plan.steps[0]!.params], what);
 	}
+	// Read, and fault found with something else: nobody has said that those words fit the picture that stayed.
+	const other = await planned([answer()], [{ ...lower, fix: { say: "Zapala je gorące powietrze. S to sprężanie.", steps: [{ params: { stages: ["ssanie", "S", "zapłon"] } }] } }, { wrong: "another word is cut", kind: "found", fix: { steps: [{ params: { stages: ["ssanie", "S", "zapłon"] } }] } }]);
+	assert.equal(other.now.say, say);
 	// The other side keeps its own words when only its numbers are written, and parameters beside "params" are taken as such.
 	const made = fitted({ left: [100, 6, 6], compare: { params: { left: [100, 10, 10] } } }, checkPlan(answer(), shelf, undefined, { text: "x", lang: "pl" }).plan!.steps[0]!, chain);
 	assert.deepEqual("change" in made && made.change, { params: { left: [100, 6, 6] }, compare: { params: { changes: engines.compare!.params.changes, left: [100, 10, 10] }, name: "diesel", other: "benzyna" } });
