@@ -23,6 +23,7 @@ import box as kit
 import extras
 import fence
 import headless
+import shelf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOLD = 0.8                # the final picture stays this long at the end of a film
@@ -44,6 +45,7 @@ class Shelf:
                     if cls.manifest["id"] in self.builtin:
                         raise RuntimeError(f"two boxes are called {cls.manifest['id']}")
                     self.builtin[cls.manifest["id"]] = cls
+        self.builtin = {i: self.builtin[i] for i in shelf.in_order(self.builtin)}
         found, self.pack_problems = extras.read(packs_dir, self.builtin, _module_boxes, explain)
         self.packs = {box_id: pack for pack in found for box_id in pack.boxes}
         for place, why in self.pack_problems.items():
@@ -87,8 +89,8 @@ class Shelf:
         return [*self.builtin, *(i for i in self.packs if i not in self.user), *self.user]
 
     def catalog(self) -> list[dict]:
-        return ([{**kit.complete_manifest(c.manifest), "origin": "builtin"} for c in self.builtin.values()]
-                + [pack.manifest(i) for i, pack in self.packs.items() if i not in self.user]
+        return ([{**shelf.for_planner(i, kit.complete_manifest(c.manifest)), "origin": "builtin"} for i, c in self.builtin.items()]
+                + [{**pack.manifest(i), "group": "MORE, OF ALL KINDS"} for i, pack in self.packs.items() if i not in self.user]
                 + [{**kit.complete_manifest(manifest_of(c)), "origin": "user"} for c in self.user.values()])
 
 

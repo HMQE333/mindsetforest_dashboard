@@ -94,7 +94,7 @@ def compose(shots, extra=(), beside=None, close=()):
         rows = [[[(c, image, third)] for c, image in above]] if above else []
         column = [(c, image, third) for c, image in left]
         if beside:
-            small = min(third, round(third * end.height / end.width * beside[1].width / beside[1].height))
+            small = min(third, max(230, round(third * end.height / end.width * beside[1].width / beside[1].height)))
             column.append((beside[0], beside[1], small))
         rows.append([column, [(caption, end, big)]])
     for near in close:

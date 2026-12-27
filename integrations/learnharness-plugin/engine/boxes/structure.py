@@ -402,7 +402,7 @@ class Bars(Box):
                 "median": round(float(np.median(values)), 4), "stressed_share": round(100 * stressed / together, 1) if stressed is not None and together > 0 and min(values) >= 0 else None}
 
     def remarks(self, p):
-        return no_unit(p, p.names)
+        return no_unit(p, p.names, self.manifest["params"]["names"]["default"])
 
     def _zoom(self, p, rows, area):
         """Bars that nobody can tell apart: their ends once more, as if through a magnifier. (picture, the rest of the area)."""
@@ -649,7 +649,7 @@ class SetsOverlap(Box):
         "title": {"en": "What two things share", "pl": "Co łączy dwie rzeczy"},
         "says": {"en": "Two groups, what is only in one, and what they share.",
                  "pl": "Dwie grupy: co należy tylko do jednej, a co jest wspólne."},
-        "always": {"en": "what is in the middle belongs to both in the same sense; circles say no sizes",
+        "always": {"en": "the middle belongs to both in the same sense; circles say no sizes",
                    "pl": "to, co w środku, należy do obu grup w tym samym sensie; koła są równe i nie mówią o wielkości"},
         "good_for": ["Venn diagram", "similarities and differences", "conditional probability", "overlap", "definitions compared",
                      "diagram Venna", "część wspólna", "podobieństwa i różnice", "co łączy", "czym się różni"],
@@ -731,7 +731,7 @@ class Sorting(Box):
         "title": {"en": "Sorting step by step", "pl": "Sortowanie krok po kroku"},
         "says": {"en": "Order out of many small swaps; the method decides how many.",
                  "pl": "Porządek powstaje z wielu małych zamian, a metoda decyduje, ile ich trzeba."},
-        "always": {"en": "two are compared at a time; a swap moves two",
+        "always": {"en": "two are compared at a time",
                    "pl": "naraz porównywane są tylko dwie rzeczy; zamiana przenosi dokładnie dwie"},
         "good_for": ["sorting algorithm", "bubble sort", "insertion sort", "selection sort", "complexity", "putting things in order",
                      "sortowanie", "algorytm", "sortowanie bąbelkowe", "porządkowanie", "złożoność"],
@@ -842,7 +842,7 @@ class StackOrQueue(Box):
         "title": {"en": "Stack or queue", "pl": "Stos albo kolejka"},
         "says": {"en": "What came last leaves first, or what came first.",
                  "pl": "Stos oddaje to, co przyszło ostatnie; kolejka obsługuje tego, kto był pierwszy."},
-        "always": {"en": "one thing leaves at a time; a stack gives the newest, a queue the oldest",
+        "always": {"en": "one leaves at a time; a stack gives the newest, a queue the oldest",
                    "pl": "naraz wychodzi jedna rzecz; stos oddaje najnowszą, kolejka najstarszą"},
         "good_for": ["stack", "queue", "LIFO", "FIFO", "order of service", "undo", "waiting line", "inbox",
                      "stos", "kolejka", "kolejność obsługi", "cofnij", "poczekalnia", "skrzynka"],

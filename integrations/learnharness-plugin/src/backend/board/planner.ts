@@ -73,11 +73,15 @@ export interface Draft {
 }
 
 const brief = (value: unknown) => JSON.stringify(value);
-/** What a parameter is called, where its name does not say it already. */
-function said(name: string, spec: Param): string {
-	const label = spec.label.en, parts = name.split("_");
-	const known = label.toLowerCase().split(/[^a-z{}_]+/).filter((word) => word.length > 2 && !["name", "the", "how", "word", "for", "what"].includes(word)).every((word) => parts.some((part) => part.length > 2 && (word.startsWith(part.slice(0, 5)) || part.startsWith(word.slice(0, 5)))));
-	return known || (spec.type === "text" && name.endsWith("_name")) || /^(?:horizontal axis|vertical axis|from x|to x)$/i.test(label) ? "" : ` "${label.replace(/\{([a-z0-9_]+)\}/g, "$1")}"`;
+/** What a parameter is, where its name does not say it already. A box may have a shorter word for the planner than the page has for the learner (`hint`). */
+function said(name: string, spec: Param & { hint?: string }): string {
+	if (spec.type === "choice" && spec.hint === undefined) return "";
+	const parts = name.split("_"), whole = spec.hint ?? spec.label.en, owner = whole.replace(/^\{[a-z0-9_]+\}[:,]\s+/, ""), label = (/[a-z]{3}/i.test(owner.replace(/\{[a-z0-9_]+\}/g, "")) ? owner : whole).replace(/ \(0 = none\)/, "");
+	const known = (text: string) => text.toLowerCase().split(/[^a-z{}_]+/).filter((word) => word.length > 2 && !["name", "the", "how", "word", "for", "what", "each", "its", "their", "which", "own"].includes(word)).every((word) => parts.some((part) => part.length > 2 && (word.startsWith(part.slice(0, 5)) || part.startsWith(word.slice(0, 5)))));
+	if (!label || known(label) && !/[%(]/.test(label) || (spec.type === "text" && name.endsWith("_name") && spec.hint === undefined) || /^(?:horizontal axis|vertical axis|from x|to x)$/i.test(label)) return "";
+	// "Growth, %" beside `growth`: the unit is what is left to say.
+	const [, first = "", unit = ""] = /^([^,(]+)(?:, | (?=\())(.+)$/.exec(label) ?? [];
+	return ` "${(first && known(first) ? unit : label).replace(/\{([a-z0-9_]+)\}/g, "$1")}"`;
 }
 const bound = (n: number): string => (Math.abs(n) >= 1e5 ? n.toExponential().replace("e+", "e") : String(n));
 /** A word like "mean", drawn only with some settings: the program writes it in the language of the picture by itself. */
@@ -86,29 +90,30 @@ const writesItself = (spec: Param): boolean => spec.type === "text" && !!spec.us
 function paramLine(name: string, spec: Param, ghost: boolean): string {
 	const head = `${name}${ghost ? "~" : ""}`;
 	switch (spec.type) {
-		case "number": case "int": return `${head} ${bound(spec.min)}..${bound(spec.max)}=${spec.default}${said(name, spec)}`;
+		case "number": case "int": return `${head}${spec.wide && spec.max >= 1e4 ? "" : ` ${bound(spec.min)}..${bound(spec.max)}`}=${spec.default}${said(name, spec)}`;
 		case "choice": return `${head} ${spec.options.join("|")}=${spec.default}${said(name, spec)}`;
 		case "bool": return `${head}=${spec.default}${said(name, spec)}`;
-		case "list": return `${head}[${spec.minItems}..${spec.maxItems}${spec.item === "number" ? " numbers" : ""}]${spec.item === "text" && spec.max && (spec.max < 18 || (spec.max > 30 && spec.max < 80)) ? `<=${spec.max}` : ""}${said(name, spec)}`;
+		case "list": return `${head}[${spec.minItems}..${spec.maxItems}${spec.item === "number" ? "#" : ""}]${spec.item === "text" && spec.max && (spec.max < 18 || (spec.max > 30 && spec.max < 80)) ? `<=${spec.max}` : ""}${said(name, spec)}`;
 		case "text": return `${head}${spec.max < 18 ? `<=${spec.max}` : ""}${/[*^()/]/.test(spec.default) ? `=${brief(spec.default)}` : ""}${said(name, spec)}`;
 	}
 }
 const sentence = (value: string) => value.trim().replace(/[.;]+$/, "");
 /** One box on the shelf: what it shows, what it claims whatever the words are, what can be set. */
-export function boxLine(m: Manifest): string {
+export function boxLine(m: Manifest & { line?: string }): string {
 	// `break_at` after `breaks`: the answer is written in this order, and the sentence decides which pair it speaks of.
 	const pointsBack = (name: string) => name.endsWith("_at") && Object.hasOwn(m.params, `${name.slice(0, -3)}s`);
-	const params = Object.entries(m.params).filter(([name, spec]) => name !== "title" && !writesItself(spec) && !isGiven(name, spec)).sort(([a], [b]) => Number(pointsBack(a)) - Number(pointsBack(b))).map(([name, spec]) => paramLine(name, spec, !!m.ghost?.includes(name)));
+	const params = Object.entries(m.params).filter(([name, spec]) => name !== "title" && !writesItself(spec) && !isGiven(name, spec)).sort(([a], [b]) => Number(pointsBack(a)) - Number(pointsBack(b))).map(([name, spec]) => paramLine(name, m.origin === "user" && spec.type === "choice" ? { ...spec, hint: spec.label.en } as Param : spec, !!m.ghost?.includes(name)));
 	const claims = m.always && m.always.en !== m.says.en;
 	// What the second half of the sentence tells is in ALWAYS and in the brackets.
-	const says = sentence(claims && m.regime ? m.says.en.split(/[:;] /)[0]! : m.says.en);
+	const says = sentence(m.line ?? (claims && m.regime ? m.says.en.split(/[:;] /)[0]! : m.says.en));
 	return `${m.id} - ${says}.${claims ? ` ALWAYS ${sentence(m.always!.en)}.` : ""}${m.regime ? ` (${sentence(m.regime)})` : ""}\n| ${params.join("; ")}`;
 }
 /** Byte for byte the same until the library changes: built-in boxes first, the learner's own after them in
  * the order they came. Own boxes not in `full` are a name and a sentence. */
 export function catalogText(boxes: readonly Manifest[], full?: ReadonlySet<string>): string {
 	const own = boxes.filter((m) => m.origin === "user"), shown = full ?? new Set(own.slice(-IN_FULL).map((m) => m.id));
-	return [...boxes.filter((m) => m.origin !== "user").map(boxLine), ...own.map((m) => (shown.has(m.id) ? boxLine(m) : `${m.id} - ${sentence(m.says.en)}. (parameters on request)`))].join("\n");
+	const ours = boxes.filter((m): m is Manifest & { group?: string } => m.origin !== "user"), head = (m: Manifest & { group?: string }, i: number) => (m.group && m.group !== ours[i - 1]?.group ? [`## ${m.group}`] : []);
+	return [...ours.flatMap((m, i) => [...head(m, i), boxLine(m)]), ...own.map((m) => (shown.has(m.id) ? boxLine(m) : `${m.id} - ${sentence(m.says.en)}. (parameters on request)`))].join("\n");
 }
 
 function examplesText(boxes: readonly Manifest[]): string {
@@ -155,7 +160,7 @@ One JSON object and nothing else, keys in this order:
 
 # The shelf
 id - what it shows. ALWAYS what it claims whatever the words are. (where its behaviour changes)
-| parameters: name min..max=default "meaning"; name[from..to] is a list of texts; a bare name is a text; <=n characters
+| parameters: name min..max=default "meaning" (no min..max: any amount; which one of several: 0 = none); name[from..to] is a list of texts, with # of numbers; a bare name is a text; <=n characters
 ${catalogText(boxes, full)}`;
 }
 

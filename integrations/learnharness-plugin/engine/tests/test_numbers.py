@@ -152,7 +152,7 @@ def test_a_sketch_has_no_amounts_and_says_so(box_id):
     more = {"marks": "both", "against": 1} if box_id == "bars" else {"mark_x": [4]}
     words = picture_words(box_id, sketch=True, sketch_name="szkic", y_label="", **more)
     assert "szkic" in words
-    numbers = [w for w in words if re.search(r"\d", w)]
+    numbers = [w for w in words if re.search(r"\d", w) and w != "g CO2/km →"]       # what the bars measure is said once
     assert numbers == ([] if box_id == "bars" else [str(n) for n in range(11)])      # only the axis of time
     assert "szkic" not in picture_words(box_id, sketch_name="szkic")
 

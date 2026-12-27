@@ -46,9 +46,9 @@ test("the planner's worked examples are valid answers and can be drawn", { skip 
 	const shelf = boxes.filter((m) => m.origin === "builtin"), prompt = systemPrompt(shelf), withPacks = systemPrompt(boxes);
 	assert.match(prompt, /# Decisions, worked out/);
 	// Three quarters of it is the shelf: what each box claims, where it changes and what can be set.
-	assert.ok(prompt.length <= 43_000, `${prompt.length} characters for ${shelf.length} boxes`);
+	assert.ok(prompt.length <= 38_500, `${prompt.length} characters for ${shelf.length} boxes`);
 	// Extra packs may add a seventh to that, and only for whoever has them; none of their lines may be longer than our longest ones.
-	assert.ok(withPacks.startsWith(prompt) && withPacks.length <= 49_000, `${withPacks.length} characters for ${boxes.length} boxes`);
+	assert.ok(withPacks.startsWith(prompt) && withPacks.length <= 44_000, `${withPacks.length} characters for ${boxes.length} boxes`);
 	for (const m of boxes.filter((m) => m.origin === "pack")) assert.ok(boxLine(m).length <= 600, `${m.id}: ${boxLine(m).length} characters`);
 	// All of it stands in front of what the learner says and is the same for every request, so that a provider can keep it; a box of their own comes last.
 	assert.equal(systemPrompt([...boxes]), withPacks);
@@ -58,6 +58,20 @@ test("the planner's worked examples are valid answers and can be drawn", { skip 
 	assert.ok(boxes.length >= 20);
 	const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8"), builtin = boxes.filter((m) => m.origin === "builtin").length;
 	assert.ok(readme.includes(`${builtin} ready animations`) && readme.includes(`z ${builtin} gotowych klocków`), `the README names another number of boxes than ${builtin}`);
+});
+
+test("the shelf stands in groups by what somebody wants to see, and its lines hold what names and numbers do not say", { skip }, () => {
+	const lines = catalogText(boxes.filter((m) => m.origin === "builtin")).split("\n"), heads = lines.filter((line) => line.startsWith("## "));
+	assert.ok(heads.length >= 8 && new Set(heads).size === heads.length && !heads.includes("## MORE"), "a box stands in no group: engine/shelf.py");
+	assert.ok(lines[0] === heads[0] && heads.every((head) => lines[lines.indexOf(head) + 1]?.includes(" - ")));
+	const of = (id: string) => boxLine(boxes.find((m) => m.id === id)!);
+	// The word on the page is for the learner; here a unit is enough, and a choice speaks for itself.
+	assert.ok(of("compound_growth").includes('=8 "%"') && !/kind [^;]*"/.test(of("wheel_and_catch")), of("compound_growth"));
+	assert.ok(!lines.some((line) => line.includes("(0 = none)")), "said once, above the shelf");
+	// What it ends in by itself, and which kind has no weight.
+	assert.match(of("wheel_and_catch"), /FALLS.*reel: no weight.*STOPS/);
+	assert.match(of("rising_parcel"), /STOPS where it is no longer warmer/);
+	assert.ok(boxes.filter((m) => m.origin === "builtin").every((m) => boxLine(m).length <= 620));
 });
 
 test("no two boxes on the shelf claim the same thing, and one that could be taken for another says what it is not for", { skip }, () => {
@@ -110,7 +124,7 @@ test("a box of an extra pack stands behind ours in the prompt, with its own Poli
 	try {
 		const all = await second.catalog(), tiny = all.at(-1)!, shelf = all.slice(0, -1);
 		assert.deepEqual([tiny.id, tiny.origin, tiny.pack, new Set(shelf.map((m) => m.origin))], ["tiny_box", "pack", "tiny", new Set(["builtin"])]);
-		assert.equal(systemPrompt(all), `${systemPrompt(shelf)}\n${boxLine(tiny)}`);
+		assert.equal(systemPrompt(all), `${systemPrompt(shelf)}\n## MORE, OF ALL KINDS\n${boxLine(tiny)}`);
 		assert.deepEqual([exampleOf(tiny, "pl"), exampleOf(tiny, "en")], [{ word: "kamyk" }, { word: "pebble" }]);
 		assert.equal(optionName("far", tiny.option_names), "far off");
 		assert.ok(told.length === 1 && /taken\.py: Tiny: there is already a box called orbit/.test(told[0]!), told.join("\n"));
@@ -187,8 +201,8 @@ test("the finished film reaches a model that takes pictures, and a new box is lo
 	await host.call("board.ask", { scope: "home", text: "insulin", source: "typed", view: "compact" });
 	const now = await host.until(async () => { const b = await host.call("board.get", { scope: "home", view: "compact" }); return b?.steps[0]?.box === "late_correction" && b.phase === "ready" && b; }, 90_000);
 	assert.ok(now.author!.shown);
-	// Once when the plan was drawn, once when the box was. Its example is what it opens with, so nobody looks at that again.
-	assert.deepEqual(looked.map(({ system }) => /LOOK at it first/.test(system) ? "picture" : /nobody has seen it/.test(system) ? "new box" : "words"), ["picture", "new box"]);
-	assert.ok(looked.every(({ sizes }) => sizes.length === 1 && sizes[0]! > 20_000 && sizes[0]! < 300_000), JSON.stringify(looked.map(({ sizes }) => sizes)));
+	// Once when the plan was drawn, once when the box was; between them its order is read, which has no picture yet. Its example is what it opens with, so nobody looks at that again.
+	assert.deepEqual(looked.map(({ system }) => /LOOK at it first/.test(system) ? "picture" : /nobody has seen it/.test(system) ? "new box" : /an ORDER says/.test(system) ? "order" : "words"), ["picture", "order", "new box"]);
+	assert.ok(looked.every(({ system, sizes }) => /an ORDER says/.test(system) || sizes.length === 1 && sizes[0]! > 20_000 && sizes[0]! < 300_000), JSON.stringify(looked.map(({ sizes }) => sizes)));
 	assert.equal((await host.call("board.back", { boardId: now.id })).steps[0]!.box, "feedback_loop");
 });

@@ -10,9 +10,8 @@ class PartsOfWhole(Box):
         "title": {"en": "What each whole is made of", "pl": "Z czego składa się całość"},
         "says": {"en": "Wholes cut into the same named parts: what fills each of them, and where they differ.",
                  "pl": "Całości pocięte na te same nazwane części: co wypełnia każdą i czym się różnią."},
-        "always": {"en": "amounts in one unit; those of a row add up to its whole",
+        "always": {"en": "one unit (also time); the parts of a row add up to its whole",
                    "pl": "każda część to ilość w tej samej jednostce; części rzędu składają się na jego całość"},
-        "regime": "amounts or TIME (waiting, working)",
         "good_for": ["breakdown", "parts of a total", "where the time goes", "where the money goes", "waiting time", "taxed part", "budget", "composition", "old against new",
                      "z czego się składa", "na co idzie czas", "na co idą pieniądze", "czekanie", "podatek od nadwyżki", "budżet", "skład", "stary i nowy"],
         "shape": ["parts of a whole", "stacked amounts", "time split into phases"],
@@ -52,7 +51,7 @@ class PartsOfWhole(Box):
                 "missing": max(n * len(p.wholes) - len(p["values"]), 0) + sum(v < 0 for v in p["values"])}
 
     def remarks(self, p):
-        return [] if p.as_share else no_unit(p, p.parts)
+        return [] if p.as_share else no_unit(p, p.parts, self.manifest["params"]["parts"]["default"])
 
     def _setup(self, p):
         said, area = said_a_sketch(p, body(p))

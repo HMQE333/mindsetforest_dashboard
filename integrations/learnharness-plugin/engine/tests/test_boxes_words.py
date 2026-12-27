@@ -433,3 +433,17 @@ def test_the_case_that_was_judged():
 def test_zeros_are_crossings_and_poles_are_not(formula, zeros):
     f = SHELF.builtin["function_plot"]().facts(kit.normalize(SHELF.builtin["function_plot"].manifest, {"expression": formula}))
     assert f["zeros"] == zeros
+
+
+def test_every_box_stands_in_one_group_and_a_hint_belongs_to_a_parameter():
+    import shelf
+    listed = [box_id for _, ids in shelf.GROUPS for box_id in ids.split()]
+    ours = [box_id for box_id in SHELF.builtin if box_id not in SHELF.packs]
+    assert sorted(listed) == sorted(ours)
+    for box_id, hints in shelf.HINTS.items():
+        assert set(hints) <= set(SHELF.builtin[box_id].manifest["params"]), box_id
+    assert set(shelf.LINES) <= set(ours)
+    told = {m["id"]: m for m in SHELF.catalog()}
+    assert [i for i in told if i in listed] == listed and told["bars"]["group"] == shelf.GROUPS[0][0]
+    # The page keeps its own words.
+    assert told["compound_growth"]["params"]["rate"]["label"]["en"] == "Growth, %" and told["compound_growth"]["params"]["rate"]["hint"] == "%"

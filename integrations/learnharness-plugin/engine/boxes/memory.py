@@ -13,7 +13,7 @@ class MemoryPalace(Box):
         "title": {"en": "Memory palace", "pl": "Pałac pamięci"},
         "says": {"en": "A walk through places you know; an image in each holds one thing to remember.",
                  "pl": "Spacer po znanych miejscach; w każdym żywy obraz trzyma jedną rzecz do zapamiętania."},
-        "always": {"en": "one order; each image stands for one fact",
+        "always": {"en": "one order; one fact per image",
                    "pl": "spacer w jednej kolejności; jeden obraz w każdym miejscu oznacza jeden fakt"},
         "good_for": ["mnemonic", "memorising a list", "method of loci", "speech without notes", "vocabulary", "exam",
                      "pałac pamięci", "zapamiętać listę", "mnemotechnika", "nauka na pamięć", "egzamin", "słówka"],

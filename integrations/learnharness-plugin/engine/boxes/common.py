@@ -118,10 +118,10 @@ def with_unit(name, unit):
     return f"{name}, {unit}" if name else unit
 
 
-def no_unit(p, names) -> list:
+def no_unit(p, names, example) -> list:
     """For `remarks` of bars with numbers: a bar called "cheese" with a 2 beside it reads as two cheeses, whatever the 2 counts."""
     named = any(re.search(r"[^\W\d_]{3,}", n) for n in names)
-    if p.sketch or clean(p.unit) or clean(p.title) or not named:
+    if list(names) == example or p.sketch or clean(p.unit) or clean(p.title) or not named:
         return []
     return ["unit is empty, and numbers stand at the bars: they read as so many of the things in the names. Write what is counted or measured there in unit (loaves, zł, minutes)"]
 

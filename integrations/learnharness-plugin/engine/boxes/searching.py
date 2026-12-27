@@ -37,7 +37,7 @@ class HalvingSearch(Box):
                  "pl": "Pytaj o środek: za każdym razem odpada połowa tego, co zostało."},
         "always": {"en": "everything stands in order; each answer says smaller, larger or found",
                    "pl": "wszystko stoi po kolei; każda odpowiedź mówi: mniej, więcej albo to jest to"},
-        "regime": "twice as many need one question more: 1000 take 10, a million 20; not for things out of order (sorting)",
+        "regime": "twice as many need one question more: 1000 take 10; not for things out of order: sorting",
         "good_for": ["binary search", "guess the number", "looking up a word in a dictionary", "logarithm", "twenty questions", "finding a faulty version", "halving",
                      "wyszukiwanie binarne", "zgadywanie liczby", "szukanie w słowniku", "logarytm", "przeszukiwanie", "połowienie"],
         "shape": ["halving", "narrowing down", "few steps for many things"],

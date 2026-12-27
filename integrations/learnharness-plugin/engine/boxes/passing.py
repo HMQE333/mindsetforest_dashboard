@@ -229,7 +229,7 @@ class Generations(Box):
         "title": {"en": "Each one makes the next ones", "pl": "Każdy tworzy następnych"},
         "says": {"en": "Each one makes so many in the next step: above one it grows faster and faster, at one it stands still, below one it dies out.",
                  "pl": "Każdy daje tylu następnych: powyżej jednego rośnie coraz szybciej, przy jednym stoi w miejscu, poniżej gaśnie."},
-        "always": {"en": "each makes the same number on average; nothing runs out",
+        "always": {"en": "the same number each on average; nothing runs out",
                    "pl": "w każdym kroku każdy daje średnio tylu samo następnych; nic się nie wyczerpuje"},
         "regime": "each x (1 - blocked/100) > 1 grows, < 1 dies out",
         "good_for": ["epidemic", "herd immunity", "vaccination", "reproduction number", "chain reaction", "rumour", "chain letter", "pyramid scheme", "cell division", "rabbits", "referrals",

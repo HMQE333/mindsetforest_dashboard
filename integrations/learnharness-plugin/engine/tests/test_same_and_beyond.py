@@ -139,7 +139,7 @@ def test_a_sketch_writes_no_amount(box_id, view):
     box, _, _ = built(box_id, view, sketch=True)
     plot = getattr(box, "low", None) or getattr(box, "plot", None)
     across = {w for w in (m.text for m in plot.mob.get_family() if isinstance(m, kit.Label))} if plot else set()       # the axis of time keeps its numbers
-    own = {str(v) for v in p.values() if isinstance(v, str)} | {t for v in p.values() if isinstance(v, list) for t in v if isinstance(t, str)}
+    own = {str(v) for v in p.values() if isinstance(v, str)} | {t for v in p.values() if isinstance(v, list) for t in v if isinstance(t, str)} | {f"{p.get('unit')} →"}
     assert [w for w in words if re.search(r"\d", w) and w not in across | own | {"×2"}] == []
     assert not [w for w in (m.text for m in plot.mob.get_family() if isinstance(m, kit.Label)) if re.search(r"\d", w) and float(w.replace("−", "-")) > 100] if plot else True
     assert "szkic" not in written(box_id, view, sketch_name="szkic")
