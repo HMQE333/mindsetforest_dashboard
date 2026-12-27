@@ -92,3 +92,17 @@ test("a short question that got a picture of its own beside another one is known
 	// The same boxes again: a change of the picture, whatever the model calls it.
 	assert.equal(await asked("podatki", "tax flow", "Podatki płyną do państwa", { other: false }), undefined);
 });
+
+test("the same words that get the same picture beside two other ones are known the third time (ux2)", async () => {
+	const m = await memory(), beside = (concept: string) => ({ concept, title: concept });
+	const asked = async (text: string, concept: string, title: string, next: string, other = true) => { const known = m.recall(text, beside(next))?.label; if (!known) await m.record({ plan: plan(concept, title), wordings: [text], followUp: true, other, beside: next }); return known; };
+	// The model answers in words of its own: nothing in them says that this is recursion.
+	assert.equal(await asked("jak działa rekurencja", "nested function calls", "Silnia: każde wywołanie czeka", "bayes theorem"), undefined);
+	assert.equal(await asked("Jak działa rekurencja?", "nested function calls", "Silnia czeka na wywołanie", "doppler effect"), undefined);
+	assert.equal(await asked("jak działa rekurencja", "x", "x", "burnout"), "nested function calls");
+	// It depends on what stands there: another subject in the same box, or always beside the same picture.
+	for (const [concept, next] of [["insulin loop", "sugar"], ["thermostat loop", "heating"], ["insulin loop", "sugar"]] as const) assert.equal(await asked("dlaczego spada", concept, concept.split(" ")[0]!, next), undefined);
+	for (let i = 0; i < 3; i++) assert.equal(await asked("skąd ta różnica", "tax gap", "Luka", "taxes"), undefined);
+	// A remark, and a change of the same picture, never become an idea.
+	for (const next of ["one", "two", "three"]) { assert.equal(await asked("bez podatków", "tax gap", "Luka", next), undefined); assert.equal(await asked("mocniejsze światło", "tax gap", "Luka", next, false), undefined); }
+});

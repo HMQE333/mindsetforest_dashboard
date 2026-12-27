@@ -492,7 +492,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			if (draft?.mode !== "change") {
 				const wordings = [...(draft?.also ?? []), ...(subjectText && !(about && subjectText === text) ? [subjectText] : [])];
 				// The picture is up: that it could not be remembered is no reason to call it failed.
-				await memory.record({ plan: { title: board.title, say: board.say, concept: board.concept, fit: board.fit, steps: board.steps.map(planStep) }, wordings, followUp: !!before, other: !!before && board.steps.map((step) => step.box).join() !== before.steps.map((step) => step.box).join() }).catch((error) => s.log.warn("the picture could not be remembered", error));
+				await memory.record({ plan: { title: board.title, say: board.say, concept: board.concept, fit: board.fit, steps: board.steps.map(planStep) }, wordings, followUp: !!before, ...(before ? { beside: before.concept || before.title } : {}), other: !!before && board.steps.map((step) => step.box).join() !== before.steps.map((step) => step.box).join() }).catch((error) => s.log.warn("the picture could not be remembered", error));
 				run.recording = undefined;
 				if (board.verdict) await memory.judge({ ...judged(board), to: board.verdict }).catch((error) => s.log.warn("the verdict could not be remembered", error));
 			}
@@ -717,6 +717,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			see(board.scope, view);
 			const now = shown(board.scope);
 			if (now && now !== board) return mark(now); // a page that is behind
+			// While the model still thinks nothing has changed yet: there is only the request to stop. A second press goes back.
+			if (board.phase === "thinking" && board.steps.length && runs.has(board.scope)) { halt(board.scope); return mark(present(board)); }
 			// Asked before anything is stopped: a refused step back must not end what is going on.
 			if (!before && !other) throw s.problem("not-found", { en: "There is nothing before this picture.", pl: "Przed tym obrazem nic nie było." });
 			// Taking back what is still being drawn is the whole step.

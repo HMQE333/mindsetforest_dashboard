@@ -396,6 +396,25 @@ test("undo while a change is drawn takes back that change and nothing more", asy
 	}
 });
 
+test("undo while the model thinks only stops the request; the last finished change stays", async () => {
+	const hand = byHand(), host = await boardHost({ ask: hand.ask });
+	const go = async (text: string, answer?: string) => { await host.call("board.ask", { scope: "home", text, source: "typed" }); await host.until(() => hand.waiting.length); if (answer) { hand.answer(answer); return host.settled("home"); } };
+	const first = await go("insulin", plan());
+	// Also on the first version, where nothing is before.
+	for (const [version, value] of [[1, 2], [2, 0.5]]) {
+		if (version === 2) await go("what if the pancreas is weaker", change({ gain: 0.5 }));
+		await go("what if it is stronger");
+		const back = await host.call("board.back", { boardId: first!.id });
+		assert.deepEqual([gain(back), back.version, back.phase, back.problem, back.back], [value, version, "ready", undefined, version === 2]);
+		hand.answer(change({ gain: 3 }));
+		await wait(30);
+		assert.equal(gain(await host.board("home")), value);
+	}
+	// Pressed once more, it goes back.
+	assert.deepEqual([gain(await host.call("board.back", { boardId: first!.id })), (await host.board("home")).version], [2, 1]);
+	await host.close();
+});
+
 test("a step back that leads nowhere ends nothing; opening what is being drawn neither", async () => {
 	const hand = byHand(), host = await boardHost({ ask: hand.ask });
 	const waiting = await host.call("board.ask", { scope: "home", text: "insulin", source: "typed" });

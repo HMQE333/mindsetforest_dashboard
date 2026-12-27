@@ -19,9 +19,11 @@ interface Concept extends Tally {
 	authorFailedAt?: Iso;
 }
 interface Edge extends Tally { concept: string; box: string; order: number; params: Params; caption: string }
-interface Saved { concepts: Record<string, Concept>; edges: Record<string, Edge>; boxes: Record<string, Tally> }
+/** A wording that got a picture beside another one, but did not say by itself what it is about. */
+interface Unsure { key: string; /** The boxes it was answered with. */ boxes: string; /** The idea and title of that answer. */ about: string; /** The idea that was on the board. */ beside: string }
+interface Saved { concepts: Record<string, Concept>; edges: Record<string, Edge>; boxes: Record<string, Tally>; unsure?: Unsure[] }
 
-const MAX_CONCEPTS = 500, MAX_WORDINGS = 14;
+const MAX_CONCEPTS = 500, MAX_WORDINGS = 14, MAX_UNSURE = 60;
 const tally = (at: Iso): Tally => ({ uses: 0, kept: 0, rejected: 0, lastUsed: at });
 const edgeId = (concept: string, order: number, box: string) => `${concept}.${order}.${box}`;
 /** Below this a box is not worth naming to the planner: about half of one of its names, or a good past. */
@@ -75,8 +77,9 @@ export interface Memory {
 	/** The learner's own boxes the planner sees in full, most used first, then the newest; the rest it sees by name. */
 	inFull(boxes: readonly Manifest[]): string[];
 	/** Never replaces a plan the learner kept, nor its verdict. `followUp`: said about a picture already there,
-	 * so the wording is stored only if it names the subject itself; `other`: and was answered with a new picture of other boxes. */
-	record(entry: { plan: Pick<Plan, "concept" | "title" | "say" | "fit" | "steps">; wordings: string[]; followUp?: boolean; other?: boolean }): Promise<string>;
+	 * so the wording is stored only if it names the subject itself; `other`: and was answered with a new picture of other boxes. A wording that does not name
+	 * its subject is stored when it comes again `beside` another idea and gets the same boxes: then it does not depend on what is shown. */
+	record(entry: { plan: Pick<Plan, "concept" | "title" | "say" | "fit" | "steps">; wordings: string[]; followUp?: boolean; other?: boolean; beside?: string }): Promise<string>;
 	/** Boxes put up by hand have no idea attached, but count as used. */
 	touch(boxes: string[]): Promise<void>;
 	judge(entry: { concept: string; steps: PlanStep[]; from?: "kept" | "rejected" | undefined; to: "kept" | "rejected" | null; title: string; say: string; fit: Plan["fit"] }): Promise<void>;
@@ -95,7 +98,8 @@ export async function openMemory(s: Services): Promise<Memory> {
 			const d = isObject(data) ? data : {};
 			const keep = <T>(value: unknown, ok: (item: Record<string, unknown>) => boolean) => Object.fromEntries(Object.entries(isObject(value) ? value : {}).filter(([, item]) => isObject(item) && ok(item))) as Record<string, T>;
 			const concepts = keep<Concept>(d.concepts, (c) => typeof c.label === "string" && Array.isArray(c.wordings) && (c.alone === undefined || Array.isArray(c.alone)));
-			return { concepts, boxes: keep<Tally>(d.boxes, (b) => typeof b.uses === "number"), edges: keep<Edge>(d.edges, (e) => typeof e.concept === "string" && e.concept in concepts && typeof e.box === "string") };
+			return { concepts, boxes: keep<Tally>(d.boxes, (b) => typeof b.uses === "number"), edges: keep<Edge>(d.edges, (e) => typeof e.concept === "string" && e.concept in concepts && typeof e.box === "string"),
+				unsure: (Array.isArray(d.unsure) ? d.unsure : []).filter((u): u is Unsure => isObject(u) && [u.key, u.boxes, u.about, u.beside].every((part) => typeof part === "string")) };
 		},
 	});
 	let now = await store.read();
@@ -174,7 +178,7 @@ export async function openMemory(s: Services): Promise<Memory> {
 			const own = boxes.filter((m) => m.origin === "user");
 			return own.map((m, age) => ({ id: m.id, uses: now.boxes[m.id]?.uses ?? 0, age })).sort((a, b) => b.uses - a.uses || b.age - a.age).slice(0, IN_FULL).map(({ id }) => id);
 		},
-		async record({ plan, wordings, followUp, other }) {
+		async record({ plan, wordings, followUp, other, beside }) {
 			const id = idOf(plan.concept);
 			const at = new Date().toISOString();
 			await write((draft) => {
@@ -182,7 +186,7 @@ export async function openMemory(s: Services): Promise<Memory> {
 				concept.uses++;
 				concept.lastUsed = at;
 				const seen = new Set([concept.label, ...concept.wordings].map(keyOf));
-				const rest = (i: number) => wordings.filter((_, j) => j !== i), own = followUp && !other ? [] : wordings.filter((w, i) => isOwnQuestion(w, plan, rest(i)));
+				const rest = (i: number) => wordings.filter((_, j) => j !== i), own = followUp && !other ? [] : wordings.filter((w, i) => isOwnQuestion(w, plan, rest(i)) || (!!followUp && comesAgain(draft, w, plan, beside)));
 				if (own.length) concept.alone = [...new Set([...(concept.alone ?? []), ...own.map(keyOf)])].slice(-MAX_WORDINGS);
 				for (const wording of (followUp ? wordings.filter((w, i) => own.includes(w) || namesItself(w, plan, rest(i))) : wordings).map((w) => w.trim().slice(0, 160))) {
 					const k = keyOf(wording);
@@ -271,6 +275,20 @@ export async function openMemory(s: Services): Promise<Memory> {
 		info: (boxes) => boxes.map((m) => { const t = now.boxes[m.id]; return { ...m, uses: t?.uses ?? 0, kept: t?.kept ?? 0, rejected: t?.rejected ?? 0, ...(t?.uses ? { lastUsed: t.lastUsed } : {}) }; }),
 	};
 
+	/** Notes a wording that is not sure, and tells whether it had the same answer beside something else before. */
+	function comesAgain(draft: Saved, wording: string, plan: Pick<Plan, "concept" | "title" | "steps">, beside = ""): boolean {
+		const key = keyOf(wording), boxes = plan.steps.map((step) => step.box).join(), about = `${plan.concept} ${plan.title}`;
+		if (!beside || !subject(wording).some((word) => /\p{L}{3}/u.test(word)) || goesOn(wording) || pointsElsewhere(wording)) return false;
+		const all = (draft.unsure ??= []), was = all.findIndex((u) => u.key === key), old = all[was];
+		// The same box also serves other subjects, so the subject has to be the same.
+		const same = old?.boxes === boxes && overlap(subject(about), new Set(subject(old.about))) > 0.5;
+		if (same && keyOf(old!.beside) !== keyOf(beside)) { all.splice(was, 1); return true; }
+		// Another answer than before: it does depend on what stands there.
+		if (old) all.splice(was, 1);
+		all.push({ key, boxes, about, beside });
+		draft.unsure = all.slice(-MAX_UNSURE);
+		return false;
+	}
 	function drop(draft: Saved, id: string) {
 		delete draft.concepts[id];
 		for (const [key, edge] of Object.entries(draft.edges)) if (edge.concept === id) delete draft.edges[key];
