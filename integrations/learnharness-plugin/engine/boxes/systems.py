@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import SKETCH, CurveNames, ghost_curve, other_side, plate, same_scale, settled_from, sketch_word, swings_of, two_words
+from boxes.common import SKETCH, CurveNames, frame_of, ghost_curve, level_line, named_amount, other_side, reference_words, plate, same_scale, settled_from, sketch_word, swings_of, two_words
 
 
 class FeedbackLoop(Box):
@@ -317,14 +317,14 @@ class StockAndFlow(Box):
             "drain": number(0, 95, 12, "{out_name}: % lost each time", "{out_name}: jaka część za każdym razem, %", 0.5),
             "start": number(0, 100000, 10, "{stock_name} at the start", "{stock_name} na starcie", 1, wide=True),
             "steps": integer(2, 365, 30, "Steps", "Ile kroków"),
-            "unit": words("", "Unit", "Jednostka", max=10),
+            "unit": words("", "Unit", "Jednostka", max=10), "reference": reference_words(),
             "x_label": words("time", "Horizontal axis", "Oś pozioma"), **SKETCH,
         },
         "facts": {
             "end": fact("level at the end", "poziom na końcu"), "settles_at": fact("level it settles at", "poziom, na którym się ustala"),
             "way_done": fact("part of the way to that level", "jaka część drogi do tego poziomu", unit="%"),
             "half_way_after": fact("steps for half of the way", "po ilu krokach połowa drogi"), "rises": fact("the level rises", "poziom rośnie"),
-            "falls": fact("the level falls", "poziom spada"),
+            "falls": fact("the level falls", "poziom spada"), "of_reference": fact("level at the end, part of the reference amount", "poziom na końcu jako część wielkości odniesienia", unit="%"),
         },
         "main": ["inflow", "drain", "start"], "ghost": ["inflow", "drain", "start"],
         "example": {"stock_name": "caffeine in the blood", "in_name": "coffee", "out_name": "liver", "inflow": 10, "drain": 15,
@@ -343,9 +343,14 @@ class StockAndFlow(Box):
         share, end = p.drain / 100, float(self._level(p, p.steps))
         settle = p.inflow / share if share > 1e-9 else None
         still = settle is None or abs(settle - p.start) < 1e-9       # there is no way to go
+        known = named_amount(p, p.stock_name)
         return {"end": round(end, 2), "settles_at": None if settle is None else round(settle, 2),
                 "way_done": None if still else round(100 * (1 - (1 - share) ** p.steps), 1),
-                "half_way_after": None if still else round(math.log(0.5) / math.log(1 - share), 1), "rises": bool(end > p.start + 1e-9), "falls": bool(end < p.start - 1e-9)}
+                "half_way_after": None if still else round(math.log(0.5) / math.log(1 - share), 1), "rises": bool(end > p.start + 1e-9), "falls": bool(end < p.start - 1e-9),
+                "of_reference": round(100 * end / known[0], 1) if known and known[0] > 0 else None}
+
+    def remarks(self, p):
+        return [f"reference is {p.reference!r}: it needs a number, as in 'formerly 100'"] if p.reference and not named_amount(p) else []
 
     def _setup(self, p):
         sides = same_scale(self, p)
@@ -355,9 +360,12 @@ class StockAndFlow(Box):
         self.settle = p.inflow / (p.drain / 100) if p.drain > 0 else 1e9
         if self.settle < 1.35 * tallest:
             tallest = max(tallest, self.settle)
-        self.top = steady_range([0, tallest * 1.04], zero=True)[1]
+        self.known = named_amount(p, p.stock_name)
+        tallest = max(tallest, *(1.1 * known[0] for q in sides if (known := named_amount(q, q.stock_name))), 0)
+        self.top = steady_range([0, tallest * 1.04], zero=True)[1] if tallest > 1e-6 else 1.0       # an empty tank has an axis too
         flows = [max(q.inflow, q.drain / 100 * float(self._level(q, self.t).max())) for q in sides]
         self.widest = max(steady_range([0, max(flows)], zero=True)[1], 1e-9)
+        self.mark = []
         area = body(p)
         if narrow():
             left, right = area.split(0.5, 0.25)
@@ -374,20 +382,32 @@ class StockAndFlow(Box):
         self.names = CurveNames(self, self.plot, (self.t, self.y), (self.t, self._level(other_side(self), self.t)) if other_side(self) else None, BLUE)
         if other_side(self):
             self.base += [ghost_curve(self.plot, self.t, self._level(other_side(self), self.t)), *self.names.still]
-        if self.settle <= self.top:
-            y = float(self.plot.py(self.settle))
-            self.base.append(dashed((self.plot.area.x0, y), (self.plot.area.x1, y), GREEN))
+        curves_ = [(self.t, q_y) for q_y in (self.y, *([self._level(other_side(self), self.t)] if other_side(self) else []))]
+        taken = [frame_of(m) for m in (*self.names.still, *self.names.own()) if len(m.submobjects)]
+        if self.known and self.known[0] > 0:
+            self.base += (drawn := level_line(self.plot, *self.known, INK, curves_, taken))
+            taken += [frame_of(m) for m in drawn if len(m.submobjects)]
+            y = self._height(self.known[0])
+            self.mark = [dashed((self.tank.x0 - 0.2, y), (self.tank.x1 + 0.2, y), INK, 3.5)]
+        apart = not self.known or abs(self.settle - self.known[0]) > 0.02 * self.top
+        if self.settle <= self.top and apart and abs(self.settle - p.start) > 0.02 * self.top:
+            self.base += level_line(self.plot, self.settle, "tu się ustala" if language() == "pl" else "settles here", GREEN, curves_, taken, dash=False)
+
+    def _height(self, level):
+        """The place of a level in the tank, on the same scale as the axis beside it."""
+        return self.tank.y0 + 0.05 + (self.tank.h - 0.1) * min(level / self.top, 1)
 
     def _draw(self, p, u):
         t = u * p.steps
         level = float(self._level(p, t))
         k = self.tank
-        height = k.y0 + 0.05 + (k.h - 0.1) * min(level / self.top, 1)
+        height = self._height(level)
         out = level * p.drain / 100
         parts = []
         if height > k.y0 + 0.06:
             parts.append(polygon([(k.x0 + 0.05, k.y0 + 0.05), (k.x1 - 0.05, k.y0 + 0.05), (k.x1 - 0.05, height), (k.x0 + 0.05, height)], BLUE, 0.6))
         parts.append(line([(k.x0, k.y1), (k.x0, k.y0), (k.x1, k.y0), (k.x1, k.y1)], INK, 5))
+        parts += self.mark
         above, below = (0.6, 0.6) if narrow() else (0.75, 0.65)
         for flow, color, y0, y1 in ((p.inflow, GREEN, k.y1 + above, max(height, k.y0 + 0.1)), (out, ORANGE, k.y0 - 0.05, k.y0 - below)):
             if flow <= 1e-3 * self.widest:
@@ -404,7 +424,7 @@ class StockAndFlow(Box):
         high = 0.72 if narrow() else 1.0
         for name, sign, flow, color, y in ((p.in_name, "+", p.inflow, GREEN, k.y1 + (0.32 if narrow() else 0.55)), (p.out_name, "−", out, ORANGE, k.y0 - (0.36 if narrow() else 0.55))):
             at = dict(at=(x, y), width=wide, align="left", height=high)
-            parts.append(label(name, 0.32, color, lines=2, **at) if p.sketch else reading(name, sign + fmt(whole_things(flow, p.unit)), 0.32, color, **at))
+            parts.append(label(name, 0.32, color, lines=2, **at) if p.sketch else reading(name, (sign if flow else "") + fmt(whole_things(flow, p.unit)), 0.32, color, **at))
         if not p.sketch:
             number_ = amount(whole_things(level, p.unit), p.unit, self.left.x1 - k.x1 - 0.25, 0.44)
             parts.append(label(number_, 0.44, INK, at=(k.x1 + 0.25, min(max(height, k.y0 + 0.5), k.y1 - 0.5)), width=self.left.x1 - k.x1 - 0.25, align="left", height=1.0))

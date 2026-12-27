@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import GIVEN, SKETCH, CurveNames, corner_words, frame_of, ghost_curve, given_near, on_axis, other_side, plate, same_scale, sketch_word
+from boxes.common import GIVEN, SKETCH, CurveNames, corner_words, frame_of, ghost_curve, given_near, level_line, named_amount, on_axis, other_side, plate, reference_words, same_scale, sketch_word
 
 
 def _span(p):
@@ -233,6 +233,7 @@ class CompareCurves(Box):
             **SKETCH, **GIVEN,
             "floor_zero": switch(False, "Cut at 0: light, amounts, debt", "Utnij na zerze: światło, ilości, dług"),
             "mark_x": items([], "x where both values are written", "x, przy którym zapisać obie wartości", 0, 1, item="number"),
+            "reference": reference_words(),
         },
         "facts": {
             "first_crossing": fact("where they are first equal", "gdzie są pierwszy raz równe"), "crossings": fact("how many times they are equal", "ile razy są równe"),
@@ -308,6 +309,8 @@ class CompareCurves(Box):
             lo, hi = _span(p)
             side = f"x_max = {_nice_over(p.mark_x[0]):g}" if p.mark_x[0] > hi else f"x_min = {p.mark_x[0]:g} or less"
             out.append(f"mark_x {p.mark_x[0]:g} lies outside the axis from {lo:g} to {hi:g}, so nothing is marked: set {side}")
+        if p.reference and not named_amount(p):
+            out.append(f"reference is {p.reference!r}: it needs a number, as in 'formerly 100'")
         return out
 
     @staticmethod
@@ -373,6 +376,8 @@ class CompareCurves(Box):
         everything = np.concatenate([v for q in same_scale(self, p) for v in self._both(q)[1:3]])
         self.seen = everything[np.isfinite(everything)] if np.isfinite(everything).any() else np.zeros(1)
         # What stops at zero (light, debt) is an amount: its axis begins there. For the rest a thin band would hide the point.
+        known = [found for q in same_scale(self, p) if (found := named_amount(q, q.y_label))]
+        everything = np.concatenate([everything, [v for amount_, _ in known for v in (amount_, amount_ + 0.08 * (amount_ - min(np.nanmin(self.seen), 0)))]])
         y = steady_range(everything, zero=p.floor_zero or not far_from_zero(everything))
         got = self._marked(p)
         if got and max(got[1:]) > y[1] - 0.16 * (y[1] - y[0]):       # room over the upper dot for its number
@@ -393,6 +398,10 @@ class CompareCurves(Box):
                     self.taken.append((spot, half))
                     self.cross_names.append((x, plate(word.shift(np.array([*spot, 0.0])))))
                     break
+        if own := named_amount(p, p.y_label):
+            self.level = level_line(self.plot, *own, INK, [(self.xs, self.a), (self.xs, self.b)], [(o[0] - h[0], o[1] - h[1], o[0] + h[0], o[1] + h[1]) for o, h in self.taken])
+            self.base += self.level
+            self.taken += [(np.array([(x0 + x1) / 2, (y0 + y1) / 2]), np.array([(x1 - x0) / 2, (y1 - y0) / 2])) for x0, y0, x1, y1 in (frame_of(m) for m in self.level if len(m.submobjects))]
         self.cross, self.mark, self.mark_from = cross, self._mark(p), (self._marked(p) or (np.inf,))[0]
         self.both_from, self.both_names = self._as_one(p)
 

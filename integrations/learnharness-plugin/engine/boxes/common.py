@@ -57,6 +57,44 @@ def given_near(p, value, spread):
     return best if best is not None and abs(best - value) <= 0.01 * spread else None
 
 
+_AMOUNT = r"[-−]?\d+(?:[\s\u202f]\d{3})*(?:[.,]\d+)?(?!\d)"
+_TIMES = {"tys": 1e3, "thousand": 1e3, "mln": 1e6, "million": 1e6, "mld": 1e9, "billion": 1e9}
+_ONCE = re.compile(rf"(?:^|[,(;:]\s*|\s)((?:dawniej|kiedyś|niegdyś|wcześniej|przedtem|norma|normalnie|w normie|limit|pełn\w+|pojemność|maks\w*|"
+                   rf"formerly|once|used to be|before|normally|norm|normal|full|capacity|max\w*)\b[^\d,;)]{{0,14}}{_AMOUNT}(?:\s*(?:tys|mln|mld|thousand|million|billion)\b\.?)?)", re.I)
+
+
+def reference_words():
+    """The parameter for `named_amount`."""
+    return words("", "Amount to compare with, drawn as a line, as 'formerly 100'", "Wielkość do porównania, rysowana linią, np. „dawniej 100”", max=24)
+
+
+def named_amount(p, axis_name=""):
+    """(the amount, its words) of what the picture is to be measured against: "formerly 100", "norm 5.5". From the parameter, or out of the name of
+    the axis when somebody wrote it there. It is drawn as a line that the scale always reaches, in a sketch too: it was given."""
+    text = clean(p.reference)
+    if not text:
+        found = _ONCE.search(clean(axis_name))
+        if not found or re.search(r"(?<!\d)(?:1[89]|20)\d\d$", found[1]):        # "formerly 1990" is a year
+            return None
+        text = found[1]
+    got = re.search(_AMOUNT, text)
+    if not got:
+        return None
+    times = next((v for k, v in _TIMES.items() if text[got.end():].strip().lower().startswith(k)), 1)
+    return float(re.sub(r"[\s\u202f]", "", got.group()).replace(",", ".").replace("−", "-")) * times, text
+
+
+def level_line(plot, value, text, color, curves=(), taken=(), dash=True):
+    """A named line across a plot at one height, its words where no curve runs. `curves`: [(xs, ys)], `taken`: frames of other words."""
+    a, y = plot.area, float(plot.py(value))
+    if not a.y0 - 1e-9 <= y <= a.y1 + 1e-9:
+        return []
+    paths = [np.stack([np.linspace(a.x0, a.x1, 120), np.full(120, y)], 1), *(CurveNames._path(plot, *one) for one in curves)]
+    word = label(text, 0.32, color, width=a.w * 0.6, weight="SemiBold")
+    at = CurveNames._place(a, paths, 0, word, list(taken)) if len(word.submobjects) else None
+    return [dashed((a.x0, y), (a.x1, y), color, 3.5 if dash else 2.5), *(plate(word.shift(np.array([*at, 0.0]))) if at is not None else [])]
+
+
 def corner_words(p, y) -> tuple:
     """For Plot(corner=...): that this is a sketch, and that the axis does not begin at zero. Where there is no room for the
     second one, the break in the axis says it alone."""
