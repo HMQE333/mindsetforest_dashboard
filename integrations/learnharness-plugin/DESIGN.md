@@ -190,7 +190,7 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
 4. `fit` not "exact" and `missing` set -> author a new box in the background; when it passes, offer it in place.
 5. Record concept -> box -> params with uses / kept / rejected in `graph.json`.
 
-**The prompt.** One system prompt of at most 32,000 characters with 49 boxes (29,400 with the 45 of before; a test holds it; what makes it long is `always` and
+**The prompt.** One system prompt of at most 29,500 characters with 49 boxes (29,300 now; a test holds it; what makes it long is `always` and
 `regime`, which keep the pictures true; it is the same every time, so providers can cache it), byte-stable, built-in boxes first, user
 boxes by date after them; everything about the moment is in the user message. One box is two lines: `id - says. ALWAYS always. (regime) | param min..max=default "label"; ...`. Facts do not stand there: the reading computes and shows them. User boxes past
 the 20 most used are id and says only; the correction round sends the full line of one that was picked. A hint line of
