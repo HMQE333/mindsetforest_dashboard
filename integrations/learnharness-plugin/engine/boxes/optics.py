@@ -19,7 +19,7 @@ class LensFocus(Box):
                  "pl": "Światło z jednego punktu spotyka się przed ekranem, na nim albo za nim; ostro jest tylko wtedy, gdy na nim."},
         "always": {"en": "one point, one lens, one screen; the miss is drawn larger",
                    "pl": "jeden punkt rzeczy, jedna soczewka, jeden ekran; odległość ogniska od ekranu jest narysowana z przesadą"},
-        "regime": "eye: focal 17, screen 17, short-sighted 18, long-sighted 16.3; adjusts 12 at age 10, 4 at 45, 1 at 60",
+        "regime": "eye: focal 17, screen 17, short-sighted 18, long-sighted 16.3; adjusts 12 at age 10, 4 at 45, 1 at 60; not for a flat surface",
         "good_for": ["eye", "glasses", "short-sighted", "long-sighted", "reading glasses", "camera focus", "blurred photo", "projector", "magnifying glass", "contact lens", "lens",
                      "oko", "okulary", "krótkowzroczność", "dalekowzroczność", "starczowzroczność", "ostrość", "aparat", "rozmazane zdjęcie", "rzutnik", "lupa", "soczewka"],
         "shape": ["focus", "coming together at one point", "sharp or blurred"],

@@ -420,7 +420,7 @@ class RisingParcel(Box):
                  "pl": "Wyżej ciśnienie jest mniejsze, więc wznoszące się powietrze rozpręża się i samo od tego stygnie; gdzie jest dość zimne, powstaje chmura."},
         "always": {"en": "one parcel goes up, takes no heat from around",
                    "pl": "jedna porcja powietrza idzie w górę i nie bierze ciepła z otoczenia; do chmury stygnie o prawie 10 stopni na kilometr, potem wolniej"},
-        "regime": "9.8 degrees colder per km, less in cloud; push_name stands where it stops rising by itself; around_drop < 0: at once",
+        "regime": "9.8 degrees colder per km, less in cloud; push_name stands where it stops rising by itself; around_drop < 0: at once; not for what is heated",
         "good_for": ["why it is colder in the mountains", "clouds", "thunderstorm", "rain on one side of the mountains", "foehn", "hot air", "inversion", "smog", "weather", "adiabatic",
                      "dlaczego w górach jest zimniej", "chmury", "burza", "deszcz po jednej stronie gór", "halny", "inwersja", "smog", "pogoda", "powietrze się rozpręża"],
         "shape": ["rising through layers", "expanding and cooling", "warmer than the surroundings"],
