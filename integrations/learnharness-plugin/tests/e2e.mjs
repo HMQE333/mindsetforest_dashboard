@@ -433,13 +433,14 @@ async function walk() {
 		for (let i = 0; i < 3 && await speed() !== 1; i++) await click(`${PANEL} [data-id="speed"]`);
 
 		await say("powiększ"); await until("the wide picture in the window", () => page.evaluate(() => { const n = document.querySelector(".mfc-window .mfc-still"); return n && n.naturalWidth / n.naturalHeight > 1.6; }));
+		const first = (await now()).steps[0].params.gain;
 		const { frames, letGo } = await drag(".mfc-window", "gain", 0.8, 0.3, 40);
 		await shot("11c-window-dragging"); await letGo();
 		check("O8", "sliders move the picture in the large window too", frames.length > 5 && quantile(frames, 0.5) <= 150, `p50 ${quantile(frames, 0.5)} ms, ${frames.length} frames in 40 moves`);
-		await until("the wide film of the new value", async () => { const step = (await now()).steps[0]; return step.films.wide.state === "ready" && step.films.wide.params.gain === step.params.gain; });
+		await until("the wide film of the new value", async () => { const step = (await now()).steps[0]; return step.params.gain !== first && step.films.wide.state === "ready" && step.films.wide.params.gain === step.params.gain; });
 		await until("the undo button in the window", () => page.$eval('.mfc-window [data-id="back"]', (n) => n.getClientRects().length > 0));
 		const moved = (await now()).steps[0].params.gain;
-		await click('.mfc-window [data-id="back"]'); await until("the value before", async () => (await now()).steps[0].params.gain !== moved);
+		await click('.mfc-window [data-id="back"]'); await until("the value before", async () => (await now()).steps[0].params.gain === first);
 		check("O19", "a slider can be taken back in the large window", true, `${moved} > ${(await now()).steps[0].params.gain}`);
 		await click("[data-floating-window-close]"); await visible(`${PANEL} :is(.mfc-still, .mfc-film):not([hidden])`);
 
