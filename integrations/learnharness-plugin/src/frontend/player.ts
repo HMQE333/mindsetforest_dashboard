@@ -16,8 +16,12 @@ export function mountPlayer(root: HTMLElement, deps: {
 	api: Api; ui: PluginUi; store: BoardStore;
 	/** The place has its own height (the window). */
 	fills?: boolean;
+	/** A lesson card is about one picture: it goes back through its versions, not to another board. */
+	oneBoard?: boolean;
 	bigger?(): void;
 	quiet?(): boolean;
+	/** Shown for the first time and finished already: play it all the same? */
+	eager?(board: Board): boolean;
 	/** Goes along into the full screen, for example the line to speak or type. */
 	companion?(): HTMLElement | undefined;
 	problem?(problem: Problem | undefined): void;
@@ -60,7 +64,7 @@ export function mountPlayer(root: HTMLElement, deps: {
 	let sliders: { life: Life; key: string; params: ReturnType<typeof mountParams>; stepId: string; still: number } | undefined;
 	let made = false; // The stage reports its first step while it is still being made.
 	const stage = mountStage(stageSlot, store, life, {
-		onStep: () => { if (made) { paint(); deps.onStep?.(); } }, bigger, quiet: deps.quiet, onFullScreen: fullScreen,
+		onStep: () => { if (made) { paint(); deps.onStep?.(); } }, bigger, quiet: deps.quiet, eager: deps.eager, onFullScreen: fullScreen,
 		fills: () => !!deps.fills || document.fullscreenElement === frame,
 	});
 	made = true;
@@ -88,9 +92,10 @@ export function mountPlayer(root: HTMLElement, deps: {
 			// The saved still has caught up with the values: the live frame can go.
 			if (!sliders.params.touched && step.still > sliders.still && store.media(step.id).still?.n === step.still && !pump.busy) { sliders.still = step.still; stage.settleLive(); }
 		}
-		back.hidden = !board?.back; forward.hidden = !board?.forward;
+		back.hidden = !board?.back || !!deps.oneBoard && (board.version ?? 1) < 2; forward.hidden = !board?.forward;
 		const byPlan = step?.comparedBy === "plan" || !!step?.compare && !step.comparedBy;
 		compare.hidden = byPlan || !step?.compare && !step?.comparable;
+		forward.set({ iconOnly: !compare.hidden && !back.hidden });
 		compare.set({ pressed: !!step?.compare, label: t(step?.compare ? "compareOff" : "compareBefore") });
 		changes.hidden = back.hidden && forward.hidden && compare.hidden;
 		under.hidden = !step;

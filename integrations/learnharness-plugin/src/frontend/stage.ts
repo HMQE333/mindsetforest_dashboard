@@ -1,4 +1,4 @@
-import type { BoardStep } from "../shared/types.ts";
+import type { Board, BoardStep } from "../shared/types.ts";
 import { SPEEDS, nextSpeed, type Speed } from "../shared/commands.ts";
 import { aspectOf, compareMode, viewFor } from "../shared/picture.ts";
 import { filmOf, videoIsOld, videoKey, type BoardStore } from "./board-store.ts";
@@ -22,6 +22,8 @@ export function mountStage(root: HTMLElement, store: BoardStore, life: Life, opt
 	fills?(): boolean;
 	/** The same film already runs elsewhere on the page. */
 	quiet?(): boolean;
+	/** The first board seen here is finished already. Normally it waits to be played. */
+	eager?(board: Board): boolean;
 } = {}) {
 	let current = "", asked = "", live: string | undefined, liveFor = "";
 	/** The step whose film starts by itself once it is here: after a new ask, and along a chain.
@@ -109,7 +111,7 @@ export function mountStage(root: HTMLElement, store: BoardStore, life: Life, opt
 			options.onStep?.(step());
 		}
 		// A board that was already finished when this panel opened stays still until asked to play.
-		if (isNew) { quiet = false; wants = board?.phase === "ready" && !seenAny || options.quiet?.() ? "" : steps[0]?.id ?? "soon"; }
+		if (isNew) { quiet = false; wants = board?.phase === "ready" && !seenAny && !options.eager?.(board) || options.quiet?.() ? "" : steps[0]?.id ?? "soon"; }
 		else if (wants === "soon" && steps[0]) wants = steps[0].id;
 		seenAny ||= !!board || store.loaded;
 		const now = step(), media = now ? store.media(now.id) : {};
@@ -128,7 +130,11 @@ export function mountStage(root: HTMLElement, store: BoardStore, life: Life, opt
 					wants = "";
 					if (calm()) { waits = true; showFilm(false); begin.replaceChildren(h("strong", {}, t("playFilm")), h("span", {}, t("playCalm"))); } else { showFilm(true); void start(); }
 				} else showFilm(false);
-			} else if (!fresh && video.dataset.key) dropFilm();
+			} else if (!fresh && video.dataset.key) {
+				// It was running and only the view changed (a window was made larger): the new one goes on.
+				if (!video.paused && !video.hidden) wants = now.id;
+				dropFilm();
+			}
 			else if (video.hidden && image.src) image.hidden = false;
 		}
 		const has = !!video.src && !!video.dataset.key, state = now && filmOf(now, view).state;

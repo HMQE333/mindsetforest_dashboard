@@ -52,7 +52,8 @@ export function mountVoice(deps: { ui: PluginUi; onText(text: string): void }, l
 	const handle: PluginDictationHandle = deps.ui.mountDictation(slot, { onTranscript: deps.onText }, { signal: life.signal });
 	let state: "idle" | "listening" | "writing" = "idle", error = "", auto = recall("stop-when-quiet") !== "no", heard = () => {};
 	const keys = () => talkKeys();
-	const autoStop = h("button", { type: "button", class: "mfc-link", aria: { pressed: "false" }, on: { click: () => { auto = !auto; keep("stop-when-quiet", auto ? "yes" : "no"); paint(); } } });
+	const autoBox = h("input", { type: "checkbox", checked: auto, data: { id: "auto-stop" }, on: { change: () => { auto = autoBox.checked; keep("stop-when-quiet", auto ? "yes" : "no"); } } });
+	const autoStop = h("label", { class: "mfc-check" }, autoBox, h("span", {}, t("stopsItself")));
 
 	function toggle() { fill(card); handle.toggle(); }
 	/** The app's button, while it shows a missing engine, opens exactly the right place in the app's settings. */
@@ -86,7 +87,7 @@ export function mountVoice(deps: { ui: PluginUi; onText(text: string): void }, l
 		heard = () => { clearInterval(timer); heard = () => {}; };
 		if (getLang() === "pl" && !recall("dictation-language")) void dictationNow().then((d) => {
 			if (life.over || !d.engine || d.engine === "parakeet" || d.language !== "en") return;
-			keep("dictation-language", "told"); fill(card, h("p", { class: "mfc-hint" }, t("speakEnglish")));
+			keep("dictation-language", "told"); fill(card, h("div", { class: "mfc-tutor" }, h("span", {}, t("speakEnglish")), button({ label: t("close"), icon: "close", iconOnly: true, kind: "quiet", run: () => fill(card) })));
 		});
 	}
 	life.own(() => heard());
@@ -103,10 +104,9 @@ export function mountVoice(deps: { ui: PluginUi; onText(text: string): void }, l
 	}
 	function paint() {
 		root.classList.toggle("mfc-mic-on", state !== "idle");
-		autoStop.setAttribute("aria-pressed", String(auto)); autoStop.textContent = t(auto ? "stopsItself" : "stopsByHand");
 		const k = keys();
 		fill(under, state === "idle" ? h("span", { class: "mfc-hint" }, k ? t("speakHint", { keys: k }) : t("speakHintNoKeys")) : state === "writing" ? h("span", { class: "mfc-hint mfc-working" }, t("speakWriting"))
-			: h("span", { class: "mfc-hint" }, t("speakNow", { keys: k || "Esc" }), " "), state === "listening" && autoStop);
+			: h("span", { class: "mfc-hint" }, t("speakNow", { keys: k || "Esc" })), state === "listening" && autoStop);
 	}
 	paint(); look();
 	return { root, under, card, toggle, finish: () => handle.finish(), get listening() { return state !== "idle"; } };

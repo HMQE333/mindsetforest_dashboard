@@ -119,7 +119,7 @@ button.mfc-asked { display: flex; gap: 6px; align-items: baseline; text-align: l
 .mfc-section .mfc-numbered + .mfc-row { margin-top: 10px; }
 .mfc-mic-on, .mfc-mic-plain { flex: 1 1 100%; padding: 6px 0; } .mfc-dock-row:has(> :is(.mfc-mic-on, .mfc-mic-plain)) { flex-wrap: wrap; }
 :is(.mfc-mic-on, .mfc-mic-plain) > .mfc-button { display: none; } :is(.mfc-mic-on, .mfc-mic-plain) > .mfc-mic-host { position: static; width: 100%; height: auto; clip-path: none; overflow: visible; }
-.mfc-voice { font-size: 12px; min-height: 18px; } .mfc-voice :is(.mfc-hint, .mfc-link) { font-size: 12px; }
+.mfc-voice { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 12px; min-height: 18px; } .mfc-voice :is(.mfc-hint, .mfc-link) { font-size: 12px; }
 .mfc-echo { font-size: 12.5px; }
 .mfc-numbered { display: flex; flex-direction: column; gap: 6px; counter-reset: n; font-family: var(--font-prose); font-size: 14px; max-width: 70ch; }
 .mfc-numbered li { counter-increment: n; padding-left: 22px; position: relative; } .mfc-numbered li::before { content: counter(n) "."; position: absolute; left: 0; color: var(--mfc-quiet); font-variant-numeric: tabular-nums; }
@@ -154,7 +154,7 @@ button.mfc-asked { display: flex; gap: 6px; align-items: baseline; text-align: l
 .mfc-caption:empty { display: none; }
 
 .mfc-controls { display: flex; flex-direction: column; gap: 10px; }
-.mfc-more-words { margin: 12px 0 6px; font-weight: 600; }
+.mfc-more-words { padding: 14px 0 6px !important; font-weight: 600; }
 .mfc-params { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 10px 16px; }
 .mfc-param { min-width: 0; }
 .mfc-param-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 2px; }
@@ -262,7 +262,7 @@ label.mfc-param-name { display: flex; flex-direction: column; gap: 4px; }
 .mfc-earlier-list { display: flex; flex-direction: column; margin-top: 10px; }
 .mfc-olds { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
 .mfc-shelf .mfc-olds { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
-.mfc-old { position: relative; } .mfc-old .mfc-thumb { aspect-ratio: 16 / 10; } .mfc-old .mfc-thumb img { object-fit: contain; }
+.mfc-old { position: relative; } .mfc-old .mfc-thumb { aspect-ratio: 16 / 10; } .mfc-old .mfc-thumb { position: relative; } .mfc-old .mfc-thumb img { position: absolute; inset: 0; object-fit: contain; }
 .mfc-old strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; line-height: 1.35; }
 .mfc-old-end { position: absolute; top: 4px; right: 4px; opacity: 0; border-radius: 6px; background: var(--background); } .mfc-old:is(:hover, :focus-within) .mfc-old-end { opacity: 1; }
 .mfc-good-mark svg { width: 12px; height: 12px; display: inline; vertical-align: -1px; color: var(--lh-success); }
@@ -280,7 +280,8 @@ label.mfc-param-name { display: flex; flex-direction: column; gap: 4px; }
 :is(.mfc-fills, .mfc-full) .mfc-front { grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
 .mfc-player.mfc-full { width: 100vw; height: 100vh; padding: 12px 20px; gap: 8px; background: var(--background); }
 .mfc-full [data-id="bigger"] { display: none; }
-.mfc-full .mfc-under { flex: none; max-height: 45vh; overflow-y: auto; } .mfc-full .mfc-dock { padding: 0; border: 0; } .mfc-full .mfc-dock-row { max-width: 760px; }
+.mfc-full .mfc-under { flex: none; max-height: 45vh; overflow-y: auto; } .mfc-full .mfc-dock { padding: 0; border: 0; }
+@media (min-width: 1000px) { .mfc-player.mfc-full { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 420px; gap: 8px 32px; } .mfc-full > .mfc-stage { grid-column: 1 / -1; } .mfc-full > .mfc-dock { align-self: end; } }
 .mfc-full :is(.mfc-under, .mfc-dock, .mfc-transport) { transition: opacity .3s; } .mfc-idle :is(.mfc-under, .mfc-dock, .mfc-transport) { opacity: 0; } .mfc-idle { cursor: none; }
 
 .mfc-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }

@@ -1,7 +1,7 @@
 import type { PluginFrontendContext, PluginToolRenderProps } from "learnharness-plugin-api";
 import { TOOL, type ToolDetails, type ToolName } from "../shared/types.ts";
 import type { Api } from "./api.ts";
-import { openBoardStore } from "./board-store.ts";
+import { asProblem, openBoardStore } from "./board-store.ts";
 import { button, fill, h, icon, Life } from "./dom.ts";
 import type { IconName } from "./icons.ts";
 import { t, type WordKey } from "./i18n.ts";
@@ -9,7 +9,7 @@ import { mountPlayer } from "./player.ts";
 import { problemCard, type Shell } from "./ui.ts";
 
 /** How our tools look inside the lesson. `openBoard` shows the board beside it. */
-export function registerToolCards(ctx: PluginFrontendContext, api: Api, shell: Shell, openBoard: (big?: boolean) => void): void {
+export function registerToolCards(ctx: PluginFrontendContext, api: Api, shell: Shell, openBoard: () => void): void {
 	const register = <K extends ToolName>(toolName: K, sign: IconName, name: WordKey, draw: (body: HTMLElement, out: ToolDetails[K], life: Life, headline: (text: string) => void) => void) => {
 		ctx.registerToolRenderer({ toolName, mount(container, tool) {
 			const life = new Life(tool.signal), input = (tool.input ?? {}) as Record<string, unknown>;
@@ -44,11 +44,14 @@ export function registerToolCards(ctx: PluginFrontendContext, api: Api, shell: S
 		const paint = () => {
 			// The board has moved on since: this card keeps its words and offers the picture back.
 			const mine = !!store.board && store.board.id === out.boardId;
-			if (mine && !stage) { stage = life.child(); mountPlayer(stageSlot, { api, ui: ctx.ui, store, problem: (problem) => fill(wrong, problem && problemCard(shell, problem)) }, stage); }
+			if (mine && !stage) { stage = life.child(); mountPlayer(stageSlot, { api, ui: ctx.ui, store, oneBoard: true, eager: (board) => Date.now() - Date.parse(board.updatedAt) < 60_000, problem: (problem) => fill(wrong, problem && problemCard(shell, problem)) }, stage); }
 			if (!mine && stage) { stage.end(); stage = undefined; fill(stageSlot); }
 			stageSlot.hidden = !mine;
-			fill(row, button({ label: t(mine ? "openBoard" : "bringBack"), icon: "board", kind: "plain", async run() {
-				if (!mine && out.boardId) await store.change(() => api.call("board.open", { boardId: out.boardId!, scope: out.scope }));
+			// Drawn beside the learner's own picture: taking it over is their choice, and theirs stays in history.
+			const own = out.scope.replace(/\.tutor$/, ""), beside = own !== out.scope;
+			fill(row, button({ label: t(!mine ? "bringBack" : beside ? "takeBoard" : "openBoard"), icon: "board", kind: "plain", async run() {
+				if (out.boardId && beside) { try { await api.call("board.open", { boardId: out.boardId, scope: own, view: "compact" }); } catch (error) { fill(wrong, problemCard(shell, asProblem(error))); return; } }
+				else if (!mine && out.boardId) await store.change(() => api.call("board.open", { boardId: out.boardId!, scope: out.scope, view: store.view }));
 				openBoard();
 			} }));
 		};

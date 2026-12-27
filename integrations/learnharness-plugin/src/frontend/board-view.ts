@@ -7,6 +7,7 @@ import { button, fill, h, icon, type Life } from "./dom.ts";
 import { mountHistory } from "./history.ts";
 import { pick, quoted, t, type WordKey } from "./i18n.ts";
 import type { Lesson } from "./lesson.ts";
+import { keep as keepLocal, recall } from "./local.ts";
 import { mountPlayer } from "./player.ts";
 import { mountSetup, openSetup } from "./setup.ts";
 import { waited } from "./stage.ts";
@@ -100,7 +101,7 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 	mountSetup(setupSlot, setup, shell, life);
 	/** The same picture runs in the lesson card already: one film at a time. */
 	const inLesson = () => store.board?.source === "teacher" && [...document.querySelectorAll<HTMLElement>("[data-shows-board]")].some((card) => card.dataset.showsBoard === store.board?.id && card.getClientRects().length > 0);
-	const player = mountPlayer(picture, { api, ui, store, fills: small, quiet: inLesson, companion: () => dock, problem: (next) => { problem = next; paint(); }, onStep: () => paint(), ...(big ? { bigger: () => big.open() } : {}) }, life);
+	const player = mountPlayer(picture, { api, ui, store, fills: small, quiet: inLesson, ...(small ? { eager: () => true } : {}), companion: () => dock, problem: (next) => { problem = next; paint(); }, onStep: () => paint(), ...(big ? { bigger: () => big.open() } : {}) }, life);
 
 	async function judge(verdict: "kept" | "rejected") {
 		const board = store.board;
@@ -159,15 +160,18 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 	// ---------------------------------------------------------------- the tutor draws beside the learner's own picture
 	if (place === "panel") {
 		const theirs = tutorScope(scope);
-		let drew: Board | null = null, passed = "";
+		let drew: Board | null = null, passed = recall(`tutor-seen:${scope}`) ?? "";
+		const pass = (id: string) => { passed = id; keepLocal(`tutor-seen:${scope}`, id); };
 		const look = async () => { try { drew = await api.call("board.get", { scope: theirs, view: "wide" }); } catch { drew = null; } if (!life.over) paintTutor(); };
 		const paintTutor = () => {
-			const b = drew;
-			fill(tutorLine, !!b?.steps.length && b.id !== passed && b.id !== store.board?.id && h("div", { class: "mfc-tutor", role: "status" }, h("span", {}, t("tutorDrew", { title: b.title })),
-				button({ label: t("showHere"), kind: "quiet", id: "tutor-here", async run() { passed = b.id; await change(() => api.call("board.open", { boardId: b.id, scope, view: store.view })); paintTutor(); } }),
-				button({ label: t("close"), icon: "close", iconOnly: true, kind: "quiet", run() { passed = b.id; paintTutor(); } })));
+			const b = drew, mine = store.board;
+			fill(tutorLine, !!b?.steps.length && b.id !== passed && b.id !== mine?.id && b.updatedAt > (mine?.updatedAt ?? "") && h("div", { class: "mfc-tutor", role: "status" }, h("span", {}, t("tutorDrew", { title: b.title })),
+				button({ label: t("showHere"), kind: "quiet", id: "tutor-here", async run() { pass(b.id); await change(() => api.call("board.open", { boardId: b.id, scope, view: store.view })); paintTutor(); } }),
+				button({ label: t("close"), icon: "close", iconOnly: true, kind: "quiet", run() { pass(b.id); paintTutor(); } })));
 		};
 		life.own(api.on("board.changed", (hint) => { if (hint.scope === theirs && (hint.boardId !== drew?.id || hint.phase !== drew?.phase)) void look(); }));
+		// Once the learner works on their own picture again, the line has done its work.
+		let shown = ""; life.own(store.onChange(() => { const now = `${store.board?.id}/${store.board?.updatedAt}`; if (now !== shown) { shown = now; paintTutor(); } }));
 		void look();
 	}
 	if (big) {
