@@ -1,6 +1,7 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { PluginCallPurpose, PluginInference, PluginInferenceOptions } from "learnharness-plugin-api";
 import type { Bilingual, ModelUse, Problem, ResolvedModel } from "../../shared/types.ts";
+import { ProblemError } from "../../shared/problem.ts";
 import type { Speaker } from "./i18n.ts";
 import { redact } from "./redact.ts";
 import { MODEL_USES, type SettingsService } from "./settings.ts";
@@ -30,6 +31,8 @@ export interface AskOptions {
 	/** How long to wait, in ms: `silent` without any sign of life (the answer is streamed, each piece is a
 	 * sign), `total` in all. Over either: a `model-failed` Problem that says so, never "cancelled". */
 	limits?: { silent?: number; total?: number };
+	/** Pictures that go with the prompt: JPEG as base64. Only through `look`, which knows who can see. */
+	images?: readonly string[];
 }
 export interface Models {
 	/** The model for a use, in the shape workers and inference take. Throws `no-model`. */
@@ -42,7 +45,14 @@ export interface Models {
 	/** One request, no tools: the text of the answer. Throws `no-model`, `model-failed` or
 	 * `cancelled`. Long background work that should survive belongs in ctx.workers. */
 	ask(request: AskOptions): Promise<string>;
+	/** The same with pictures, when this model takes them. When it does not, when the provider refuses them or none reached the model, it is asked
+	 * `without` them, and that model gets no more pictures until the next start. `saw`: which of the two was answered. */
+	look(request: AskOptions & { images: readonly string[]; without: { system: string; prompt: string } }): Promise<{ text: string; saw: boolean }>;
 }
+/** What a model writes that was sent a picture and got none. */
+export const NO_IMAGE = "NO IMAGE";
+/** A provider that says it cannot take a picture, or takes the request for malformed. */
+const TAKES_NONE = /image|vision|multi-?modal|modalit|\b(?:400|404|413|415|422)\b/i;
 
 export function createModels(inference: PluginInference, settings: SettingsService, speaker: Speaker, signal: AbortSignal): Models {
 	async function all() {
@@ -61,6 +71,8 @@ export function createModels(inference: PluginInference, settings: SettingsServi
 		const pin = catalog.slots[slot];
 		return pin?.model ? { provider: pin.model.provider, id: pin.model.id, ...(pin.thinkingLevel ? { thinkingLevel: pin.thinkingLevel } : {}), from: slot } : null;
 	};
+	/** Models whose provider refused a picture. Not saved: a provider may learn it, or the learner may switch it on. */
+	const blind = new Set<string>();
 	async function resolve(use: ModelUse, strong = false) {
 		const found = (strong ? inSlot(await inference.catalog(), "strong") : null) ?? (await all())[use];
 		if (!found) throw speaker.problem("no-model",
@@ -73,7 +85,7 @@ export function createModels(inference: PluginInference, settings: SettingsServi
 		en: "Set a larger Context (at least {need}) for this model in the app's Settings, and in Ollama too if it runs there, or choose another model.",
 		pl: "Ustaw większy Kontekst (Context, co najmniej {need}) dla tego modelu w ustawieniach aplikacji, a jeśli działa w Ollamie, to także tam, albo wybierz inny model.",
 	};
-	return {
+	const models: Models = {
 		resolve, all,
 		async stronger(use) {
 			const [now, best] = await Promise.all([all(), inference.catalog().then((catalog) => inSlot(catalog, "strong"))]), mine = now[use];
@@ -90,7 +102,7 @@ export function createModels(inference: PluginInference, settings: SettingsServi
 			}
 			return out;
 		},
-		async ask({ use, strong, system, prompt, purpose, options, signal: caller, limits }) {
+		async ask({ use, strong, system, prompt, purpose, options, signal: caller, limits, images }) {
 			const { spec } = await resolve(use, strong);
 			const late = new AbortController(), outer = caller ? AbortSignal.any([signal, caller]) : signal, both = AbortSignal.any([outer, late.signal]);
 			const silent = limits?.silent ?? LIMITS.silent, total = limits?.total ?? LIMITS.total;
@@ -115,7 +127,7 @@ export function createModels(inference: PluginInference, settings: SettingsServi
 				if (both.aborted) throw stopped();
 				for await (const event of inference.stream({
 					model: spec, purpose, signal: both, ...(options ? { options } : {}),
-					context: { systemPrompt: system, messages: [{ role: "user", content: prompt, timestamp: Date.now() }] },
+					context: { systemPrompt: system, messages: [{ role: "user", content: images?.length ? [{ type: "text", text: prompt }, ...images.map((data) => ({ type: "image" as const, data, mimeType: "image/jpeg" }))] : prompt, timestamp: Date.now() }] },
 				})) {
 					clearTimeout(quiet);
 					if (event.type === "done") message = event.message; else if (event.type === "error") message = event.error;
@@ -133,7 +145,23 @@ export function createModels(inference: PluginInference, settings: SettingsServi
 			if (!text) throw failed("empty answer");
 			return text;
 		},
+		async look({ images, without, ...request }) {
+			const { spec } = await resolve(request.use, request.strong), name = `${spec.provider}/${spec.id}`;
+			const takes = images.length > 0 && !blind.has(name) && !!(await inference.catalog()).models.find((m) => m.provider === spec.provider && m.id === spec.id)?.input?.includes("image");
+			if (takes) try {
+				const text = await models.ask({ ...request, images });
+				if (!text.includes(NO_IMAGE)) return { text, saw: true };
+				blind.add(name);
+			} catch (error) {
+				// Too slow, or stopped: asking again would not be quicker. Only an answer of the provider has a `detail`.
+				const detail = error instanceof ProblemError && error.problem.code === "model-failed" ? error.problem.detail : undefined;
+				if (!detail) throw error;
+				if (TAKES_NONE.test(detail)) blind.add(name);
+			}
+			return { text: await models.ask({ ...request, ...without }), saw: false };
+		},
 	};
+	return models;
 }
 
 const RETRY: Bilingual = { en: "Try again, or choose another model in this plugin's settings.", pl: "Spróbuj ponownie albo wybierz inny model w ustawieniach tej wtyczki." };

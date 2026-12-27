@@ -141,6 +141,8 @@ export type EngineRequest = { id: number } & (
 	/** `view` is "wide" when absent. `width` in pixels of the whole picture; the height follows the view. */
 	| { op: "frame"; box: string; params: Params; width: number; view?: View; compare?: Compare; theme?: Theme; /** How numbers are written: "109 200", "12,5". */ lang?: Lang }
 	| { op: "render"; box: string; params: Params; quality: Quality; out: string; view?: View; compare?: Compare; theme?: Theme; lang?: Lang }
+	/** A film as one picture to look at: `moments` of it (2 to 7, 3 when absent), out of the file `film` or of a draft made for it. `ends`: also the main slider at both ends, and the narrow view. */
+	| { op: "sheet"; box: string; params: Params; film?: string; moments?: number; ends?: boolean; view?: View; compare?: Compare; theme?: Theme; lang?: Lang }
 	/** One row per entry of `params`, in order. No drawing: a few milliseconds each. */
 	| { op: "facts"; box: string; params: Params[]; /** Also lay the picture out in both views and tell which texts it cuts (FactRow.cuts). For a plan, not for a slider. */ words?: boolean; /** Also tell what each curve does (FactRow.course). */ course?: boolean; lang?: Lang }
 	/** Draws the example and the extremes in both views. */
@@ -155,9 +157,10 @@ export interface EngineResults {
 	catalog: { boxes: Manifest[] };
 	frame: { jpeg: string; params: Params; ms: number; width?: number; height?: number };
 	render: { path: string; seconds: number; ms: number; width?: number; height?: number };
+	sheet: { jpeg: string; width: number; height: number; moments: { at?: number; what: string }[]; ms: number };
 	facts: { rows: FactRow[] };
 	/** `table`: the example, then each number alone at its lowest and at its highest. For the truth round. */
-	check: { manifest: Manifest; jpeg: string; table?: FactRow[]; /** Every text in the last frame of the example. */ texts?: string[] };
+	check: { manifest: Manifest; jpeg: string; table?: FactRow[]; /** Every text in the last frame of the example. */ texts?: string[]; /** Its film as one picture, with `ends`: see the op "sheet". */ sheet?: string };
 	reload: { boxes?: number };
 }
 export type CheckStage = "fence" | "load" | "facts" | "frame" | "render";

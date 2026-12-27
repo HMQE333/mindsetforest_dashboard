@@ -79,7 +79,8 @@ while (!ended || queue.length) {
 	else if (op === "frame") say({ id, ok: true, jpeg: title === "big" ? JPEG.repeat(10_000) : JPEG, params: r.params, width: r.width, height: 100, ms: 1 });
 	else if (op === "facts") say({ id, ok: true, rows: r.params.map((params) => row(r.box, params)) });
 	else if (op === "render") { fs.writeFileSync(r.out, `film ${JSON.stringify({ ...r.params, view: r.view, quality: r.quality, compare: r.compare, theme: r.theme })}`); say({ id, ok: true, path: r.out, seconds: 3, ms: 5 }); }
-	else if (op === "check") say(r.source.includes("import") ? { id, ok: false, error: "line 1: imports are not allowed", stage: "fence" } : { id, ok: true, manifest: made(r.source), jpeg: JPEG, table: [row("growth_curve", {})] });
+	else if (op === "sheet") say({ id, ok: true, jpeg: Buffer.from(`sheet ${r.film ? "film" : "draft"} ${r.box}`).toString("base64"), width: 1400, height: 500, moments: [], ms: 1 });
+	else if (op === "check") say(r.source.includes("import") ? { id, ok: false, error: "line 1: imports are not allowed", stage: "fence" } : { id, ok: true, manifest: made(r.source), jpeg: JPEG, sheet: Buffer.from("sheet of the new box").toString("base64"), table: [row("growth_curve", {})] });
 	else say({ id, ok: false, error: `unknown op '${op}'` });
 	note({ done: op, box: r.box });
 	running = undefined;

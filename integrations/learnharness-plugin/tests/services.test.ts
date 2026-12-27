@@ -84,3 +84,30 @@ test("what providers say, in plain words, with the raw text only in the details"
 	}
 	assert.ok(!explain(`401 for sk-${"a1".repeat(12)}`).detail!.includes("a1a1"));
 });
+
+test("pictures go to a model that takes them, as the app's own kind of message; every other gets the words, and a refusal is remembered", async () => {
+	type Said = { role: string; content: string | { type: string; text?: string; data?: string; mimeType?: string }[] };
+	const run = async (sees: boolean, answer: (picture: boolean) => string) => {
+		const seen: { picture: boolean; content: Said["content"] }[] = [];
+		const host = await createHost({ sees, ask: (r) => { const { content } = (r.context.messages as unknown as Said[])[0]!, picture = typeof content !== "string"; seen.push({ picture, content }); return answer(picture); } }), s = await createServices(host.ctx, {});
+		const look = () => s.models.look({ use: "planner", purpose: "user", system: "eyes", prompt: "look", images: ["AAAA", "BBBB"], without: { system: "words", prompt: "read" } });
+		return { look, seen, host };
+	};
+	const able = await run(true, () => "a wheel");
+	assert.deepEqual(await able.look(), { text: "a wheel", saw: true });
+	assert.deepEqual(able.seen[0]!.content, [{ type: "text", text: "look" }, { type: "image", data: "AAAA", mimeType: "image/jpeg" }, { type: "image", data: "BBBB", mimeType: "image/jpeg" }]);
+	const blind = await run(false, () => "words");
+	assert.deepEqual([await blind.look(), blind.seen.map((one) => one.content)], [{ text: "words", saw: false }, ["read"]]);
+	// Refused by the provider, or lost on the way: the words are read at once, and nobody tries that again.
+	for (const refusal of [() => { throw new Error('400: {"message":"this model does not support image input"}'); }, () => '{"sees":"NO IMAGE"}']) {
+		const none = await run(true, (picture) => (picture ? refusal() : "words"));
+		assert.deepEqual([await none.look(), await none.look()], [{ text: "words", saw: false }, { text: "words", saw: false }]);
+		assert.deepEqual(none.seen.map((one) => one.picture), [true, false, false]);
+		await none.host.close();
+	}
+	// A passing fault says nothing about pictures.
+	let first = true;
+	const busy = await run(true, (picture) => { if (picture && first) { first = false; throw new Error("503 overloaded"); } return picture ? "a wheel" : "words"; });
+	assert.deepEqual([(await busy.look()).saw, (await busy.look()).saw], [false, true]);
+	for (const one of [able, blind, busy]) await one.host.close();
+});

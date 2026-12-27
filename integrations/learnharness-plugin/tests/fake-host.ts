@@ -24,6 +24,8 @@ export interface HostOptions {
 	window?: number | null;
 	/** Answers ctx.workers: the value given to submit_result. Throw to fail the task. */
 	work?: (definition: PluginWorkerDefinition, options: PluginWorkerStartOptions) => unknown;
+	/** The models take pictures, as the app's catalog says. */
+	sees?: boolean;
 	/** Another model in the app's Cheap slot than in Strong, which is "fake-model". */
 	cheap?: string;
 	/** false = no model configured. */
@@ -94,7 +96,7 @@ export async function createHost(options: HostOptions = {}) {
 			getSession: (id: string) => (options.sessions?.[id] ? json({ id, ...options.sessions[id] }) : null),
 		},
 		inference: {
-			catalog: async () => ({ models: slot ? [{ ...slot.model, contextWindow: options.window === undefined ? 200_000 : options.window, maxTokens: 32_000 }] : [], defaults: null, providers: [], rolePins: {}, slots: { strong: slot, cheap: slot && options.cheap ? { model: { provider: "fake", id: options.cheap } } : slot, vision: null } }),
+			catalog: async () => ({ models: slot ? [{ ...slot.model, contextWindow: options.window === undefined ? 200_000 : options.window, maxTokens: 32_000, input: options.sees ? ["text", "image"] : ["text"] }, ...(options.cheap ? [{ provider: "fake", id: options.cheap, contextWindow: 200_000, maxTokens: 32_000, input: ["text"] }] : [])] : [], defaults: null, providers: [], rolePins: {}, slots: { strong: slot, cheap: slot && options.cheap ? { model: { provider: "fake", id: options.cheap } } : slot, vision: null } }),
 			/** Like the app: ends the wait at once when the signal aborts, whatever `ask` is doing. */
 			async *stream(request: PluginInferenceRequest) {
 				requests.push(request);

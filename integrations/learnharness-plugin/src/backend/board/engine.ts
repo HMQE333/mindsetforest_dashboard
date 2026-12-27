@@ -6,7 +6,7 @@ import { languageOf } from "./words.ts";
  * new boxes, so that a film never makes a slider wait. Each does one thing at a time. */
 
 type LaneName = "frames" | "films";
-const TIMEOUT: Record<EngineOp, number> = { catalog: 30_000, reload: 60_000, frame: 25_000, facts: 15_000, render: 75_000, check: 150_000 };
+const TIMEOUT: Record<EngineOp, number> = { catalog: 30_000, reload: 60_000, frame: 25_000, facts: 15_000, render: 75_000, sheet: 60_000, check: 150_000 };
 /** The first start after an install compiles thousands of files, on Windows under a virus scanner. */
 const START_MS = 150_000;
 const IDLE_MS = 15 * 60_000;
@@ -196,6 +196,10 @@ export class Engine {
 	}
 	render(box: string, params: Params, quality: Quality, out: string, how: Look = {}): Promise<EngineResults["render"]> {
 		return this.#lanes.films.run({ op: "render", box, params, quality, out, ...look(how), ...this.#lang(params, how.compare) }, { signal: how.signal });
+	}
+	/** The film of a step as one picture for a model to look at, JPEG as base64. `film`: where it is, asked when the worker is free; none: a draft is made for it. */
+	async sheet(box: string, params: Params, film: () => string | undefined, how: Look = {}): Promise<string> {
+		return (await this.#lanes.films.run(() => { const file = film(); return { op: "sheet", box, params, ...(file ? { film: file } : {}), ...look(how), ...this.#lang(params, how.compare) }; }, { signal: how.signal })).jpeg;
 	}
 	/** Tests the source of a new box. Makes room for films. */
 	check(source: string, signal?: AbortSignal): Promise<EngineResults["check"]> {
