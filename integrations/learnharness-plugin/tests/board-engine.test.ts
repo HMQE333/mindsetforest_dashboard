@@ -16,7 +16,7 @@ import { carriesWords, complete } from "../src/backend/board/params.ts";
 import { EXAMPLES_PL, exampleOf, generalWord } from "../src/backend/board/examples-pl.ts";
 import { knownOptions } from "../src/frontend/i18n.ts";
 import { workerEnv } from "../src/backend/board/worker-process.ts";
-import { languageOf } from "../src/backend/board/words.ts";
+import { languageOf, subject } from "../src/backend/board/words.ts";
 import { reachFor } from "../src/backend/board/plan-checks.ts";
 import { boardHost, plan } from "./board-kit.ts";
 
@@ -24,6 +24,8 @@ const python = process.env.BOARD_PYTHON ?? "";
 const skip = fs.existsSync(python) ? false : "BOARD_PYTHON is not set";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-engine-"));
 const engine = new Engine(() => ({ command: python, args: [path.join(import.meta.dirname, "../engine/worker.py"), "--user-boxes", path.join(work, "boxes")], cwd: work, env: workerEnv() }));
+/** Words that say nothing of what a box is about. */
+const SMALL = new Set(["one", "two", "each", "they", "ever", "into", "thing", "through", "without", "after", "before", "only", "then", "every", "than", "who"].flatMap((word) => subject(word)));
 let boxes: Manifest[] = [];
 before(async () => { if (!skip) boxes = await engine.catalog(); });
 after(async () => { await engine.stop(); fs.rmSync(work, { recursive: true, force: true }); });
@@ -44,12 +46,31 @@ test("the planner's worked examples are valid answers and can be drawn", { skip 
 	const prompt = systemPrompt(boxes);
 	assert.match(prompt, /# Decisions, worked out/);
 	// Three quarters of it is the shelf: what each box claims, where it changes and what can be set.
-	assert.ok(prompt.length <= 29_500, `${prompt.length} characters for ${boxes.length} boxes`);
+	assert.ok(prompt.length <= 36_000, `${prompt.length} characters for ${boxes.length} boxes`);
+	// All of it stands in front of what the learner says and is the same for every request, so that a provider can keep it; a box of their own comes last.
+	assert.equal(systemPrompt([...boxes]), prompt);
+	assert.ok(systemPrompt([...boxes, { ...boxes[0]!, id: "a_box_of_mine", origin: "user" }]).startsWith(prompt));
 	const own = prompt.length - catalogText(boxes).length;
 	assert.ok(own <= 10_250, `${own} characters besides the shelf`);
 	assert.ok(boxes.length >= 20);
 	const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8"), builtin = boxes.filter((m) => m.origin === "builtin").length;
 	assert.ok(readme.includes(`${builtin} ready animations`) && readme.includes(`z ${builtin} gotowych klocków`), `the README names another number of boxes than ${builtin}`);
+});
+
+test("no two boxes on the shelf claim the same thing, and one that could be taken for another says what it is not for", { skip }, () => {
+	const builtin = boxes.filter((m) => m.origin === "builtin"), wordsOf = (m: Manifest) => new Set(subject(`${m.title.en} ${m.says.en}`).filter((word) => /\p{L}{3}/u.test(word) && !SMALL.has(word)));
+	const all = builtin.map(wordsOf), same: string[] = [];
+	builtin.forEach((m, i) => builtin.slice(0, i).forEach((other, k) => {
+		const shared = [...all[i]!].filter((word) => all[k]!.has(word));
+		if (shared.length >= 3 && shared.length * 2 >= Math.min(all[i]!.size, all[k]!.size)) same.push(`${other.id} and ${m.id}: ${shared.join(", ")}`);
+	}));
+	assert.deepEqual(same, []);
+	assert.equal(new Set(builtin.map((m) => m.says.en)).size, builtin.length);
+	// Of these pairs a planner has taken, or could take, one for the other: at least one of the two lines tells them apart.
+	for (const [one, other] of [["wave_sum", "shifted_rows"], ["disturbance_response", "taking_over"], ["ray_at_border", "bent_sight"], ["ray_at_border", "lens_focus"], ["tree", "cut_open"], ["template_copy", "meshing_rows"], ["exchange", "shifted_rows"], ["bottleneck", "shifted_rows"]]) {
+		const lines = [one, other].map((id) => builtin.find((m) => m.id === id)).filter((m) => m !== undefined);
+		assert.ok(lines.length < 2 || lines.some((m) => /\bnot (?:for|when|to)\b/i.test(boxLine(m))), `${one} and ${other}: neither says what it is not for`);
+	}
 });
 
 test("both boxes in the author's brief pass the engine's own check", { skip }, async () => {
