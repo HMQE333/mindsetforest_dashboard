@@ -171,7 +171,11 @@ export interface PlanStep {
 	/** 1 to MAX_CONTROLS, in the order to show. Absent: the box's `main`. */
 	controls?: Control[];
 	compare?: Compare;
+	/** Shorter words for the compact view, where the long ones would be cut; the wide one keeps them. See paramsFor in picture.ts. */
+	short?: ShortWords;
 }
+/** `as` stands in the compact view for as long as the parameter is still `of`. */
+export type ShortWords = Record<string, { of: ParamValue; as: ParamValue }>;
 /** What the planner model must return. Validated against manifests before use. */
 export interface Plan {
 	title: string;
@@ -219,6 +223,7 @@ export interface Film {
 	/** What this film shows. Compare with the step's `params` and `compare` to know that it is out of date. */
 	params?: Params;
 	compare?: Compare;
+	short?: ShortWords;
 	seconds?: number;
 	error?: string;
 }

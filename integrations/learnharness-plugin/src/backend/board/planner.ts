@@ -3,7 +3,7 @@ import { compareMode, wordsOnly } from "../../shared/picture.ts";
 import { isObject } from "../input.ts";
 import type { Services } from "../services/index.ts";
 import { jsonIn } from "../services/models.ts";
-import { CHECK_SYSTEM, checkPrompt, corrected as fixed, deniedBy, deniedIn, found, guarded, harmless, invented, isBlank, isGiven, isUsed, knownGap, lifted, LOOK_SYSTEM, misleading, numbersIn, ONCE, question, quoted, replaced, sameSides, sound, strangeNumbers, suspects, verdictOf, worse, type Denied, type Reading, type Verdict } from "./check.ts";
+import { CHECK_SYSTEM, checkPrompt, corrected as fixed, cutWhenNarrow, deniedBy, deniedIn, found, guarded, harmless, invented, isBlank, isGiven, isUsed, knownGap, lifted, LOOK_SYSTEM, misleading, numbersIn, ONCE, question, quoted, replaced, sameSides, sound, strangeNumbers, suspects, verdictOf, worse, type Denied, type Reading, type Verdict } from "./check.ts";
 import { generalWord } from "./examples-pl.ts";
 import { carriesWords, complete, readParam } from "./params.ts";
 import { IN_FULL, type Evidence } from "./graph.ts";
@@ -247,6 +247,16 @@ function readCompare(raw: unknown, manifest: Manifest, params: Params, at: strin
 	return { params: other, name, other: other_ };
 }
 
+/** Shorter words for the narrow picture (check.ts puts them there), as far as they still stand for the words of this step. */
+function readShort(raw: unknown, manifest: Manifest, params: Params): PlanStep["short"] {
+	const out: NonNullable<PlanStep["short"]> = {};
+	for (const [name, pair] of Object.entries(isObject(raw) ? raw : {})) {
+		const spec = Object.hasOwn(manifest.params, name) ? manifest.params[name] : undefined, read = spec && (spec.type === "text" || (spec.type === "list" && spec.item === "text")) && isObject(pair) && sameValue(pair.of, params[name]) ? readParam(spec, pair.as) : undefined, was = params[name];
+		if (read && "value" in read && was !== undefined && !sameValue(read.value, was) && (!Array.isArray(was) || was.length === (read.value as unknown[]).length)) out[name] = { of: was, as: read.value };
+	}
+	return Object.keys(out).length ? out : undefined;
+}
+
 export interface Asked { text: string; /** What the picture on the board was asked for with. */ earlier?: readonly string[] | undefined; /** Undefined when the request does not show its language. */ lang?: Lang | undefined; another?: boolean; full?: ReadonlySet<string> | undefined }
 /** The model's answer against the manifests. `problems` are written for the model; `plan` is what can
  * be used in spite of them. */
@@ -351,7 +361,8 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 		const asBefore = !!kept?.first && kept.name === compared?.name && kept.other === compared.other;
 		const compare = alone ? undefined : compared && !compared.first && (mode === "new" || asBefore) && compareMode(manifest, compared) === "halves" ? { ...compared, first: "name" as const } : compared;
 		named.push(base ? Object.keys(params).filter((name) => !sameValue(params[name], base[name])) : Object.keys(params));
-		steps.push({ box: manifest.id, params, caption: spokenIn(raw.caption, 200), ...(controls ? { controls } : {}), ...(compare ? { compare } : {}) });
+		const narrow = readShort(raw.short ?? old?.short, manifest, params);
+		steps.push({ box: manifest.id, params, caption: spokenIn(raw.caption, 200), ...(controls ? { controls } : {}), ...(compare ? { compare } : {}), ...(narrow ? { short: narrow } : {}) });
 	});
 	const boxesNow = steps.map((x) => x.box).join(), boxesBefore = board?.steps.map((x) => x.box).join() ?? "";
 	if (mode === "change" && steps.length && boxesNow !== boxesBefore)
@@ -489,10 +500,10 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 		const before = mode === "change" ? request.board?.steps : undefined;
 		return plan.steps.every((step) => step.caption.trim()) ? plan : { ...plan, steps: plan.steps.map((step, i) => (step.caption.trim() ? step : { ...step, caption: before?.[i]?.caption.trim() || says(step) })) };
 	}
-	/** A plan without the sentences that are denied, and nothing else gone from it. Nobody is told any more that it fits. */
-	function without(plan: Plan, denied: Denied): Plan {
+	/** A plan without the sentences that are denied, and nothing else gone from it. Nobody is told any more that it fits, unless only a word was cut short or badly put. */
+	function without(plan: Plan, denied: Denied, fits = false): Plan {
 		const title = plan.steps.map((step) => manifestOf(step.box).title[lang]).join(" + ").slice(0, 120), say = sentences(plan.say).filter((part) => !denied.say.includes(part)).join(" ");
-		return { ...plan, title: denied.title ? title : plan.title, say: say || (plan.say ? says(plan.steps[0]!) : ""), fit: plan.fit === "exact" ? "stretch" : plan.fit, steps: plan.steps.map((step, i) => (denied.captions.includes(i) ? { ...step, caption: says(step) } : step)) };
+		return { ...plan, title: denied.title ? title : plan.title, say: say || (plan.say ? says(plan.steps[0]!) : ""), fit: plan.fit === "exact" && !fits ? "stretch" : plan.fit, steps: plan.steps.map((step, i) => (denied.captions.includes(i) ? { ...step, caption: says(step) } : step)) };
 	}
 
 	/** The learner chose a faster model for pictures, and it says itself that this one only half fits. When nothing of the thing is drawn, or the
@@ -539,7 +550,7 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 			return { ...draftOf(text, now, true), plan, first: known ? without(before, known) : before, ...(sameBoxes ? { changed: plan.steps.map((step, i) => Object.keys(step.params).filter((name) => !sameValue(step.params[name], before.steps[i]!.params[name]))) } : {}) };
 		}
 		/** Only these sentences go. */
-		const less = (at: State, denied: Denied) => done(at, whole(without(at.now.plan!, denied), at.now.mode));
+		const less = (at: State, denied: Denied, fits = false) => done(at, whole(without(at.now.plan!, denied, fits), at.now.mode));
 		/** It stands as it is. When the box itself says that these numbers mislead, nothing sends the eye to the picture; the answer is no less true. */
 		function stands(at: State): Draft | undefined {
 			const reading = at.read!.reading, bad = misleading(reading.plan.steps, reading.rows);
@@ -563,7 +574,7 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 			const bad = misleading(reading.plan.steps, reading.rows);
 			if (bad.flat().length) denied = { ...denied, say: [...denied.say, ...sentences(reading.plan.say).filter(pointsAtPicture)], captions: [...denied.captions, ...bad.flatMap((all, i) => (all.length ? [i] : []))] };
 			s.log.info(`the plan stays, without what is denied (${[...(denied.title ? ["title"] : []), ...denied.say.map(() => "sentence"), ...denied.captions.map(() => "caption")].join(", ") || "nothing"}): ${verdict.why}`);
-			return less(at, denied);
+			return less(at, denied, /^(?:found|wording)$/.test(verdict.kind) && !denied.title && !denied.say.length && !denied.captions.length);
 		}
 		/** Nothing better came, or nobody has read it. */
 		const back = (why: string) => { if (state !== base) s.log.info(`back to the first plan: ${why}`); return settle(base); };
@@ -602,7 +613,7 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 				continue;
 			}
 			const certain = found(reading).found.some((note) => !/^(?:"say"|The first sentence|steps\[\d\]\.caption)/.test(note));
-			const fix = guarded(request.text, now.said as Record<string, unknown>, verdict, verdict.fix, strangeNumbers(reading), plan.steps, { manifests: reading.manifests, found: certain, contrast: reading.contrast }), refused = Object.entries(fix.refused ?? {});
+			const fix = guarded(request.text, now.said as Record<string, unknown>, verdict, verdict.fix, strangeNumbers(reading), plan.steps, { manifests: reading.manifests, found: certain, contrast: reading.contrast, narrow: cutWhenNarrow(reading) }), refused = Object.entries(fix.refused ?? {});
 			for (const [i, why] of refused) s.log.info(`the correction of picture ${Number(i) + 1} was not made, and half a correction is worse than none: ${why}`);
 			let next = JSON.stringify(fixed(now.said as Record<string, unknown>, verdict.say ? { ...fix, say: verdict.say } : fix)), changed = read(next);
 			// A corrected number can move the crossing as far as a wrong one did.

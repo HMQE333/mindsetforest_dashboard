@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { MAX_VIDEO_BYTES, type Board, type BoardStep, type Compare, type Film, type Quality, type Theme, type View } from "../../shared/types.ts";
 import type { Engine } from "./engine.ts";
+import { paramsFor } from "../../shared/picture.ts";
 import { contentKey, type Media } from "./media.ts";
 import { EngineRefusal } from "./worker-process.ts";
 
@@ -47,12 +48,12 @@ export function createFilms(host: FilmsHost) {
 	};
 	const earlier = (a: Entry, b: Entry) => { const x = rank(a), y = rank(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i]! - y[i]!; return 0; };
 	const set = (step: BoardStep, view: View, film: Film) => { step.films = { ...step.films, [view]: film }; };
-	const playable = (step: BoardStep, content: string, file: string): Film => ({ state: "ready", params: step.params, ...(step.compare ? { compare: step.compare } : {}), seconds: lengths.get(file)! });
+	const playable = (step: BoardStep, content: string, file: string): Film => ({ state: "ready", params: step.params, ...(step.compare ? { compare: step.compare } : {}), ...(step.short ? { short: step.short } : {}), seconds: lengths.get(file)! });
 
 	/** The film that can be played now, perhaps of the values before. */
 	function fileOf(boardId: string, step: BoardStep, view: View): string | undefined {
 		const film = step.films[view];
-		return film.params ? media.bestFilm(boardId, contentKey({ box: step.box, params: film.params, compare: film.compare }), view, host.theme()) : undefined;
+		return film.params ? media.bestFilm(boardId, contentKey({ box: step.box, params: film.params, compare: film.compare, short: film.short }), view, host.theme()) : undefined;
 	}
 	/** Forget what is no longer wanted, and stop it if it is being made. */
 	function prune() {
@@ -102,7 +103,7 @@ export function createFilms(host: FilmsHost) {
 	async function make(entry: Entry) {
 		const { boardId, stepId, view, theme, content } = entry;
 		const at = target(entry)!;
-		const { box, params, compare } = at.step;
+		const { box, compare } = at.step, params = paramsFor(at.step, view);
 		const part = `${media.film(boardId, content, view, theme, entry.quality).slice(0, -4)}.part.mp4`;
 		const stop = new AbortController(), signal = AbortSignal.any([stop.signal, host.signal]);
 		const mine = running = { entry, stop, yields: false };
@@ -141,7 +142,7 @@ export function createFilms(host: FilmsHost) {
 				const film = step.films[view];
 				if (!film.params || !film.seconds) continue;
 				for (const theme of ["dark", "light"] as const) {
-					const file = media.bestFilm(boardId, contentKey({ box: step.box, params: film.params, compare: film.compare as Compare | undefined }), view, theme);
+					const file = media.bestFilm(boardId, contentKey({ box: step.box, params: film.params, compare: film.compare as Compare | undefined, short: film.short }), view, theme);
 					if (file) lengths.set(file, film.seconds);
 				}
 			}

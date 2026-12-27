@@ -1,8 +1,10 @@
 /** The reading of a plan has a floor: whatever a reader answers, the board is not worse for it than with the first plan alone. */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CHECK_SYSTEM, checkPrompt, deniedIn, fitted, found, guarded, isBlank, LOOK_SYSTEM, onlyLonger, replaced, sameSides, sound, verdictOf, type Reading } from "../src/backend/board/check.ts";
+import { CHECK_SYSTEM, checkPrompt, deniedIn, fitted, found, guarded, isBlank, LOOK_SYSTEM, onlyLonger, replaced, sameSides, shrunkToSign, sound, verdictOf, type Reading } from "../src/backend/board/check.ts";
+import { contentKey } from "../src/backend/board/media.ts";
 import { boxLine, checkPlan, makePlan, type PlanRequest } from "../src/backend/board/planner.ts";
+import { paramsFor } from "../src/shared/picture.ts";
 import { asksInside } from "../src/backend/board/words.ts";
 import { sentences } from "../src/backend/board/wording.ts";
 import type { Services } from "../src/backend/services/index.ts";
@@ -120,6 +122,37 @@ test("what the program never found asks for no other numbers and no lost compari
 	assert.equal(now.steps[0]!.params.unit, "% klientów");
 });
 
+// ---------------------------------------------------------------- a word that is cut
+const cutting = (view: string) => async (steps: PlanStep[]) => (await facts()(steps)).map((one) => ({ ...one, cuts: [`cut in the picture (${view}): stages[2] "sprężanie" shows "spręż…"; at most 6 characters there`] }));
+const single = { box: "process_steps", params: engines.params, caption: "Samo gorące powietrze zapala" }, cutWord = (stages: string[], more: object = {}) => ({ wrong: "a word is cut", kind: "found", fix: { ...more, steps: [{ params: { stages } }] } });
+test("a cut word never gives way to a letter or a cut-off word, with or without a key in the spoken words", async () => {
+	for (const stages of [["ssanie", "S", "zapłon"], ["ssanie", "s", "zapłon"], ["ssanie", "spr", "zapłon"], ["ssanie", "sprę.", "zapłon"], ["ssanie", "S2", "zapłon"]]) {
+		const { draft, now, logged } = await planned([answer([single])], [cutWord(stages, { say: "Zapala je gorące powietrze. S to sprężanie." })], { facts: cutting("compact view") });
+		assert.deepEqual([now.steps, now.say, now.fit], [draft.plan.steps, say, "exact"], stages[1]); // nothing was wrong with the picture
+		assert.match(logged.join(), /in place of a word says nothing/);
+	}
+	const gone = (now: string, was = "sprężanie powietrza", asked = "") => shrunkToSign(asked, [was], [now]);
+	for (const fine of ["ścisk", "ścisk w tłoku", "5 g pary", "80 km/h", "I etap", "z tłoka", "sprężenie"]) assert.equal(gone(fine), undefined, fine);
+	assert.equal(gone("sprężanie: S", "sprężanie"), undefined); // the picture has the key itself
+	assert.equal(gone("G", "wersja gładka"), "g");
+	assert.equal(gone("G", "wersja gładka", "groszek GG albo Gp, gdzie G to gładki"), undefined); // their own letters
+	assert.match(CHECK_SYSTEM, /shorter whole word that means the same, never to a letter/);
+	assert.match(checkPrompt({ ...readingOf([single]), rows: await cutting("compact view")(readingOf([single]).plan.steps) }), /at most 6 characters there\. A shorter whole word that means the same, or leave it/);
+});
+test("a shorter word goes into the narrow picture when only that one cuts the long one", async () => {
+	const shorter = cutWord(["ssanie", "ścisk", "zapłon"]);
+	const narrow = (await planned([answer([single])], [shorter], { facts: cutting("compact view") })).now.steps[0]!;
+	assert.deepEqual([narrow.params.stages, paramsFor(narrow, "wide").stages, paramsFor(narrow, "compact").stages], [single.params.stages, single.params.stages, ["ssanie", "ścisk", "zapłon"]]);
+	// Another word there since, by hand or by a change: the short one is out of date.
+	assert.deepEqual(paramsFor({ ...narrow, params: { ...narrow.params, stages: ["a", "b", "c"] } }, "compact").stages, ["a", "b", "c"]);
+	assert.notEqual(contentKey(narrow), contentKey({ ...narrow, short: undefined }));
+	assert.equal(contentKey({ ...narrow, params: { ...narrow.params, stages: ["a"] } }), contentKey({ ...narrow, params: { ...narrow.params, stages: ["a"] }, short: undefined }));
+	for (const view of ["wide view", "both views"]) {
+		const both = (await planned([answer([single])], [shorter, { wrong: "" }], { facts: cutting(view) })).now.steps[0]!;
+		assert.deepEqual([both.params.stages, both.short], [["ssanie", "ścisk", "zapłon"], undefined], view);
+	}
+});
+
 // ---------------------------------------------------------------- back to the best there was
 const orbit = answer([{ box: "orbit", params: { speed: 5, name: "Ziemia" }, caption: "Ziemia odlatuje w dal" }], { title: "Dlaczego nie spada", say: "Spada cały czas, tylko obok. Prędkość 5 trzyma ją na torze." });
 const faster = (n: number, more: object = {}) => ({ wrong: "podpis mówi, że odlatuje, a ona krąży", kind: "opposite", fix: { steps: [{ params: { speed: n }, ...more }] } });
@@ -210,8 +243,8 @@ test("a plan made anew does not lose a side they named", async () => {
 function readers(seed: number) {
 	let state = seed * 7919 + 1;
 	const random = () => { state = (state * 1103515245 + 12345) & 0x7fffffff; return state / 0x7fffffff; }, pick = <T>(all: readonly T[]): T => all[Math.floor(random() * all.length)]!, maybe = <T>(value: T, share = 0.5) => (random() < share ? value : undefined);
-	const n = () => Math.round(random() * 200) / 10, list = (long: number) => Array.from({ length: long }, () => n()), long = () => pick([2, 3, 3, 3, 4, 0]), words = () => Array.from({ length: long() }, (_, k) => pick(["iskra", "samo powietrze", `etap ${k}`, ""]));
-	const params = () => ({ left: maybe(list(long()), 0.6), changes: maybe(words(), 0.4), stages: maybe(words(), 0.2), values: maybe(list(long()), 0.3), names: maybe(words(), 0.2), speed: maybe(pick([n(), 99, "szybko", null]), 0.3), pressure: maybe(3, 0.08), moment: maybe(pick([1, 3]), 0.2) });
+	const n = () => Math.round(random() * 200) / 10, list = (long: number) => Array.from({ length: long }, () => n()), long = () => pick([2, 3, 3, 3, 4, 0]), words = () => Array.from({ length: long() }, (_, k) => pick(["iskra", "samo powietrze", `etap ${k}`, "", "Q"]));
+	const params = (): object => (random() < 0.25 ? { name: pick(["Q", "orbiter"]) } : { left: maybe(list(long()), 0.6), changes: maybe(words(), 0.4), stages: maybe(words(), 0.2), values: maybe(list(long()), 0.3), names: maybe(words(), 0.2), speed: maybe(pick([n(), 99, "szybko", null]), 0.3), pressure: maybe(3, 0.08), moment: maybe(pick([1, 3]), 0.2) });
 	const compare = () => pick([{ params: {}, name: "benzyna", other: "diesel" }, null, "", { params: {}, name: "", other: "" }, { params: params(), name: "diesel", other: "benzyna" }, { params: params(), name: "diesel" }, { left: list(3) }, { params: params(), name: "a", other: "a" }]);
 	const change = () => { const inside = random() < 0.3; return { caption: maybe(pick(["", "Tu jest iskra", "Obraz tego nie pokazuje.", "bez zmian", "...", 5]), 0.5), params: { ...params(), ...(inside ? { compare: compare() } : {}) }, ...(inside ? {} : { compare: maybe(compare(), 0.5) }), box: maybe(pick(["bars", "process_steps"]), 0.1), left: maybe(list(3), 0.1) }; };
 	const kinds = ["opposite", "not there", "question", "lost", "language", "no answer", "denies them", "found", "wording", "", "other"];
@@ -232,6 +265,7 @@ const plans: { first: object; others: object[]; change?: Partial<PlanRequest>; s
 	{ first: answer([{ box: "process_steps", params: { left: [100, 8, 8] }, caption: "" }], { mode: "change", say: "Teraz ściska słabiej, więc się nie zapali." }), others: [answer()], change: { text: "a jakby ściskał słabiej", board: { title: "Dwa cylindry", concept: "engines", say, asked: ["od czego zapala się diesel"], steps: [{ ...engines, params: { title: "", left_name: "", moment: 6, ...engines.params, left: [100, 6, 6] }, compare: { ...engines.compare!, params: { ...engines.compare!.params, left: [100, 10, 10] } } }] } as unknown as PlanRequest["board"] } },
 	// A faster model planned it, and the strong one plans it again beside the picture.
 	{ first: answer([engines], { fit: "none", missing: "a cylinder" }), others: [answer([{ box: "orbit", params: { speed: 7, name: "tłok" }, caption: "Tłok krąży" }]), answer()], stronger: true },
+	{ first: answer([{ box: "orbit", params: { speed: 6, name: "satelita" }, caption: "Satelita krąży" }], { say: "Spada cały czas, tylko obok." }), others: [answer()] },
 	{ first: answer([{ ...engines, caption: "" }], { say: "Zapala je gorące powietrze." }), others: [answer([engines], { say: "" })] },
 ];
 const SEEDS = Number(process.env.READING_SEEDS ?? 400), drawn = (plan: Plan) => plan.steps.map(({ box, params, compare }) => ({ box, ...Object.fromEntries(Object.entries(params).filter(([name, value]) => manifestOf(box).params[name]!.type !== "text" && typeof (value as unknown[])[0] !== "string")), other: Object.fromEntries(Object.entries(compare?.params ?? {}).filter(([, value]) => typeof value !== "string" && typeof (value as unknown[])[0] !== "string")) }));
@@ -252,6 +286,8 @@ test("no reader, however confused, leaves the board worse than the first plan", 
 		if (/900/.test(now.say)) assert.ok(heard.some((prompt) => /900/.test(prompt)), tell());
 		// The names of the two sides change places only when somebody has read it so.
 		for (const step of now.steps) if (step.compare?.name === "benzyna") assert.ok(heard.some((prompt) => /"benzyna"[^\n]*"diesel"/.test(prompt)), `sides swapped: ${tell()}`);
+		// No letter stands for a word that was there.
+		for (const [i, step] of now.steps.entries()) if (step.box === start.steps[i]?.box) for (const [name, value] of Object.entries(step.params)) assert.equal(shrunkToSign("", start.steps[i]!.params[name], value), undefined, tell());
 		// Never half a repair: no list of numbers is the same on both sides because only one side got the new one.
 		for (const step of now.steps) {
 			const { left: mine } = step.params;

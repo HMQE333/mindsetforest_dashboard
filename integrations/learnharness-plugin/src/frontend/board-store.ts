@@ -15,7 +15,7 @@ export const filmOf = (step: BoardStep, view: View): Film => step.films[view] ??
 /** Which video a step has in this view: a new key means "fetch it again". */
 export const videoKey = (step: BoardStep, view: View): string => {
 	const film = filmOf(step, view);
-	return film.state === "ready" ? JSON.stringify([film.params ?? null, film.compare ?? null, film.seconds ?? 0]) : "";
+	return film.state === "ready" ? JSON.stringify([film.params ?? null, film.compare ?? null, film.short ?? null, film.seconds ?? 0]) : "";
 };
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const sameCompare = (a: Film["compare"], b: Film["compare"]): boolean => !a === !b

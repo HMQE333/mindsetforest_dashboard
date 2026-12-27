@@ -42,7 +42,7 @@ Answer with one JSON object and nothing else, keys in this order:
 - "wording": broken grammar, a word cut short, or a caption that says nothing, or only which bar is longer: say what it means. Mend that and nothing else.
 NOT wrong: a reason, an explanation or a known fact that the picture does not draw, as long as no number denies it. It stays. Nor are style and rounding.
 
-"fix" holds only what must change: words when the picture is right, "params" when it must be another one to answer them, a number inside its range, a whole list with their things in it. "compare" stands beside "params", whole: a list that you change here and that the other side shows too gets its own value there; null drops it; leave it out when it stays. "steps" has one entry for each picture, in order, {} where nothing changes. Never drop a thing they named: give it its own portion in the name instead ("1 cup of tea"). In "say", at most three short sentences, the first answers their question; what is said about the picture is what "seen" says; never write that something is not shown. A title has at most 8 words, a caption at most 14, in the language given.
+"fix" holds only what must change: words when the picture is right, "params" when it must be another one to answer them, a number inside its range, a whole list with their things in it. "compare" stands beside "params", whole: a list that you change here and that the other side shows too gets its own value there; null drops it; leave it out when it stays. "steps" has one entry for each picture, in order, {} where nothing changes. Never drop a thing they named: give it its own portion in the name instead ("1 cup of tea"). A word that is cut in the picture gives way to a shorter whole word that means the same, never to a letter, a number or an abbreviation; if there is none, leave it. In "say", at most three short sentences, the first answers their question; what is said about the picture is what "seen" says; never write that something is not shown. A title has at most 8 words, a caption at most 14, in the language given.
 When neither words nor params can make it true, write "other": "what should be shown instead, and why" in place of "fix".`;
 
 /** For the second look: one question about one thing. A small model that is asked for the whole form again writes the same form again. */
@@ -187,6 +187,28 @@ function unmeasured(r: Reading, step: PlanStep, at: string): string[] {
 	if (onlyLonger(step)) out.push(`${at}.caption only says which bar is longer (they lie flat, so none is higher), and everybody sees that. Say what sets them apart, or what it means.`);
 	return out;
 }
+/** What a drawing cuts, on either side. */
+const cutsIn = (...rows: (FactRow | undefined)[]): string[] => [...new Set(rows.flatMap((row) => row?.cuts ?? []))];
+/** Parameters of a step whose words only the narrow picture cuts: a shorter word belongs there, and the wide one keeps the clear one. */
+export function cutWhenNarrow(r: Pick<Reading, "plan" | "rows">): Set<string>[] {
+	return sides(r.plan.steps, r.rows).map(({ here, there }) => {
+		const named = (as: RegExp) => new Set(cutsIn(here, there).flatMap((cut) => { const [, view, name] = /\(([a-z ]+?) views?\):? ([a-z][a-z0-9_]*)/.exec(cut) ?? []; return name && as.test(view!) ? [name] : []; }));
+		const wide = named(/wide|both/);
+		return new Set([...named(/compact/)].filter((name) => !wide.has(name)));
+	});
+}
+/** Two letters that stand for themselves: small words, units, places. */
+const TELLS_ITSELF = new Set("ze we na do od po za to co in on of or by at up no nr ok kg mg ml dl mm cm km ha ms kw kv mv ma kj mj hz db pa ph kb mb gb tb zl gr eu ue uk us un vs np st tv pc".split(" "));
+/** A single letter is a word ("w zimie", "I see") or a unit behind a number; anything else stands for something that is not said. */
+const loneLetters = (text: string): string[] => [...text.matchAll(/(?<![\p{L}\d])\p{L}(?![\p{L}\d])/gu)].filter((m) => !/[\d/·]\s?$/.test(text.slice(0, m.index)) && !(/[aiouwz]/i.test(m[0]) && /^\s+\p{L}{2}/u.test(text.slice(m.index + 1)))).map((m) => flat(m[0]));
+/** A clear word that gave way to a letter, a cut-off word or a sign: nobody can read that in the picture, also when a sentence beside it gives the key. Letters
+ * that they use themselves, and those whose word still stands in the same picture, are fine. Undefined: nothing of the kind. */
+export function shrunkToSign(asked: string, was: unknown, now: unknown): string | undefined {
+	const texts = (value: unknown) => (Array.isArray(value) ? value : [value]).filter((item): item is string => typeof item === "string"), words = (value: unknown) => texts(value).flatMap((item) => flat(item).match(/[\p{L}\d]+/gu) ?? []);
+	const had = words(was), has = words(now), theirs = new Set(words(asked)), fresh = (word: string) => !had.includes(word) && !theirs.has(word), gone = had.filter((word) => /\p{L}{4}/u.test(word) && !has.some((one) => one.length > 2 && alike(one, word)));
+	if (!gone.length) return undefined;
+	return texts(now).flatMap(loneLetters).find(fresh) ?? has.find((word) => fresh(word) && ((/\p{L}/u.test(word) && word.length === 2 && !TELLS_ITSELF.has(word)) || (/^\p{L}{3,}$/u.test(word) && gone.some((one) => one.startsWith(word) && one.length - word.length > 2))));
+}
 /** A comparison that was one chart twice. */
 export const ONCE = "is drawn once";
 export function found(r: Reading): { /** Certain. */ found: string[]; /** Needs a reader. */ look: string[] } {
@@ -194,7 +216,7 @@ export function found(r: Reading): { /** Certain. */ found: string[]; /** Needs 
 	const out = [...misleading(r.plan.steps, r.rows).flat(), ...(r.same ?? sameSides(r.plan.steps, r.rows, r.manifests)).map((i) => `steps[${i}] (${r.plan.steps[i]!.box}): both sides of the comparison come out the same (${brief(rows[i]?.here?.facts)}) and look the same, so there is nothing to see. Choose values with a visible difference, or drop "compare".`), ...r.remarks];
 	if (!r.plan.say.trim()) out.push('"say" is empty: write the answer to what they asked.');
 	r.plan.steps.forEach((step, i) => { if (!step.caption.trim()) out.push(`steps[${i}].caption is empty: write what to watch for.`); });
-	sides(r.plan.steps, r.rows).forEach(({ here, there }) => out.push(...new Set([...(here?.cuts ?? []), ...(there?.cuts ?? [])])));
+	sides(r.plan.steps, r.rows).forEach(({ here, there }) => out.push(...cutsIn(here, there).map((cut) => `${cut}. A shorter whole word that means the same, or leave it: no letters, no abbreviation.`)));
 	sides(r.plan.steps, r.rows).forEach(({ here, there }, i) => {
 		if (!here || !there) return;
 		const names = Object.keys(here.facts), differ = names.filter((name) => !same(here.facts[name], there.facts[name]));
@@ -446,7 +468,7 @@ export function fitted(change: Record<string, unknown>, old: Pick<PlanStep, "par
 	return { change: { ...rest, ...(Object.keys(params).length ? { params } : {}), ...(compare === undefined ? {} : { compare }) } };
 }
 /** What `guarded` needs to know to tell whether a repair can be made, and was called for. */
-export interface Ground { manifests?: readonly Manifest[]; /** False: the program found nothing of which a "found" could speak. */ found?: boolean; /** They set one side against another. */ contrast?: boolean }
+export interface Ground { manifests?: readonly Manifest[]; /** False: the program found nothing of which a "found" could speak. */ found?: boolean; /** They set one side against another. */ contrast?: boolean; /** Per step: what only the narrow picture cuts (cutWhenNarrow). */ narrow?: readonly ReadonlySet<string>[] }
 /** The corrections without those that would take something true away: an explanation because it is not drawn, the answer for
  * "this is not shown here", a thing the learner named, one case for a whole class. In "say", "not there" can be said only of words that send the eye to the
  * picture, or that give another number than it does (`strange`, from strangeNumbers): anything else is known from elsewhere, and stays. For a caption see `mended`.
@@ -496,8 +518,13 @@ export function guarded(asked: string, answer: Record<string, unknown>, verdict:
 			if (Array.isArray(value) && Array.isArray(was) && value.length === was.length) params[name] = value.map((item, k) => (renamed(asked, was[k], item, was, translated) ? was[k] : item));
 			else if (renamed(asked, was, value, [], translated)) delete params[name];
 		}
-		const picture = whole[i] ?? { params: old as PlanStep["params"] };
-		return { ...change, caption: verdict.kind === "wording" && typeof change.caption === "string" ? change.caption : kept(change.caption, step.caption, false, (was, now) => mended(asked, was, now, picture, beside)), params };
+		const picture = whole[i] ?? { params: old as PlanStep["params"] }, there = oldOf(i).compare, side = isObject(change.compare) ? change.compare : {};
+		const sign = Object.entries(params).map(([name, value]) => shrunkToSign(asked, old[name], value)).find(Boolean) ?? Object.entries(isObject(side.params) ? side.params : {}).map(([name, value]) => shrunkToSign(asked, there?.params[name] ?? old[name], value)).find(Boolean) ?? shrunkToSign(asked, [there?.name, there?.other], [side.name, side.other].filter(Boolean).length === 2 ? [side.name, side.other] : [there?.name, there?.other]);
+		if (sign) { refused[i] = `"${sign}" in place of a word says nothing in the picture`; return {}; }
+		// Only the narrow picture cuts it: the wide one keeps the word that was there.
+		const short: Record<string, unknown> = {};
+		if (verdict.kind === "found") for (const [name, value] of Object.entries(params)) if (ground.narrow?.[i]?.has(name) && !Object.hasOwn(there?.params ?? {}, name) && !same(value, old[name])) { short[name] = { of: old[name], as: value }; delete params[name]; }
+		return { ...change, caption: verdict.kind === "wording" && typeof change.caption === "string" ? change.caption : kept(change.caption, step.caption, false, (was, now) => mended(asked, was, now, picture, beside)), params, ...(Object.keys(short).length ? { short } : {}) };
 	});
 	// Words written for a picture that does not come are not said beside the one that stays.
 	const without = Object.keys(refused).length > 0;
@@ -652,7 +679,7 @@ export function corrected(answer: Record<string, unknown>, fix: Record<string, u
 			const change = changes[i];
 			if (!isObject(step) || !isObject(change)) return step;
 			const params = isObject(change.params) ? Object.fromEntries(Object.entries(change.params).filter(([, value]) => value !== "" && value !== null)) : {};
-			return { ...step, caption: text(change.caption, step.caption), params: { ...(isObject(step.params) ? step.params : {}), ...params }, ...("compare" in change && (change.compare === null || !isBlank(change.compare)) ? { compare: change.compare } : {}), ...(Array.isArray(change.controls) && change.controls.length ? { controls: change.controls } : {}) };
+			return { ...step, caption: text(change.caption, step.caption), params: { ...(isObject(step.params) ? step.params : {}), ...params }, ...("compare" in change && (change.compare === null || !isBlank(change.compare)) ? { compare: change.compare } : {}), ...(isObject(change.short) ? { short: change.short } : {}), ...(Array.isArray(change.controls) && change.controls.length ? { controls: change.controls } : {}) };
 		}),
 	};
 }

@@ -1,12 +1,15 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { Compare, Params, Quality, Theme, View } from "../../shared/types.ts";
+import { shortNow } from "../../shared/picture.ts";
+import type { Compare, Params, Quality, ShortWords, Theme, View } from "../../shared/types.ts";
 
 /** What a picture shows, as a name: the same box with the same numbers is the same file, so going back to
  * an earlier version finds its picture and film at once. */
-export const contentKey = (step: { box: string; params: Params; compare?: Compare | undefined }): string =>
-	createHash("sha256").update(JSON.stringify([step.box, Object.entries(step.params).sort(([a], [b]) => (a < b ? -1 : 1)), step.compare ?? null])).digest("hex").slice(0, 20);
+export const contentKey = (step: { box: string; params: Params; compare?: Compare | undefined; short?: ShortWords | undefined }): string => {
+	const short = Object.entries(shortNow(step)).sort(([a], [b]) => (a < b ? -1 : 1));
+	return createHash("sha256").update(JSON.stringify([step.box, Object.entries(step.params).sort(([a], [b]) => (a < b ? -1 : 1)), step.compare ?? null, ...(short.length ? [short] : [])])).digest("hex").slice(0, 20);
+};
 
 const on = (theme: Theme) => (theme === "light" ? ".light" : "");
 

@@ -1,4 +1,4 @@
-import type { Compare, Control, Lang, Manifest, Params, PlanStep, View } from "./types.ts";
+import type { Compare, Control, Lang, Manifest, Params, PlanStep, ShortWords, View } from "./types.ts";
 
 /** Rules about a picture that the page, the backend and the tests must agree on. Pure functions.
  * The engine has the same numbers in engine/box.py (FRAMES); tests compare them. */
@@ -19,6 +19,12 @@ export function compareMode(manifest: Pick<Manifest, "ghost">, compare: Pick<Com
 	const names = Object.keys(compare.params);
 	return names.length > 0 && names.every((name) => manifest.ghost?.includes(name)) ? "ghost" : "halves";
 }
+/** The short words that still stand for what the step says: once a text was changed, its short one is out of date. */
+export const shortNow = ({ params, short }: { params: Params; short?: ShortWords | undefined }): Params =>
+	Object.fromEntries(Object.entries(short ?? {}).filter(([name, pair]) => pair && JSON.stringify(pair.of) === JSON.stringify(params[name])).map(([name, { as }]) => [name, as]));
+/** What is drawn in a view: the step's parameters, with shorter words where the narrow picture would cut them. */
+export const paramsFor = (step: { params: Params; short?: ShortWords | undefined }, view: View): Params => (view === "compact" && step.short ? { ...step.params, ...shortNow(step) } : step.params);
+
 /** Width over height, for the place kept free before the picture is there. */
 export function aspectOf(view: View, halves = false): number {
 	const { w, h } = FRAMES[halves ? "compact" : view];

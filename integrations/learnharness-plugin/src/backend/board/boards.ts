@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from "node:crypto";
 import { commandIn } from "../../shared/commands.ts";
-import { compareMode, wordsOnly } from "../../shared/picture.ts";
+import { compareMode, paramsFor, wordsOnly } from "../../shared/picture.ts";
 import { MAX_JPEG_BYTES, tutorScope, type AskSource, type Board, type BoardScope, type BoardStep, type BoardSummary, type AuthorJob, type FactRow, type Manifest, type Params, type Plan, type PlanStep, type Quality, type Theme, type View } from "../../shared/types.ts";
 import { ProblemError } from "../../shared/problem.ts";
 import type { Services } from "../services/index.ts";
@@ -59,7 +59,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	const pastOf = (board: Board): Past => { let past = pasts.get(board.id); if (!past) pasts.set(board.id, past = emptyPast()); return past; };
 	const shown = (scope: BoardScope) => { const id = current.get(scope); return id ? boards.get(id) : undefined; };
 	const isShown = (board: Board) => current.get(board.scope) === board.id;
-	const usedBy = (board: Board) => new Set([board, ...pastOf(board).list].flatMap(({ steps }) => steps).flatMap((step: BoardStep) => [contentKey(step), ...(["wide", "compact"] as const).flatMap((view) => { const film = step.films[view]; return film.params ? [contentKey({ box: step.box, params: film.params, compare: film.compare })] : []; })]));
+	const usedBy = (board: Board) => new Set([board, ...pastOf(board).list].flatMap(({ steps }) => steps).flatMap((step: BoardStep) => [contentKey(step), ...(["wide", "compact"] as const).flatMap((view) => { const film = step.films[view]; return film.params ? [contentKey({ box: step.box, params: film.params, compare: film.compare, short: film.short })] : []; })]));
 
 	const films = createFilms({
 		engine, media, signal: s.signal,
@@ -163,12 +163,12 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	};
 	const stepOf = (step: PlanStep, manifest: Manifest): Step => ({
 		id: randomUUID().slice(0, 8), box: step.box, params: complete(manifest, step.params), caption: step.caption.trim() || manifest.says[s.lang()], manifest, still: 0, films: { wide: { state: "none" }, compact: { state: "none" } },
-		...(step.controls?.length ? { controls: step.controls } : {}), ...(step.compare ? { compare: step.compare, comparedBy: "plan" as const } : {}),
+		...(step.controls?.length ? { controls: step.controls } : {}), ...(step.compare ? { compare: step.compare, comparedBy: "plan" as const } : {}), ...(step.short ? { short: step.short } : {}),
 	});
 	/** What the planner and the graph know of a step: not a comparison the learner made for a moment. */
-	const planStep = ({ box, params, caption, controls, compare, comparedBy, own }: Step): PlanStep => {
+	const planStep = ({ box, params, caption, controls, compare, comparedBy, own, short }: Step): PlanStep => {
 		const side = comparedBy === "learner" ? own : compare;
-		return { box, params, caption, ...(controls ? { controls } : {}), ...(side ? { compare: side } : {}) };
+		return { box, params, caption, ...(controls ? { controls } : {}), ...(side ? { compare: side } : {}), ...(short ? { short } : {}) };
 	};
 	/** This board takes the place in its scope. */
 	const put = (board: Board) => {
@@ -205,7 +205,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	const drawing = new Map<string, Promise<string>>();
 	/** The final state of a step in one view, from disk or drawn now. Resolves with the file. */
 	async function picture(boardId: string, step: BoardStep, view: View, signal?: AbortSignal): Promise<string> {
-		const { box, params, compare, manifest } = step, colours = theme, file = media.still(boardId, contentKey(step), view, colours);
+		const { box, compare, manifest } = step, params = paramsFor(step, view), colours = theme, file = media.still(boardId, contentKey(step), view, colours);
 		if (media.has(file)) return file;
 		const now = drawing.get(file);
 		// Somebody else is drawing it; if they give up, it is our turn.
@@ -432,7 +432,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 						const next = plan.steps[i]!, was = before.steps[i]!.params;
 						const names = d.named?.[i] ?? Object.keys(next.params).filter((name) => JSON.stringify(next.params[name]) !== JSON.stringify(was[name]));
 						const { facts: _facts, compare: _compare, comparedBy: _by, own: _own, ...rest } = step as Step;
-						return { ...rest, params: { ...step.params, ...Object.fromEntries(names.map((name) => [name, next.params[name]!])) }, caption: next.caption || step.caption || step.manifest.says[s.lang()], ...(next.controls?.length ? { controls: next.controls } : {}), ...(next.compare ? { compare: next.compare, comparedBy: "plan" as const } : {}) };
+						return { ...rest, params: { ...step.params, ...Object.fromEntries(names.map((name) => [name, next.params[name]!])) }, caption: next.caption || step.caption || step.manifest.says[s.lang()], ...(next.controls?.length ? { controls: next.controls } : {}), ...(next.compare ? { compare: next.compare, comparedBy: "plan" as const } : {}), ...(next.short ? { short: next.short } : {}) };
 					});
 					if (base !== mine) board = place(steps.map(({ drawn: _drawn, ...step }) => ({ ...step, id: randomUUID().slice(0, 8), still: 0, films: { wide: { state: "none" }, compact: { state: "none" } } })));
 					else { const version = beginVersion(board, pastOf(board), "words", text, source, about); board.steps = steps; run.undo = undoVersion(board, version.n); }
@@ -514,7 +514,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		const corrected = (step: Step, i: number, all: boolean): Step => {
 			const next = plan.steps[i]!, { compare: _compare, comparedBy: _by, own: _own, controls: _controls, ...rest } = step;
 			const sides = !all ? { compare: step.compare, comparedBy: step.comparedBy, own: step.own } : step.comparedBy === "learner" ? { compare: step.compare, comparedBy: step.comparedBy, own: next.compare } : next.compare ? { compare: next.compare, comparedBy: "plan" } : {};
-			const made = { ...rest, ...Object.fromEntries(Object.entries(sides).filter(([, value]) => value)), caption: next.caption, ...(next.controls?.length ? { controls: next.controls } : {}),
+			const made = { ...rest, ...Object.fromEntries(Object.entries(sides).filter(([, value]) => value)), caption: next.caption, ...(next.controls?.length ? { controls: next.controls } : {}), ...(next.short ? { short: next.short } : {}),
 				params: all ? { ...step.params, ...Object.fromEntries(changed![i]!.map((name) => [name, next.params[name]!])) } : step.params } as Step;
 			if (contentKey(made) !== contentKey(step)) delete made.facts;
 			return made;
@@ -707,9 +707,9 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			return bytes ? { mp4: bytes.toString("base64"), seconds: film.seconds ?? 0, params: film.params! } : null;
 		},
 		async frame(boardId: string, stepId: string, params: Params, width: number, view?: View): Promise<FrameResult | { overtaken: true }> {
-			const board = need(boardId), step = needStep(board, stepId);
+			const board = need(boardId), step = needStep(board, stepId), seen = view ?? views(board.scope)[0]!;
 			if (!setup.ready()) setup.launch();
-			return engine.drag(step.box, complete(step.manifest, params, step.params), width, { view: view ?? views(board.scope)[0]!, compare: step.compare, theme })
+			return engine.drag(step.box, paramsFor({ params: complete(step.manifest, params, step.params), short: step.short }, seen), width, { view: seen, compare: step.compare, theme })
 				.then((result) => ("overtaken" in result ? { overtaken: true as const } : { jpeg: result.jpeg, params: result.params, ms: result.ms }), (error) => { throw asProblem(error); });
 		},
 		set(boardId: string, stepId: string, params: Params, view?: View): Board {

@@ -585,6 +585,23 @@ test("the words that the author wrote for the new box come with it", async () =>
 		assert.equal(now.say, say); // in the language of the question, whatever the page speaks
 	} finally { await host.close(); }
 });
+test("shorter words for the narrow picture: drawn there, in still, slider and film, and nowhere else", async () => {
+	const long = ["sugar", "pancreas", "insulin"], less = ["sugar", "gland", "insulin"];
+	const host = await boardHost({ ask: () => plan({ steps: [{ box: "feedback_loop", params: { parts: long, gain: 2 }, caption: "Watch the level return", short: { parts: { of: long, as: less }, gain: { of: 2, as: 1 } } }] }) });
+	try {
+		await host.call("board.get", { scope: "home", view: "compact" });
+		await host.call("board.ask", { scope: "home", text: "how insulin works", source: "typed", view: "compact" });
+		const board = await host.until(async () => { const b = await host.call("board.get", { scope: "home", view: "compact" }); return b?.phase === "ready" && b.steps[0]!.films.compact.state === "ready" && b; }), at = { boardId: board.id, stepId: board.steps[0]!.id };
+		assert.deepEqual([board.steps[0]!.params.parts, board.steps[0]!.params.gain], [long, 2]);
+		await host.call("board.frame", { ...at, params: { gain: 3 }, width: 400, view: "compact" });
+		await host.call("board.frame", { ...at, params: { gain: 3 }, width: 400, view: "wide" });
+		assert.ok(await host.call("board.video", { ...at, view: "compact" }));
+		const drawn = [...host.sent("frame"), ...host.sent("render")].filter((r) => r.params.parts?.[0] === "sugar"), of = (view: string) => drawn.filter((r) => (r.view ?? "wide") === view).map((r) => r.params.parts[1]);
+		assert.ok(of("compact").length >= 3 && of("compact").every((word) => word === "gland"), JSON.stringify(of("compact")));
+		assert.ok(of("wide").length >= 1 && of("wide").every((word) => word === "pancreas"));
+		assert.ok(drawn.every((r) => r.params.gain !== 1)); // words only
+	} finally { await host.close(); }
+});
 test("a new box is written and read in the language of the lesson, although the tutor asked for it in English", async () => {
 	const prompts: string[] = [], show = "Show how the pins of a lock are lifted by the key";
 	const host = await boardHost({ release: true, ask: async (r) => {
