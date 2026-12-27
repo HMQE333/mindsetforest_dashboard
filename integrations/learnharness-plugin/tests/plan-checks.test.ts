@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CHECK_SYSTEM, checkPrompt, found, verdictOf, type Reading } from "../src/backend/board/check.ts";
+import { CHECK_SYSTEM, LOOK_SYSTEM, checkPrompt, found, verdictOf, type Reading } from "../src/backend/board/check.ts";
 import { needsNoBox, typicalTry } from "../src/backend/board/plan-checks.ts";
 import { boxLine, checkPlan, makePlan, type PlanRequest } from "../src/backend/board/planner.ts";
 import { mendPolish, proportions } from "../src/backend/board/wording.ts";
@@ -31,7 +31,7 @@ type Asked = { prompt: string; system: string };
 async function planned(answers: object[], reader: object[] = [], change: Partial<PlanRequest> = {}) {
 	const asked: Asked[] = [], reading: Asked[] = [];
 	const s = { log: { info() {}, warn() {} }, problem: (code: string) => new Error(code), models: { ask: async (r: Asked) => {
-		if (r.system === CHECK_SYSTEM) { reading.push(r); return JSON.stringify(reader[reading.length - 1] ?? { wrong: "" }); }
+		if (r.system === CHECK_SYSTEM || r.system === LOOK_SYSTEM) { reading.push(r); return JSON.stringify(reader[reading.length - 1] ?? { wrong: "" }); }
 		asked.push(r);
 		return JSON.stringify(answers[asked.length - 1] ?? answers.at(-1));
 	} } };
@@ -146,10 +146,10 @@ test("a picture of chance opens with a usual try in which something happens, and
 	assert.equal(typicalTry([[still(0), still(0)]]), 0); // nothing ever happens: any will do
 });
 test("one try is not made a rule: the reader is asked again when it takes the word usually away", async () => {
-	const rule = { wrong: "it stays at the first", kind: "opposite", fix: { steps: [{ caption: "Gaśnie od razu" }] } }, usual = { ...rule, fix: { steps: [{ caption: "Zwykle gaśnie na pierwszym" }] } };
+	const rule = { wrong: "it stays at the first", kind: "opposite", fix: { steps: [{ caption: "Gaśnie od razu" }] } }, usual = { sentence: "Zwykle gaśnie na pierwszym" };
 	const { draft, reading: seen } = await planned([fire("Zwykle gaśnie po kilku")], [rule, usual], { tries });
 	assert.equal((await draft.check())!.plan.steps[0]!.caption, "Zwykle gaśnie na pierwszym");
-	assert.match(seen[1]!.prompt, /LOOK AGAIN AT THIS ONLY:\n- "Gaśnie od razu" makes a rule out of one try; "Zwykle gaśnie po kilku" said "usually"/);
+	assert.match(seen[1]!.prompt, /ANSWER THIS ONLY:\n"Gaśnie od razu" makes a rule out of one try; "Zwykle gaśnie po kilku" said "usually"/);
 	const plain = await planned([answer({ box: "bars", params: { names: ["a"], values: [1] }, caption: "Zwykle tyle" })], [rule]);
 	await plain.draft.check();
 	assert.equal(plain.reading.length, 1); // nothing of chance in it
@@ -157,18 +157,29 @@ test("one try is not made a rule: the reader is asked again when it takes the wo
 
 // ---------------------------------------------------------------- what they saw
 test("what they saw and the words leave out is asked about once more, and then explained", async () => {
-	const noise = { asked: "why", told: { "it squeaks": "LEFT OUT", "it is slow": "the belt slips" }, seen: "x", wrong: "" }, say = "Pasek się ślizga, dlatego wolno rusza i piszczy.";
+	const noise = { asked: "why", told: { "it squeaks": "LEFT OUT", "it is slow": "the belt slips" }, seen: "x", wrong: "" }, say = "Tak to działa. Dlatego też piszczy.";
 	const first = answer({ box: "bars", params: { names: ["a"], values: [1] } });
-	const { draft, asked, reading: seen } = await planned([first], [noise, { ...noise, wrong: "the squeak is not explained", kind: "denies them", fix: { say } }]);
+	const { draft, asked, reading: seen } = await planned([first], [noise, { sentence: "Dlatego też piszczy." }]);
 	assert.equal(seen.length, 0); // the first picture did not wait for any of it
 	assert.equal((await draft.check())!.plan.say, say);
-	assert.match(seen[1]!.prompt, /In "told" you wrote that this is left out or denied: "it squeaks"/);
+	assert.match(seen[1]!.prompt, /They told this, and SAY leaves it out: "it squeaks"/);
 	assert.deepEqual([asked.length, seen.length], [1, 2]);
-	// It keeps its answer the second time: nothing changes, and nobody asks a third time.
-	const calm = await planned([first], [noise, noise]);
+	assert.equal(seen[1]!.system, LOOK_SYSTEM); // one question, not the whole form again
+	// Nothing to add: nothing changes, and nobody asks a third time.
+	const calm = await planned([first], [noise, { sentence: "NO" }]);
 	assert.equal(await calm.draft.check(), undefined);
 	assert.equal(calm.reading.length, 2);
 	assert.deepEqual(verdictOf(JSON.stringify(noise)), { ok: true, open: ["it squeaks"] });
+	// What stands in the picture or beside it is dealt with: nobody is asked.
+	const topic = await planned([answer({ box: "bars", params: { names: ["wielki wybuch"], values: [1] } })], [{ ...noise, told: { "Wielkiego wybuchu": "LEFT OUT" } }]);
+	assert.deepEqual([await topic.draft.check(), topic.reading.length], [undefined, 1]);
+	// What the words deny is said anew as a whole; an excuse is no answer.
+	const denied = { ...noise, told: { "it squeaks": "DENIED" } }, anew = await planned([first], [denied, { sentence: "Pasek się ślizga i dlatego piszczy." }]);
+	assert.equal((await anew.draft.check())!.plan.say, "Pasek się ślizga i dlatego piszczy.");
+	assert.equal(await (await planned([first], [denied, { sentence: "Tego obraz nie pokazuje." }])).draft.check(), undefined);
+	// The sentence goes before what sends the eye to the picture, and beside another correction it is not lost.
+	const both2 = await planned([answer({ box: "bars", params: { names: ["a"], values: [1] } }, { say: "Pasek się zużył. Patrz na słupek." })], [{ ...noise, wrong: "odd word", kind: "language", fix: { title: "Pasek" } }, { sentence: "Dlatego też piszczy." }]);
+	assert.deepEqual([(await both2.draft.check())!.plan].map((p) => [p.title, p.say])[0], ["Pasek", "Pasek się zużył. Dlatego też piszczy. Patrz na słupek."]);
 	assert.deepEqual(verdictOf('{"told":{"x":"the belt"},"wrong":""}'), { ok: true });
 	assert.match(CHECK_SYSTEM, /"told": \{"each thing they name, saw or felt/);
 });
@@ -184,4 +195,29 @@ test("a loss and a multiple that are read off two places of the curves are no st
 	const step = { box: "compare_curves", params: { first: "x", second: "x", x_min: 0, x_max: 5 }, caption: "Patrz" }, rows = [{ params: step.params, facts: {}, warnings: [], course: [point("jeden", 100, 42), point("drugi", 80, 14)] }];
 	assert.deepEqual(found(reading([step], { rows }, "Jeden traci 58, a na końcu stoi 3 razy wyżej, o 28 więcej.")).look, []);
 	assert.match(found(reading([step], { rows }, "Jeden traci 91.")).look.join(), /does not show: 91/);
+});
+
+// ---------------------------------------------------------------- analogies
+const bridge = box("analogy_bridge", { known: word("a"), new: word("b"), known_parts: { ...texts, minItems: 2, max: 40 } as Param, new_parts: { ...texts, minItems: 2, max: 40 } as Param, links: { ...texts, minItems: 0, max: 28 } as Param, break_at: int(0, 4, 0), breaks: word("it leaks here", 240) });
+const likened = (params: object, caption = "x") => checkPlan(answer({ box: "analogy_bridge", params, caption }), [bridge], undefined, { text: "x", lang: "pl" });
+const river = { known: "rzeka", new: "ruch na drodze", known_parts: ["szerokość koryta", "woda", "tama"], new_parts: ["liczba pasów", "auta", "wypadek"], links: ["ile zmieści naraz", "płynie", "zatrzymuje"] };
+test("the pair that is greyed is the one of which the break speaks", () => {
+	const at = (break_at: number, breaks: string) => likened({ ...river, break_at, breaks }).plan!.steps[0]!.params.break_at;
+	assert.equal(at(1, "Tama nie puszcza nic, a wypadek zwykle zostawia jeden pas wolny."), 3);
+	assert.equal(at(3, "Tama nie puszcza nic, a wypadek zwykle zostawia jeden pas wolny."), 3);
+	assert.equal(at(2, "Kierowcy sami wybierają objazd."), 2); // the words do not tell: the reader is asked
+	assert.equal(at(0, "Tama nie puszcza nic."), 0);
+	const step = { box: "analogy_bridge", params: { ...river, break_at: 2, breaks: "Kierowcy sami wybierają objazd." }, caption: "x" };
+	const asked = { text: "x", about: "", lang: "pl", plan: { title: "T", say: "S.", concept: "x", fit: "exact", steps: [step] }, manifests: [bridge], rows: [], line: boxLine, contrast: false, remarks: [], doubts: [] } as unknown as Reading;
+	assert.match(found(asked).look.join(), /greyed as the pair that does NOT match: "woda" and "auta" \(płynie\)\. .*Kierowcy sami.*if none, to 0/);
+	// The sentence is written before the number that points at it.
+	assert.match(boxLine(bridge), /breaks[^;]*; break_at[^;]*$/);
+});
+test("two parts of one mechanism are no analogy: the plan goes back before anything is drawn", async () => {
+	const gears = { known: "koło", new: "łańcuch", known_parts: ["ząb 1", "ząb 2", "ząb 3"], new_parts: ["ogniwo 1", "ogniwo 2", "ogniwo 3"], links: ["zaczep", "zaczep", "zaczep"], breaks: "x x" };
+	assert.match(likened(gears).problems.join(), /analogy_bridge sets something they know well beside something new.*parts of one thing/);
+	assert.deepEqual(likened({ ...river, breaks: "Tama nie puszcza nic." }).problems, []);
+	assert.deepEqual(likened({ ...river, links: [], breaks: "Tama nie puszcza nic." }).problems, []);
+	const { asked, draft } = await planned([answer({ box: "analogy_bridge", params: gears }), answer({ box: "bars", params: { names: ["a"], values: [1] } })], [], { boxes: [...shelf, bridge] });
+	assert.deepEqual([asked.length, draft.plan.steps[0]!.box], [2, "bars"]);
 });

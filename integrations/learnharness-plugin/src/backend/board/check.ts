@@ -3,7 +3,7 @@ import { isObject } from "../input.ts";
 import { compareMode } from "../../shared/picture.ts";
 import { jsonIn } from "../services/models.ts";
 import { subject } from "./words.ts";
-import { alike, flat, hedged, proportions } from "./wording.ts";
+import { alike, disclaims, flat, hedged, pointsAtPicture, proportions, sentences, wholeSentences } from "./wording.ts";
 
 /** Reading a picture's words against what it shows. The program knows the numbers of every picture; the planner
  * wrote its sentences before anybody had computed them. So each plan is read once more, beside the drawing, with
@@ -39,6 +39,9 @@ NOT wrong: a reason, an explanation or a known fact that the picture does not dr
 
 "fix" holds only what must change. Change words when the picture is right, "params" when it must be another one to answer them: a number inside its range, a whole list with their things in it. "compare" is written whole, or null to drop it. "steps" has one entry for each picture, in order, {} where nothing changes. Never drop a thing they named: give it its own portion in the name instead ("1 cup of tea"). In "say", at most three short sentences, the first answers their question; what is said about the picture is what "seen" says; never write that something is not shown. A title has at most 8 words, a caption at most 14, in the language given.
 When neither words nor params can make it true, write "other": "what should be shown instead, and why" in place of "fix".`;
+
+/** For the second look: one question about one thing. A small model that is asked for the whole form again writes the same form again. */
+export const LOOK_SYSTEM = `You are the last reader before a learner trusts a picture. You have read it once, and one thing is open. Answer that question and nothing else, with one JSON object: {"sentence": "what is asked for"}, or {"sentence": "NO"}. What you write is short, plain, true, in the language given, contradicts none of the numbers, and never says that something is not shown.`;
 
 /** Whether a word is drawn at all with these parameters (`used_when`). */
 export const isUsed = (spec: Param, given: Record<string, unknown>, manifest: Manifest) => Object.entries(spec.used_when ?? {}).every(([name, values]) => values.some((value) => same(value, given[name] ?? manifest.params[name]?.default)));
@@ -155,6 +158,10 @@ export function found(r: Reading): { /** Certain. */ found: string[]; /** Needs 
 	});
 	r.plan.steps.forEach((step, i) => {
 		const at = `steps[${i}]`, { names, values, unit } = step.params;
+		if (step.box === "analogy_bridge") {
+			const { known_parts: known, new_parts: fresh, links, break_at: pair, breaks } = step.params as Record<string, string[] & number & string>, k = Number(pair) - 1;
+			if (Array.isArray(known) && Array.isArray(fresh) && known[k] && fresh[k]) look.push(`${at}: greyed as the pair that does NOT match: "${known[k]}" and "${fresh[k]}"${Array.isArray(links) && links[k] ? ` (${links[k]})` : ""}. The text of the break: ${brief(breaks)}. Is it this pair of which the text says that it does not hold? If it is another one, set break_at to its number; if none, to 0.`);
+		}
 		// What the words claim of the amounts, beside what the amounts are to each other.
 		if (Array.isArray(names) && Array.isArray(values)) for (const side of [values, step.compare?.params.values]) if (Array.isArray(side) && !step.compare?.params.names)
 			for (const { sentence, pairs } of proportions([r.plan.title, ...sentences(r.plan.say).flatMap((part) => part.split(/[;,]\s+(?=(?:a|ale|while|but|and)\s)/)), step.caption], names.map(String), side.map(Number)))
@@ -223,22 +230,12 @@ export function checkPrompt(r: Reading): string {
 }
 
 // ---------------------------------------------------------------- a reading that makes things worse
-const sentences = (text: string): string[] => text.split(/(?<=[.!?])\s+/).filter((part) => part.trim());
-/** "This is not shown here" in place of an answer. Only about the picture: "for long nothing is seen" is about the thing. */
-const DISCLAIMER = [
-	/\bnie (?:jest|sa|zostal\w*) (?:(?:tu|tutaj|na (?:tym )?(?:obrazie|rysunku|wykresie)) )?(?:pokazan|narysowan|widoczn|przedstawion)/, /\b(?:obraz|obrazek|rysunek|wykres|animacja) (?:tego )?nie (?:pokazuje|mowi|tlumaczy|wyjasnia)\b/,
-	/^nie (?:pokazuje|widac)\b.*\b(?:tu|tutaj|na (?:tym )?(?:obrazie|rysunku|wykresie)|dlaczego|czemu|skad)\b/, /\bpokazuje (?:tu |tutaj )?(?:tylko|jedynie)\b/, /\b(?:ktor\w+|tego|go|jej|ich) (?:tu|tutaj) nie (?:ma|widac)\b/, /\b(?:tu|tutaj) tego nie (?:ma|widac)\b/, /\bnie (?:ma|widac) (?:\w+ )?na (?:tym )?(?:obrazie|rysunku|wykresie)\b/,
-	/\b(?:is|are) not (?:shown|drawn|pictured)\b/, /\b(?:isn't|aren't) (?:shown|drawn|pictured)\b/, /\b(?:picture|drawing|chart|graph|animation) (?:does not|doesn't|cannot|can't) (?:show|draw|say|tell|explain)\b/, /\b(?:only shows|shows only)\b/, /\bnot (?:in|on) (?:this|the) (?:picture|chart|graph)\b/,
-];
-export const disclaims = (text: string): boolean => DISCLAIMER.some((said) => said.test(flat(text)));
 /** The reader's complaint is only that the picture does not draw it. A complaint with a direction in it ("says it falls,
  * and the picture shows only a rise") is about a contradiction, whatever else it says. */
 const UNDRAWN = /\bnie (?:pokazuje|widac|rysuje|ma)\b|\bpokazuj\w+ (?:tylko|jedynie)\b|\b(?:does not|doesn't) (?:show|draw|depict)\b|\bnot (?:shown|drawn|visible|there)\b|\bonly (?:shows|draws)\b|\bshows only\b/;
 const DENIES = /\b(?:odwrot\w*|przeciw\w*|sprzecz\w*|zaprzecz\w*|rosni\w*|wzrost\w*|spad\w*|male\w*|wyzej|nizej|wyzsz\w*|nizsz\w*|najpierw|zamiast|opposite|contradict\w*|den(?:y|ies)|instead|ris\w+|fall\w*|grow\w*|drop\w*|high\w*|low\w*|larg\w+|small\w+|first|before|after|settles?|never)\b/;
-const undrawn = (v: { why: string; kind: string }): boolean => v.kind === "not there" || ((v.kind === "" || v.kind === "opposite") && UNDRAWN.test(flat(v.why)) && !DENIES.test(flat(v.why)));
-/** Sends the eye to the picture. A caption always does. */
-const POINTS = /\b(?:patrz|popatrz|spojrz|zobacz|zauwaz|widac|widzisz|na (?:obrazie|rysunku|wykresie)|obraz pokazuje|look|watch|see|notice|the picture shows)\b/;
-
+const OPPOSES = /\b(?:odwrot\w*|przeciw\w*|sprzecz\w*|zaprzecz\w*|opposite|contradict\w*|den(?:y|ies))\b/;
+const undrawn = (v: { why: string; kind: string }): boolean => (v.kind === "not there" && !OPPOSES.test(flat(v.why))) || ((v.kind === "" || v.kind === "opposite") && UNDRAWN.test(flat(v.why)) && !DENIES.test(flat(v.why)));
 const wordsIn = (steps: readonly { params?: unknown }[]): Set<string> => new Set(steps.flatMap(({ params }) => (isObject(params) ? Object.values(params) : [])).flat().filter((value): value is string => typeof value === "string").flatMap(subject));
 /** Things of the request that stood in the picture and are gone from it, whatever the sentences beside it say. */
 export function lostNames(asked: string, before: readonly { params?: unknown }[], after: readonly { params?: unknown }[]): string[] {
@@ -251,27 +248,36 @@ function sameSaid(old: string, now: string): boolean {
 	return numbers(old) === numbers(now) && had.filter((word) => has.some((one) => alike(one, word))).length * 2 >= had.length;
 }
 /** The corrections without those that would take something true away: an explanation because it is not drawn, the answer for
- * "this is not shown here", a thing the learner named. */
-export function guarded(asked: string, answer: Record<string, unknown>, verdict: { why: string; kind: string }, fix: Record<string, unknown>): Record<string, unknown> {
-	const only = undrawn(verdict), kept = (value: unknown, old: unknown, points: boolean): string => {
-		if (typeof value !== "string" || !value.trim() || (only && !points)) return "";
+ * "this is not shown here", a thing the learner named. "Not there" can be said only of words that send the eye to the picture, or
+ * that give another number than it does (`strange`, from strangeNumbers): anything else is known from elsewhere, and stays. */
+export function guarded(asked: string, answer: Record<string, unknown>, verdict: { why: string; kind: string }, fix: Record<string, unknown>, strange: readonly string[] = []): Record<string, unknown> {
+	const only = undrawn(verdict), another = (old: string) => numbersIn(old).some(({ n }) => strange.some((note) => note.startsWith(`${n} (the picture has`)));
+	const kept = (value: unknown, old: unknown, isTitle = false): string => {
+		if (typeof value !== "string" || !value.trim()) return "";
+		if (only && typeof old === "string" && old.trim()) {
+			if (isTitle || !(pointsAtPicture(old) || another(old))) return "";
+			// Only the sentences that look at the picture are mended; the answer beside them is not theirs.
+			const stays = sentences(old).filter((part) => !pointsAtPicture(part) && !disclaims(part) && !another(part));
+			if (stays.length) value = [...stays, ...sentences(value).filter((part) => pointsAtPicture(part) && !disclaims(part))].slice(0, 3).join(" ");
+		}
 		// Mending grammar is no licence to write something else.
-		if (verdict.kind === "wording" && typeof old === "string" && !sameSaid(old, value)) return "";
-		if (!disclaims(value) || (typeof old === "string" && disclaims(old))) return value;
-		const rest = sentences(value).filter((part) => !disclaims(part)).join(" ");
+		const now = value as string;
+		if (verdict.kind === "wording" && typeof old === "string" && !sameSaid(old, now)) return "";
+		if (!disclaims(now) || (typeof old === "string" && disclaims(old))) return now;
+		const rest = sentences(now).filter((part) => !disclaims(part)).join(" ");
 		// A sentence the numbers deny goes in any case.
-		return verdict.kind === "opposite" || DENIES.test(flat(verdict.why)) ? rest || value : "";
+		return verdict.kind === "opposite" || DENIES.test(flat(verdict.why)) ? rest || now : "";
 	};
 	const steps = Array.isArray(answer.steps) ? answer.steps as unknown[] : [], next = corrected(answer, fix), lost = verdict.kind === "language" ? [] : lostNames(asked, steps.filter(isObject), (next.steps as unknown[]).filter(isObject));
 	return {
-		...fix, title: kept(fix.title, answer.title, false), say: kept(fix.say, answer.say, typeof answer.say === "string" && POINTS.test(flat(answer.say))),
+		...fix, title: kept(fix.title, answer.title, true), say: kept(fix.say, answer.say),
 		steps: (Array.isArray(fix.steps) ? fix.steps : []).map((change: unknown, i) => {
 			const step = steps[i];
 			if (!isObject(change) || !isObject(step)) return change;
 			const old = isObject(step.params) ? step.params : {}, params = isObject(change.params) ? Object.fromEntries(Object.entries(change.params).filter(([name]) => !lost.some((word) => [...wordsIn([{ params: { [name]: old[name] } }])].some((one) => alike(one, word))))) : {};
 			// Numbers belong to the list of names beside them: without the names they would stand under others.
 			const whole = isObject(change.params) && Object.keys(params).length === Object.keys(change.params).length;
-			return { ...change, caption: verdict.kind === "wording" && typeof change.caption === "string" ? change.caption : kept(change.caption, step.caption, true), params: whole ? params : {} };
+			return { ...change, caption: verdict.kind === "wording" && typeof change.caption === "string" ? change.caption : kept(change.caption, step.caption), params: whole ? params : {} };
 		}),
 	};
 }
@@ -284,27 +290,59 @@ export const harmless = (verdict: { why: string; kind: string; other?: string })
 export const knownGap = (verdict: { why: string; kind: string }, plan: Plan): boolean => !!plan.missing && undrawn(verdict);
 
 // ---------------------------------------------------------------- the answer
-export type Verdict = ({ ok: true } | { ok: false; why: string; kind: string; /** Laid over the planner's answer. */ fix?: Record<string, unknown>; other?: string }) & { /** What they saw or felt and "say" leaves out or denies, as the reader itself wrote down. */ open?: string[] };
+export type Verdict = ({ ok: true } | { ok: false; why: string; kind: string; /** Laid over the planner's answer. */ fix?: Record<string, unknown>; other?: string }) & { /** What they saw or felt and "say" leaves out, as the reader itself wrote down. */ open?: string[]; /** And what it denies. */ denied?: string[]; /** A new "say" from the second look; it takes nothing away, so nothing guards it. */ say?: string };
 /** Undefined: no answer that can be read. */
 export function verdictOf(answer: string): Verdict | undefined {
 	const said = jsonIn(answer, "wrong");
 	if (!isObject(said)) return /^\W*ok\b/i.test(answer) ? { ok: true } : undefined;
-	const open = isObject(said.told) ? Object.entries(said.told).filter(([, value]) => typeof value === "string" && /^\W*(?:left out|denied|pomini\w*|zaprzecz\w*)/i.test(value)).map(([thing]) => thing.slice(0, 120)).slice(0, 4) : [], more = open.length ? { open } : {};
+	const noted = (as: RegExp) => (isObject(said.told) ? Object.entries(said.told).filter(([, value]) => typeof value === "string" && as.test(value)).map(([thing]) => thing.slice(0, 120)).slice(0, 4) : []);
+	const open = noted(/^\W*(?:left out|pomini\w*)/i), denied = noted(/^\W*(?:denied|zaprzecz\w*)/i), more = { ...(open.length ? { open } : {}), ...(denied.length ? { denied } : {}) };
 	const why = typeof said.wrong === "string" ? said.wrong.trim() : said.wrong ? brief(said.wrong) : "";
 	// Small models write the word for "nothing" instead of nothing.
 	if (!why || /^\W*(?:none|nothing|no|ok|n\/a|null|nic|brak|-)\W*$/i.test(why)) return { ok: true, ...more };
 	const other = typeof said.other === "string" ? said.other.trim() : "";
 	return { ok: false, ...more, why: why.slice(0, 600), kind: typeof said.kind === "string" ? said.kind.trim().toLowerCase() : "", ...(other ? { other: other.slice(0, 600) } : isObject(said.fix) ? { fix: said.fix } : {}) };
 }
-/** What the reader has to look at once more: it wrote down that something they saw is not dealt with and called all well, or it made
- * a rule out of one try. A small model sees both when it is asked about just that. */
-export function oversights(verdict: Verdict, r: Reading): string[] {
-	const out = verdict.open?.length && (verdict.ok || !(typeof verdict.fix?.say === "string" && verdict.fix.say.trim())) && !(!verdict.ok && verdict.other)
-		? [`In "told" you wrote that this is left out or denied: ${verdict.open.map(brief).join(", ")}. If they saw or felt it, it is true and "say" has to tell how it comes about: write "wrong", kind "denies them" and the whole new "say". If it is only a thing they named and it does stand in the picture, or a mistaken belief, leave it.`] : [];
-	const steps = !verdict.ok && Array.isArray(verdict.fix?.steps) ? verdict.fix.steps as unknown[] : [], first = r.chance?.some(Boolean);
-	const pairs = verdict.ok ? [] : [[r.plan.title, verdict.fix?.title, first], [r.plan.say, verdict.fix?.say, first], ...r.plan.steps.map((step, i) => [step.caption, isObject(steps[i]) ? steps[i].caption : "", !!r.chance?.[i]])];
-	for (const [old, now, chance] of pairs) if (chance && typeof old === "string" && typeof now === "string" && now.trim() && hedged(old) && !hedged(now)) out.push(`${brief(now)} makes a rule out of one try; ${brief(old)} said "usually". Write what usually happens, with that word in it.`);
-	return out;
+/** Most of its words stand in the picture or beside it: the topic, or a thing that is dealt with. */
+function stands(thing: string, plan: Plan): boolean {
+	const words = subject(thing).filter((word) => /\p{L}{3}/u.test(word)), has = [...subject([plan.title, plan.say, ...plan.steps.map((step) => step.caption)].join(" ")), ...wordsIn(plan.steps)];
+	return words.length > 0 && words.filter((word) => has.some((one) => alike(one, word))).length * 2 >= words.length;
+}
+export interface Question { ask: string; /** The verdict with the answer in it, or as it was. */ put(answer: string): Verdict }
+/** The one thing that the reader has to look at once more, if there is any: it wrote down that the words deny or leave out something
+ * they saw and called all well, or it made a rule out of one try. */
+export function question(verdict: Verdict, r: Reading): Question | undefined {
+	const fix = verdict.ok ? {} : verdict.fix;
+	if (!fix) return undefined;
+	const written = (answer: string, most: number): string => {
+		const said = jsonIn(answer, "sentence"), text = isObject(said) && typeof said.sentence === "string" ? said.sentence.trim() : "";
+		return /^\W*(?:no|nie|none)\W*$/i.test(text) || text.length > most || disclaims(text) ? "" : text;
+	};
+	const says = (say: string, why: string): Verdict => (!say ? verdict : verdict.ok ? { ok: false, why, kind: "denies them", fix: {}, say } : { ...verdict, say });
+	const spoken = typeof fix.say === "string" && !!fix.say.trim(), denied = spoken ? undefined : verdict.denied?.[0], left = spoken ? undefined : verdict.open?.find((thing) => !stands(thing, r.plan));
+	if (denied) return {
+		ask: `SAY denies what they saw or felt: ${brief(denied)}. It is true. Write the whole SAY anew, in at most three short sentences: first the answer to what they asked, and how it comes about that they see this. Answer NO if it is only something they believe, and wrong.`,
+		put: (answer) => says(written(answer, 500), `the words deny what they saw: ${denied}`),
+	};
+	const steps = Array.isArray(fix.steps) ? fix.steps as unknown[] : [], chance = !!r.chance?.some(Boolean);
+	const fields = [
+		{ old: r.plan.title, now: fix.title, one: chance, put: (text: string) => ({ ...fix, title: text }) }, { old: r.plan.say, now: fix.say, one: chance, put: (text: string) => ({ ...fix, say: text }) },
+		...r.plan.steps.map((step, i) => ({ old: step.caption, now: isObject(steps[i]) ? steps[i].caption : "", one: !!r.chance?.[i], put: (text: string) => ({ ...fix, steps: steps.map((one, k) => (k === i && isObject(one) ? { ...one, caption: text } : one)) }) })),
+	];
+	const rule = fields.find(({ old, now, one }) => one && typeof now === "string" && now.trim() && hedged(old) && !hedged(now));
+	if (rule && !verdict.ok) return {
+		ask: `${brief(rule.now)} makes a rule out of one try; ${brief(rule.old)} said "usually". Write it again, so that it tells what usually happens, with that word in it.`,
+		put: (answer) => { const text = written(answer, 500); return text && hedged(text) ? { ...verdict, fix: rule.put(text) } : verdict; },
+	};
+	if (left) return {
+		ask: `They told this, and SAY leaves it out: ${brief(left)}. Write one short sentence for SAY that contains it and tells how it comes about. Answer NO if it is only the topic or a mistaken belief, or if SAY does without it.`,
+		put: (answer) => {
+			const text = wholeSentences(written(answer, 240), 160), all = sentences(r.plan.say), at = all.findIndex((part, i) => i > 0 && pointsAtPicture(part));
+			// After the answer, before what sends the eye to the picture.
+			return says(text && all.splice(at === -1 ? all.length : at, 0, text) && all.join(" "), `the words leave out: ${left}`);
+		},
+	};
+	return undefined;
 }
 /** The planner's answer with the corrections in it. Blank texts are the empty form, copied. */
 export function corrected(answer: Record<string, unknown>, fix: Record<string, unknown>): Record<string, unknown> {

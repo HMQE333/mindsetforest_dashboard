@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkPrompt, CHECK_SYSTEM, disclaims, found, guarded, lostNames, numbersIn, quoted, verdictOf, type Reading } from "../src/backend/board/check.ts";
+import { checkPrompt, CHECK_SYSTEM, LOOK_SYSTEM, found, guarded, lostNames, numbersIn, quoted, verdictOf, type Reading } from "../src/backend/board/check.ts";
+import { disclaims, sentences } from "../src/backend/board/wording.ts";
 import { boxLine, catalogText, checkPlan, holdsContrast, languageFor, makePlan, systemPrompt, userPrompt, type PlanRequest } from "../src/backend/board/planner.ts";
 import type { Services } from "../src/backend/services/index.ts";
 import type { FactRow, Manifest, PlanStep } from "../src/shared/types.ts";
@@ -29,7 +30,7 @@ const request = (change: Partial<PlanRequest> = {}): PlanRequest => ({ text: "po
 async function planned(answers: object[], change: Partial<PlanRequest> = {}, reader: (object | string)[] = []) {
 	const asked: { prompt: string; system: string; limits: { silent: number; total: number } }[] = [], read: typeof asked = [];
 	const s = { log: { info() {}, warn() {} }, problem: (code: string) => new Error(code), models: { ask: async (r: (typeof asked)[number]) => {
-		if (r.system !== CHECK_SYSTEM) { asked.push(r); return JSON.stringify(answers[asked.length - 1] ?? answers.at(-1)); }
+		if (r.system !== CHECK_SYSTEM && r.system !== LOOK_SYSTEM) { asked.push(r); return JSON.stringify(answers[asked.length - 1] ?? answers.at(-1)); }
 		read.push(r);
 		const said = reader[read.length - 1] ?? { wrong: "" };
 		if (said === "down") throw new Error("the model is down");
@@ -351,4 +352,35 @@ test("a box of the same topic is no hint about the shape (board3)", () => {
 	assert.ok(!userPrompt(request({ likely: ["bars"] })).includes("bars"));
 	assert.match(userPrompt(request({ likely: ["bars", "feedback_loop"] })), /SIMILAR TOPIC.*not necessarily of the same shape: bars, feedback_loop/);
 	assert.match(systemPrompt(shelf), /Before you say "none": can the amount they talk about be drawn as two curves or as bars\?/);
+});
+
+test("a true caption is not taken away for being not drawn; one that sends the eye there, or gives another number, is mended", () => {
+	const fix = (caption: string, old: string, more: { kind?: string; why?: string; strange?: string[] } = {}) => ((guarded("x", { title: "T", say: "S.", steps: [{ caption: old, params: {} }] }, { kind: more.kind ?? "not there", why: more.why ?? "the caption speaks of a thing the picture does not draw" }, { steps: [{ caption }] }, more.strange).steps as { caption: string }[])[0]!.caption);
+	const fact = "Im dłuższy cień, tym niżej stoi słońce";
+	assert.equal(fix("Cień leży na ziemi", fact), "");
+	assert.equal(fix("Cień leży na ziemi", fact, { kind: "", why: "the picture does not show the sun" }), "");
+	for (const old of ["Patrz, jak nisko stoi słońce", "Czerwona kropka to słońce", "Strzałka pokazuje słońce"]) assert.equal(fix("Cień leży na ziemi", old), "Cień leży na ziemi", old);
+	// A number that the picture has differently, and a plain contradiction under the wrong name.
+	assert.equal(fix("Cień ma 3 m", "Cień ma 5 m", { strange: ["5 (the picture has 3: length)"] }), "Cień ma 3 m");
+	assert.equal(fix("Cień ma 3 m", "Cień ma 5 m", { strange: ["5"] }), "");
+	assert.equal(fix("Cień maleje", "Cień rośnie", { why: "the numbers contradict it" }), "Cień maleje");
+	// Of "say" only the sentence that looks at the picture is mended.
+	const say = guarded("x", { say: "Słońce stoi nisko, więc cień jest długi. Patrz na żółtą kulę.", steps: [] }, { kind: "not there", why: "there is no ball" }, { say: "To jest cień. Patrz na słupek." }).say;
+	assert.equal(say, "Słońce stoi nisko, więc cień jest długi. Patrz na słupek.");
+});
+test("names of the two sides that fit every subject are in the language of the picture", () => {
+	const names = (lang: "pl" | "en", name: string, other: string) => { const { compare } = checkPlan(answer({}, { compare: { params: { gain: 1 }, name, other } }), shelf, undefined, { text: "", lang }).plan!.steps[0]!; return [compare!.name, compare!.other]; };
+	assert.deepEqual(names("pl", "now", "Before"), ["teraz", "przed"]);
+	assert.deepEqual(names("en", "teraz", "przedtem"), ["now", "before"]);
+	assert.deepEqual(names("pl", "z tarciem", "przedtem"), ["z tarciem", "przedtem"]);
+	assert.ok(!systemPrompt(shelf).includes('the other side, "before"'));
+});
+test("words are cut only between sentences", () => {
+	const long = "Najpierw robi się cicho. ".repeat(7) + "Potem, ok. 82 stopni, słychać już tylko to, jak bąble pękają na samej górze.", cut = (caption: string) => checkPlan(answer({}, { caption }), shelf, undefined, { text: "", lang: "pl" }).plan!.steps[0]!.caption;
+	assert.equal(cut(long), "Najpierw robi się cicho. ".repeat(7).trim());
+	const one = `Potem, ${"bardzo ".repeat(27)}ok. 82 stopni, słychać pękanie.`;
+	assert.ok(one.length > 200);
+	assert.equal(cut(one), one); // one sentence a little too long stays whole
+	assert.equal(cut("bardzo ".repeat(60)), ""); // half of a sentence says something else
+	assert.deepEqual(sentences("Ma ok. 82 stopni. Potem np. Kraków. Koniec!"), ["Ma ok. 82 stopni.", "Potem np. Kraków.", "Koniec!"]);
 });

@@ -2,6 +2,7 @@ import type { Compare, FactRow, Manifest, Params, PlanStep } from "../../shared/
 import { subject } from "./words.ts";
 import { alike } from "./wording.ts";
 
+const brief = (value: unknown) => JSON.stringify(value);
 /** Faults of a plan that the program can be certain of before anything is drawn, and pictures of chance. */
 
 /** Parameters that only point at something or arrange it: another value of these is no other case. */
@@ -30,6 +31,30 @@ const CHARTS = /^(?:bars|compare_curves|function_plot|bell_curve)$/;
 const CHART_WORDS = /^\W*(?:(?:a|an|the|two|three|four|five|some|simple|\d+)\s+)*(?:bars?|bar charts?|curves?|lines? charts?|(?:line )?graphs?|charts?|columns|table)\b/i;
 /** The planner wishes for what already stands there: bars again, or something that it says itself stays in words. */
 export const needsNoBox = (missing: string, steps: readonly PlanStep[]): boolean => steps.length > 0 && steps.every((step) => CHARTS.test(step.box)) && (CHART_WORDS.test(missing) || /\b(?:stays?|left|kept) in (?:the )?words\b/i.test(missing));
+
+// ---------------------------------------------------------------- analogies
+const listOf = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
+/** An analogy between two parts of one thing (this tooth, that pin): the same few words down the side, told apart by a number only, or
+ * the same thing said of every pair. It compares nothing; what happens between them has to be drawn. */
+export function oneMechanism(params: Params, at: string): string[] {
+	const same = (all: string[]) => all.length > 1 && new Set(all.map((item) => item.toLowerCase().replace(/[\d.,#]+|\b[a-z]$/g, "").trim())).size === 1;
+	const [known, fresh, links] = [listOf(params.known_parts), listOf(params.new_parts), listOf(params.links)];
+	if (!(same(known) && same(fresh)) && !(links.length > 2 && same(links))) return [];
+	return [`${at}: analogy_bridge sets something they know well beside something new, pair by pair, and each pair has something else in common. ${brief(known)} and ${brief(fresh)} are parts of one thing that act on each other. Take a box that draws how they act on each other; if there is none, the nearest one that is true, "fit": "none" and "missing".`];
+}
+/** The pair of which the text of the break speaks, when it plainly speaks of another than the one marked. What does not hold is said first
+ * ("a balloon has a middle, space has none"), so the beginning counts. Undefined: it cannot be told by the words. */
+export function brokenPair(params: Params): number | undefined {
+	const [known, fresh, links] = [listOf(params.known_parts), listOf(params.new_parts), listOf(params.links)], marked = Number(params.break_at ?? 0);
+	if (!marked || typeof params.breaks !== "string" || !params.breaks.trim()) return undefined;
+	const heads = subject(`${params.known ?? ""} ${params.new ?? ""}`), first = params.breaks.split(/[,;:.]\s|\s(?:a|ale|but|while)\s/)[0]!;
+	// The name of the whole stands in every pair and tells none of them.
+	const speaks = (text: string) => { const words = subject(text).filter((word) => /\p{L}{3}/u.test(word) && !heads.some((head) => alike(head, word))); return known.map((part, k) => { const own = subject(`${part} ${fresh[k] ?? ""} ${links[k] ?? ""}`); return words.some((word) => own.some((one) => alike(one, word))); }); };
+	const hit = speaks(first);
+	if (hit[marked - 1] || speaks(params.breaks).every((one) => !one)) return undefined;
+	const others = hit.flatMap((one, k) => (one ? [k + 1] : []));
+	return others.length === 1 ? others[0] : undefined;
+}
 
 // ---------------------------------------------------------------- chance
 const numeric = (rows: readonly FactRow[], name: string): number[] => rows.map((row) => row.facts[name]).filter((value): value is number => typeof value === "number");
