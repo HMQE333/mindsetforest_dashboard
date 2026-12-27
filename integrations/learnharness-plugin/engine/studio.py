@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import colorsys
 import contextlib
 import functools
 import importlib.util
@@ -436,6 +437,8 @@ def fact_rows(cls, many, generated=False, on_kill=None, strict=False, words=Fals
                     rows[-1]["cuts"] = cuts(cls, p)
                 if course and (seen := curves(cls, p)):
                     rows[-1]["course"] = seen
+            if words and generated:         # a built-in box is known; one that a model wrote was seen by nobody
+                rows[-1]["drawn"] = drawn_things(cls, p)
     return rows
 
 
@@ -524,6 +527,40 @@ def texts_of(cls, params, lang=None) -> list[str]:
     with speaking(lang, p), seen_in(cls, "wide"):
         found = [m.asked for part in _parts(cls, p) for m in part.get_family() if isinstance(m, kit.Label) and m.asked]
     return list(dict.fromkeys(t[:200] for t in found))[:60]
+
+
+_HUES = ((15, "red"), (42, "orange"), (68, "yellow"), (165, "green"), (190, "teal"), (250, "blue"), (290, "purple"), (345, "pink"), (361, "red"))
+
+
+def color_word(rgb) -> str:
+    """What a color is called when somebody speaks of it."""
+    h, s, v = colorsys.rgb_to_hsv(*(float(c) for c in rgb))
+    if v < 0.2:
+        return "black"
+    if s < (0.28 if v > 0.4 else 0.4):
+        return "white" if v > 0.85 else "grey"
+    word = next(name for end, name in _HUES if 360 * h < end)
+    return "brown" if word == "orange" and v < 0.62 else word
+
+
+def drawn_things(cls, params) -> list[dict]:
+    """What the last picture has besides its words, the largest first: color, width and height in % of the picture, place, and how many alike there are.
+    For somebody who only reads and has to know whether "the grey trace" can be seen at all."""
+    p, seen = kit.normalize(manifest_of(cls), params), {}
+    with seen_in(cls, "wide"):
+        frame = 2 * np.array([kit.FRAME_X, kit.FRAME_Y])
+        for lo, hi, color, *_ in kit._drawn(_parts(cls, p)):
+            w, h = (round(float(v)) for v in 100 * (hi - lo) / frame)
+            x, y = (float(v) for v in (lo + hi) / 2 / frame)
+            side, level = "left" if x < -0.17 else "right" if x > 0.17 else "middle", "top" if y > 0.17 else "bottom" if y < -0.17 else ""
+            one = seen.setdefault((color_word(color), w, h), {"color": color_word(color), "w": w, "h": h, "at": f"{side}, {level}" if level else side, "n": 0})
+            one["n"] += 1
+    size = lambda one: max(one["w"], one["h"])
+    by_size = sorted(seen.values(), key=lambda one: -size(one))
+    # The small ones are what this is for: of each color the smallest stays in, whatever is left out.
+    least = {one["color"]: one for one in by_size}
+    kept = [one for k, one in enumerate(by_size) if k < 10 or least[one["color"]] is one]
+    return kept[:16]
 
 
 def example_remarks(cls, lang=None) -> list[str]:
