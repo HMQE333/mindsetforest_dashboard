@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
 import { commandIn, nextSpeed } from "../src/shared/commands.ts";
+import { allWords } from "../src/frontend/i18n.ts";
 import { aspectOf, compareMode, frontControls, labelOf, viewFor } from "../src/shared/picture.ts";
 import type { Manifest } from "../src/shared/types.ts";
 
@@ -9,6 +11,15 @@ test("a whole sentence can be a command; the same word about the subject is not"
 		["I don't understand this picture", "another"], ["wróć", "back"], ["Cofnij to", "back"], ["porównaj z tym, co było", "compare"], ["stop", "stop"], ["powiększ", "bigger"]] as const) assert.equal(commandIn(said), command, said);
 	for (const said of ["niech cząsteczki poruszają się wolniej", "a gdyby trzustka reagowała wolniej", "dlaczego spadek jest szybszy", "pokaż insulinę", "y = x + 2", "", "porównaj insulinę z termostatem", "jeszcze raz o insulinie", "pokaż insulinę inaczej", "czemu kobiety reagują inaczej", "in another country", "show me another planet", "nie rozumiem insuliny"]) assert.equal(commandIn(said), undefined, said);
 	assert.deepEqual([nextSpeed(1, "slower"), nextSpeed(0.5, "slower"), nextSpeed(1, "faster"), nextSpeed(2, "faster")], [0.5, 0.5, 2, 2]);
+});
+
+test("every word that stands on a button of the picture is understood when it is said (ux1)", () => {
+	const buttons: Record<string, string> = { undoPicture: "back", redoPicture: "forward", compareBefore: "compare", compareOff: "uncompare", bigger: "bigger", smaller: "smaller", fullScreen: "fullscreen", play: "play", playFilm: "play", playAgain: "replay", pause: "stop", good: "keep", kept: "keep", anotherWay: "another" };
+	for (const [key, command] of Object.entries(buttons)) for (const lang of ["en", "pl"] as const) assert.equal(commandIn(allWords[key]![lang]), command, `${key}, ${lang}: ${allWords[key]![lang]}`);
+	// A button that is new on the picture has to be added here, and so becomes a command.
+	for (const file of ["player.ts", "stage.ts"]) for (const [, key] of fs.readFileSync(new URL(`../src/frontend/${file}`, import.meta.url), "utf8").matchAll(/button\(\{ label: t\("(\w+)"/g)) assert.ok(key! in buttons, `${file}: ${key}`);
+	for (const [said, command] of [["zmniejsz", "smaller"], ["Pomniejsz.", "smaller"], ["dalej", "play"], ["normalnie", "normal"], ["normalne tempo", "normal"], ["bez porównania", "uncompare"], ["na pełny ekran", "fullscreen"]] as const) assert.equal(commandIn(said), command, said);
+	for (const said of ["zmniejsz tarcie", "make the angle smaller", "co dalej z insuliną", "normalny rozkład", "normal distribution", "porównanie bez tarcia", "obraz pełny ludzi"]) assert.equal(commandIn(said), undefined, said);
 });
 
 const words = (en: string, pl: string) => ({ en, pl });

@@ -1,22 +1,27 @@
 /** Sentences that are a button, not a question about the subject. They cost no model call.
  * Only a whole sentence counts: "wolniej" is the film, "niech cząsteczki poruszają się wolniej" is physics.
  *
- * Who acts: the page handles the player ones (slower, faster, replay, play, stop, bigger) before it
- * sends anything, and calls board.back / board.forward / board.compare for theirs. "another" goes to
+ * Who acts: the page handles the player ones (slower, faster, normal, replay, play, stop, bigger, smaller, fullscreen) and "keep" before it
+ * sends anything, and calls board.back / board.forward / board.compare (also for "uncompare") for theirs. "another" goes to
  * board.ask, which reads it here again and plans afresh, so that it also works by any other way in. */
-export type Command = "slower" | "faster" | "replay" | "play" | "stop" | "back" | "forward" | "compare" | "another" | "bigger";
+export type Command = "slower" | "faster" | "replay" | "play" | "stop" | "back" | "forward" | "compare" | "another" | "bigger" | "smaller" | "normal" | "uncompare" | "fullscreen" | "keep";
 
 const SAID: Record<Command, string> = {
 	slower: "wolniej|zwolnij|jeszcze wolniej|pusc wolniej|pokaz wolniej|zwolnij film|slower|even slower|slow down|slow it down|play it slower",
 	faster: "szybciej|przyspiesz|jeszcze szybciej|pusc szybciej|pokaz szybciej|przyspiesz film|faster|even faster|speed up|speed it up|play it faster",
-	replay: "jeszcze raz|pokaz jeszcze raz|pusc jeszcze raz|pokaz to jeszcze raz|powtorz|od nowa|od poczatku|again|once more|one more time|replay|play it again|play again|show it again|from the start",
-	play: "graj|odtworz|pusc|pusc film|wznow|play|resume",
+	replay: "jeszcze raz|odtworz jeszcze raz|pokaz jeszcze raz|pusc jeszcze raz|pokaz to jeszcze raz|powtorz|od nowa|od poczatku|again|once more|one more time|replay|play it again|play again|show it again|from the start",
+	play: "graj|odtworz|odtworz film|pusc|pusc film|wznow|dalej|kontynuuj|play|play the film|resume|continue|go on|carry on",
 	stop: "stop|stoj|zatrzymaj|zatrzymaj film|pauza|przerwij|pause|cancel|anuluj",
 	back: "cofnij|cofnij to|wroc|wroc do poprzedniego|wstecz|poprzedni|poprzedni obraz|undo|undo that|back|go back|previous|previous picture",
 	forward: "ponow|przywroc|do przodu|redo|forward",
 	compare: "porownaj|porownaj z poprzednim|porownaj z tym co bylo|porownaj z tym co bylo wczesniej|przed i po|compare|compare with before|compare it with before|before and after",
+	uncompare: "zakoncz porownanie|zakoncz porownywanie|skoncz porownywac|przestan porownywac|bez porownania|wylacz porownanie|stop comparing|end comparison|end the comparison|without comparison|no comparison",
 	another: "nie rozumiem|nie rozumiem tego|nie rozumiem tego obrazu|nie rozumiem tego obrazka|nie rozumiem obrazka|nic nie rozumiem|nie lapie|nie lapie tego|i do not understand|i dont understand|i dont understand this|i dont understand this picture|i dont get it|i do not get it|this makes no sense",
-	bigger: "powieksz|powieksz obraz|wiekszy obraz|bigger|enlarge|make it bigger",
+	bigger: "powieksz|powieksz obraz|wiekszy obraz|bigger|bigger picture|enlarge|make it bigger",
+	smaller: "zmniejsz|zmniejsz obraz|pomniejsz|pomniejsz obraz|mniejszy obraz|smaller|smaller picture|make it smaller",
+	normal: "normalnie|normalne tempo|w normalnym tempie|normalna predkosc|zwykle tempo|normal|normal speed|at normal speed",
+	fullscreen: "pelny ekran|na pelny ekran|na caly ekran|caly ekran|full screen|fullscreen|go full screen",
+	keep: "dobry obraz|to dobry obraz|zapamietaj ten obraz|good picture|keep this picture",
 };
 const BY_PHRASE = new Map(Object.entries(SAID).flatMap(([command, said]) => said.split("|").map((phrase) => [phrase, command as Command] as const)));
 /** Politeness and speech that change nothing. */
