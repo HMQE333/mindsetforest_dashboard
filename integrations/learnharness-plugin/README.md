@@ -50,7 +50,7 @@ For a newer version replace `dist/` and restart LearnHarness. `data/` next to it
 
 | For | Do this |
 |---|---|
-| Anything that thinks | Have a model in the app's Settings. The plugin uses your Cheap model, and your Strong one to write new boxes. Each use can get its own model in the plugin's settings. |
+| Anything that thinks | Have a model in the app's Settings. The plugin uses your Strong model to plan pictures and to write new boxes, and your Cheap one for contexts and finds. If you would rather have pictures **faster and cheaper**, choose that in the plugin's settings under Models. Each use can also get its own model there. |
 | Speaking to the board | LearnHarness itself turns speech into text. Press **Speak** once: if it is not set up yet, the board says so and a button opens **Settings > Providers** at Dictation. Choose **Parakeet (on-device)** and press Download: free, local, and it recognises Polish by itself. Other engines need a key and the right Dictation language. |
 | Board | Open the board and press **Prepare the board**. It installs manim into the plugin's own folder: no terminal, no LaTeX, no ffmpeg. It takes 350 to 650 MB on disk; have 2 GB free while it installs. |
 | Obsidian | Paste or pick the vault folder in a context. To save finds, choose the vault in the plugin's settings. |
@@ -71,7 +71,7 @@ the Tab key off, so Up and Down move between our controls.
 There is no server of ours and no telemetry. Your data goes to three places, each only when you use that part:
 
 - **Your model provider**, through LearnHarness. The plugin never sees the provider's key.
-  - Board: your request, the marked passage, what is on the board and what the picture shows in numbers, and goal and anchors of active packs.
+  - Board: your request, the marked passage, what is on the board with the requests it was made for, what the picture shows in numbers, and goal and anchors of active packs.
   - Context: when a pack is switched on or changed, up to 48,000 characters of its text and notes, once per
     content. After that a profile of about 1,000 tokens goes with every lesson turn, and a search in your notes
     returns passages to the tutor.
@@ -86,9 +86,10 @@ MindsetForest key lies unencrypted in `data/credentials.json`, readable by your 
 
 | Model call | When | Size |
 |---|---|---|
-| Plan of a picture | a request the board does not remember | about 10,000 tokens in, of which most are the same each time and can come from the provider's cache; a second call if the answer cannot be used. The page's own three examples cost nothing |
-| Reading the picture | beside the drawing of every new or changed picture; you do not wait for it | about 1,000 tokens in, 100 out; once more if it changed the numbers, left out something you told it, or called one try of chance a rule |
-| New box, Strong model | nothing fits, at most 5 a day by itself; can be switched off | 1 to 4 calls, and one that reads the box's numbers against your request |
+| Plan of a picture, Strong model (Cheap when you choose "Faster and cheaper") | a request the board does not remember; you wait for it, with a strong model perhaps half a minute | about 10,000 tokens in, 1,000 out, of which most are the same each time and can come from the provider's cache; a second call if the answer cannot be used. The page's own three examples cost nothing |
+| Second plan, Strong model | only when another model plans your pictures and its picture half fits, with words in frames or made-up amounts; it takes the place while you look | the same once more |
+| Reading the picture, by the model that planned it | beside the drawing of every new or changed picture; you do not wait for it | about 2,000 tokens in, 300 out; once more if it changed the numbers, and up to two short questions if something you told it was left out or a caption names what is not there |
+| New box, Strong model | nothing fits, at most 5 a day by itself; can be switched off | 1 to 4 calls, each followed by one that reads the box's numbers against your request, and a short reading of its words |
 | Profile, note at the side | a pack is switched on or changed; a new lesson | one call each, sometimes a second |
 | Byproduct | off until you say what to collect; after about 3,000 characters of new lesson text and 5 minutes, or a pause of 3 minutes with at least 900 | one call, sometimes a second, at most 3 finds; the panel shows what an hour costs; pauses while 12 are unread |
 
@@ -189,7 +190,9 @@ na tym komputerze i sam rozpoznaje polski. Potem wystarczy nacisnąć raz, powie
 **Przydatne zdania.** „Wolniej”, „jeszcze raz”, „cofnij”, „porównaj”, „powiększ”, „pełny ekran”, „dobry obraz” i „pokaż inaczej” działają
 jak przyciski. Wszystkie poza ostatnim nic nie kosztują. Gdy model długo myśli, kwadrat w polu pytania go zatrzymuje, a obraz zostaje.
 
-**Koszty.** Nowy obraz to zwykle dwa zapytania do modelu: jedno układa obraz, drugie, krótkie, sprawdza podpisy, gdy już go widzisz.
+**Koszty.** Nowy obraz to zwykle dwa zapytania do modelu Strong: jedno układa obraz, drugie, krótkie, sprawdza podpisy, gdy już go widzisz.
+Na pierwsze czekasz czasem pół minuty. Jeśli wolisz szybciej i taniej, wybierz to w ustawieniach wtyczki, w części Modele: wtedy
+układa je model Cheap, a Strong pomaga tylko wtedy, gdy obraz pasuje do pytania w połowie. Kontekstami i znaleziskami zajmuje się model Cheap.
 Obraz pokazany wcześniej i trzy przykłady z pustej tablicy nie kosztują nic. Zbieranie „przy
 okazji” jest wyłączone, dopóki nie napiszesz, czego szukać; panel pokazuje wtedy, ile kosztuje godzina.
 

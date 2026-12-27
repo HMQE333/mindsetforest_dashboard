@@ -203,7 +203,10 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
    that is also said is cut, a mark or a counted number lies outside the axis, a text would break inside a word (`plan-checks.ts`). In code: a comparison that
    only moves the ring is drawn once, with `against`; `sketch` (no numbers, a visible word) is switched on when the words call it a sketch; a `draw` left open
    gets a usual try in which something happens.
-   A change request ("what if friction is zero") returns the same boxes with patched params.
+   A change request ("what if friction is zero") returns the same boxes with patched params. The requests the picture was made for (`requestsOf`: the first and the
+   newest three, with the passage they were about) go along, with their numbers, dictated ones too (`spoken-numbers.ts`), and what was said beside it. In code:
+   a number that was a product of two of theirs and no longer comes out of any goes back (`brokenProduct`); their own numbers do not become a sketch; a crossing,
+   peak or settling that stood in the picture and would now lie beyond it or in its last tenth moves the end of the axis so that it stands at two thirds (`reachFor`, facts only, nothing drawn).
 3. Frames first (every step), then renders. Two warm workers: one for live frames, one for renders. **Beside** the drawing one short
    model call reads the words against the numbers (see Truth); nothing waits for it.
 4. `fit` not "exact" and `missing` set -> author a new box in the background; when it passes, offer it in place, or put it there when what stands there is only words (see New boxes).
@@ -225,11 +228,12 @@ Instead every plan of a model is read once more (`check.ts`, `Draft.check`), bes
   a picture of chance is one try of many, with the usual result and the range. Slips of Polish that have one right form it mends itself.
 - Then one model call: the request, the words, the numbers set, the facts with their labels, what each curve does from beginning to end, both
   sides of a comparison, and what the program found. It answers that all is well, or names what is wrong and of what kind (`opposite`, `denies them`, `not there`, `question`, `lost`, `language`, `no answer`, `found`, `wording`) and gives new words, new numbers for the box, or "another picture".
-  12 s silent, 20 s in all. New numbers are read once more. Under `told` it lists what the learner saw or felt; when it notes one as left out or denied and still calls all
-  well, or drops "usually" from a picture of chance, it is asked one narrow question (`question`, `LOOK_SYSTEM`) and answers with one sentence or NO; about a thing that stands in the picture or beside it nobody asks. What still contradicts them is replaced by the box's own `says`, and "exact" becomes "stretch".
+  20 s silent, 40 s in all. It is the model that planned the picture: a weak reader passed the faults of a weak planner in our exams. New numbers are read once more. Under `told` it lists what the learner saw or felt; when it notes one as left out or denied and still calls all
+  well, or drops "usually" from a picture of chance, it is asked a narrow question (`question`, `LOOK_SYSTEM`, at most two) and answers with one sentence or NO. Two more fields lead there: `where` (what the caption names, or NOWHERE) and `reason` (it SUPPORTS the claim or proves the OPPOSITE). A wrong belief that would explain what they saw gets its sentence too; about a thing that stands in the picture or beside it nobody asks. What still contradicts them is replaced by the box's own `says`, and "exact" becomes "stretch".
 - Only a contradiction is wrong. An explanation that goes beyond the picture stays, and the first sentence of "say" answers the question even when no box draws the answer. In code (`guarded`, `worse`): words
-  are not taken away for being "not shown" (a caption only when it sends the eye to the picture or gives another number than it), an answer is never replaced by "this is not shown here", and a thing the learner named does not leave the picture.
+  are not taken away for being "not shown" (a caption only when it sends the eye to the picture, gives another number than it, or lets a thing they named act that no word of the picture has: then the new one must speak of what is there, say no less, and what they named must still stand beside it), a name that stands for one case (a row of numbers, a date, a proper name) does not become a class, an answer is never replaced by "this is not shown here", and a thing the learner named does not leave the picture.
 - An analogy between two parts of one mechanism goes back before drawing (`oneMechanism`); the greyed pair is the one the sentence of the break speaks of (`brokenPair`), and when the words do not tell, the reader is asked. Side names that fit every subject ("before") are written in the language of the picture (`sideName`).
+- A refused correction is logged as refused. Words that send the eye to a crossing while the lines meet nowhere are a certain find.
 - A formula that the planner wrote is pointed out to the reader: numbers prove only that it was drawn.
 - Until it is back the board stays in phase "drawing", with the picture, sliders and film already there. A correction keeps the version, so one Undo leads to what was
   before the ask, and a slider moved meanwhile stays put. Only then is the picture remembered.
@@ -242,8 +246,11 @@ subject's words and the language of the request, unit at most 12. Labels in mani
 `frontControls` and `labelOf` give what is shown; the rest stands under "more settings". In a change the old
 controls stay unless new ones are given. Nothing disappears while the model thinks.
 
-**Time.** `Models.ask` takes `limits {silent, total}` and streams, so each piece is a sign of life. Planner 25 s silent, 60 s in
-all, no retry; its correction 20 / 40. Digest, briefing, byproduct 60 / 180. Author 120 / 420. Over the limit is
+**Models.** Planner: the app's Strong slot, or Cheap with `board.pictures: "faster"`, or the learner's own; the other slot when one is empty. Two exams: 2.75 of 3 against
+1.42. Author: Strong. Digest, briefing, byproduct: Cheap, because they are frequent and nobody waits. When the planner is not the Strong model and calls its picture "none", or "stretch" with only words
+in frames or amounts nobody gave, Strong plans it once more beside the first picture (`secondPlan`), reads its own plan, and it takes the place in the same version.
+**Time.** `Models.ask` takes `limits {silent, total}` and streams, so each piece is a sign of life. Planner 45 s silent, 120 s in
+all, no retry; its correction 30 / 75. The page says what is being done, counts the seconds, and after 25 s says that the lesson can go on. Digest, briefing, byproduct 60 / 180. Author 120 / 420. Over the limit is
 `model-failed`, "did not answer within N s", with what to do. `board.cancel` ends thinking or drawing. While
 thinking the board carries `since` and, when something really matches, `nearby`.
 
@@ -274,7 +281,7 @@ touched last. History of a session includes both scopes.
 **New boxes.** None for a wish that only names bars or curves, which already stand there. One is written at a time, three wait at most, joined by concept. By itself only for "none", or for "stretch"
 after 20 s on screen, at most 5 a day (`SettingsView.authored`). A stopgap of words in frames (`wordsOnly` in `src/shared/picture.ts` has the list) starts it at once. The page calls it
 temporary, and the new box takes its place by itself, drawn before it is shown, as a version of its own: one Undo leads back. It is only offered when the learner moved a slider, gave a verdict, compares, is asking, or
-looks at another board (`untouched` in `boards.ts`). The sentences of `say` that answer the question stay, those about the old picture go. With `growLibrary` off nothing is written by itself. The shelf is offered once more: the author may answer that a box of it does the job,
+looks at another board (`untouched` in `boards.ts`). The author writes the words beside it (`say`), checked like those of a plan: by the program and by one reading. Without them the sentences of the old `say` that answer the question stay, those about the old picture go; a colour counts as pointing at the picture only beside a drawn thing ("yellow line"). With `growLibrary` off nothing is written by itself. The shelf is offered once more: the author may answer that a box of it does the job,
 with words and numbers. After `check` one truth round: the question first, then the table (all values that occur along the main sliders): does the example answer the question, which row
 shows each case they named, does every sentence hold? "OK" with the setting to open with and a second case, or the corrected source; a correction is
 checked again and counts as one of the three repairs. A text of the last frame that stands with a fact's words but gives another number is named
