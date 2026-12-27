@@ -507,40 +507,49 @@ class PushedDivider(Box):
 
 class WheelAndCatch(Box):
     TEETH = 15
+    MORE = 4          # teeth that a reel without its catch lets out beyond the others
 
     manifest = {
         "id": "wheel_and_catch",
-        "title": {"en": "A catch that holds a load", "pl": "Zapadka, która trzyma ciężar"},
-        "says": {"en": "A load pulls all the time; a catch between the teeth decides whether it may move, and how far.",
-                 "pl": "Ciężar ciągnie cały czas; zapadka między zębami decyduje, czy może się ruszyć i o ile."},
-        "always": {"en": "the load always pulls down; what is caught stands, tooth against catch",
-                   "pl": "ciężar zawsze ciągnie w dół; co złapane, to stoi, ząb oparty o zapadkę"},
-        "regime": "ratchet: up, then let go; escapement (clock): half a tooth at each tick; rail (lift): the rope breaks after steps",
-        "good_for": ["escapement", "pendulum clock", "what ticks in a clock", "ratchet", "winch", "jack", "lift brake", "elevator safety", "why the lift does not fall", "seat belt lock", "one-way mechanism", "zip tie",
-                     "wychwyt", "zegar z wahadłem", "co tyka w zegarze", "kotwica", "zapadka", "grzechotka", "wciągarka", "podnośnik", "hamulec windy", "winda", "zerwana lina", "chwytacze", "opaska zaciskowa"],
+        "title": {"en": "A wheel and its catch", "pl": "Koło z zapadką"},
+        "says": {"en": "A catch between the teeth decides whether the wheel may turn.",
+                 "pl": "Zapadka między zębami decyduje, czy koło może się obrócić."},
+        "always": {"en": "what is caught stands, tooth against catch; what trips the catch is not drawn",
+                   "pl": "co złapane, to stoi, ząb oparty o zapadkę; nie widać, co ją uruchamia"},
+        "regime": "a hanging WEIGHT: ratchet lifts it, then lets go; escapement (clock): half a tooth a tick; rail (lift): the rope breaks; without the catch it FALLS. No weight: reel, a hand pulls out a belt or cord, the catch STOPS it, without it more comes out",
+        "good_for": ["escapement", "pendulum clock", "what ticks in a clock", "ratchet", "winch", "jack", "lift brake", "elevator safety", "why the lift does not fall", "seat belt lock", "dog lead", "tape measure", "hose reel", "one-way mechanism", "zip tie",
+                     "wychwyt", "zegar z wahadłem", "co tyka w zegarze", "kotwica", "zapadka", "grzechotka", "wciągarka", "podnośnik", "hamulec windy", "winda", "zerwana lina", "chwytacze", "opaska zaciskowa", "pas bezpieczeństwa", "smycz", "miarka", "zwijacz"],
         "shape": ["wheel", "catch", "load", "one way only", "step by step"],
         "params": {
             "title": TITLE,
-            "kind": choice(["ratchet", "escapement", "rail"], "ratchet", "Which mechanism", "Który mechanizm"),
-            "steps": integer(1, 8, 4, "Teeth lifted, or ticks", "Ile zębów w górę albo tyknięć"),
+            "kind": choice(["ratchet", "escapement", "rail", "reel"], "ratchet", "Which mechanism", "Który mechanizm"),
+            "steps": integer(1, 8, 4, "Teeth moved, or ticks", "Ile zębów albo tyknięć"),
             "catch": switch(True, "In place", "Zapadka jest na miejscu"),
-            "wheel_name": words("wheel", "The wheel or rail", "Koło albo szyna", max=18), "catch_name": words("catch", "The catch", "Zapadka", max=18), "load_name": words("load", "The load", "Ciężar", max=18),
+            "wheel_name": words("wheel", "The wheel or rail", "Koło albo szyna", max=18), "catch_name": words("catch", "The catch", "Zapadka", max=18), "load_name": words("load", "The weight, or the belt pulled out", "Ciężar albo wyciągany pas", max=18),
             "drive_name": words("", "The hand, pendulum or rope", "Ręka, wahadło albo lina", max=18),
-            "held_name": _own("held", "Word: it is held", "Słowo: trzyma", {"catch": [True]}), "falls_name": _own("falls", "Word: it falls", "Słowo: spada", {"catch": [False]}),
+            "held_name": _own("held", "Word: it is held", "Słowo: trzyma", {"catch": [True]}), "falls_name": _own("falls", "Word: it falls", "Słowo: spada", {"catch": [False], "kind": ["ratchet", "escapement", "rail"]}),
+            "free_name": _own("comes out", "Word: more comes out", "Słowo: wychodzi dalej", {"catch": [False], "kind": ["reel"]}),
         },
         "facts": {
-            "held": fact("the catch holds the load at the end", "na końcu zapadka trzyma ciężar"), "falls": fact("the load falls to the ground", "ciężar spada na dół"),
-            "teeth": fact("teeth that have gone by", "ile zębów przeszło"), "load": fact("the load, in teeth from where it began", "ciężar, w zębach od miejsca startu"),
+            "held": fact("the catch holds at the end", "na końcu zapadka trzyma"), "falls": fact("a weight falls to the ground", "ciężar spada na dół"), "comes_out": fact("it is pulled out freely to the end", "do końca wychodzi swobodnie"),
+            "teeth": fact("teeth that have gone by", "ile zębów przeszło"), "load": fact("how far weight or belt has moved, in teeth (down = minus)", "o ile zębów przesunął się ciężar albo pas (w dół = minus)"),
         },
         "main": ["steps", "catch", "kind"], "ghost": [],
+        "option_names": {"reel": {"en": "reel pulled by hand", "pl": "szpula ciągnięta ręką"}},
         "example": {"kind": "escapement", "steps": 4, "wheel_name": "toothed wheel", "catch_name": "anchor", "load_name": "weight", "drive_name": "pendulum"},
     }
 
     def facts(self, p):
         gone = p.steps / 2 if p.kind == "escapement" else p.steps
-        return {"held": p.catch, "falls": not p.catch, "teeth": float(gone) if p.catch or p.kind != "escapement" else None, "load": (-gone if p.kind == "escapement" else float(gone)) if p.catch else None}
+        if p.kind == "reel":
+            gone = float(p.steps + (0 if p.catch else self.MORE))
+            return {"held": p.catch, "falls": False, "comes_out": not p.catch, "teeth": gone, "load": gone}
+        return {"held": p.catch, "falls": not p.catch, "comes_out": False, "teeth": float(gone) if p.catch or p.kind != "escapement" else None, "load": (-gone if p.kind == "escapement" else float(gone)) if p.catch else None}
 
     def sentence(self, p):
+        if p.kind == "reel":
+            return {"en": "The hand pulls it out until the catch drops into the teeth: then it stands, however hard the hand pulls.", "pl": "Ręka wyciąga, aż zapadka wpadnie w zęby: wtedy wszystko stoi, choć ręka ciągnie dalej."} if p.catch else {
+                "en": "The catch stays off the teeth, so the wheel turns and more comes out.", "pl": "Zapadka nie dotyka zębów, więc koło się obraca i wychodzi coraz więcej."}
         if not p.catch:
             return {"en": "Without the catch nothing stops the load: it falls.", "pl": "Bez zapadki nic nie zatrzymuje ciężaru: spada."}
         return {"ratchet": {"en": "The catch slides over the teeth on the way up; let go, and a tooth leans on it and the load hangs.", "pl": "W górę zapadka ślizga się po zębach; gdy puścisz, ząb opiera się o nią i ciężar wisi."},
@@ -555,16 +564,23 @@ class WheelAndCatch(Box):
         s = self.stage
         self.names, place = s.cut("left", 2.3 if narrow() else 3.3, 0.25)
         self.side = None
-        if p.kind != "rail":                    # the load hangs on the right, over a pulley, and has its name there
+        if p.kind in ("ratchet", "escapement"):      # the load hangs on the right, over a pulley, and has its name there
             self.side, place = place.cut("right", 1.75 if narrow() else 3.0, 0.2)
         self.place = place
-        self.end = {"ratchet": p.steps * 0.62 + 1.6, "escapement": p.steps / 2 if p.catch else 2.0, "rail": p.steps * 0.5 + 1.6}[p.kind]
+        self.end = {"ratchet": p.steps * 0.62 + 1.6, "escapement": p.steps / 2 if p.catch else 2.0, "rail": p.steps * 0.5 + 1.6, "reel": p.steps * 0.45 + 1.2}[p.kind]
         self.r = min(place.h * 0.3, (place.w - 1.3) / 2.25)
         # Over the wheel of a ratchet there is room for the pawl when it is taken off.
         self.c = np.array([place.x0 + self.r * 1.1, place.y0 + place.h * (0.5 if p.kind == "ratchet" else 0.55)])
         self.hook = np.array([place.x1 - 0.65, self.c[1] + 0.42 * self.r])
         self.pitch = 2 * math.pi / self.TEETH
         self.drum = 0.42 * self.r
+        if p.kind == "reel":                    # no weight, no ground; the drum is as thick as leaves room for the longest pull
+            self.r = min(place.h * 0.32, place.w * 0.22)
+            self.c = np.array([place.x0 + self.r * 1.1, place.y0 + place.h * 0.48])
+            self.out = self.c[0] + 1.25 * self.r
+            self.drum = min(0.42 * self.r, (place.x1 - 1.35 - self.out) / ((8 + self.MORE) * self.pitch))
+            self.base = [title(p.title)]
+            return
         self.base = [title(p.title), line([(place.x0, place.y0), (place.x1, place.y0)], MUTED, 4)]
 
     def _on(self, radius, angle):
@@ -638,6 +654,25 @@ class WheelAndCatch(Box):
         if t <= up:
             names.append((p.drive_name, GREEN, tuple(self._on(1.18 * self.r, math.radians(200)))))
         return parts, names, still, not p.catch and turned <= 0
+
+    def _reel(self, p, t):
+        """A hand pulls a belt off the drum. The catch hangs just over the teeth and drops in after `steps` teeth, or is kept far off them."""
+        fast, up = 1 / 0.45, p.steps * 0.45
+        gone = t * fast if t <= up else p.steps if p.catch else min(p.steps + (t - up) * self.MORE / 0.9, p.steps + self.MORE)
+        angle = math.pi / 2 + 0.006 - gone * self.pitch
+        rest, lifted = self._pawl(angle)
+        if p.catch:
+            arm = lifted(math.radians(17) * (1 - ease((t - up + 0.06) / 0.06))) if t < up else rest
+        else:
+            arm = next(up_ for up_ in (lifted(math.radians(a)) for a in range(40, 0, -1)) if up_[:, 1].max() <= self.place.y1 - 0.1)
+        x, y = self.out + gone * self.pitch * self.drum, self.c[1] + self.drum
+        parts = [*self._wheel(angle, 1), name_part("load", line([(self.c[0], y), (x, y)], YELLOW, 9)), card(Area(x - 0.05, y - 0.28, x + 0.3, y + 0.28), YELLOW, YELLOW, 0.9, 2, 0.08),
+                 arrow((x + 0.38, y), (x + 1.25, y), GREEN, 7, tip=0.28), name_part("catch", line(arm, RED, 11)), dot(self.pivot, 0.1, INK)]
+        still = p.catch and t >= up
+        if still:
+            parts.append(touching("catch", "wheel"))
+        names = [(p.wheel_name, INK, tuple(self._on(0.9 * self.r, math.pi))), (p.catch_name, RED, tuple(arm[1])), (p.load_name, YELLOW, (x - 0.15, y - 0.05)), (p.drive_name, GREEN, (x + 0.8, y - 0.05))]
+        return parts, names, still, not p.catch and gone >= p.steps + self.MORE
 
     def _escapement(self, p, t):
         half = 3.5 * self.pitch / 2                         # between the pallets lie three teeth and a half
@@ -733,12 +768,15 @@ class WheelAndCatch(Box):
         return parts, names, still, not p.catch and y <= floor + 1e-6 and t > broke
 
     def _draw(self, p, t):
-        parts, names, still, down = {"ratchet": self._ratchet, "escapement": self._escapement, "rail": self._rail}[p.kind](p, t)
+        parts, names, still, down = {"ratchet": self._ratchet, "escapement": self._escapement, "rail": self._rail, "reel": self._reel}[p.kind](p, t)
         load = [one for one in names if one[1] == YELLOW] if self.side else []
+        if p.kind == "reel":        # both stand under the belt, to the right of the wheel, and go out with it
+            strip = Area(self.c[0] + 1.1 * self.r, self.c[1] - 0.75 - sized(0.36) * 2.6, self.place.x1, self.c[1] - 0.75)
+            parts, names = [*parts, *along(names[2:], strip, 0.36)], names[:2]
         said = beside([one for one in names if one not in load], self.names, "left", 0.36) + beside(load, self.side, "right", 0.36) if self.side else beside(names, self.names, "left", 0.36)
         parts = [*parts, *said]
         if t >= self.end - 1e-6 and (still or down):
-            parts.append(label(p.held_name if still else p.falls_name, 0.4, GREEN if still else RED, at=self.foot.center, width=self.foot.w, weight="SemiBold"))
+            parts.append(label(p.held_name if still else p.free_name if p.kind == "reel" else p.falls_name, 0.4, GREEN if still or p.kind == "reel" else RED, at=self.foot.center, width=self.foot.w, weight="SemiBold"))
         return parts
 
     def build(self, p):
@@ -750,4 +788,4 @@ class WheelAndCatch(Box):
         live = Live(lambda t: self._draw(p, t), 0)
         scene.add(*self.base, live)
         scene.wait(0.4)
-        scene.play(live.to(self.end, {"ratchet": 1.0, "escapement": 1.6, "rail": 1.0}[p.kind] * min(self.end, 4.5), linear))
+        scene.play(live.to(self.end, {"ratchet": 1.0, "escapement": 1.6, "rail": 1.0, "reel": 1.0}[p.kind] * min(self.end, 4.5), linear))

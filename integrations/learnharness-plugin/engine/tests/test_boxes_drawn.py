@@ -1,6 +1,7 @@
 """The boxes that draw things as they are: sizes on one scale, paths that come from the side they should, parts that touch."""
 
 import math
+import re
 
 import box as kit
 import numpy as np
@@ -121,7 +122,7 @@ def test_behind_a_piston_both_pressures_become_one():
 # --- wheel_and_catch ---------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("view", ["wide", "compact"])
-@pytest.mark.parametrize("kind", ["ratchet", "escapement", "rail"])
+@pytest.mark.parametrize("kind", ["ratchet", "escapement", "rail", "reel"])
 @pytest.mark.parametrize("steps", [1, 2, 4, 5, 8])
 def test_what_is_held_touches_and_what_is_not_falls(view, kind, steps):
     box, p, parts = drawn(CATCH, view, kind=kind, steps=steps)
@@ -130,7 +131,7 @@ def test_what_is_held_touches_and_what_is_not_falls(view, kind, steps):
     assert studio.watch(CATCH, {"kind": kind, "steps": steps}, view) == []
     _, _, parts = drawn(CATCH, view, kind=kind, steps=steps, catch=False)
     assert kit.contacts(parts) == []
-    assert any(isinstance(m, kit.Label) and m.text == "falls" for part in parts for m in part.get_family())
+    assert any(isinstance(m, kit.Label) and m.text == ("comes out" if kind == "reel" else "falls") for part in parts for m in part.get_family())
 
 
 @pytest.mark.parametrize("view", ["wide", "compact"])
@@ -179,3 +180,41 @@ def test_the_pawl_slides_over_the_teeth_and_falls_behind_each():
             depth.append(named["catch"].data["point"][-1][1])
     falling = np.diff(depth) < -0.05
     assert len(kit.stretches(falling)) == 3 and max(depth) - min(depth) > 0.15 * box.r
+
+
+@pytest.mark.parametrize("view", ["wide", "compact"])
+def test_what_a_hand_pulls_out_is_no_weight_and_never_falls(view):
+    """A reel without its catch lets more out; it does not drop anything, and no load hangs on it."""
+    seen = {}
+    for catch in (True, False):
+        box, p, parts = drawn(CATCH, view, kind="reel", steps=4, catch=catch)
+        assert "falls" not in [m.text for part in parts for m in part.get_family() if isinstance(m, kit.Label)]
+        ends, tops = [], []
+        for t in np.linspace(0, box.end, 80):
+            named = {m.part: m for m in box._reel(p, t)[0] if hasattr(m, "part")}
+            ends.append(named["load"].get_right()[0])
+            tops.append(named["load"].get_top()[1])
+            assert catch and t > 4 * 0.45 - 0.07 or kit.gap_between(named["catch"], named["wheel"]) > 0
+        assert min(np.diff(ends)) >= 0 and max(tops) - min(tops) < 1e-6
+        seen[catch] = ends
+        facts = studio.fact_rows(CATCH, [{"kind": "reel", "catch": catch, "steps": 4}])[0]["facts"]
+        assert facts["held"] is catch and facts["comes_out"] is not catch and facts["falls"] is False
+        # as far as the drum has turned
+        assert ends[-1] - ends[0] == pytest.approx(facts["load"] * box.pitch * box.drum, rel=0.01)
+    assert seen[False][-1] > seen[True][-1] + 0.3
+
+
+def test_an_ending_that_a_box_writes_by_itself_is_told_to_whoever_chooses_it():
+    """The planner never sees such a word among the parameters, and has to know that "your body" will be called falling."""
+    endings = {"falls": "falls", "held": "held|holds", "comes out": "comes out", "sent back": "back", "turned aside": "turned", "stopped": "stop", "go past": "round|past|stop", "settles here": "settles|ends at"}
+    found = set()
+    for box_id, cls in SHELF.builtin.items():
+        m = cls.manifest
+        told = " ".join([m["says"]["en"], m["always"]["en"], m.get("regime", ""), *(o for s in m["params"].values() for o in s.get("options", [])), *(f["label"]["en"] for f in m["facts"].values())])
+        for name, spec in m["params"].items():
+            if spec["type"] == "text" and spec.get("used_when") and spec["default"] in endings:
+                found.add(spec["default"])
+                assert re.search(endings[spec["default"]], told, re.I), f"{box_id}: nothing says that it writes '{spec['default']}'"
+    assert len(found) == len(endings)
+    line = CATCH.manifest["always"]["en"] + CATCH.manifest["regime"]
+    assert "FALLS" in line and "STOPS" in line and "WEIGHT" in line

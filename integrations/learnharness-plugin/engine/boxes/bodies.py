@@ -420,7 +420,7 @@ class RisingParcel(Box):
                  "pl": "Wyżej ciśnienie jest mniejsze, więc wznoszące się powietrze rozpręża się i samo od tego stygnie; gdzie jest dość zimne, powstaje chmura."},
         "always": {"en": "one parcel goes up, takes no heat from around",
                    "pl": "jedna porcja powietrza idzie w górę i nie bierze ciepła z otoczenia; do chmury stygnie o prawie 10 stopni na kilometr, potem wolniej"},
-        "regime": "9.8 degrees colder per km, less in cloud; push_name stands where it stops rising by itself; around_drop < 0: at once; not for what is heated",
+        "regime": "9.8 degrees colder per km, less in cloud; it STOPS where it is no longer warmer (push_name), around_drop < 0: at once; pushed: wind or a slope lifts it on; not for what is heated",
         "good_for": ["why it is colder in the mountains", "clouds", "thunderstorm", "rain on one side of the mountains", "foehn", "hot air", "inversion", "smog", "weather", "adiabatic",
                      "dlaczego w górach jest zimniej", "chmury", "burza", "deszcz po jednej stronie gór", "halny", "inwersja", "smog", "pogoda", "powietrze się rozpręża"],
         "shape": ["rising through layers", "expanding and cooling", "warmer than the surroundings"],
@@ -429,20 +429,22 @@ class RisingParcel(Box):
             "ground": number(-30, 45, 20, "At the ground, °C", "Przy ziemi, stopnie C", 1), "warmer": number(0, 10, 2, "{parcel_name}: warmer by", "{parcel_name}: o ile cieplejsze na starcie", 0.5),
             "dew": number(-40, 40, 15, "Dew point, °C", "Punkt rosy przy ziemi, stopnie C", 1),
             "around_drop": number(-8, 12, 8, "{around_name}: colder per km", "{around_name}: o ile zimniej na każdy km", 0.5),
-            "height": number(0.5, 10, 3, "Height reached, km", "Dokąd dociera, km", 0.1),
+            "height": number(0.5, 10, 3, "At most this high, km", "Najwyżej dotąd, km", 0.1),
+            "pushed": switch(False, "Lifted on by wind or a slope", "Dalej wypycha je wiatr albo zbocze"),
             "parcel_name": words("rising air", "What rises", "Co się wznosi", max=20), "around_name": words("air around", "What is around it", "Co jest dookoła", max=20),
             "cloud_name": words("cloud from here", "Where cloud begins", "Gdzie zaczyna się chmura", max=20),
             "larger_name": words("larger", "Word for its size", "Słowo: większe", max=10),
-            "push_name": words("needs a push here", "Where it is no longer warmer", "Gdzie przestaje być cieplejsza", max=20),
+            "push_name": words("no longer warmer", "Where it is no longer warmer", "Gdzie przestaje być cieplejsza", max=20),
         },
         "facts": {
             "colder_by": fact("so much colder it is there than at the start", "o ile jest tam zimniejsza niż na starcie", unit="degrees"), "temperature": fact("its temperature there", "jej temperatura na tej wysokości", unit="degrees"),
             "around": fact("temperature around it there", "temperatura otoczenia na tej wysokości", unit="degrees"), "times_larger": fact("times its room at the start", "ile razy większa niż na starcie"),
             "cloud_from": fact("height at which cloud begins", "wysokość, od której jest chmura", unit="km"), "goes_on_by_itself": fact("it is still warmer than the air around", "nadal jest cieplejsza niż otoczenie"),
             "stops_at": fact("height at which it is no longer warmer", "wysokość, na której przestaje być cieplejsza", unit="km"),
+            "reached": fact("height at which it ends", "wysokość, na której kończy", unit="km"),
         },
         "main": ["height", "dew", "around_drop"], "ghost": [],
-        "example": {"ground": 24, "warmer": 2, "dew": 14, "around_drop": 7, "height": 4, "parcel_name": "air over the slope", "around_name": "air beside it", "cloud_name": "cloud begins", "push_name": "the wind must push"},
+        "example": {"ground": 24, "warmer": 2, "dew": 14, "around_drop": 7, "height": 4, "pushed": True, "parcel_name": "air over the slope", "around_name": "air beside it", "cloud_name": "cloud begins", "push_name": "the wind must push"},
     }
 
     def _climb(self, p):
@@ -478,12 +480,13 @@ class RisingParcel(Box):
 
     def facts(self, p):
         self.climb = z, air, around, _, cloud = self._climb(p)
-        t, e, times = self._at(p, p.height)
+        end = self._goal(p)
+        t, e, times = self._at(p, end)
         first = float(z[int(np.argmax(cloud))]) if cloud.any() else None
         stops = self._stops(p)
         return {"colder_by": round(float(air[0]) - t, 1), "temperature": round(t, 1), "around": round(e, 1), "times_larger": round(times, 2),
-                "cloud_from": None if first is None or first > p.height else round(first, 2), "goes_on_by_itself": bool(t > e),
-                "stops_at": None if stops is None else round(stops, 2)}
+                "cloud_from": None if first is None or first > end else round(first, 2), "goes_on_by_itself": bool(t > e),
+                "stops_at": None if stops is None else round(stops, 2), "reached": round(end, 2)}
 
     def _stops(self, p):
         """The height at which it is no longer warmer than the air around: without a push it goes no further."""
@@ -491,8 +494,24 @@ class RisingParcel(Box):
         below = np.nonzero(air[1:] <= around[1:])[0]
         return None if not len(below) else float(z[1:][below[0]]) if p.warmer else 0.0
 
-    def _setup(self, p):
+    def _goal(self, p):
+        """Where it ends: at the height, or where it is no longer warmer. What starts no warmer than the air around only rises because something lifts it."""
+        stops = self._stops(p)
+        return p.height if stops is None or p.pushed or not p.warmer else min(stops, p.height)
+
+    def sentence(self, p):
         self.climb = self._climb(p)
+        if self._goal(p) < p.height:
+            return {"en": "Rising air cools by spreading out, and stops where it is no warmer than the air around it.", "pl": "Wznoszące się powietrze stygnie, bo się rozpręża, i staje tam, gdzie nie jest już cieplejsze od otoczenia."}
+        return self.manifest["says"]
+
+    def _setup(self, p):
+        highest = max(q.height for q in same_scale(self, p))      # one ruler for both halves of a comparison
+        most = 1.0
+        for q in reversed(same_scale(self, p)):
+            self.climb = self._climb(q)
+            most = max(most, self._at(q, self._goal(q))[2] ** (1 / 3))
+        self.goal, self.highest = self._goal(p), highest
         area = body(p)
         head, area = area.cut("top", 1.0 if narrow() else sized(0.34) * 1.5, 0.08)
         ticks, area = area.cut("left", 1.5 if narrow() else 1.7, 0.1)
@@ -506,13 +525,12 @@ class RisingParcel(Box):
             self.base.append(polygon([(w.x0, w.y0 + w.h * k / n), (w.x1, w.y0 + w.h * k / n), (w.x1, w.y0 + w.h * (k + 1) / n), (w.x0, w.y0 + w.h * (k + 1) / n)], BLUE, 0.34 - 0.24 * k / n))
         self.base.append(line([(w.x0, w.y0), (w.x1, w.y0)], GREEN, 7))
         self.small = 0.115 * sky.h
-        most = self._at(p, p.height)[2] ** (1 / 3)
         self.r0 = min(0.54 if narrow() else 0.48, sky.h * 0.13 / most)
         self.r = lambda times: self.r0 * times ** (1 / 3)         # noqa: E731
-        low, high = sky.y0 + self.r0 + 0.08, sky.y1 - self.r(self._at(p, p.height)[2]) - 0.08
-        self.y = lambda km: low + (high - low) * km / p.height       # noqa: E731
+        low, high = sky.y0 + self.r0 + 0.08, sky.y1 - self.r0 * most - 0.08
+        self.y = lambda km: low + (high - low) * km / highest       # noqa: E731
         self.x = sky.x0 + sky.w * (0.55 if narrow() else 0.5)
-        self.levels = [p.height * k / 3 for k in range(4)]
+        self.levels = [highest * k / 3 for k in range(4)]
         for km in self.levels:
             self.base += [line([(w.x0 - 0.1, self.y(km)), (w.x0 + 0.1, self.y(km))], MUTED, 3), label(f"{fmt(km, 2)} km", 0.32, MUTED, at=(ticks.x1 - 0.12, self.y(km)), width=ticks.w - 0.12, align="right")]
             self.base.append(label(self._degrees(self._at(p, km)[1]), 0.38, BLUE, at=(right.cx, self.y(km)), width=right.w - 0.2))
@@ -547,24 +565,27 @@ class RisingParcel(Box):
                 parts.append(dots([(at[0] + 0.86 * r * math.cos(a), at[1] + 0.86 * r * math.sin(a)) for a in turn], 0.045, INK))
             parts.append(label(self._degrees(t), 0.34, INK, at=at, width=1.62 * r, weight="SemiBold"))
         times = self._at(p, km)[2]
-        if times > 1.02:        # how much room it takes by now, beside it
+        if times >= 1.05:       # how much room it takes by now, beside it
             r, y = self.r(times), self.y(km)
             x0, x1 = (self.x + r + 0.08, self.right.x0 + 0.35) if narrow() else (self.whole.x0 + 0.15, self.x - r - 0.15)
-            parts.append(label(f"{p.larger_name} ×{fmt(times, 2 if narrow() else 3)}".strip(), 0.34, ORANGE, at=(x0, y) if narrow() else (x1, y), width=x1 - x0, lines=2, align="left" if narrow() else "right", weight="SemiBold"))
+            word = label(f"{p.larger_name} ×{fmt(times, 2 if narrow() else 3)}".strip(), 0.34, ORANGE, at=(x0, y) if narrow() else (x1, y), width=x1 - x0, lines=2, align="left" if narrow() else "right", weight="SemiBold")
+            if self.goal < p.height and self.goal == self.stops:        # the line at which it stops goes under it
+                word.shift(np.array([0, (0.1 + word.get_height() / 2) * min(km / self.goal, 1), 0]))
+            parts.append(word)
         if self.cloud is not None and km >= self.cloud and clean(p.cloud_name):
             # Beside the line, on the side where there is no bubble.
-            x0, x1 = self.x + self.r(self._at(p, p.height)[2]) + 0.12, self.right.x0 + (0.45 if narrow() else 0.8)
+            x0, x1 = self.x + self.r(self._at(p, self.goal)[2]) + 0.12, self.right.x0 + (0.45 if narrow() else 0.8)
             if narrow():
-                x0, x1 = self.whole.x0 + 0.08, self.x - self.r(self._at(p, p.height)[2]) - 0.1
+                x0, x1 = self.whole.x0 + 0.08, self.x - self.r(self._at(p, self.goal)[2]) - 0.1
             word = label(p.cloud_name, 0.32, INK, width=x1 - x0, height=1.6, align="left", weight="SemiBold")
             h = word.get_height()
             y = self.y(self.cloud) + 0.1 + h / 2
             if y + h / 2 > self.whole.y1 - 0.05:
                 y = self.y(self.cloud) - 0.1 - h / 2
             parts.append(word.shift(np.array([x0, y, 0])))
-        if self.stops is not None and self.stops < p.height and km >= self.stops:
+        if self.stops is not None and (self.stops < p.height) and km >= self.stops:
             # From here up the air around is as warm or warmer. On the other side than the cloud, under its line where there is room.
-            r, y = self.r(self._at(p, p.height)[2]), self.y(self.stops)
+            r, y = self.r(self._at(p, self.goal)[2]), self.y(self.stops)
             x0, x1 = (self.x + r + 0.08, self.right.x0 + 0.35) if narrow() else (self.whole.x0 + 0.15, self.x - r - 0.12)
             parts.append(dashed((x0, y), (x1, y), YELLOW, 3))
             if clean(p.push_name):
@@ -576,11 +597,12 @@ class RisingParcel(Box):
 
     def build(self, p):
         self._setup(p)
-        return [*self.base, *self._draw(p, p.height)]
+        return [*self.base, *self._draw(p, self.goal)]
 
     def animate(self, scene, p):
         self._setup(p)
         live = Live(lambda km: self._draw(p, km), 0)
         scene.add(*self.base, live)
         scene.wait(0.5)
-        scene.play(live.to(p.height, 3.8, linear))
+        if self.goal > 0:
+            scene.play(live.to(self.goal, min(max(4.5 * self.goal / self.highest, 1.2), 3.8), linear))

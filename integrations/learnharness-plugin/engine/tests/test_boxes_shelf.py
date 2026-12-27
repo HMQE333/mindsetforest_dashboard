@@ -295,6 +295,30 @@ def test_warm_air_above_stops_it():
 
 
 @VIEWS
+@pytest.mark.parametrize("params, end", [(dict(around_drop=5), None), (dict(around_drop=5, pushed=True), 3), (dict(around_drop=11), 3), (dict(warmer=0), 3), (dict(around_drop=-6, height=10), None)])
+def test_the_parcel_ends_where_nothing_drives_it_on(view, params, end):
+    """It must not climb past the line that says where it stops, unless something lifts it."""
+    with studio.seen_in(SHELF.builtin["rising_parcel"], view):
+        b, p = ready("rising_parcel", dew=-40, **params)
+        tops = [m.get_top()[1] for part in b.build(p) for m in part.get_family() if hasattr(m, "disc")]
+        assert b.goal == (end or b.stops) == pytest.approx(facts("rising_parcel", dew=-40, **params)["reached"], abs=0.01)
+        assert max(tops) == pytest.approx(b.y(b.goal) + b.r(b._at(p, b.goal)[2]), abs=0.05)
+        assert studio.watch(SHELF.builtin["rising_parcel"], dict(dew=-40, **params), view) == []
+
+
+def test_two_parcels_stand_on_one_ruler():
+    cls = SHELF.builtin["rising_parcel"]
+    _, _, halves = studio._sides(cls.manifest, {"height": 10}, {"params": {"height": 3, "around_drop": 4}, "name": "a", "other": "b"})
+    seen = []
+    with studio.seen_in(cls, "compact"):
+        for side, other, *_ in halves:
+            b = studio._box(cls, other)
+            b.build(side)
+            seen.append((b.levels, b.y(2.0), b.r0))
+    assert seen[0] == seen[1] and seen[0][0][-1] == 10
+
+
+@VIEWS
 def test_the_picture_says_where_a_parcel_no_longer_rises_by_itself(view):
     """Air that is colder than all around it must not seem to float up."""
     assert "sam nie" in words("rising_parcel", view, around_drop=-5, push_name="sam nie")
@@ -343,9 +367,9 @@ def test_the_percent_afloat_has_its_mark(view):
 @VIEWS
 def test_a_parcel_is_drawn_as_large_as_it_has_become(view):
     with studio.seen_in(SHELF.builtin["rising_parcel"], view):
-        b, p = ready("rising_parcel", height=10, dew=-40)
+        b, p = ready("rising_parcel", height=10, dew=-40, pushed=True)
         sizes = [b.r(b._at(p, km)[2]) ** 3 for km in (0, 10)]
-        assert sizes[1] / sizes[0] == pytest.approx(facts("rising_parcel", height=10, dew=-40)["times_larger"], rel=0.01)
+        assert sizes[1] / sizes[0] == pytest.approx(facts("rising_parcel", height=10, dew=-40, pushed=True)["times_larger"], rel=0.01)
 
 
 # --- One drops out ---
