@@ -11,10 +11,11 @@ that redraw it while you drag; light pages get light pictures. "What if it react
 picture; **Undo** and **Compare with before** are one click away. **Bigger** widens the panel, so a large picture with
 its sliders stands beside the lesson and covers none of it. The board thinks in boxes: 73 ready animations whose words
 and numbers can be anything. A model picks the box, or a chain of up to three, and dresses it as your subject. The
-program computes what the picture really shows, and while you already look at it the words are read against those
-numbers and corrected if they say something else, or leave out something you told it. Sizes that are only made up are drawn as
-a sketch, without numbers. What it has shown once it remembers, and draws again without a model. When nothing fits you get the nearest box now, while a new one is written, checked
-and offered. If the nearest one only puts words in frames, the board says that it is only a description for now and puts the drawn one in its place by itself; one Undo brings the old one back. The tutor can
+program computes what the picture really shows, and while you already look at it, the model looks at the finished picture
+too, reads the words beside it, and corrects what does not fit: a sentence, a number, or the choice of picture. Sizes that are only made up are drawn as
+a sketch, without numbers. What it has shown once it remembers, and draws again without a model. When nothing fits you get the nearest box now, while a new one is written, looked at, and put
+in its place by itself; one Undo brings the old one back. If you have already moved a slider or rated the picture, the new one is only offered. With a model
+that takes no images it takes the place only of words in frames, which the board calls a description for now. The tutor can
 use the board too, and the picture then stands in the lesson.
 
 **Context.** Packs you switch on and off: what you are after, who you want to become, what you already know well.
@@ -71,7 +72,7 @@ the Tab key off, so Up and Down move between our controls.
 There is no server of ours and no telemetry. Your data goes to three places, each only when you use that part:
 
 - **Your model provider**, through LearnHarness. The plugin never sees the provider's key.
-  - Board: your request, the marked passage, what is on the board with the requests it was made for, what the picture shows in numbers, and goal and anchors of active packs.
+  - Board: your request, the marked passage, what is on the board with the requests it was made for, what the picture shows in numbers, images of what the board drew, and goal and anchors of active packs.
   - Context: when a pack is switched on or changed, up to 48,000 characters of its text and notes, once per
     content. After that a profile of about 1,000 tokens goes with every lesson turn, and a search in your notes
     returns passages to the tutor.
@@ -88,8 +89,8 @@ MindsetForest key lies unencrypted in `data/credentials.json`, readable by your 
 |---|---|---|
 | Plan of a picture, Strong model (Cheap when you choose "Faster and cheaper") | a request the board does not remember; you wait for it, with a strong model perhaps half a minute | about 10,000 tokens in, 1,000 out, of which most are the same each time and can come from the provider's cache; a second call if the answer cannot be used. The page's own three examples cost nothing |
 | Second plan, Strong model | only when another model plans your pictures and its picture half fits, with words in frames or made-up amounts; it takes the place while you look | the same once more |
-| Reading the picture, by the model that planned it | beside the drawing of every new or changed picture; you do not wait for it | about 2,000 tokens in, 300 out; once more if it changed the numbers, and up to three short questions if something you told it was left out, a caption names what is not there, or a correction brought new numbers |
-| New box, Strong model | nothing fits, at most 5 a day by itself; can be switched off | 1 to 4 calls, each followed by one that reads the box's numbers against your request, and a short reading of its words |
+| Looking at the picture, by the model that planned it | beside every new or changed picture, after its film is ready; the picture is on the board before, and you do not wait | about 2,500 tokens of words in, and for a model that takes images one image per picture (about 1400 x 850 pixels, 60 to 170 kB, mostly 1,000 to 2,000 tokens); 300 out. Once more when it changed the picture, and at most three short questions. A model that takes no images reads only the words and numbers |
+| New box, Strong model | nothing fits, at most 5 a day by itself; can be switched off | usually four calls: written, looked at, held against its numbers, looked at once more as it opens; at most sixteen when it has to be corrected three times. Each look sends one image of up to 300 kB |
 | Profile, note at the side | a pack is switched on or changed; a new lesson | one call each, sometimes a second |
 | Byproduct | off until you say what to collect; after about 3,000 characters of new lesson text and 5 minutes, or a pause of 3 minutes with at least 900 | one call, sometimes a second, at most 3 finds; the panel shows what an hour costs; pauses while 12 are unread |
 
@@ -115,8 +116,8 @@ readable files in `data/board/boxes/` and can be deleted in the gallery.
 - **Bigger** pulls the edge of the app's own side panel. If a later LearnHarness changes that panel, or there is no
   room beside the lesson, the button opens the full screen instead.
 - The MindsetForest part was tested against a stand-in written from the server's source.
-- The reading of words against numbers catches contradictions, not everything: a picture can be true and still not be the best one for
-  your question. How often it helps depends on the model. When it does not answer in time, the picture stays as it was planned.
+- The look at the finished picture catches contradictions, not everything: a picture can be true and still not be the best one for
+  your question. How often it helps depends on the model, and no real one has been tried with it yet. When it does not answer in time, the picture stays as it was planned.
 - Remembered requests match by word stems, not by meaning. Another way of saying it costs one call.
 
 ## Development
@@ -147,9 +148,9 @@ Wtyczka do LearnHarness. Cztery rzeczy:
 - **Tablica**: mówisz, co chcesz zobaczyć, i po chwili masz obraz, a potem animację z manima z suwakami. Dalej
   wystarczy mówić, co zmienić; każdą zmianę można cofnąć albo porównać z poprzednim obrazem. „Powiększ”
   poszerza panel: duży obraz z suwakami stoi obok lekcji i niczego nie zasłania. Tablica składa obrazy z 73 gotowych klocków, pamięta to,
-  co już pokazała, a gdy nic nie pasuje, pokazuje najbliższy klocek i w tle robi nowy. Jeśli ten najbliższy to tylko słowa w ramkach, tablica pisze, że to na razie opis, i sama
-  wstawia obraz, gdy jest gotowy; „Cofnij” przywraca poprzedni. Gdy już patrzysz na obraz, podpisy są
-  sprawdzane z liczbami, które program z niego policzył, i w razie potrzeby poprawiane. Gdy wielkości są tylko wymyślone dla przykładu, powstaje szkic bez liczb. Na jasnej stronie obrazy też są jasne.
+  co już pokazała, a gdy nic nie pasuje, pokazuje najbliższy klocek i w tle robi nowy. Gotowy sam zajmuje jego miejsce;
+  „Cofnij” przywraca poprzedni. Gdy już patrzysz na obraz, model też go ogląda, porównuje z podpisami i z liczbami,
+  które policzył program, i poprawia to, co się nie zgadza. Gdy wielkości są tylko wymyślone dla przykładu, powstaje szkic bez liczb. Na jasnej stronie obrazy też są jasne.
 - **Kontekst**: włączane paczki z twoim celem, tym, kim chcesz się stać, i tym, co już umiesz (wpisane, z Obsidiana
   albo z MindsetForest). Nauczyciel celuje w twój cel i tłumaczy nowe przez znane, a przy każdej analogii mówi,
   gdzie się łamie.
@@ -190,13 +191,16 @@ na tym komputerze i sam rozpoznaje polski. Potem wystarczy nacisnąć raz, powie
 **Przydatne zdania.** „Wolniej”, „jeszcze raz”, „cofnij”, „porównaj”, „powiększ”, „pełny ekran”, „dobry obraz” i „pokaż inaczej” działają
 jak przyciski. Wszystkie poza ostatnim nic nie kosztują. Gdy model długo myśli, kwadrat w polu pytania go zatrzymuje, a obraz zostaje.
 
-**Koszty.** Nowy obraz to zwykle dwa zapytania do modelu Strong: jedno układa obraz, drugie, krótkie, sprawdza podpisy, gdy już go widzisz.
+**Koszty.** Nowy obraz to zwykle dwa zapytania do modelu Strong: jedno układa obraz, drugie, krótkie, ogląda gotowy obraz i sprawdza podpisy, a Ty już go widzisz.
+Z tym drugim idzie do modelu po jednym zrzucie każdego obrazu. Jeśli model nie przyjmuje obrazów, sprawdza same słowa i liczby.
 Na pierwsze czekasz czasem pół minuty. Jeśli wolisz szybciej i taniej, wybierz to w ustawieniach wtyczki, w części Modele: wtedy
 układa je model Cheap, a Strong pomaga tylko wtedy, gdy obraz pasuje do pytania w połowie. Kontekstami i znaleziskami zajmuje się model Cheap.
+Gdy nic nie pasuje dokładnie, powstaje nowy obraz: to zwykle cztery zapytania, najwyżej szesnaście. Gotowy sam zajmuje miejsce
+poprzedniego. Jeśli ruszyłeś już suwak albo oceniłeś obraz, dostaniesz tylko propozycję; tak samo zwykle wtedy, gdy model nie przyjmuje obrazów. Można to wyłączyć w ustawieniach.
 Obraz pokazany wcześniej i trzy przykłady z pustej tablicy nie kosztują nic. Zbieranie „przy
 okazji” jest wyłączone, dopóki nie napiszesz, czego szukać; panel pokazuje wtedy, ile kosztuje godzina.
 
-**Prywatność.** Dane idą tylko do modelu, którego używasz w LearnHarness, i do twojego MindsetForest. Notatki, które
+**Prywatność.** Dane, w tym zrzuty narysowanych obrazów, idą tylko do modelu, którego używasz w LearnHarness, i do twojego MindsetForest. Notatki, które
 wyglądają na hasła, są pomijane, ale to tylko wzorzec, więc nie wskazuj folderu z sekretami.
 
 **Uczciwie.** Kod nowych klocków pisze model i działa on na twoim komputerze za ogrodzeniem, które łapie błędy i
