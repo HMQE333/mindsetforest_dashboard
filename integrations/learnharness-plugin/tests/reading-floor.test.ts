@@ -452,4 +452,6 @@ test("a side that is named by its place is told: in the narrow view it stands el
 	assert.match(found(readingOf([{ ...engines, caption: "Po prawej jest iskra" }])).look.join(), /"Po prawej jest iskra" names a side by its place/);
 	assert.ok(!found(readingOf([{ ...engines, compare: undefined, caption: "Po prawej jest iskra" }])).look.join().includes("by its place"));
 	assert.ok(!found(readingOf([engines])).look.join().includes("by its place"));
+	const alone = readingOf([{ ...engines, compare: undefined, caption: "Po prawej jest iskra" }]);
+	assert.match(found({ ...alone, rows: alone.rows.map((one) => ({ ...one, turned: true })) }).look.join(), /by its place/); // the engine says that this one turns
 });

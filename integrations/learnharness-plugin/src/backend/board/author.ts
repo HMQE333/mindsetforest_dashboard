@@ -129,7 +129,7 @@ const howToOpen = (step: PlanStep): Partial<AuthorJob> => ({ params: step.params
 
 // ---------------------------------------------------------------- looking at it
 /** For whoever looks at a box that nobody has seen. */
-export const BOX_SYSTEM = `You are the last reader before a learner trusts a picture. A program has just learned to draw this one, and nobody has seen it. LOOK at the image: moments of its film from left to right, each with its time above it, the largest is how it ends; under them the last picture with its main slider at both ends, and the narrow view.
+export const BOX_SYSTEM = `You are the last reader before a learner trusts a picture. A program has just learned to draw this one, and nobody has seen it. LOOK at the image: moments of its film from left to right, each with its time above it, the largest is how it ends; under them the last picture with its main slider at both ends, and the narrow view. Pictures called "close" are neighbouring moments round the greatest changes: does anything leap there, or hang in the air?
 
 Answer with one JSON object and nothing else, keys in this order:
 {"sees": "one line, from the image alone: what happens, from first to last. If no image reached you: ${NO_IMAGE}",

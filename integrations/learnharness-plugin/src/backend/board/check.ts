@@ -217,7 +217,7 @@ export function found(r: Reading): { /** Certain. */ found: string[]; /** Needs 
 	if (r.contrast && !plan.steps.some((step) => step.compare) && !r.doubts.some((doubt) => doubt.includes(ONCE))) look.push('They seem to set one side against another, and nothing is compared. Are both sides seen in the picture? If not, give one picture a "compare": {"params": {what differs on the other side}, "name": "this side", "other": "the other side"}.');
 	out.push(...lostCrossing(r));
 	// Two halves, and the parts of many a new box, stand beside each other in one view and one below the other in the other.
-	if (plan.steps.some((step, i) => compareMode(r.manifests[i]!, step.compare) === "halves" || r.manifests[i]!.origin === "user")) for (const part of [...sentences(plan.say), ...plan.steps.map((step) => step.caption)]) if (BY_PLACE.test(flat(part))) look.push(`${brief(part)} names a side by its place. In the narrow view the two stand one above the other: say its name instead.`);
+	if (plan.steps.some((step, i) => compareMode(r.manifests[i]!, step.compare) === "halves" || (rows[i]!.here?.turned ?? r.manifests[i]!.origin === "user"))) for (const part of [...sentences(plan.say), ...plan.steps.map((step) => step.caption)]) if (BY_PLACE.test(flat(part))) look.push(`${brief(part)} names a side by its place. In the narrow view the two stand one above the other: say its name instead.`);
 	const strange = strangeNumbers(r);
 	if (strange.length) look.push(`Numbers in the words that the picture does not show: ${strange.join("; ")}. Wrong where the picture shows another value for the same thing; fine where it is known from elsewhere.`);
 	return { found: out, look };
