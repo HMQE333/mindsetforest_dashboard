@@ -606,7 +606,11 @@ def _only_numbers(p) -> list[str]:
             continue
         # "1 mln km" says itself that it is a count; "pH 6" and "5 km" only repeat the value.
         times = next((v for k, v in _TIMES.items() if len(k) > 1 and rest.startswith(k)), 1)
-        if not thing and (times > 1 or "10" in found.group()[2:]) or (value and any(abs(c - value) <= 1e-6 * abs(value) for c in (count, count * times))):
+        # "whipped cream 30%" and "30% whipped cream" say what it is; behind "10 million" the first word is only the unit.
+        behind = [w for w in rest.split() if not any(len(k) > 1 and w.startswith(k) for k in _TIMES)][1:]
+        if thing and not re.fullmatch(r"\W*(?:około|about|over|ponad|value|wartość)\W*", name[:found.start()].lower()) or any(re.search(r"[^\W\d_]{4,}", w) for w in behind):
+            continue
+        if (times > 1 or "10" in found.group()[2:]) or (value and any(abs(c - value) <= 1e-6 * abs(value) for c in (count, count * times))):
             empty.append(name)
     if 2 * len(empty) < min(len(names), len(values)) or len(empty) < 2:
         return []

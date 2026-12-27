@@ -421,6 +421,10 @@ export const t = (key: WordKey, values: Record<string, string | number> = {}): s
 /** Choices of the built-in boxes. The engine knows them by these English words; others are shown as they are. */
 const options: Record<string, Bilingual> = {
 	above: { en: "above", pl: "powyżej" }, below: { en: "below", pl: "poniżej" }, within: { en: "within", pl: "pomiędzy" },
+	disc: { en: "disc", pl: "koło" }, square: { en: "square", pl: "kwadrat" }, post: { en: "post", pl: "słupek" },
+	repels: { en: "repels them", pl: "odpycha" }, flows_round: { en: "they flow round it", pl: "opływają ją" }, stops: { en: "stops them", pl: "zatrzymuje" }, bounces: { en: "they bounce off", pl: "odbijają się" },
+	membrane: { en: "membrane", pl: "błona" }, piston: { en: "piston", pl: "tłok" }, valve: { en: "valve", pl: "zawór" },
+	ratchet: { en: "ratchet", pl: "zapadka" }, escapement: { en: "clock escapement", pl: "wychwyt zegara" }, rail: { en: "lift brake", pl: "hamulec windy" },
 	even: { en: "even", pl: "równy" }, skewed: { en: "skewed", pl: "skośny" }, two_peaks: { en: "two peaks", pl: "dwa szczyty" }, dice: { en: "dice", pl: "kostka do gry" },
 	rotation: { en: "rotation", pl: "obrót" }, source: { en: "source", pl: "źródło" }, sink: { en: "sink", pl: "odpływ" }, saddle: { en: "saddle", pl: "siodło" }, spiral: { en: "spiral", pl: "spirala" }, shear: { en: "shear", pl: "ścinanie" }, waves: { en: "waves", pl: "fale" }, custom: { en: "custom", pl: "własny wzór" },
 	bubble: { en: "bubble", pl: "bąbelkowe" }, insertion: { en: "insertion", pl: "przez wstawianie" }, selection: { en: "selection", pl: "przez wybieranie" },

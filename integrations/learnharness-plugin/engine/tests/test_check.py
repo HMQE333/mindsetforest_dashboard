@@ -158,3 +158,10 @@ def test_things_that_hide_each_other_and_flat_plots():
     assert kit.picture_problems([sun, kit.dot((1.1, 0), 0.4, kit.BLUE)], room=True) == []
     flat = kit.Plot(kit.Area(-3, 0, 3, 1.3), (0, 1), (0, 1), "x", "y")
     assert "too flat" in kit.picture_problems([flat.mob], room=True)[0]
+
+
+@pytest.mark.parametrize("names, values, empty", [
+    (["kremówka 30%", "kremówka 36%"], [30, 36], False), (["30% kremówka", "36% kremówka"], [30, 36], False), (["mleko 2%", "śmietana 18%"], [2, 18], False),
+    (["30%", "36%"], [30, 36], True), (["10 mln km", "20 mln km"], [1e7, 2e7], True), (["10 million kilometres", "20 million kilometres"], [1e7, 2e7], True), (["pH 6", "pH 7"], [6, 7], True), (["6 hours", "8 hours"], [6, 8], True)])
+def test_a_name_with_a_real_noun_is_a_name(names, values, empty):
+    assert bool(studio._only_numbers({"names": names, "values": values})) == empty

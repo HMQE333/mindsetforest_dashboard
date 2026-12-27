@@ -169,7 +169,7 @@ class CutOpen(Box):
                  "pl": "Przecięte ciało: warstwy od zewnątrz do środka, każda tak gruba, jak jest."},
         "always": {"en": "layers without gaps, each equally thick all round, true to scale",
                    "pl": "warstwy leżą jedna pod drugą bez przerw, każda wszędzie jednakowo gruba; grubości w skali"},
-        "regime": "ball: ball or stem; else flat layers from the top",
+        "regime": "ball: ball or stem; else flat layers from the top; not for parts side by side",
         "good_for": ["inside of the Earth", "layers of the skin", "tree trunk", "tooth", "onion", "cable", "soil", "roof", "wall insulation", "ocean depth", "atmosphere", "planet", "artery", "egg", "how deep",
                      "wnętrze Ziemi", "warstwy skóry", "pień drzewa", "ząb", "cebula", "kabel", "gleba", "dach", "ocieplenie ściany", "głębokość oceanu", "atmosfera", "tętnica", "jajko", "przekrój", "co jest w środku"],
         "shape": ["cross-section", "layers inside", "depth"],
