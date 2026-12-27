@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ByproductItem, Graph } from "../../src/shared/types.ts";
+import type { BoardStep, ByproductItem, Graph, Manifest } from "../../src/shared/types.ts";
+import { videoIsOld, videoKey } from "../../src/frontend/board-store.ts";
 import { grouped } from "../../src/frontend/byproduct-tab.ts";
 import { layout } from "../../src/frontend/graph-view.ts";
 import { allWords, format } from "../../src/frontend/i18n.ts";
+import { lessonNow } from "../../src/frontend/lesson.ts";
 import { bridge } from "../../src/frontend/panel.ts";
 import { onGrid, readList, showNumber } from "../../src/frontend/params.ts";
 import { createPump, createReader } from "../../src/frontend/pump.ts";
+import { keyAndAddress } from "../../src/frontend/settings-page.ts";
+import { waited } from "../../src/frontend/stage.ts";
+import { createSilence, talkKeys, voiceTrouble } from "../../src/frontend/voice.ts";
+import { roomyFrame } from "../../src/frontend/window-size.ts";
 
 const later = () => { let done!: (value: string) => void; const promise = new Promise<string>((r) => { done = r; }); return { promise, done }; };
 const settle = () => new Promise((r) => setImmediate(r));
@@ -78,4 +84,51 @@ test("finds: pinned first and once, dismissed never", () => {
 test("an analogy fits the parameters of the box made for it", () => {
 	const step = bridge({ anchorId: "a1", anchorName: "Stop loss", text: "", breaks: "once only", maps: [{ known: "price", fresh: "sugar" }, { known: "order", fresh: "insulin" }] }, "Insulin");
 	assert.deepEqual([step.params.known, step.params.new, step.params.known_parts, step.params.new_parts, step.params.breaks], ["Stop loss", "Insulin", ["price", "order"], ["sugar", "insulin"], "once only"]);
+});
+test("an analogy's own names for its links go into the picture", () => {
+	const step = bridge({ anchorId: "a1", anchorName: "Stop loss", text: "", breaks: "once only", maps: [{ known: "price", fresh: "sugar", link: "is watched" }, { known: "order", fresh: "insulin" }] }, "Insulin");
+	assert.equal((step.params.links as string[])[0], "is watched"); assert.ok((step.params.links as string[])[1]);
+});
+test("a film counts only for its own view, numbers and comparison", () => {
+	const manifest = { id: "x", params: {} } as unknown as Manifest;
+	const step: BoardStep = { id: "s", box: "x", caption: "", manifest, still: 1, params: { a: 1 }, films: { wide: { state: "ready", params: { a: 1 }, seconds: 3 }, compact: { state: "rendering" } } };
+	assert.ok(videoKey(step, "wide")); assert.equal(videoKey(step, "compact"), "");
+	assert.equal(videoIsOld(step, "wide"), false);
+	assert.equal(videoIsOld({ ...step, params: { a: 2 } }, "wide"), true);
+	const compare = { params: { a: 5 }, name: "now", other: "before" };
+	assert.equal(videoIsOld({ ...step, compare }, "wide"), true, "a comparison was asked for after the film");
+	const compared = { ...step, compare, films: { ...step.films, wide: { ...step.films.wide, compare: { other: "before", name: "now", params: { a: 5 } } } } };
+	assert.equal(videoIsOld(compared, "wide"), false); assert.notEqual(videoKey(compared, "wide"), videoKey(step, "wide"));
+});
+test("silence ends a recording only after somebody spoke, and not in a pause for breath", () => {
+	const run = (levels: [number, number][]) => { const done = createSilence(2200); let now = 0; for (const [level, ms] of levels) for (let i = 0; i < ms; i += 100) { now += 100; if (done(level, now)) return now; } return 0; };
+	assert.equal(run([[0.05, 60_000]]), 0, "nobody spoke");
+	assert.equal(run([[0.1, 500], [0.6, 2000], [0.1, 1500], [0.6, 1000]]), 0, "a pause of 1.5 s");
+	const end = run([[0.1, 500], [0.6, 2000], [0.1, 5000]]); assert.ok(end >= 4600 && end <= 4900, String(end));
+	assert.ok(run([[0.35, 1000], [0.75, 2000], [0.35, 5000]]) > 0, "a noisy room");
+});
+test("what the app says about dictation leads to the right card", () => {
+	assert.deepEqual(["Choose a dictation engine in Settings.", "Download the Parakeet speech model", "Dictation needs a Deepgram key", "Dictation needs an OpenAI API key", "Set up the transcription server", "Microphone permission denied", "Deepgram connection lost"].map(voiceTrouble), ["engine", "download", "key", "key", "engine", "microphone", "other"]);
+	assert.equal(talkKeys("Win32", null), "Ctrl+Shift+Y"); assert.equal(talkKeys("MacIntel", null), "⌘⇧Y");
+	assert.equal(talkKeys("Win32", JSON.stringify({ "plugin:mindsetforest-companion:talk-to-board": "alt+m" })), "Alt+M"); assert.equal(talkKeys("Win32", "broken"), "Ctrl+Shift+Y");
+});
+test("the lesson offers its last words and its plan, the current part first", () => {
+	const nodes = [{ id: "1", title: "Sugar", status: "done" }, { id: "2", title: "Insulin" }, { id: "3", title: "Delay" }, { id: "4", title: "Insulina" }];
+	const view = { title: "Insulina", transcript: [{ id: "a", role: "assistant", parts: [{ type: "text", text: "first" }, { type: "data-plan-block", data: { current: "2", nodes } }] }, { id: "b", role: "user", parts: [{ type: "text", text: "ok" }] }, { id: "c", role: "assistant", parts: [{ type: "text", text: "The loop has a delay." }] }] };
+	assert.deepEqual(lessonNow(view as never), { title: "Insulina", now: "The loop has a delay.", topics: ["Insulin", "Delay", "Sugar"] });
+	assert.deepEqual(lessonNow({ title: "New", transcript: [] }), { title: "New", now: "", topics: [] });
+});
+test("one paste may hold the key and the address in any order", () => {
+	const key = `mfa_${"9".repeat(48)}`, endpoint = "https://abc.supabase.co/functions/v1/mcp";
+	assert.deepEqual(keyAndAddress(`Adres: ${endpoint}, klucz: ${key}`), { key, endpoint }); assert.deepEqual(keyAndAddress(`${key}\n${endpoint}`), { key, endpoint }); assert.deepEqual(keyAndAddress("mfa_short"), {});
+});
+test("the large window fits the screen and holds the wide picture", () => {
+	for (const [width, height] of [[1280, 720], [1440, 900], [1920, 1080]] as const) {
+		const f = roomyFrame({ width, height });
+		assert.ok(f.width - 26 >= 520 && f.x >= 16 && f.x + f.width <= width - 8 && f.y >= 40 && f.y + f.height <= height - 8, JSON.stringify(f));
+	}
+});
+test("seconds of waiting survive a wrong clock", () => {
+	const at = Date.parse("2026-01-01T00:00:10Z");
+	assert.equal(waited("2026-01-01T00:00:03Z", at), 7); assert.equal(waited("2026-01-01T00:01:00Z", at), 0); assert.equal(waited("2025-01-01T00:00:00Z", at), 0); assert.equal(waited(undefined, at), 0);
 });

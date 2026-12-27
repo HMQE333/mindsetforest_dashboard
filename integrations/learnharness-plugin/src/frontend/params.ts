@@ -5,7 +5,7 @@ import { h, type Life } from "./dom.ts";
 import { getLang, optionName, t } from "./i18n.ts";
 
 type Range = Extract<Param, { min: number }> & { type: "number" | "int" };
-/** The app's slider refuses a value that is not on its grid, and a plan can hold any number. */
+/** A slider stands only on its own grid, and a plan can hold any number. */
 export function onGrid(value: number, p: Pick<Range, "min" | "max" | "step">): number {
 	const step = p.step > 0 ? p.step : (p.max - p.min) / 100 || 1;
 	const last = Math.floor((p.max - p.min) / step + 1e-9);
@@ -53,14 +53,16 @@ export function mountParams(root: HTMLElement, ui: PluginUi, life: Life, manifes
 		if (p.type === "number" || p.type === "int") {
 			const step = p.step > 0 ? p.step : 1, shown = (v: number) => `${showNumber(v, step)}${unit ? `${/^[%°]/.test(unit) ? "" : "\u00a0"}${unit}` : ""}`;
 			let value = onGrid(Number(initial), p);
-			const handle = ui.mountSlider(field, {
-				label, value, min: p.min, max: p.max, step, display: shown(value),
-				// The host slider reports every move; letting go is the browser's own "change" event below.
-				onChange(next) { value = next; handle.update({ value: next, display: shown(next) }); change(key, next, 3000); },
-			}, { signal: life.signal });
-			field.addEventListener("change", () => { settle(); settle = life.after(120, () => { touched = false; on.settle(values); }); }, { signal: life.signal });
-			updates.set(key, (v) => { value = onGrid(Number(v), p); handle.update({ value, display: shown(value) }); });
-			naming.set(key, (next) => handle.update({ label: next }));
+			// The app's own slider writes name and number small and pale; these are read at a glance.
+			const name = h("span", { class: "mfc-param-name" }, label), number = h("span", { class: "mfc-param-value", aria: { hidden: "true" } });
+			const line = h("input", { type: "range", class: "mfc-range", min: String(p.min), max: String(p.max), step: String(step), aria: { label } });
+			const put = (next: number) => { value = next; if (Number(line.value) !== next) line.value = String(next); number.textContent = shown(next); line.setAttribute("aria-valuetext", shown(next)); line.style.setProperty("--at", `${(next - p.min) / (p.max - p.min || 1) * 100}%`); };
+			line.addEventListener("input", () => { put(Number(line.value)); change(key, value, 3000); }, { signal: life.signal });
+			// Letting go is the browser's own "change".
+			line.addEventListener("change", () => { settle(); settle = life.after(120, () => { touched = false; on.settle(values); }); }, { signal: life.signal });
+			put(value); field.append(h("div", { class: "mfc-param-head" }, name, number), line);
+			updates.set(key, (v) => put(onGrid(Number(v), p)));
+			naming.set(key, (next) => { name.textContent = next; line.setAttribute("aria-label", next); });
 			movers.append(field);
 		} else if (p.type === "bool") {
 			const slot = h("span");
