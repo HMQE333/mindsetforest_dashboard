@@ -92,7 +92,7 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 	const menu = button({ label: t("moreActions"), icon: "more", iconOnly: true, kind: "quiet", id: "more", run: openMenu });
 	const actions = h("div", { class: "mfc-row mfc-actions" }, keep, again, earlier, menu);
 	const picture = h("div", { class: "mfc-picture" });
-	const side = h("div", { class: "mfc-side" }, words, asked, author, actions);
+	const side = h("div", { class: "mfc-side" }, author, words, asked, actions);
 	const body = h("div", { class: "mfc-board-body" }, h("div", { class: "mfc-main" }, before, picture, nearby), side);
 	const sheetList = h("div"), sheet = h("div", { class: "mfc-sheet", hidden: true, role: "region", aria: { label: t("earlier") } }, h("div", { class: "mfc-section-title" }, h("h3", {}, t("earlier")), button({ label: t("close"), icon: "close", iconOnly: true, kind: "quiet", id: "close-earlier", run: () => { hideEarlier(); earlier.focus(); } })), sheetList);
 	const scroll = h("div", { class: "mfc-board-scroll" }, setupSlot, trouble, tutorLine, away, empty, body);

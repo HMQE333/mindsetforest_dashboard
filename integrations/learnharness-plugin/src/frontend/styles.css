@@ -237,6 +237,7 @@ label.mfc-param-name { display: flex; flex-direction: column; gap: 4px; }
 .mfc-shelves > .mfc-tabs { margin-top: 24px; overflow-x: auto; }
 .mfc-shelf { padding-top: 16px; }
 .mfc-home .mfc-board { height: auto; }
+.mfc-home .mfc-screen { max-height: calc(100vh - 350px); } /* the line to speak stands above it here */
 .mfc-home .mfc-board-scroll { padding: 0; overflow: visible; order: 2; }
 .mfc-home .mfc-dock { order: 1; border-top: 0; padding: 0 0 16px; width: 100%; }
 .mfc-home .mfc-empty { max-width: none; padding: 0 0 8px; }

@@ -40,7 +40,7 @@ const words = {
 	"box-waiting": { en: "Waiting for its turn", pl: "Czeka na swoją kolej" },
 	"goTo-byproduct": { en: "Open Byproduct", pl: "Otwórz Przy okazji" },
 	// board: asking
-	boardAsk: { en: "What do you want to see?", pl: "Co chcesz zobaczyć?" },
+	boardAsk: { en: "What should I show?", pl: "Co chcesz zobaczyć?" },
 	speak: { en: "Speak", pl: "Mów" },
 	speakHint: { en: "{keys}: speak, press again and it draws", pl: "{keys}: mów, naciśnij znów, a narysuję" },
 	speakHintNoKeys: { en: "Press Speak, say it, and it draws", pl: "Naciśnij Mów, powiedz, a narysuję" },
@@ -130,7 +130,7 @@ const words = {
 	listShort: { en: "Between {min} and {max} lines.", pl: "Od {min} do {max} wierszy." },
 	listNumbers: { en: "Between {min} and {max} numbers.", pl: "Od {min} do {max} liczb." },
 	kept: { en: "Good picture", pl: "Dobry obraz" },
-	anotherWay: { en: "Show it another way", pl: "Pokaż inaczej" },
+	anotherWay: { en: "Another way", pl: "Pokaż inaczej" },
 	sharper: { en: "Draw this film in high quality", pl: "Narysuj ten film w wysokiej jakości" },
 	noEarlier: { en: "No earlier pictures yet.", pl: "Nie ma jeszcze wcześniejszych obrazów." },
 	fromMemory: { en: "from memory", pl: "z pamięci" },
