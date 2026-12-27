@@ -92,6 +92,16 @@ test("stopping the setup ends a Python that hangs", async () => {
 	await host.close();
 });
 
+test("what was downloaded is removed once the engine draws, whichever button made it draw", async () => {
+	const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-cache-")), cache = path.join(dataDirectory, "engine", "cache");
+	const host = await boardHost({ ready: false, dataDirectory });
+	fs.mkdirSync(cache, { recursive: true }); fs.writeFileSync(path.join(cache, "wheel"), "x");
+	await host.call("settings.save", { patch: { python: host.shim } });
+	await host.until(async () => (await host.call("setup.status")).state === "ready");
+	assert.equal(fs.existsSync(cache), false);
+	await host.close();
+});
+
 test("the installer sees how to reach the internet, and no keys", () => {
 	const env = installerEnv({ PATH: "/bin", HTTPS_PROXY: "http://proxy", SSL_CERT_FILE: "/ca", OPENROUTER_API_KEY: "k", OPENAI_API_KEY: "k", AWS_SECRET_ACCESS_KEY: "k", GITHUB_TOKEN: "t", UV_PUBLISH_TOKEN: "t" });
 	assert.deepEqual([env.PATH, env.HTTPS_PROXY, env.SSL_CERT_FILE], ["/bin", "http://proxy", "/ca"]);

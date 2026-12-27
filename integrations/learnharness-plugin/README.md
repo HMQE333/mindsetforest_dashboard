@@ -51,7 +51,7 @@ For a newer version replace `dist/` and restart LearnHarness. `data/` next to it
 |---|---|
 | Anything that thinks | Have a model in the app's Settings. The plugin uses your Cheap model, and your Strong one to write new boxes. Each use can get its own model in the plugin's settings. |
 | Speaking to the board | LearnHarness itself turns speech into text. Press **Speak** once: if it is not set up yet, the board says so and a button opens **Settings > Providers** at Dictation. Choose **Parakeet (on-device)** and press Download: free, local, and it recognises Polish by itself. Other engines need a key and the right Dictation language. |
-| Board | Open the board and press **Prepare the board**. It installs manim into the plugin's own folder: no terminal, no LaTeX, no ffmpeg. It takes 350 to 650 MB on disk, and up to 1.4 GB on a Windows computer that needs Python and software drawing as well (have 2 GB free). |
+| Board | Open the board and press **Prepare the board**. It installs manim into the plugin's own folder: no terminal, no LaTeX, no ffmpeg. It takes 350 to 650 MB on disk; have 2 GB free while it installs. |
 | Obsidian | Paste or pick the vault folder in a context. To save finds, choose the vault in the plugin's settings. |
 | MindsetForest | In MindsetForest open **Settings > Agents (MCP)**, copy the server address, make a key, and paste both into the plugin's settings (one paste that holds both is fine too). Give it `read`, and `notes` if it may save. |
 
@@ -172,7 +172,7 @@ Nie potrzebujesz terminala ani Pythona. Zajmie to kilka minut, najdłużej trwa 
    a nie w kolejnym folderze.
 5. **Włączenie.** Wróć do LearnHarness, kliknij **Refresh plugins** (okrągła strzałka) i włącz **MindsetForest Companion**.
 6. **Tablica.** Otwórz lekcję, kliknij nowy przycisk wtyczki na górnym pasku i naciśnij **Przygotuj tablicę**. Wszystko pobierze się samo
-   (na dysku zajmie zwykle około 500 MB, najwyżej 1,4 GB; miej 2 GB wolnego). Jeśli karta graficzna jest za stara, pojawi się drugi przycisk, **Rysuj bez karty
+   (na dysku zajmie około 600 MB, na czas instalacji miej 2 GB wolnego). Jeśli karta graficzna jest za stara, pojawi się drugi przycisk, **Rysuj bez karty
    graficznej**: naciśnij go.
 7. **Archiwum, jeśli chcesz.** W MindsetForest wejdź w **Settings > Agents (MCP)**, skopiuj adres serwera, zrób klucz i wklej
    jedno i drugie w ustawieniach wtyczki.

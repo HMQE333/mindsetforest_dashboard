@@ -151,7 +151,7 @@ const words = {
 	setupMissing: { en: "The board needs its drawing engine", pl: "Tablica potrzebuje silnika do rysowania" },
 	setupWhat: { en: "It draws with manim, the tool behind 3Blue1Brown. One click prepares a private copy, separate from anything else on this computer.", pl: "Rysuje manimem, narzędziem 3Blue1Brown. Jedno kliknięcie przygotuje prywatną kopię, niezależną od reszty komputera." },
 	setupStart: { en: "Prepare the board", pl: "Przygotuj tablicę" },
-	setupSize: { en: "Needs the internet and up to 1.4 GB of disk. It takes a few minutes, once.", pl: "Potrzebuje internetu i najwyżej 1,4 GB na dysku. Trwa kilka minut, jeden raz." },
+	setupSize: { en: "Needs the internet and 2 GB of free disk while it installs, about 600 MB after. It takes a few minutes, once.", pl: "Potrzebuje internetu i 2 GB wolnego dysku na czas instalacji, potem zajmuje około 600 MB. Trwa kilka minut, jeden raz." },
 	setupRunning: { en: "Preparing the board", pl: "Przygotowuję tablicę" },
 	setupKeepLearning: { en: "You can close this and keep learning.", pl: "Możesz to zamknąć i uczyć się dalej." },
 	setupFailed: { en: "The board could not be prepared", pl: "Nie udało się przygotować tablicy" },

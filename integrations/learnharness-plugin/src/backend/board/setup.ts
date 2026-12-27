@@ -150,6 +150,9 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 			const version = /\d+\.\d+\.\d+/.exec(await run(python(), ["--version"], { signal, timeoutMs: 30_000 }))?.[0] ?? "?";
 			const marker: Marker = { python: python(), origin: chosen() ? "chosen" : "private", version, manim: started.manim, boxes: boxes.length, packages: packages() };
 			markers = await store.update((all) => ({ ...all, [marker.python]: marker }));
+			// Hundreds of megabytes that nobody needs now. Here and not after the installation: on Windows it may have worked only
+			// with the second button.
+			try { fs.rmSync(path.join(home, "cache"), { recursive: true, force: true, maxRetries: 3 }); } catch (error) { s.log.warn("the downloads could not be removed", error); }
 			say(look());
 			engine().warm();
 		} finally { proving = false; signal.removeEventListener("abort", end); }
@@ -278,7 +281,6 @@ export async function createSetup(s: Services, engine: () => Engine, onChange: (
 		say({ step: "check-draw", progress: undefined });
 		log("starting the engine and drawing a first picture");
 		await prove(signal);
-		fs.rmSync(path.join(home, "cache"), { recursive: true, force: true, maxRetries: 3 });
 	}
 
 	/** One job at a time; its end always leaves a state that says what is true. */

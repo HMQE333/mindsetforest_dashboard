@@ -83,6 +83,7 @@ if (!check("the button leaves a working private engine", status.state === "ready
 }
 fs.writeFileSync(path.join(out, "python.txt"), envPython(data));
 if (status.softwareGl?.state === "on") fs.writeFileSync(path.join(out, "gl.txt"), path.join(data, "engine", "gl"));
+check("the downloads are gone", !fs.existsSync(path.join(data, "engine", "cache")));
 console.log(`     engine folder: ${Math.round(megabytes(path.join(data, "engine")))} MB (${fs.readdirSync(path.join(data, "engine"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => `${e.name} ${Math.round(megabytes(path.join(data, "engine", e.name)))}`).join(", ")})`);
 
 const { boxes } = await host.call("board.boxes", {});
