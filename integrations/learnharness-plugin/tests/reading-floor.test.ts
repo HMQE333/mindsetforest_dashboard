@@ -27,9 +27,9 @@ const say = "Zapala je samo ściśnięte, gorące powietrze. Świece żarowe pom
 const answer = (steps: unknown[] = [engines], more: object = {}) => ({ see: "x", mode: "new", fit: "exact", missing: "", concept: "engines", title: "Dwa cylindry", say, also: [], steps, ...more });
 
 type Asked = { prompt: string; system: string };
-async function planned(answers: object[], reader: (object | string)[] | ((r: Asked) => string), change: Partial<PlanRequest> = {}) {
+async function planned(answers: object[], reader: (object | string)[] | ((r: Asked) => string), change: Partial<PlanRequest> = {}, stronger = false) {
 	const asked: Asked[] = [], read: (Asked & { said: string })[] = [], logged: string[] = [];
-	const s = { log: { info: (line: string) => logged.push(line), warn() {} }, problem: (code: string) => new Error(code), models: { stronger: async () => false, ask: async (r: Asked) => {
+	const s = { log: { info: (line: string) => logged.push(line), warn() {} }, problem: (code: string) => new Error(code), models: { stronger: async () => stronger, ask: async (r: Asked) => {
 		if (r.system !== CHECK_SYSTEM && r.system !== LOOK_SYSTEM) { asked.push(r); return JSON.stringify(answers[asked.length - 1] ?? answers.at(-1)); }
 		const given = typeof reader === "function" ? reader(r) : reader[read.length] ?? "down", said = typeof given === "string" ? given : JSON.stringify(given);
 		read.push({ ...r, said });
@@ -171,25 +171,29 @@ function readers(seed: number) {
 		return pick([said, said, said, said, said, "down", said.slice(0, Math.floor(random() * said.length)), `Sure!\n\`\`\`json\n${said}\n\`\`\``, "I think it is lovely", "NO", "[]", JSON.stringify(verdict())]);
 	} };
 }
-const plans: { first: object; others: object[]; change?: Partial<PlanRequest> }[] = [
+const plans: { first: object; others: object[]; change?: Partial<PlanRequest>; stronger?: true }[] = [
 	{ first: answer(), others: [answer([{ box: "bars", params: { names: ["diesel", "benzyna"], values: [18, 10], unit: "razy" }, caption: "Diesel ściska mocniej" }], { title: "Ile razy", say: "Zapala je gorące powietrze." })] },
 	{ first: answer([engines, { box: "bars", params: { names: ["diesel", "benzyna"], values: [18, 10], unit: "razy" }, caption: "Diesel ściska prawie dwa razy mocniej" }]), others: [answer()] },
 	{ first: answer([{ ...engines, params: { ...engines.params, left: [100, 6, 6] }, compare: { ...engines.compare!, params: { ...engines.compare!.params, left: [100, 10, 10] } } }]), others: [{ mode: "new", steps: [] }] },
 	{ first: answer([{ box: "orbit", params: { speed: 18, name: "Ziemia" }, caption: "Patrz, jak odlatuje" }], { say: "Spada cały czas, tylko obok. Patrz na tor." }), others: [answer([], {})], change: { facts: facts(true) } },
+	// A change of what is on the board: the answer holds only what is new.
+	{ first: answer([{ box: "process_steps", params: { left: [100, 8, 8] }, caption: "" }], { mode: "change", say: "Teraz ściska słabiej, więc się nie zapali." }), others: [answer()], change: { text: "a jakby ściskał słabiej", board: { title: "Dwa cylindry", concept: "engines", say, asked: ["od czego zapala się diesel"], steps: [{ ...engines, params: { title: "", left_name: "", moment: 6, ...engines.params, left: [100, 6, 6] }, compare: { ...engines.compare!, params: { ...engines.compare!.params, left: [100, 10, 10] } } }] } as unknown as PlanRequest["board"] } },
+	// A faster model planned it, and the strong one plans it again beside the picture.
+	{ first: answer([engines], { fit: "none", missing: "a cylinder" }), others: [answer([{ box: "orbit", params: { speed: 7, name: "tłok" }, caption: "Tłok krąży" }]), answer()], stronger: true },
 	{ first: answer([{ ...engines, caption: "" }], { say: "Zapala je gorące powietrze." }), others: [answer([engines], { say: "" })] },
 ];
 const SEEDS = Number(process.env.READING_SEEDS ?? 400), drawn = (plan: Plan) => plan.steps.map(({ box, params, compare }) => ({ box, ...Object.fromEntries(Object.entries(params).filter(([name, value]) => manifestOf(box).params[name]!.type !== "text" && typeof (value as unknown[])[0] !== "string")), other: Object.fromEntries(Object.entries(compare?.params ?? {}).filter(([, value]) => typeof value !== "string" && typeof (value as unknown[])[0] !== "string")) }));
 test("no reader, however confused, leaves the board worse than the first plan", async () => {
 	let changed = 0, kept = 0;
-	for (let seed = 1; seed <= SEEDS; seed++) for (const [which, { first, others, change }] of plans.entries()) {
-		const made = readers(seed * 10 + which), { draft, after, now, read } = await planned([first, ...others], (r) => made.say(r.system === LOOK_SYSTEM), change);
+	for (let seed = 1; seed <= SEEDS; seed++) for (const [which, { first, others, change, stronger }] of plans.entries()) {
+		const made = readers(seed * 10 + which), { draft, after, now, read } = await planned([first, ...others], (r) => made.say(r.system === LOOK_SYSTEM), change, stronger);
 		const tell = () => `seed ${seed}, plan ${which}\n${read.map(({ system, said }) => `${system === LOOK_SYSTEM ? "LOOK" : "READ"} ${said}`).join("\n")}\nNOW ${JSON.stringify(now)}`, start = draft.plan;
 		if (after) changed++; else kept++;
 		// Something is always said, and it is no excuse.
 		assert.ok(now.title.trim() && now.say.trim() && now.steps.length && now.steps.every((step) => step.caption.trim()), tell());
 		// Other numbers than those of the first plan were seen by a reader that answered something.
 		const heard = read.filter(({ system, said }) => (system === LOOK_SYSTEM ? /NO/.test(said) : !!verdictOf(said))).map(({ prompt }) => prompt);
-		if (JSON.stringify(drawn(now)) !== JSON.stringify(drawn(start)))
+		if (JSON.stringify(drawn(now)) !== JSON.stringify(drawn(start)) && !(stronger && now.steps[0]!.box === "orbit" && now.steps[0]!.params.speed === 7)) // that one is no repair
 			assert.ok(heard.some((prompt) => now.steps.every((step) => Object.entries(step.params).every(([name, value]) => typeof (value as unknown[])[0] === "string" || typeof value === "string" || prompt.includes(`${name} = ${JSON.stringify(value)}`)) && Object.entries(step.compare?.params ?? {}).every(([name, value]) => prompt.includes(`${name} = ${JSON.stringify(value)}`)))), `numbers that nobody read: ${tell()}`);
 		// Never half a repair: no list of numbers is the same on both sides because only one side got the new one.
 		for (const step of now.steps) {
@@ -197,7 +201,7 @@ test("no reader, however confused, leaves the board worse than the first plan", 
 			if (step.compare && Array.isArray(mine) && mine.length && !Object.hasOwn(step.compare.params, "left")) assert.ok(read.some(({ said }) => /"compare"/.test(said)) && JSON.stringify(start.steps[0]!.params.left) === JSON.stringify(mine), `one side only: ${tell()}`);
 		}
 		// Nobody answered anything that can be read: nothing happens, unless the box itself warns.
-		if (which !== 3 && !read.some(({ said }) => verdictOf(said))) assert.equal(after, undefined, tell());
+		if (which !== 3 && !read.some(({ said }) => verdictOf(said))) assert.ok(stronger ? now.steps[0]!.box === "orbit" : after === undefined, tell());
 		// The answer goes only when somebody has found fault with the words.
 		const complained = read.some(({ said, system }) => { const v = verdictOf(said); return system === LOOK_SYSTEM || (v && (!v.ok || v.open || v.denied || v.against)); });
 		if (!complained && which !== 3) assert.equal(now.say, start.say, tell());

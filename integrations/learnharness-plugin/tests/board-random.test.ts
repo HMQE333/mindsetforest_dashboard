@@ -42,6 +42,7 @@ async function play(seed: number, clicks: number) {
 	let page: Board | null = null, base: Board | undefined, read = 0;
 	const see = (b: Board | null) => {
 		if (b?.steps.length) {
+			assert.ok(b.steps.every((step) => step.caption.trim()), tell("a picture without a sentence"));
 			if (!last.has(b.id)) {
 				// What came between and was refused by the engine is gone: the way back leads to what stood there at the ask.
 				if (base) { boards.set(b.id, base.id); last.set(base.id, id(base)); }
