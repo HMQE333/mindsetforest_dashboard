@@ -33,8 +33,11 @@ export const ASKS = {
 	broken: "pokaż coś, czego model nie dowiezie",
 	slow: "pokaż coś, nad czym model myśli bardzo długo",
 	another: "pokaż mi to inaczej",
+	sides: "co zrobi szafa, gdy popchnę ją lekko, a co, gdy popchnę ją mocno",
 	teacher: "Pętla z opóźnieniem na przykładzie cukru we krwi: reakcja przychodzi za późno i poziom przestrzeliwuje cel.",
 };
+/** The answer to it: a true reason that no box draws. */
+export const SIDES_SAY = "Popchnięta lekko szafa wraca na miejsce, a popchnięta mocno się przewraca. Rozstrzyga to, czy środek ciężaru minie jej krawędź.";
 /** How long the reader takes over a new picture. Nobody may wait for it. */
 export const READING = 3000;
 /** The reader of the finished picture finds a heading that says too little of what the numbers show. */
@@ -90,6 +93,7 @@ export function rules({ think = 1500 } = {}) {
 			{ box: "stock_and_flow", params: { title: "", stock_name: "zmęczenie", in_name: "obciążenie dnia", out_name: "odpoczynek", inflow: 9, drain: 10, start: 5, steps: 40, x_label: "dni" }, caption: "Odpoczynek zabiera mniej, niż dokłada każdy dzień" },
 			{ box: "tipping_point", params: { title: "", push: 0.75, push_name: "zmęczenie", before_name: "daję radę", after_name: "wypalenie", threshold_name: "próg" }, caption: "Długo prawie nic, a za progiem nagła zmiana" },
 		], { title: "Wypalenie: zbiera się, potem przechyla", say: "Długo nic nie widać, bo poziom rośnie powoli. Potem jeden zwykły dzień przechyla całość." })),
+		planner("two sides", "popchnę ją lekko", plan("tipping over", [{ box: "tipping_point", params: { title: "", push: 0.3, push_name: "pchnięcie", before_name: "stoi", after_name: "leży", threshold_name: "próg" }, compare: { params: { push: 0.9 }, name: "lekko", other: "mocno" }, caption: "Dopiero za progiem nie ma powrotu" }], { title: "Szafa pchnięta lekko i mocno", say: SIDES_SAY })),
 		planner("nothing fits", "robi swoją kopię", plan(DNA_CONCEPT, [{ box: "tree", params: { title: "", paths: ["DNA > stara nić A > nowa nić B", "DNA > stara nić B > nowa nić A"] }, caption: "Z jednej nici powstają dwie" }], {
 			fit: "none", missing: "A double chain that opens from one end like a zip; each opened half gets new partners, so that two double chains stand where one was. Parameters: number of pairs, how far it is open, names of the old and the new half.",
 			title: "Z jednej nici dwie", say: "Każda połowa starej nici jest wzorem dla nowej. Ten obraz pokazuje tylko, że z jednej robią się dwie.", also: ["replikacja DNA", "kopiowanie DNA"],
@@ -98,6 +102,7 @@ export function rules({ think = 1500 } = {}) {
 		{ name: "planner: the model is down", when: { system: PLANNER, user: asked("nie dowiezie") }, reply: { error: { status: 400, message: "model overloaded" } } },
 		{ name: "reader: a wrong heading", when: { system: READER, user: "/dwa razy później/i" }, delayMs: 2500, reply: { json: { asked: "a pancreas that answers twice as late", seen: "the level falls below the normal value, then swings and settles", wrong: "The title does not say that the level swings.", fix: { title: CORRECTED } } } },
 		{ name: "reader: slow over a first picture", when: { system: READER, user: "/jak insulina trzyma/i" }, delayMs: READING, reply: { json: { asked: "how insulin keeps sugar steady", seen: "the level comes back to the normal value", wrong: "" } } },
+		{ name: "reader: the reason is not drawn", when: { system: READER, user: "/popchnę ją lekko/i" }, delayMs: 300, reply: { json: { asked: "what a wardrobe does", seen: "one side comes back, the other goes over", wrong: "The picture does not show the centre of weight.", kind: "not there", fix: { title: "Dwie strony", say: "Popatrz na dwie strony." } } } },
 		{ name: "reader", when: { system: READER }, delayMs: 200, reply: { json: { asked: "", seen: "", wrong: "" } } },
 		{ name: "author: is it true", when: { system: AUTHOR, user: "It can be drawn." }, delayMs: 200, reply: { text: "OK" } },
 		{ name: "author", when: { system: AUTHOR }, delayMs: think, replies: [{ text: code(`import numpy as np\nimport os\n\n${box}`) }, { text: code(box) }] },
@@ -112,7 +117,7 @@ export function rules({ think = 1500 } = {}) {
 			because: "Insulina, która już krąży, działa jeszcze przez chwilę po tym, jak trzustka ucichła",
 			why: "Insulina działa dalej, gdy trzustka już ucichła, i to dlatego godzinę po słodkim bywa się głodnym. Ta godzina to twój film: widz zna uczucie, a nie zna przyczyny.",
 			analogies: [
-				{ known: "K3", maps: [{ known: "czujnik temperatury", fresh: "komórki trzustki" }, { known: "piec", fresh: "insulina" }, { known: "ustawione 21 stopni", fresh: "norma cukru" }], text: "Termostat włącza piec, gdy robi się zimno, a ciepło samo go wyłącza. Trzustka robi to samo z cukrem, tylko w dół. Skoro kaloryfer grzeje jeszcze po wyłączeniu, spodziewaj się, że cukier zejdzie trochę za nisko.", breaks: "Termostat umie tylko grzać. Organizm ma dwa hormony, jeden ściąga cukier, drugi go oddaje." },
+				{ known: "K3", maps: [{ known: "czujnik temperatury", fresh: "komórki trzustki, które mierzą cukier" }, { known: "piec", fresh: "insulina" }, { known: "ustawione 21 stopni", fresh: "norma cukru" }], text: "Termostat włącza piec, gdy robi się zimno, a ciepło samo go wyłącza. Trzustka robi to samo z cukrem, tylko w dół. Skoro kaloryfer grzeje jeszcze po wyłączeniu, spodziewaj się, że cukier zejdzie trochę za nisko.", breaks: "Termostat umie tylko grzać. Organizm ma dwa hormony, jeden ściąga cukier, drugi go oddaje." },
 				{ known: "K9", maps: [{ known: "zanurzenie", fresh: "posiłek" }, { known: "dekompresja", fresh: "trawienie" }], text: "Nurkowanie uczy, że powrót musi być powolny, i tak samo jest z cukrem po posiłku.", breaks: "Pod wodą to ty decydujesz o tempie, a tu decyduje organizm." },
 				{ known: "K2", maps: [{ known: "kurek", fresh: "insulina" }, { known: "rura między kurkiem a wodą", fresh: "czas działania insuliny" }], text: "Prysznic w starej kamienicy parzy i mrozi, bo reagujesz na wodę sprzed kilku sekund. Trzustka też widzi stan sprzed chwili, więc im dłuższa rura, tym większe wahania.", breaks: "Ty uczysz się kręcić mniej. Trzustka się nie uczy, jej czułość zmienia się latami." },
 			],

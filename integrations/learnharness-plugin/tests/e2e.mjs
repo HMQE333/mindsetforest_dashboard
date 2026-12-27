@@ -17,7 +17,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { allWords } from "../src/frontend/i18n.ts";
 import { connect } from "./app-client.mjs";
-import { ASKS, BECOMING, CORRECTED, DNA_CONCEPT, FACTS, FINDS, GOAL, READING, rules, SECRET_LINE, VAULT } from "./e2e/model.mjs";
+import { ASKS, BECOMING, CORRECTED, DNA_CONCEPT, FACTS, FINDS, GOAL, READING, rules, SECRET_LINE, SIDES_SAY, VAULT } from "./e2e/model.mjs";
 import { DEMO_NOTES } from "./fixtures/forest-notes.ts";
 import { startMockForest } from "./mock-forest.ts";
 import { engines, envPython, files, lendOpenGL, megabytes } from "./platform.mjs";
@@ -402,7 +402,7 @@ async function walk() {
 		await click(`${PANEL} [data-id="compare"]`);
 		await until("the comparison", async () => { const b = await app.op("board.get", { scope: chat }); return b.steps[0].compare && b.steps.every(filmed); }); await wait(600); await shot("09b-compare");
 		check("O19", "a change can be compared with what was before, in one picture", (await app.op("board.get", { scope: chat })).steps[0].compare.params.delay !== 2.4);
-		await click(`${PANEL} [data-id="compare"]`); await until("the end of it", async () => !(await app.op("board.get", { scope: chat })).steps[0].compare);
+		await click(`${PANEL} .mfc-composer-shell :is([contenteditable], textarea)`); await page.keyboard.type("zakończ porównanie"); await page.keyboard.press("Enter"); await until("the end of it", async () => !(await app.op("board.get", { scope: chat })).steps[0].compare);
 		await click(`${PANEL} .mfc-composer-shell :is([contenteditable], textarea)`); await page.keyboard.type("cofnij"); await page.keyboard.press("Enter");
 		await until("the picture before", async () => (await app.op("board.get", { scope: chat })).steps[0].params.delay !== 2.4);
 		await click(`${PANEL} [data-id="forward"]`);
@@ -480,6 +480,18 @@ async function walk() {
 		const calm = await until("the board to be itself again", async () => { const b = await now(); return b.phase === "ready" && b; }, 3000);
 		check("O14", "a slow model can be stopped and nothing is lost", JSON.stringify(calm.steps.map((s) => [s.box, s.params])) === shown && !calm.problem, `${Date.now() - pressed} ms after the click`);
 
+		// "Cofnij" while the model thinks: nothing has changed yet, so only the request goes.
+		await say(ASKS.slow); await until("the board to think", async () => (await now()).phase === "thinking");
+		await say("cofnij");
+		const still = await until("the request to end", async () => { const b = await now(); return b.phase === "ready" && b; }, 5000);
+		check("O19", "undo while the model thinks only stops the request", still.id === calm.id && still.version === calm.version && JSON.stringify(still.steps.map((s) => [s.box, s.params])) === shown && !still.problem);
+
+		await say("normalnie"); await until("the usual speed", async () => await speed() === 1);
+		await say("powiększ"); await until("the wider panel", () => page.$eval(`${PANEL} .mfc-still`, (n) => n.naturalWidth / n.naturalHeight > 1.6));
+		await say("zmniejsz"); await until("the narrow panel", () => page.$eval(`${PANEL} .mfc-still`, (n) => n.naturalWidth / n.naturalHeight < 1.3));
+		await say("dobry obraz"); await until("the verdict", async () => (await now()).verdict === "kept");
+		check("O19", "the words on the buttons work when they are said, and cost nothing", !(await plannerCalls()).some((r) => /zmniejsz|normalnie|dobry obraz/i.test(r.user)));
+
 		await app.forget();
 		await say(ASKS.another);
 		const other = await until("another picture", async () => { const b = await now(); return b.steps[0]?.box === "disturbance_response" && b.phase === "ready" && b.steps.every(filmed) && b; }, 30_000);
@@ -487,6 +499,24 @@ async function walk() {
 		check("O9", "'another way' brings another box, not the same picture", (await plannerCalls())[0]?.user.includes("ANOTHER WAY") && other.id !== id);
 		await say("cofnij"); await until("the first picture", async () => (await now()).id === id);
 		check("O19", "'cofnij' leads back over a whole new picture", (await now()).steps[0].box === "feedback_loop");
+
+		// Two sides in one picture, in the order they were named. The reader complains that the reason is not drawn: no fault.
+		const { board: two } = await ask(PANEL, chat, ASKS.sides);
+		await until("both sides in the page", () => page.$eval(`${PANEL} .mfc-still`, (n) => n.complete && n.naturalHeight > n.naturalWidth)); await wait(3000); await shot("11h-two-sides");
+		check("O9", "a contrast is drawn as two sides, the one named first on top", two.steps[0].box === "tipping_point" && two.steps[0].compare?.first === "name" && two.steps[0].compare.name === "lekko", `${two.steps[0].compare?.name} / ${two.steps[0].compare?.other}`);
+		check("O18", "an explanation the picture does not draw is not taken away", (await now()).say === two.say && two.say === SIDES_SAY && !(await page.$eval(`${PANEL} .mfc-corrected`, (n) => n.getClientRects().length)));
+		await click(`${PANEL} [data-id="bigger"]`); await until("the wide halves", () => page.$eval(`${PANEL} .mfc-still`, (n) => n.naturalWidth / n.naturalHeight > 1.6)); await wait(3500); await shot("11i-two-sides-wide");
+		await click(`${PANEL} [data-id="bigger"]`); await until("the narrow panel", () => page.$eval(`${PANEL} .mfc-still`, (n) => n.naturalHeight > n.naturalWidth));
+	});
+
+	await chapter("An analogy, drawn", ["O4", "O17"], async () => {
+		await app.forget(); await openPanel("context"); await visible(".mfc-analogy");
+		await clickText(T("drawIt"), ".mfc-analogy");
+		const board = await until("the analogy on the board", async () => { const b = await app.op("board.get", { scope: chat }); return b?.steps[0]?.box === "analogy_bridge" && b.phase === "ready" && b.steps.every(filmed) && b; });
+		await visible(`${PANEL} :is(.mfc-still, .mfc-film):not([hidden])`); await wait(2500); await shot("11j-analogy");
+		const { analogies: [first] } = await app.op("context.briefing", { chatId: chat }), drawn = board.steps[0].params;
+		check("O4", "'draw it' takes the analogy as it stands, every part whole, without a model", first.maps.every((m, i) => drawn.known_parts[i] === m.known && drawn.new_parts[i] === m.fresh) && drawn.breaks === first.breaks && !(await app.requests()).some((r) => r.system.includes("You run the board")), drawn.new_parts.join(" | "));
+		await click(`${PANEL} [data-id="back"]`); await until("the picture before", async () => (await app.op("board.get", { scope: chat })).id !== board.id);
 	});
 
 	await chapter("Interrupted and broken", ["O14", "O19"], async () => {

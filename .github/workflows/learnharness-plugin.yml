@@ -64,6 +64,13 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: ${{ env.PLUGIN }}
         run: npm run pack
+      # The ZIP itself, for people to download. Built the same on every system, so once is enough.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' && runner.os == 'Windows' }}
+        with:
+          path: ${{ env.PLUGIN }}/release/*.zip
+          archive: false
+          retention-days: 90
       # A runner is better equipped than a learner's Windows. Hide its Pythons, so that the button
       # fetches one; put the limit of 260 characters for a path back; take the Visual C++ runtime away.
       # 20 characters, some of them Polish, are the longest user name there is.

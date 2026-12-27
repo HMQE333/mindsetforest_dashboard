@@ -285,6 +285,7 @@ base interpreter when that one is private, and do not offer it otherwise.
 - **Light pages** get light pictures and films. The theme is read from the app's real background and asked for again when it changes.
 - **Words and numbers.** Corrected words fade over once and one quiet line says so. After a slider the heading and the sentence stand muted under "To opis
   pierwszego ustawienia suwaków". Escape clears, then leaves; it never closes the panel over unsaved text.
+- **Words as buttons.** Whatever stands on a button of the picture is understood when it is said or typed (`commands.ts`; a test reads the labels). No model call.
 - **Speed** 0.5x / 1x / 2x is `video.playbackRate`, remembered for the page, never a parameter.
 - Order in the panel: picture, transport, front controls, one line of explanation, actions. The size of the smallest text is 12 px.
 
@@ -300,7 +301,11 @@ Turning on or editing compiles a digest (one background model call, cached by co
 Without a model the typed fields are used as they are. Obsidian: a chosen vault folder, `.md` only, hidden
 folders skipped, size caps, links not followed out of the vault; notes that look like credentials are skipped.
 The note beside a lesson (briefing) names `because`: the lesson's sentence that makes the step from the subject to the goal. In a lesson over 1,200 characters
-"why" is dropped without it.
+"why" is dropped without it. A sentence copied letter for letter is ground enough when two words of "why" stand anywhere in the lesson; one that had to be mended
+must share words with "why" itself. A refused "why" is asked for once more, and the analogies of the first answer stay.
+Each pair of an analogy says whether its fresh part still holds at the end of the lesson (`stands`); an analogy with a pair the lesson refutes is dropped.
+`<told>` lists the thoughts shown beside other lessons: the same thought on the same anchor is not told twice, and the learner's own note is no news.
+"Draw it" sends the analogy to `analogy_bridge` without a model: 60 characters per heading, 40 per part, 28 per link, at most 4 pairs, never cut inside a word.
 Teacher tool `context_lookup` searches active sources. Instructions tell the tutor to use an analogy only
 where it carries structure, say where it breaks, and never to recite the profile back.
 
@@ -311,14 +316,15 @@ task with `{kind, title, body, quote, anchor?}` results; quotes must occur in th
 occur once are widened to their sentence).
 - `point`: what the item is for. Two items of a pass never share one, nor a sentence.
 - `unpack`, memory palaces and mnemonics: each part with the fact it stands for, copied from the lesson. Code compares numbers and opposite directions
-  and prints the lesson's own whole sentences under the item, so a condition the picture leaves out stands beside it.
-- `check`: what the lesson does not say. A year or a name from outside is refused without it.
+  and prints the lesson's own whole sentences under the item, so a condition the picture leaves out stands beside it. Amounts in words are compared too, and the order of a phrase with the order in the passage.
+- An anchor label stays only if the text speaks of that thing; otherwise the item stays without it.
+- `check`: what the lesson does not say, under stories too. A year or a name from outside is refused without it.
 - What the briefing already shows beside the lesson is not told again.
 
 Kept per session; pin, dismiss, copy, save to Obsidian / Archive. Dismissals teach the next pass.
 A pass goes through `Models.ask` and our own checks (`ctx.workers` only for the provider that refuses raw calls: the app never
 removes its task files, so at start we delete our own ended ones). It runs after about 3,000 new characters and 5 minutes, or a pause of 3 minutes with at least 900.
-Taken places of memory palaces are shared by all sessions.
+Taken places of memory palaces are shared by all sessions; the prompt lists each with its picture, point and lesson, so that a series goes on in order.
 
 ## MindsetForest
 

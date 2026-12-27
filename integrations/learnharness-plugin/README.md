@@ -9,7 +9,7 @@ It adds one button to the top bar of a lesson and one page called **Board**. [Po
 [manim](https://github.com/3b1b/manim), the tool behind 3Blue1Brown, appears first, then its animation, with sliders
 that redraw it while you drag; light pages get light pictures. "What if it reacts twice as late?" changes the same
 picture; **Undo** and **Compare with before** are one click away. **Bigger** widens the panel, so a large picture with
-its sliders stands beside the lesson and covers none of it. The board thinks in boxes: 45 ready animations whose words
+its sliders stands beside the lesson and covers none of it. The board thinks in boxes: 49 ready animations whose words
 and numbers can be anything. A model picks the box, or a chain of up to three, and dresses it as your subject. The
 program computes what the picture really shows, and while you already look at it the words are read against those
 numbers and corrected if they say something else. What it has shown once it remembers, and draws again without a
@@ -34,7 +34,9 @@ Everything of ours is in Polish and English. The app around it is in English.
 
 ## Install
 
-1. Download `mindsetforest-companion-<version>.zip` from a release, or make it yourself with `npm run pack`.
+1. Get `mindsetforest-companion-<version>.zip`. There is no release yet: take it from the newest green run of
+   [the plugin's checks](https://github.com/HMQE333/mindsetforest_dashboard/actions/workflows/learnharness-plugin.yml),
+   under **Artifacts** (GitHub asks you to sign in), or make it with `npm run pack`.
 2. In LearnHarness open **Settings > Community plugins**, leave Restricted mode, and press the folder button next to
    **Installed plugins**. In a browser, open `plugins/` in your LearnHarness data folder.
 3. Unpack the ZIP there into `mindsetforest-companion/dist/`, so that `mindsetforest-companion/dist/manifest.json`
@@ -59,7 +61,8 @@ are no ready-made packages for Linux on ARM. Without the engine, a key or a vaul
 part says what it is missing.
 
 Shortcuts: `Ctrl+Shift+O` board, `Ctrl+Shift+K` panel, `Ctrl+Shift+Y` start talking; it stops when you go quiet, or
-when you press again. Short sentences work as buttons and cost nothing: "slower", "again", "undo", "compare", "bigger". LearnHarness turns
+when you press again. Short sentences work as buttons and cost nothing: "slower", "again", "undo", "compare", "bigger", "full
+screen", "good picture": whatever stands on a button of the picture can be said. LearnHarness turns
 the Tab key off, so Up and Down move between our controls.
 
 ## Privacy and costs
@@ -141,7 +144,7 @@ Wtyczka do LearnHarness. Cztery rzeczy:
 
 - **Tablica**: mówisz, co chcesz zobaczyć, i po chwili masz obraz, a potem animację z manima z suwakami. Dalej
   wystarczy mówić, co zmienić; każdą zmianę można cofnąć albo porównać z poprzednim obrazem. „Powiększ”
-  poszerza panel: duży obraz z suwakami stoi obok lekcji i niczego nie zasłania. Tablica składa obrazy z 45 gotowych klocków, pamięta to,
+  poszerza panel: duży obraz z suwakami stoi obok lekcji i niczego nie zasłania. Tablica składa obrazy z 49 gotowych klocków, pamięta to,
   co już pokazała, a gdy nic nie pasuje, pokazuje najbliższy klocek i w tle robi nowy. Gdy już patrzysz na obraz, podpisy są
   sprawdzane z liczbami, które program z niego policzył, i w razie potrzeby poprawiane. Na jasnej stronie obrazy też są jasne.
 - **Kontekst**: włączane paczki z twoim celem, tym, kim chcesz się stać, i tym, co już umiesz (wpisane, z Obsidiana
@@ -152,18 +155,37 @@ Wtyczka do LearnHarness. Cztery rzeczy:
   zdaniami z lekcji.
 - **MindsetForest**: pytania „na podstawie mojego archiwum” w trakcie lekcji.
 
-**Instalacja.** W LearnHarness wejdź w Settings > Community plugins, wyłącz Restricted mode i otwórz folder wtyczek.
-Rozpakuj ZIP do `mindsetforest-companion/dist/`, naciśnij Refresh plugins i włącz wtyczkę. Potem otwórz Tablicę i
-naciśnij **Przygotuj tablicę**: manim zainstaluje się sam, bez terminala (od 350 do 800 MB). Gdy karta graficzna w Windowsie
-jest za stara, pojawi się drugi przycisk, **Rysuj bez karty graficznej**. Klucz do Archiwum robisz w
-MindsetForest, w Settings > Agents (MCP), i wklejasz razem z adresem w ustawieniach wtyczki.
+### Instalacja na Windowsie, krok po kroku
+
+Nie potrzebujesz terminala ani Pythona. Zajmie to kilka minut, najdłużej trwa pobieranie w kroku 6.
+
+1. **LearnHarness.** Pobierz go z [learnharness.ai](https://learnharness.ai) i zainstaluj. Jeśli Windows ostrzeże, że nie zna
+   wydawcy, kliknij „Więcej informacji”, a potem „Uruchom mimo to”. W programie wejdź w **Settings > Providers**, podłącz
+   swój model, a w ustawieniach wybierz modele Strong i Cheap.
+2. **Plik wtyczki.** Potrzebujesz pliku `mindsetforest-companion-0.1.0.zip`. Jest na
+   [tej stronie](https://github.com/HMQE333/mindsetforest_dashboard/actions/workflows/learnharness-plugin.yml): zaloguj się
+   na GitHubie, kliknij najwyższą pozycję z zielonym znaczkiem i na dole, pod **Artifacts**, kliknij nazwę pliku.
+3. **Folder wtyczek.** W LearnHarness wejdź w **Settings > Community plugins**, wyłącz **Restricted mode** i kliknij ikonę
+   folderu obok napisu **Installed plugins**. Otworzy się zwykły folder Windowsa.
+4. **Rozpakowanie.** Utwórz w nim folder `mindsetforest-companion`, a w środku folder `dist`. Kliknij ZIP prawym przyciskiem,
+   wybierz „Wyodrębnij wszystkie” i wskaż ten folder `dist`. Dobrze jest wtedy, gdy plik `manifest.json` leży od razu w `dist`,
+   a nie w kolejnym folderze.
+5. **Włączenie.** Wróć do LearnHarness, kliknij **Refresh plugins** (okrągła strzałka) i włącz **MindsetForest Companion**.
+6. **Tablica.** Otwórz lekcję, kliknij nowy przycisk wtyczki na górnym pasku i naciśnij **Przygotuj tablicę**. Wszystko pobierze się samo
+   (na dysku zajmie od 350 do 800 MB, miej 1,5 GB wolnego). Jeśli karta graficzna jest za stara, pojawi się drugi przycisk, **Rysuj bez karty
+   graficznej**: naciśnij go.
+7. **Archiwum, jeśli chcesz.** W MindsetForest wejdź w **Settings > Agents (MCP)**, skopiuj adres serwera, zrób klucz i wklej
+   jedno i drugie w ustawieniach wtyczki.
+
+Nowsza wersja: zamknij LearnHarness, usuń zawartość folderu `dist`, rozpakuj tam nowy ZIP i uruchom program. Folderu `data` obok
+nie ruszaj, są w nim twoje obrazy i konteksty. Na Macu robi się to tak samo.
 
 **Mówienie.** Mowę na tekst zamienia sam LearnHarness. Naciśnij **Mów** na tablicy: jeśli dyktowanie nie jest włączone,
 przycisk otworzy właściwe miejsce w ustawieniach. Wybierz Parakeet (on-device) i naciśnij Download. Jest za darmo, działa
 na tym komputerze i sam rozpoznaje polski. Potem wystarczy nacisnąć raz, powiedzieć i zamilknąć.
 
-**Przydatne zdania.** „Wolniej”, „jeszcze raz”, „cofnij”, „porównaj”, „powiększ” i „pokaż inaczej” działają jak przyciski.
-Wszystkie poza ostatnim nic nie kosztują. Gdy model długo myśli, kwadrat w polu pytania go zatrzymuje, a obraz zostaje.
+**Przydatne zdania.** „Wolniej”, „jeszcze raz”, „cofnij”, „porównaj”, „powiększ”, „pełny ekran”, „dobry obraz” i „pokaż inaczej” działają
+jak przyciski. Wszystkie poza ostatnim nic nie kosztują. Gdy model długo myśli, kwadrat w polu pytania go zatrzymuje, a obraz zostaje.
 
 **Koszty.** Nowy obraz to zwykle dwa zapytania do modelu: jedno układa obraz, drugie, krótkie, sprawdza podpisy, gdy już go widzisz.
 Obraz pokazany wcześniej i trzy przykłady z pustej tablicy nie kosztują nic. Zbieranie „przy

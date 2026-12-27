@@ -45,6 +45,8 @@ test("the planner's worked examples are valid answers and can be drawn", { skip 
 	// Three quarters of it is the shelf: what each box claims, where it changes and what can be set.
 	assert.ok(prompt.length <= 29_500, `${prompt.length} characters for ${boxes.length} boxes`);
 	assert.ok(boxes.length >= 20);
+	const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8"), builtin = boxes.filter((m) => m.origin === "builtin").length;
+	assert.ok(readme.includes(`${builtin} ready animations`) && readme.includes(`z ${builtin} gotowych klocków`), `the README names another number of boxes than ${builtin}`);
 });
 
 test("both boxes in the author's brief pass the engine's own check", { skip }, async () => {
