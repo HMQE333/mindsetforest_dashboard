@@ -30,10 +30,10 @@ class BellCurve(Box):
         "shape": ["distribution", "spread", "tail"],
         "params": {
             "title": TITLE,
-            "mean": number(0, 200, 100, "Average", "Średnia", 1), "spread": number(1, 60, 15, "Spread (SD)", "Rozrzut (SD)", 0.5),
-            "limit": number(0, 200, 130, "Limit", "Granica", 1),
+            "mean": number(0, 100000, 100, "Average", "Średnia", 1, wide=True), "spread": number(0.1, 100000, 15, "Spread (SD)", "Rozrzut (SD)", 0.5, wide=True),
+            "limit": number(0, 100000, 130, "Limit", "Granica", 1, wide=True),
             "side": choice(["above", "below", "within"], "above", "Shaded", "Którą część zacieniować"),
-            "axis_from": number(0, 200, 40, "Axis from", "Oś od", 5), "axis_to": number(0, 200, 160, "Axis to", "Oś do", 5),
+            "axis_from": number(0, 100000, 40, "Axis from", "Oś od", 5, wide=True), "axis_to": number(0, 100000, 160, "Axis to", "Oś do", 5, wide=True),
             "x_label": words("", "What is measured", "Co mierzymy"),
             "share_name": words("share", "Word before the %", "Słowo przed procentem"),
         },
@@ -47,7 +47,7 @@ class BellCurve(Box):
 
     def _axis(self, p):
         lo, hi = sorted((float(p.axis_from), float(p.axis_to)))
-        return (lo, hi) if hi - lo >= 5 else (lo - 5, hi + 5)
+        return (lo, hi) if hi - lo >= 0.5 else (lo - 5, hi + 5)
 
     def _share(self, p):
         """(from, to, part of all cases between them)."""
@@ -110,7 +110,7 @@ class BellCurve(Box):
     def animate(self, scene, p):
         self._setup(p)
         scene.add(*self.base)
-        wide = Live(lambda s: self._draw(p, s, 0), min(p.spread * 2.4, 90))
+        wide = Live(lambda s: self._draw(p, s, 0), p.spread * 2.4)
         scene.play(wide.to(p.spread, 2.2))
         scene.remove(wide)
         scene.play(Live(lambda s: self._draw(p, p.spread, s), 0.001).to(1, 1.6))

@@ -70,7 +70,7 @@ The whole film is checked, not only its end: words must not run over words on th
 - `always` (English at most 110 characters): what the fixed parts of the picture claim whatever the words are. Another
   subject may use the box only where this is true.
 - `regime` (optional, English): where in the numbers the behaviour changes: `"gain x delay from 2 swings on"`.
-- `facts`: 1 to 6 entries `name: {"label": ..., "unit": ""}`, and `def facts(self, p)` returning exactly these names: numbers,
+- `facts`: 1 to 8 entries `name: {"label": ..., "unit": ""}`, and `def facts(self, p)` returning exactly these names: numbers,
   True or False, a short text, or None for what never happens. They describe the FINAL picture and come from the same methods that
   draw it. A yes or no and a word such as "grows" say what is seen there, not what would happen after the end. They do not depend on the view or on words, and at least one changes with the sliders. Where numbers make the picture
   misleading, add `"min"`, `"max"` or `"is"` and `"why"`: `{"label": ..., "max": 0.05, "why": "cut flat at its limit; lower gain"}`.
@@ -102,7 +102,7 @@ code draws both, so take every place from `body(p)` or `BODY` and never write an
   puts the left edge at `at`. `weight="SemiBold"` for headings.
 - `reading(name, value, size, color, at, width)` "name: value" that never cuts the value. `title(p.title)`.
 - `formula(r"\frac{a}{b}", size, color, at, width)` everyday TeX without environments.
-- `fmt(number)` a short number.
+- `fmt(number)` a short number and `amount(number, unit)` with its unit, written as the language of the picture does (109 200 and 3,5 in Polish). Never build "k" or "M" yourself. Once something has happened, its time stays as it is in the last frame.
 
 ## Shapes
 

@@ -29,7 +29,10 @@ def grid(cls, seed=4, some=46):
         out = {}
         for name, s in m["params"].items():
             if s["type"] in ("number", "int"):
-                v = rng.choice([s["min"], s["max"], s["default"]]) if rng.random() < 0.2 else rng.uniform(s["min"], s["max"])
+                lo, hi = s["min"], s["max"]
+                if s.get("wide") and rng.random() < 0.8:        # a range for any unit: mostly where its slider goes
+                    lo, hi = max(lo, -4 * abs(s["default"]) - 10), min(hi, 4 * abs(s["default"]) + 10)
+                v = rng.choice([s["min"], s["max"], s["default"]]) if rng.random() < 0.2 else rng.uniform(lo, hi)
                 out[name] = round(v) if s["type"] == "int" else round(round(v / s["step"]) * s["step"], 6)
             elif s["type"] == "choice":
                 out[name] = rng.choice(s["options"])
@@ -114,13 +117,13 @@ def disturbance(p, f, seen):
         assert f["starts_up"] == (x[late][1] > p.normal)
     else:
         assert f["starts_up"] is None and not f["dips_below"]
-    assert f["peak"] == pytest.approx(x.max(), abs=0.02) and f["lowest_after"] == pytest.approx(x[late].min(), abs=0.1)
+    assert f["peak"] == pytest.approx(x.max(), abs=0.02, rel=1e-5) and f["lowest_after"] == pytest.approx(x[late].min(), abs=0.1, rel=1e-5)
 
 
 def stock(p, f, seen):
     t, y, _ = seen.curve(kit.BLUE)
     assert f["rises"] == (y[-1] > y[0] + 1e-9) and f["falls"] == (y[-1] < y[0] - 1e-9)
-    assert f["end"] == pytest.approx(y[-1], abs=0.01)
+    assert f["end"] == pytest.approx(y[-1], abs=0.01, rel=1e-5)
     if f["settles_at"] is not None:
         assert abs(y[-1] - f["settles_at"]) <= abs(y[0] - f["settles_at"]) + 0.01
         if f["way_done"] is not None and f["way_done"] > 99:
@@ -143,6 +146,8 @@ def crossings(t, d):
 
 def function(p, f, seen):
     t, y, plot = seen.curve(kit.BLUE)
+    if seen.box.remarks(p):         # it swings between the points: the plan is sent back
+        return
     if "tan" not in p.expression or np.ptp(t) < 30:
         assert f["zeros"] == crossings(t, y), "crossings of zero"
     for name, best in (("highest", np.nanmax), ("lowest", np.nanmin)):
@@ -332,7 +337,15 @@ def samples(p, f, seen):
     assert f["false_motion"] == (f["seems_to_swing"] < p.swings - 0.006), "false where the stills seem slower than the motion"
 
 
-CHECKS = {"feedback_loop": feedback, "oscillator": oscillator, "disturbance_response": disturbance, "stock_and_flow": stock, "compound_growth": compound, "function_plot": function,
+def parts(p, f, seen):
+    drawn = [sum(wide for _, wide, *_ in pieces) for _, _, _, pieces, _, _ in seen.box.bars]
+    totals = [float(t.rsplit(" ", 1)[1]) for t in f["totals"].split(", ")]
+    if not p.as_share and max(totals) > 0:
+        assert np.allclose(np.array(drawn) / max(drawn), np.array(totals) / max(totals), atol=1e-4)
+    assert (f["stressed"] is None) == (not 0 < p.highlight <= len(p.parts))
+
+
+CHECKS = {"parts_of_whole": parts,"feedback_loop": feedback, "oscillator": oscillator, "disturbance_response": disturbance, "stock_and_flow": stock, "compound_growth": compound, "function_plot": function,
           "compare_curves": compare, "orbit": orbit, "diffusion": diffusion, "matrix_transform": matrix, "wave_sum": waves, "selection_pressure": selection, "bottleneck": bottleneck,
           "bars": bars, "sets_overlap": sets, "quadrants": quadrants, "process_steps": process, "light_and_view": light, "ray_at_border": ray, "tipping_point": tipping,
           "network_spread": network, "moving_source": source, "population_grid": population, "sorting": sorting, "template_copy": template, "call_stack": calls, "bell_curve": bell,

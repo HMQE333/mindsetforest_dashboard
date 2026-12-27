@@ -529,7 +529,7 @@ def namespace() -> dict:
     names = {n: getattr(manimlib, n) for n in MANIM if hasattr(manimlib, n)}
     hidden = {"Box", "check_manifest", "normalize", "picture_problems", "Params", "ITEM_CHARS", "np", "math", "re",
               "compile_expression", "number", "integer", "choice", "words", "items", "switch", "TITLE",
-              "fact", "set_view", "set_theme", "THEMES", "LIGHT", "shown", "FRAMES", "Versus", "MOVABLE", "complete_manifest", "compare_mode"}
+              "fact", "set_view", "set_theme", "set_language", "guess_language", "THEMES", "LIGHT", "shown", "FRAMES", "Versus", "MOVABLE", "complete_manifest", "compare_mode"}
     names.update({n: getattr(kit, n) for n in kit.__all__ if n not in hidden and not isinstance(getattr(kit, n), types.ModuleType)})
     names["Tex"] = names["MathTex"] = kit.formula
     # Constants are copied: UP += 1 in one box must not move every other box.

@@ -308,9 +308,9 @@ class ThrownBody(Box):
         "shape": ["path", "two motions at once", "gravity"],
         "params": {
             "title": TITLE,
-            "speed": number(1, 100, 15, "Speed, m/s", "Prędkość na starcie, m/s", 0.5),
+            "speed": number(1, 1000, 15, "Speed, m/s", "Prędkość na starcie, m/s", 0.5, wide=True),
             "angle": number(0, 90, 50, "Angle, degrees", "Kąt, stopnie", 1),
-            "height": number(0, 100, 0, "Start height, m", "Wysokość na starcie, m", 0.5, wide=True),
+            "height": number(0, 10000, 0, "Start height, m", "Wysokość na starcie, m", 0.5, wide=True),
             "gravity": number(1, 25, 9.81, "Gravity, m/s²", "Grawitacja, m/s²", 0.1),
             "air": number(0, 1, 0, "Air resistance (0 none, 0.3 football)", "Opór powietrza (0 = brak, 0.3 = piłka nożna, 1 = piłeczka)", 0.02),
             "body_name": words("ball", "Name of the thing", "Nazwa przedmiotu", max=24),
@@ -332,7 +332,7 @@ class ThrownBody(Box):
         state = np.array([0.0, p.height, p.speed * math.cos(a), p.speed * math.sin(a)])
         # The time without air is the longest it can take on the way up, and nearly so in all.
         whole = (state[3] + math.sqrt(state[3] ** 2 + 2 * g * p.height)) / g
-        h = max(whole, 0.02) / 300
+        longest = max(whole, 0.02) / 300
 
         def rate(s):
             v = math.hypot(s[2], s[3])
@@ -340,6 +340,8 @@ class ThrownBody(Box):
 
         out, t = [(0.0, *state)], 0.0
         while len(out) < 4000:
+            # Where the air brakes hard, a step is short against the time in which it does so.
+            h = min(longest, 0.2 / max(k * math.hypot(state[2], state[3]), 1e-9))
             k1 = rate(state)
             k2 = rate(state + h / 2 * k1)
             k3 = rate(state + h / 2 * k2)
@@ -350,7 +352,11 @@ class ThrownBody(Box):
                 break
             state, t = new, t + h
             out.append((t, *state))
-        return np.array(out).T
+        out = np.array(out).T
+        if longest * k * p.speed <= 0.2:
+            return out
+        even = np.linspace(0, out[0][-1], 301)      # steps of different length: the film shows equal ones
+        return np.array([even, *(np.interp(even, out[0], row) for row in out[1:])])
 
     def facts(self, p):
         t, x, y, vx, vy = self._flight(p)

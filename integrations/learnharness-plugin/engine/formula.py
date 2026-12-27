@@ -12,7 +12,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from text import Glyphs, Label, label, outline_points, sized
+from text import Glyphs, Label, label, language, outline_points, sized
 
 _SWAPS = [
     (r"\\[dtc]frac\b", r"\\frac"), (r"\\(display|text)style\b", ""), (r"\\(text|mbox|textrm)\b", r"\\mathrm"),
@@ -91,7 +91,8 @@ def plain(tex: str) -> str:
 def formula(tex, size=0.5, color="#E8ECF2", at=(0, 0), width=None, height=None, align="center"):
     """A formula around `at`, scaled down (never up) to fit `width` and `height`."""
     source = tidy(tex)
-    contours = _outline(source) if source else None
+    spoken = re.sub(r"(\d)\.(\d)", r"\1{,}\2", source) if language() == "pl" else source
+    contours = _outline(spoken) if source else None
     if not contours:
         return label(plain(source), size=size * 0.8, color=color, at=at, width=width, lines=2, align=align)
     points, starts = outline_points(contours)

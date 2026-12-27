@@ -311,7 +311,7 @@ class Generations(Box):
             parents = before[0][before[1]] if before else None
             made_by = np.minimum(np.arange(tries) * len(parents) // max(tries, 1), len(parents) - 1) if before else None
             links = [(parents[i], spot) for i, spot in zip(made_by, spots)] if before else []
-            self.crowds.append((spots, counts, links, min(gap * 0.36, 0.17), label(fmt(self.counts[k]), 0.32, ORANGE, at=(room.cx, cell.y0 + foot / 2), width=cell.w - 0.1, weight="SemiBold")))
+            self.crowds.append((spots, counts, links, min(gap * 0.36, 0.17), label(fmt(self.counts[k], within=cell.w - 0.1, size=0.32), 0.32, ORANGE, at=(room.cx, cell.y0 + foot / 2), width=cell.w - 0.1, weight="SemiBold")))
             before = (spots, counts)
 
     def _draw(self, p, t):
@@ -337,7 +337,7 @@ class Generations(Box):
         chart = [self.plot.curve(xs, ys, ORANGE), dots([self.plot.at(x, y) for x, y in zip(self.x[:n + 1], self.counts[:n + 1])], 0.1, ORANGE)]
         if t >= p.steps and len(self.crowds) <= p.steps and not other_side(self):       # the last number, when no crowd shows it
             x, y = self.plot.at(self.x[-1], self.counts[-1])
-            chart.append(label(fmt(self.counts[-1]), 0.34, ORANGE, at=(x - 0.3, min(y + 0.36, self.plot.area.y1 - 0.15)), width=2.4, align="right", weight="SemiBold"))
+            chart.append(label(fmt(self.counts[-1], within=2.4), 0.34, ORANGE, at=(x - 0.3, min(y + 0.36, self.plot.area.y1 - 0.15)), width=2.4, align="right", weight="SemiBold"))
         return [*parts, *late, *chart, *self.names.own(t)]
 
     def build(self, p):

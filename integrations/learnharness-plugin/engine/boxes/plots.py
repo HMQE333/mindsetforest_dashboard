@@ -1,5 +1,7 @@
 """Boxes about how one quantity depends on another."""
 
+import math
+
 import numpy as np
 
 from box import *
@@ -13,8 +15,32 @@ def _span(p):
     return (lo, hi) if hi - lo > 1e-6 else (lo - 1, hi + 1)
 
 
-X_MIN = number(-100, 100, -6, "From x", "Od x", 0.5)
-X_MAX = number(-100, 100, 6, "To x", "Do x", 0.5)
+def _x_from(default):
+    """The ends of an axis have no natural limit: pieces sold, years of our era, metres."""
+    return number(-100000, 100000, default, "From x", "Od x", 0.5, wide=True)
+
+
+def _x_to(default):
+    return number(-100, 100000, default, "To x", "Do x", 0.5, wide=True)
+
+
+def _nice_over(x):
+    """A round end of an axis that leaves room behind x."""
+    size = 10.0 ** math.floor(math.log10(max(abs(x), 1e-9)))
+    return next(n * size for n in (1, 1.5, 2, 3, 5, 8, 10, 15) if n * size >= 1.25 * x) if x > 0 else 1.0
+
+
+def _too_fast(f, xs, ys):
+    """Whether the curve swings between the points it is drawn from: then the picture is only a pattern of the drawing."""
+    at = 0.382          # not half way: a wave that fits between two points just so would look steady there too
+    with np.errstate(all="ignore"):
+        between = np.asarray(f(xs[:-1] + at * (xs[1:] - xs[:-1])), dtype=float) * np.ones(len(xs) - 1)
+        off = np.abs(between - ((1 - at) * ys[:-1] + at * ys[1:]))
+    off, seen = off[np.isfinite(off)], ys[np.isfinite(ys)]
+    return len(off) > 20 and np.ptp(seen) > 0 and float(np.mean(off)) > 0.08 * float(np.ptp(seen))
+
+
+FAST = "swings too often to be drawn between these x: bring x_min and x_max closer, to a few swings"
 
 
 def _known(value, places=4):
@@ -60,7 +86,7 @@ class FunctionPlot(Box):
             "title": TITLE,
             "expression": words("a*sin(b*x) + c", "Formula in x, with a, b, c", "Wzór w x, z a, b, c", max=120),
             "a": number(-5, 5, 2, "a", "a", 0.05), "b": number(-5, 5, 1, "b", "b", 0.05),
-            "c": number(-5, 5, 0, "c", "c", 0.05), "x_min": X_MIN, "x_max": X_MAX,
+            "c": number(-5, 5, 0, "c", "c", 0.05), "x_min": _x_from(-6), "x_max": _x_to(6),
             "x_label": words("x", "Horizontal axis", "Oś pozioma"), "y_label": words("y", "Vertical axis", "Oś pionowa"),
         },
         "facts": {
@@ -94,6 +120,10 @@ class FunctionPlot(Box):
         return {"lowest": _known(seen[low]) if inside(low) else None, "highest": _known(seen[high]) if inside(high) else None,
                 "lowest_at": _known(self.xs[low], 3) if inside(low) else None, "highest_at": _known(self.xs[high], 3) if inside(high) else None, "zeros": zeros}
 
+    def remarks(self, p):
+        ys = np.asarray(self._formula(p), dtype=float)
+        return [f"{p.expression} {FAST}"] if _too_fast(lambda x: self.f(x=x, a=float(p.a), b=float(p.b), c=float(p.c)), self.xs, ys) else []
+
     def _range(self, sides):
         """Lowest and highest place of the picture, with room for the sway of a."""
         return steady_range(np.concatenate([v for q in sides for v in (self.values(q.a, q), self.values(1.6 * q.a, q))]), zero=True)
@@ -124,7 +154,7 @@ class FunctionPlot(Box):
 
     def _readout(self, p, a):
         """The parameters the formula uses, with a moving value of a."""
-        text = ",  ".join(f"{n} = {fmt(a if n == 'a' else p[n])}" for n in self.used)
+        text = ("; " if language() == "pl" else ",  ").join(f"{n} = {fmt(a if n == 'a' else p[n])}" for n in self.used)
         return [label(text, 0.36, YELLOW, at=self.spot[0], width=self.spot[1], align="left" if narrow() else "right")] if text else []
 
     def values(self, a, p):
@@ -190,9 +220,11 @@ class CompareCurves(Box):
             "second": words("0.2*x^2", "Second formula", "Drugi wzór", max=120),
             "first_name": words("first", "First name", "Nazwa pierwszej"),
             "second_name": words("second", "Second name", "Nazwa drugiej"),
-            "x_min": number(-100, 100, 0, "From x", "Od x", 0.5), "x_max": number(-100, 100, 5, "To x", "Do x", 0.5),
+            "x_min": _x_from(0), "x_max": _x_to(5),
             "x_label": words("x", "Horizontal axis", "Oś pozioma"), "y_label": words("", "Vertical axis", "Oś pionowa"),
             "show_gap": switch(True, "Shade the gap", "Zacieniuj różnicę"),
+            "sketch": switch(False, "Made-up curves: no numbers", "Szkic: krzywe zmyślone, bez liczb"),
+            "sketch_name": words("sketch", "Word for a sketch", "Słowo: szkic", max=16, used_when={"sketch": [True]}),
             "mark_x": items([], "x where both values are written", "x, przy którym zapisać obie wartości", 0, 1, item="number"),
         },
         "facts": {
@@ -228,6 +260,15 @@ class CompareCurves(Box):
         return {"first_crossing": "equal everywhere" if same else _known(cross[0][0], 3) if cross else None, "crossings": "equal everywhere" if same else len(cross),
                 "first_end": _known(first[-1]), "second_end": _known(second[-1]), "first_marked": _known(marked[1]), "second_marked": _known(marked[2])}
 
+    def remarks(self, p):
+        xs = np.linspace(*_span(p), 401)
+        out = [f"{e} {FAST}" for e in (p.first, p.second) if _too_fast(curve_function(e), xs, curve_function(e)(xs))]
+        if p.mark_x and self._marked(p) is None:
+            lo, hi = _span(p)
+            side = f"x_max = {_nice_over(p.mark_x[0]):g}" if p.mark_x[0] > hi else f"x_min = {p.mark_x[0]:g} or less"
+            out.append(f"mark_x {p.mark_x[0]:g} lies outside the axis from {lo:g} to {hi:g}, so nothing is marked: set {side}")
+        return out
+
     def _marked(self, p):
         """(x, first, second) at the marked place, or None: nothing marked, or a place outside the picture."""
         lo, hi = _span(p)
@@ -249,11 +290,11 @@ class CompareCurves(Box):
             return []
         parts.append(dashed((here[0][0][0], a.y0), max((at for at, _, _ in here), key=lambda at: at[1]), INK, 2.5, opacity=0.8))
         parts += [dot(at, 0.13, color) for at, _, color in here]
-        words_ = [label(fmt(value), 0.36, color, weight="SemiBold") for _, value, color in here]
+        words_ = [] if p.sketch else [label(fmt(value, within=2.6, size=0.36), 0.36, color, weight="SemiBold") for _, value, color in here]
         # Each number goes where the fewest lines run: around its dot, clear of the other one.
         lines = np.concatenate([np.stack([self.plot.px(self.xs), np.nan_to_num(self.plot.py(ys), nan=1e6)], 1) for ys in (self.a, self.b)]
                                + [[(here[0][0][0], y) for y in np.linspace(a.y0, max(at[1] for at, _, _ in here), 30)]])
-        taken = []
+        taken = list(self.taken)
         for (at, _, _), word in zip(here, words_):
             half = np.array([word.get_width() / 2, word.get_height() / 2])
             best = None
@@ -270,12 +311,26 @@ class CompareCurves(Box):
                 taken.append((best[1], half))
                 parts += plate(word.shift(np.array([*best[1], 0.0])))
         return parts
+
     def _setup(self, p):
         self.xs, self.a, self.b, cross = self._both(p)
         top, rest = body(p).cut("top", 1.1 if narrow() else 0.6, 0.05)
         everything = np.concatenate([v for q in same_scale(self, p) for v in self._both(q)[1:3]])
-        self.plot = Plot(rest, _span(p), steady_range(everything, zero=True), p.x_label, p.y_label)
+        self.plot = Plot(rest, _span(p), steady_range(everything, zero=True), p.x_label, p.y_label, y_ticks=not p.sketch)
         self.base = [title(p.title), legend([(p.first_name, BLUE), (p.second_name, YELLOW)], top, 0.32), self.plot.mob]
+        if p.sketch:
+            a = self.plot.area
+            self.base.append(label(p.sketch_name, 0.32, MUTED, at=(a.x1, rest.y1 - 0.2), width=a.w * 0.4, align="right"))
+        self.cross_names, self.taken = [], []
+        # The x of the first places where they meet, at the foot of the dashed line.
+        for x, y in [] if p.sketch else cross[:2]:
+            word, at = label(fmt(x), 0.34, INK, weight="SemiBold"), self.plot.at(x, y)
+            half, a = np.array([word.get_width() / 2, word.get_height() / 2]), self.plot.area
+            for spot in (np.array([at[0] + way * (half[0] + 0.14), a.y0 + 0.3]) for way in (1, -1)):
+                if a.x0 < spot[0] - half[0] and spot[0] + half[0] < a.x1 and at[1] > a.y0 + 0.75 and not any((np.abs(spot - o) < half + h + 0.08).all() for o, h in self.taken):
+                    self.taken.append((spot, half))
+                    self.cross_names.append((x, plate(word.shift(np.array([*spot, 0.0])))))
+                    break
         self.cross, self.mark, self.mark_from = cross[:24], self._mark(p), (self._marked(p) or (np.inf,))[0]
 
     def _draw(self, p, u):
@@ -292,6 +347,7 @@ class CompareCurves(Box):
             if x <= xs[-1]:
                 at = self.plot.at(x, y)
                 parts += [dashed(at, (at[0], self.plot.area.y0), MUTED), ring(at, 0.16, INK, 3.5)]
+        parts += [m for x, name in self.cross_names if x <= xs[-1] for m in name]
         return parts + (self.mark if xs[-1] >= self.mark_from else [])
 
     def build(self, p):
@@ -318,8 +374,8 @@ class TangentSlope(Box):
         "params": {
             "title": TITLE,
             "expression": words("sin(x) + x/3", "Formula in x", "Wzór w x", max=120),
-            "at": number(-100, 100, 4, "{x_label}: where to stop", "{x_label}: gdzie się zatrzymać", 0.05),
-            "x_min": number(-100, 100, 0, "From x", "Od x", 0.5), "x_max": number(-100, 100, 8, "To x", "Do x", 0.5),
+            "at": number(-100, 100000, 4, "{x_label}: where to stop", "{x_label}: gdzie się zatrzymać", 0.05, wide=True),
+            "x_min": _x_from(0), "x_max": _x_to(8),
             "x_label": words("x", "Horizontal axis", "Oś pozioma"),
             "value_name": words("value", "Name of the curve", "Nazwa krzywej"),
             "slope_name": words("slope", "Name of the slope", "Nazwa nachylenia", max=30),
@@ -332,6 +388,10 @@ class TangentSlope(Box):
         "example": {"expression": "x^2/4", "at": 3, "x_min": -4, "x_max": 4, "value_name": "position",
                     "slope_name": "speed", "x_label": "time"},
     }
+
+    def remarks(self, p):
+        lo, hi = _span(p)
+        return [] if lo <= p.at <= hi else [f"at {p.at:g} lies outside the axis from {lo:g} to {hi:g}, so it stops at the edge: move x_min or x_max"]
 
     def _formula(self, p):
         lo, hi = _span(p)
@@ -411,8 +471,8 @@ class AreaUnderCurve(Box):
         "params": {
             "title": TITLE,
             "expression": words("4 - (x-2)^2/2", "Formula in x", "Wzór w x", max=120),
-            "start": number(-100, 100, 0, "Start of the area", "Początek pola", 0.1),
-            "end": number(-100, 100, 4, "End of the area", "Koniec pola", 0.1),
+            "start": number(-100000, 100000, 0, "Start of the area", "Początek pola", 0.1, wide=True),
+            "end": number(-100, 100000, 4, "End of the area", "Koniec pola", 0.1, wide=True),
             "strips": integer(1, 60, 12, "Number of strips", "Liczba pasków"),
             "x_label": words("x", "Horizontal axis", "Oś pozioma"), "y_label": words("", "Vertical axis", "Oś pionowa"),
             "sum_name": words("strips", "Name of the sum", "Nazwa sumy", max=26),

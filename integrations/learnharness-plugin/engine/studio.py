@@ -143,6 +143,22 @@ def painted(theme):
 
 
 @contextlib.contextmanager
+def speaking(lang, *several):
+    """Numbers written as in this language inside: `lang`, or that of the words in these parameters."""
+    texts = [t for p in several if p for v in p.values() for t in (v if isinstance(v, (list, tuple)) else [v]) if isinstance(t, str)]
+    try:
+        kit.set_language(lang, texts)
+        yield
+    finally:
+        kit.set_language("en")
+
+
+def _sides_words(p, versus, compare):
+    """What the two sides of a comparison say, for `speaking`."""
+    return [p, versus.p if versus else None, *([{"names": [str(compare.get("name") or ""), str(compare.get("other") or "")]}, compare["params"]] if compare else [])]
+
+
+@contextlib.contextmanager
 def seen_in(cls, view: str):
     """The kit draws for this view inside, and for the wide one again after."""
     try:
@@ -270,12 +286,12 @@ def _still(cls, p, versus, view, width, height, generated, strict=False, whole=F
         return _draw(parts, width, height, SHAPES[framing])
 
 
-def picture(cls, params, width=854, generated=False, strict=False, on_kill=None, view="wide", compare=None, whole=False, theme="dark"):
+def picture(cls, params, width=854, generated=False, strict=False, on_kill=None, view="wide", compare=None, whole=False, theme="dark", lang=None):
     """(PIL image, normalized params) of the box's final state. `strict` refuses a poor layout, `whole` cut words."""
     view, compare = _view(view), _check_compare(compare)
     width = min(max(int(width or 854), 160), 1920) // 2 * 2
     p, versus, halves = _sides(manifest_of(cls), params, compare)
-    with painted(theme), _Guarded(generated, GENERATED_SECONDS["frame"], on_kill):
+    with painted(theme), speaking(lang, *_sides_words(p, versus, compare)), _Guarded(generated, GENERATED_SECONDS["frame"], on_kill):
         if not halves:
             height = _even(width * _H / _W) if view == "compact" else round(width * 9 / 16) // 2 * 2
             return _still(cls, p, versus, view, width, height, generated, strict, whole), p
@@ -362,7 +378,7 @@ def film_size(manifest, quality="draft", view="wide", compare=None) -> tuple:
     return (2 * w, h) if _view(view) == "wide" else (w, 2 * h)
 
 
-def film(cls, params, out, quality="draft", generated=False, on_kill=None, view="wide", compare=None, theme="dark"):
+def film(cls, params, out, quality="draft", generated=False, on_kill=None, view="wide", compare=None, theme="dark", lang=None):
     """Renders the box's animation to an mp4 that ends in exactly the picture `picture` gives."""
     if quality not in headless.QUALITY:
         raise ValueError(f"unknown quality {quality!r}")
@@ -373,7 +389,7 @@ def film(cls, params, out, quality="draft", generated=False, on_kill=None, view=
     view, compare = _view(view), _check_compare(compare)
     p, versus, halves = _sides(manifest_of(cls), params, compare)
     fps, preset, crf = encode = headless.QUALITY[quality]
-    with painted(theme), _Guarded(generated, GENERATED_SECONDS["render"], on_kill):
+    with painted(theme), speaking(lang, *_sides_words(p, versus, compare)), _Guarded(generated, GENERATED_SECONDS["render"], on_kill):
         if not halves:
             return _play(cls, p, versus, view, out, headless.SIZES[quality][view], encode, generated), p
         half = HALF[quality]
@@ -389,7 +405,7 @@ def film(cls, params, out, quality="draft", generated=False, on_kill=None, view=
 
 # --- Facts ---------------------------------------------------------------------------------------
 
-def fact_rows(cls, many, generated=False, on_kill=None, strict=False, words=False, course=False) -> list[dict]:
+def fact_rows(cls, many, generated=False, on_kill=None, strict=False, words=False, course=False, lang=None) -> list[dict]:
     """What the box computes for each set of parameters, with a warning where its own bounds are left. With `words` also
     which texts a view cuts, with `course` also what each curve does."""
     m = kit.complete_manifest(manifest_of(cls))
@@ -404,11 +420,13 @@ def fact_rows(cls, many, generated=False, on_kill=None, strict=False, words=Fals
                 raise ValueError(f"facts must return exactly {sorted(m['facts'])}, it returned {names}")
             facts = {name: _value(name, got[name], strict) for name in m["facts"]}
             rows.append({"params": dict(p), "facts": facts,
-                         "warnings": [w for name, spec in m["facts"].items() if (w := _warning(name, spec, facts[name]))] + _only_numbers(p)})
-            if words:
-                rows[-1]["cuts"] = cuts(cls, p)
-            if course and (seen := curves(cls, p)):
-                rows[-1]["course"] = seen
+                         "warnings": [w for name, spec in m["facts"].items() if (w := _warning(name, spec, facts[name]))]
+                         + _only_numbers(p) + _out_of_reach(m, params, p) + ([] if generated else list(cls().remarks(p)))})
+            with speaking(lang, p):
+                if words:
+                    rows[-1]["cuts"] = cuts(cls, p)
+                if course and (seen := curves(cls, p)):
+                    rows[-1]["course"] = seen
     return rows
 
 
@@ -424,7 +442,7 @@ def _value(name, value, strict):
     if value is None or isinstance(value, (bool, int)):
         return value
     if isinstance(value, str):
-        return kit.clean(value)[:80]
+        return kit.clean(value)[:160]
     raise ValueError(f"the fact {name} must be a number, True, False, a short text or None, not {type(value).__name__}")
 
 
@@ -442,6 +460,7 @@ def _only_numbers(p) -> list[str]:
         found = _COUNT.search(name)
         if not found or len(re.findall(r"[^\W\d_]{2,}", name)) > 2:
             continue
+        thing = bool(re.search(r"[^\W\d_]{3,}", name[:found.start()]))     # "earnings 120 thousand" names a thing and tells it apart
         rest = name[found.end():].strip().lower()
         try:
             count = float(re.match(r"[-+]?[\d.]+", found.group().replace(" ", "").replace(",", ".").replace("−", "-").lstrip("~")).group().rstrip("."))
@@ -449,11 +468,32 @@ def _only_numbers(p) -> list[str]:
             continue
         # "1 mln km" says itself that it is a count; "pH 6" and "5 km" only repeat the value.
         times = next((v for k, v in _TIMES.items() if len(k) > 1 and rest.startswith(k)), 1)
-        if times > 1 or "10" in found.group()[2:] or (value and abs(count - value) <= 1e-6 * abs(value)):
+        if not thing and (times > 1 or "10" in found.group()[2:]) or (value and any(abs(c - value) <= 1e-6 * abs(value) for c in (count, count * times))):
             empty.append(name)
     if 2 * len(empty) < min(len(names), len(values)) or len(empty) < 2:
         return []
     return [f"names says only numbers ({', '.join(empty[:3])}): put there the things that have these values, each by its own name"]
+
+
+# Which list a "number of the ..." points into: past its end it points at nothing, and the picture stresses nothing.
+_POINTS_INTO = {("bars", "highlight"): "names", ("bars", "against"): "names", ("cycle", "highlight"): "stages", ("analogy_bridge", "break_at"): "known_parts",
+                ("route", "broken"): "links", ("exchange", "lost"): "messages", ("linked_records", "changed"): "entries", ("template_copy", "wrong"): "template",
+                ("process_steps", "back_from"): "stages", ("flow_path", "driven_at"): "places"}
+
+
+def _out_of_reach(m, given, p) -> list[str]:
+    """What was asked for and is not drawn: a number that a limit has cut, or the number of a thing that is not there."""
+    out = []
+    for name, spec in m["params"].items():
+        if spec["type"] not in ("number", "int"):
+            continue
+        asked = kit._to_number(given.get(name)) if isinstance(given, dict) else None
+        if asked is not None and not spec["min"] <= asked <= spec["max"]:
+            out.append(f"{name} was to be {asked:g}, but this box draws only {spec['min']:g} to {spec['max']:g}: choose another unit (thousands, years for days), so that all values fit")
+        many = _POINTS_INTO.get((m["id"], name))
+        if many and p[name] > len(p[many]):
+            out.append(f"{name} is {p[name]}, but there are only {len(p[many])} {many}: nothing is marked")
+    return out
 
 
 def _asks(manifest, p):
@@ -467,6 +507,14 @@ def _asks(manifest, p):
                 if ">" in text:         # "whole > part", "A > B: what": the picture shows the pieces, each in its own place
                     for piece in re.split(r"\s*(?:-?>|:\s)\s*", kit.clean(text)):
                         yield f"{name}[{k + 1}]", piece
+
+
+def texts_of(cls, params, lang=None) -> list[str]:
+    """Every text in the last picture of a film, whole, each once: to be read beside the facts."""
+    p = kit.normalize(manifest_of(cls), params)
+    with speaking(lang, p), seen_in(cls, "wide"):
+        found = [m.asked for part in _parts(cls, p) for m in part.get_family() if isinstance(m, kit.Label) and m.asked]
+    return list(dict.fromkeys(t[:200] for t in found))[:60]
 
 
 def cuts(cls, p) -> list[str]:

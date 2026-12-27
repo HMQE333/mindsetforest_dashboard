@@ -317,7 +317,10 @@ class Bars(Box):
             "values": items([3, 5, 2], "Values", "Wartości", 1, 10, item="number"),
             "unit": words("", "Unit", "Jednostka", max=10),
             "highlight": integer(0, 10, 0, "Bar to stress (0 = none)", "Wyróżniony słupek (0 = żaden)"),
+            "against": integer(0, 10, 0, "Bar the others are measured by (0 = none)", "Słupek, którym mierzymy pozostałe (0 = żaden)"),
             "sort": switch(False, "Largest first", "Od największego"),
+            "sketch": switch(False, "Made-up sizes: no numbers", "Szkic: wielkości zmyślone, bez liczb"),
+            "sketch_name": words("sketch", "Word for a sketch", "Słowo: szkic", max=16, used_when={"sketch": [True]}),
             "marks": choice(["none", "mean", "median", "both"], "none", "Lines across the bars", "Linie przez słupki"),
             "mean_name": words("mean", "Word for the mean", "Słowo: średnia", max=24, used_when={"marks": ["mean", "both"]}),
             "median_name": words("median", "Word for the median", "Słowo: mediana", max=24, used_when={"marks": ["median", "both"]}),
@@ -325,6 +328,7 @@ class Bars(Box):
         "facts": {
             "largest": fact("largest", "największe"), "smallest": fact("smallest", "najmniejsze"), "total": fact("all together", "razem"),
             "mean": fact("mean", "średnia"), "median": fact("median", "mediana"), "stressed_share": fact("the stressed bar, part of all together", "wyróżniony słupek, część całości", unit="%"),
+            "times": fact("each bar as a multiple of one of them", "każdy słupek jako wielokrotność jednego z nich"),
         },
         "main": ["highlight", "sort", "marks"], "ghost": [],
         "example": {"names": ["car", "train", "plane"], "values": [170, 35, 245], "unit": "g CO2/km", "highlight": 2},
@@ -336,13 +340,21 @@ class Bars(Box):
         rows = [(p.names[k], float(p["values"][k]), k + 1 == p.highlight) for k in range(n)]
         return sorted(rows, key=lambda r: -r[1]) if p.sort else rows
 
+    def _by(self, p):
+        """(name, value) of the bar that measures the others, or None."""
+        n = min(len(p.names), len(p["values"]))
+        return (p.names[p.against - 1], float(p["values"][p.against - 1])) if 0 < p.against <= n and n > 1 and p["values"][p.against - 1] > 0 else None
+
     def facts(self, p):
         rows = self._rows(p)
         values = [r[1] for r in rows]
         stressed, together = next((r[1] for r in rows if r[2]), None), sum(values)
         # All that are the same size are named; where all are, none is the largest.
         big, small = (None if max(values) == min(values) and len(values) > 1 else ", ".join(r[0] for r in rows if r[1] == end) for end in (max(values), min(values)))
-        return {"largest": big, "smallest": small, "total": round(sum(values), 4), "mean": round(sum(values) / len(values), 4),
+        # The measure: the bar named for it, else the stressed one, else the largest.
+        by = self._by(p) or next(((r[0], r[1]) for r in rows if r[2]), None) or max(((r[0], r[1]) for r in rows), key=lambda r: r[1])
+        times = f"{by[0]} = 1: " + ", ".join(f"{r[0]} {float(f'{r[1] / by[1]:.3g}'):g}" for r in rows if r[0] != by[0]) if by[1] > 0 and len(rows) > 1 else None
+        return {"times": times, "largest": big, "smallest": small, "total": round(sum(values), 4), "mean": round(sum(values) / len(values), 4),
                 "median": round(float(np.median(values)), 4), "stressed_share": round(100 * stressed / together, 1) if stressed is not None and together > 0 and min(values) >= 0 else None}
 
     def _setup(self, p):
@@ -351,7 +363,12 @@ class Bars(Box):
         self.values = [r[1] for r in rows]
         self.means = p.marks in ("mean", "both")
         self.medians = p.marks in ("median", "both")
+        self.by = self._by(p)
+        self.sketch = []
         strip = sized(0.34) * 1.4
+        if p.sketch:
+            foot, area = area.cut("bottom", strip, 0.05)
+            self.sketch = [label(p.sketch_name, 0.32, MUTED, at=(foot.x1, foot.cy), width=foot.w, align="right")]
         if self.medians:
             self.median_row, area = area.cut("top", strip, 0.05)
         if self.means:
@@ -363,7 +380,8 @@ class Bars(Box):
         # Names stand beside the bars in the wide view, above them in the compact one.
         above = narrow()
         names, field = (area, area) if above else area.cut("left", 4.7, 0.2)
-        room = 0.0 if above else 2.8  # for the number at the end of a bar
+        numbers = [self._number(p, name, value, (area.w * 0.5 if above else 4.1)) for name, value, _ in rows]
+        room = 0.0 if above else max(2.8, *(text_width(t, 0.34) + 0.25 for t in numbers))  # for the number at the end of a bar
         scale = (field.w - room * (2 if low < 0 else 1)) / max(high - low, 1e-12)
         self.zero = zero = field.x0 + (room if low < 0 else 0) - low * scale
         self.scale, self.unit, self.field = scale, p.unit, field
@@ -371,7 +389,7 @@ class Bars(Box):
         for k, (name, value, strong) in enumerate(rows):
             color = YELLOW if strong else BLUE if not p.highlight else "#3F7F92"
             ink = YELLOW if strong else INK
-            number_ = f"{fmt(value)} {p.unit}".strip()
+            number_ = numbers[k]
             top = area.y1 - strip * k
             if above:
                 line_ = min(strip * 0.6, 0.5)
@@ -389,7 +407,15 @@ class Bars(Box):
             self.rows.append((y, value, color, thick, word))
         # In the compact view the line of zero stands only beside the bars: it would cross the names.
         zero_line = [[(zero, y - t / 2 - 0.04), (zero, y + t / 2 + 0.04)] for y, _, _, t, _ in self.rows] if above else [[(zero, area.y0), (zero, area.y1)]]
-        self.base = [title(p.title), segments(zero_line, MUTED, 3), *words_]
+        self.base = [title(p.title), segments(zero_line, MUTED, 3), *words_, *self.sketch]
+
+    def _number(self, p, name, value, room):
+        """What stands at the end of a bar: its value, and how many times the measuring bar it is."""
+        if p.sketch:
+            return ""
+        times = f" ({fmt(value / self.by[1], 2)}×)" if self.by and (name, value) != self.by else ""
+        # The unit stands at the bar that measures; beside the others there is no room for both.
+        return amount(value, "" if times else p.unit, room - text_width(times, 0.34)) + times
 
     def _draw(self, p, t):
         """0 to 1: the bars grow, one after another. 1 to 2: the lines find their places."""
@@ -398,7 +424,7 @@ class Bars(Box):
             s = ease(min(t, 1) * (1 + 0.12 * n) - 0.12 * k)
             end = self.zero + value * self.scale * s
             if abs(end - self.zero) > 0.01:
-                parts.append(polygon([(self.zero, y - thick / 2), (end, y - thick / 2), (end, y + thick / 2), (self.zero, y + thick / 2)], color, 0.9))
+                parts.append(polygon([(self.zero, y - thick / 2), (end, y - thick / 2), (end, y + thick / 2), (self.zero, y + thick / 2)], color, 0.5 if p.sketch else 0.9))
             if s >= 0.999:      # a number only when it is true: 4.47 people never existed
                 parts.append(word)
         a = self.area
@@ -406,7 +432,8 @@ class Bars(Box):
             s = ease(t - 1)
             for on, value, name, color, row, y0, y1 in (
                     (self.medians, float(np.median(self.values)), p.median_name, GREEN, "median_row", a.y0, a.y1 + 0.05),
-                    (self.means, sum(self.values) / n, p.mean_name, ORANGE, "mean_row", a.y0 - 0.05, a.y1)):
+                    (self.means, sum(self.values) / n, p.mean_name, ORANGE, "mean_row", a.y0 - 0.05, a.y1),
+                    (self.by is not None, self.by[1] if self.by else 0, "", INK, None, a.y0, a.y1)):
                 if not on:
                     continue
                 x = self.zero + value * self.scale * s
@@ -418,8 +445,11 @@ class Bars(Box):
                     if under - low > 0.1:
                         parts.append(dashed((x, low), (x, under), color, 4))
                     low = over
-                if s >= 0.999:
-                    text = f"{fmt(value)} {self.unit}".strip()
+                if s >= 0.999 and row and p.sketch:
+                    half = min(text_width(clean(name), 0.36) / 2 + 0.05, a.w / 2)
+                    parts.append(label(name, 0.36, color, at=(min(max(x, a.x0 + half), a.x1 - half), getattr(self, row).cy), width=2 * half))
+                elif s >= 0.999 and row:
+                    text = amount(value, self.unit, a.w * 0.5, 0.36)
                     half = min((text_width(f"{clean(name)}: {text}", 0.36) + 0.1) / 2, a.w / 2)
                     parts.append(reading(name, text, 0.36, color, at=(min(max(x, a.x0 + half), a.x1 - half), getattr(self, row).cy), width=2 * half))
         return parts
@@ -433,7 +463,7 @@ class Bars(Box):
         live = Live(lambda t: self._draw(p, t), 0)
         scene.add(*self.base, live)
         scene.play(live.to(1, 2.6, linear))
-        if self.means or self.medians:
+        if self.means or self.medians or self.by:
             scene.play(live.to(2, 1.4, linear))
 
 
@@ -705,7 +735,7 @@ class Sorting(Box):
             color = GREEN if done or i in fixed else YELLOW if looked else BLUE
             w, h, y = self.gap * 0.36, self.height(value), self.field.y0
             parts += [polygon([(x - w, y), (x + w, y), (x + w, y + h), (x - w, y + h)], color, 0.85),
-                      label(fmt(value), 0.32, INK, at=(x, y - 0.3), width=self.gap * 0.97)]
+                      label(fmt(value, within=self.gap * 0.97, size=0.32), 0.32, INK, at=(x, y - 0.3), width=self.gap * 0.97)]
         parts.append(reading(p.steps_name, str(min(int(math.ceil(t - 1e-9)), total)), 0.36, YELLOW, at=self.foot.center, width=self.foot.w))
         return parts
 
@@ -1028,5 +1058,5 @@ def _size(v):
     if 1e-3 <= v < 1e6:
         return fmt(v)
     e = math.floor(math.log10(v))
-    head = fmt(v / 10 ** e, 2)
+    head = fmt(v / 10 ** e)
     return (f"{head}·" if head != "1" else "") + "10" + _superscript(e)

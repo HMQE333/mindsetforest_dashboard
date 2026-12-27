@@ -28,7 +28,7 @@ from manimlib.mobject.types.vectorized_mobject import VGroup, VMobject
 from manimlib.utils.color import rgb_to_hex
 from manimlib.utils.rate_functions import linear, smooth
 import text as _type
-from text import Label, clean, label, reading, sized, text_width  # noqa: F401
+from text import THIN, Label, clean, label, language, reading, sized, text_width  # noqa: F401
 
 # --- Palette -----------------------------------------------------------------------------------
 
@@ -194,6 +194,14 @@ def _to_number(value):
     return value if math.isfinite(value) else None
 
 
+def _held(text: str, most: int) -> str:
+    """The longest beginning of a text that a box takes, whole words where that leaves most of it."""
+    if len(text) <= most:
+        return text
+    end = most if text[most] == " " else text[:most].rfind(" ")
+    return text[:end if end > 0.6 * most else most].strip()
+
+
 def _normal(spec: dict, value: Any):
     kind, default = spec["type"], spec["default"]
     if kind in ("number", "int"):
@@ -212,7 +220,7 @@ def _normal(spec: dict, value: Any):
     if kind == "text":
         if value is None or isinstance(value, (dict, list)):
             return default
-        return clean(value)[:spec["max"]].strip()
+        return _held(clean(value), spec["max"])
     if isinstance(value, str):  # list, written as one line
         value = re.split(r"[;\n|]" if re.search(r"[;\n|]", value) else ",", value)
     if not isinstance(value, (list, tuple)):
@@ -221,7 +229,7 @@ def _normal(spec: dict, value: Any):
         got = [n for n in map(_to_number, value) if n is not None]
         filler = got[-1] if got else 0
     else:
-        got = [clean(v)[:spec.get("max", ITEM_CHARS)].strip() for v in value if not isinstance(v, (dict, list)) and v is not None]
+        got = [_held(clean(v), spec.get("max", ITEM_CHARS)) for v in value if not isinstance(v, (dict, list)) and v is not None]
         got = [v for v in got if v]
         filler = "…"
     if not got:         # told to be empty, where that is allowed, it is: the words of the example do not come back
@@ -318,8 +326,8 @@ def check_manifest(m: Any, full: bool = False) -> None:
     if "regime" in m:
         need(isinstance(m["regime"], str) and 0 < len(m["regime"].strip()) <= 300, "regime must be a short English string")
     if "facts" in m:
-        need(isinstance(m["facts"], dict) and len(m["facts"]) <= 6 and (m["facts"] or not full),
-             "facts must be a dict of 1 to 6")
+        need(isinstance(m["facts"], dict) and len(m["facts"]) <= 8 and (m["facts"] or not full),
+             "facts must be a dict of 1 to 8")
         for name, s in m["facts"].items():
             need(isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,29}", name), f"bad fact name {name!r}")
             need(isinstance(s, dict) and set(s) <= {"label", "unit", "min", "max", "is", "why"},
@@ -404,6 +412,26 @@ BODY = Area(-6.7, -3.7, 6.7, 2.95)
 # The same numbers as FRAMES in src/shared/picture.ts. A picture is made for one view at a time.
 FRAMES = {"wide": (128 / 9, 8.0), "compact": (9.6, 8.0)}
 _view = "wide"
+
+
+# --- The language of a picture ------------------------------------------------------------------
+
+_POLISH = re.compile(r"[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]")
+_POLISH_WORDS = frozenset("tys mln mld oraz nie jest przed bez dla przy lub czas lata lat dni dzień godziny minuty sekundy miesiące koszty koszt cena ile sztuki".split())
+_ENGLISH_WORDS = frozenset("the of and with from is are for after before".split())
+
+
+def guess_language(texts) -> str:
+    """The language of the learner's words, for a request that does not say it."""
+    found = [w.lower() for text in texts for w in re.findall(r"[^\W\d_]+", str(text))]
+    polish = sum(bool(_POLISH.search(w)) or w in _POLISH_WORDS for w in found)
+    return "pl" if polish and polish >= sum(w in _ENGLISH_WORDS for w in found) else "en"
+
+
+def set_language(name: "str | None", texts=()) -> None:
+    """Chooses how numbers are written in the pictures that follow: "pl", "en", or by the learner's words."""
+    texts = [str(t) for t in texts]
+    _type.set_language(name if name in ("en", "pl") else guess_language(texts), texts)
 
 
 def set_view(name: str) -> None:
@@ -737,23 +765,63 @@ def legend(entries, area: Area, size=0.3) -> VGroup:
     return out
 
 
-def fmt(value: float, digits: int = 3) -> str:
-    """A short number: 1200, 3.5, 0.02, 1.2M, 6.9×10⁹."""
+_POWERS = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
+def _grouped(digits: str) -> str:
+    """12345.5 as 12,345.5, or as 12 345,5 in a Polish picture. Four digits stand together."""
+    whole, dot_, rest = digits.partition(".")
+    pl = _type.language() == "pl"
+    if len(whole) > 4:
+        whole = f"{int(whole):,}".replace(",", _type.THIN if pl else ",")
+    return whole + (("," if pl else ".") + rest if dot_ else "")
+
+
+def _large(size) -> list:
+    """(limit, what stands behind the number) from which a word replaces the zeros."""
+    return [(1e12, "×10¹²"), (1e9, " mld"), (1e6, " mln")] if _type.language() == "pl" else [(1e12, "×10¹²"), (1e9, "×10⁹"), (1e6, "M")]
+
+
+def _digits_of(value: float, digits, most=5) -> int:
+    """As many digits as were asked for; else three, or up to `most` when the number is exactly that: 12.75 is not 12.8."""
+    return digits or next((n for n in range(3, most + 1) if abs(value - float(f"{value:.{n}g}")) <= 1e-9 * abs(value)), 3)
+
+
+def _rounded(value: float, digits: int) -> str:
+    places = max(0, digits - 1 - int(math.floor(math.log10(abs(value)))))
+    text = f"{abs(value):.{min(places, 6)}f}"
+    return (text.rstrip("0").rstrip(".") or "0") if "." in text else text
+
+
+def fmt(value: float, digits: "int | None" = None, within: "float | None" = None, size: float = 0.34) -> str:
+    """A number as the language of the picture writes it: 1200, 3.5, 109,200, 1.2M, or 3,5, 109 200, 1,2 mln.
+    Whole numbers are not rounded. `within` is the room it has at `size`: only when it is too long there, "109.2k" or
+    "109,2 tys."."""
     value = float(value)
     if not math.isfinite(value):
         return "∞" if value > 0 else "−∞"
-    if abs(value) >= 1e15:
-        return f"{value:.1e}".replace("e+", "e").replace("-", "−")
-    for limit, unit in ((1e12, "×10¹²"), (1e9, "×10⁹"), (1e6, "M"), (1e4, "k")):
-        if abs(value) >= limit:
-            return fmt(value / (1e3 if unit == "k" else limit), digits) + unit
+    size_, sign = abs(value), "−" if value < 0 else ""
+    if size_ >= 1e15:
+        power = int(math.floor(math.log10(size_)))
+        return f"{sign}{_grouped(_rounded(size_ / 10.0 ** power, 2))}×10{str(power).translate(_POWERS)}"
     if value == 0:
         return "0"
-    places = max(0, digits - 1 - int(math.floor(math.log10(abs(value)))))
-    text = f"{value:.{min(places, 6)}f}"
-    if "." in text:
-        text = text.rstrip("0").rstrip(".")
-    return ("0" if text in ("-0", "") else text).replace("-", "−")
+    n = _digits_of(size_, digits)
+    if size_ >= 1e6 and (size_ >= 1e9 or digits or n > 3 or not size_.is_integer() or abs(size_ - float(f"{size_:.3g}")) < 1):
+        limit, unit = next((limit, unit) for limit, unit in _large(size_) if size_ >= limit)
+        return sign + _grouped(_rounded(size_ / limit, n)) + unit
+    text = _grouped(f"{size_:.0f}" if size_ >= 1e4 else _rounded(size_, n))
+    if within and size_ >= 1e4 and text_width(sign + text, size) > within:
+        short = [_grouped(_rounded(size_ / 1e3, n)) + (" tys." if _type.language() == "pl" else "k") for n in (4, 3)]
+        # "109 200" is shorter than "109,2 tys.": the word only helps where it takes less room.
+        text = next((t for t in short if text_width(sign + t, size) <= within), min([text, *short], key=lambda t: text_width(t, size)))
+    return "0" if text == "0" else sign + text
+
+
+def amount(value: float, unit: str = "", within: "float | None" = None, size: float = 0.34) -> str:
+    """A number with its unit, short enough for `within` where that is possible."""
+    unit = f" {clean(unit)}" if clean(unit) else ""
+    return fmt(value, None, None if within is None else max(within - text_width(unit, size), 0.1), size) + unit
 
 
 # --- Plots -------------------------------------------------------------------------------------
@@ -792,12 +860,11 @@ def tick_words(ticks) -> list[str]:
     if len(ticks) < 2:
         return [fmt(t) for t in ticks]
     step, biggest = abs(ticks[1] - ticks[0]), max(abs(ticks[0]), abs(ticks[-1]))
-    unit, suffix = next(((u, s) for u, s in ((1e12, "×10¹²"), (1e9, "×10⁹"), (1e6, "M"), (1e3, "k"))
-                         if biggest >= 10 * u or (biggest >= u and u > 1e3)), (1, ""))
     if biggest >= 1e15 or 0 < biggest < 1e-4:
         return [fmt(t) for t in ticks]
+    unit, suffix = next(((u, w) for u, w in _large(biggest) if biggest >= u), (1, ""))
     places = next((n for n in range(7) if abs(round(step / unit, n) - step / unit) < 1e-6 * step / unit), 6)
-    return ["0" if t == 0 else f"{t / unit:.{places}f}{suffix}".replace("-", "−") for t in ticks]
+    return ["0" if t == 0 else ("−" if t < 0 else "") + _grouped(f"{abs(t) / unit:.{places}f}") + suffix for t in ticks]
 
 
 def value_range(values, zero=False, pad=0.08) -> tuple[float, float]:
@@ -872,8 +939,12 @@ class Plot:
         self.zero = (zero_x, zero_y)
         self.mob.add(segments([[(inner.x0, zero_y), (inner.x1, zero_y)], [(zero_x, inner.y0), (zero_x, inner.y1)]],
                               MUTED, 2.5))
+        gap = float(self.px(xs[1]) - self.px(xs[0])) if len(xs) > 1 else inner.w
         for v, word in zip(xs, tick_words(xs)):
-            self.mob.add(label(word, 0.25, MUTED, at=(self.px(v), inner.y0 - 0.15 - small * 0.55), width=inner.w / len(xs)))
+            # A long number at the very end of the axis stands a little beside its place, not outside the picture.
+            half = text_width(word, 0.25) / 2
+            x = max(min(float(self.px(v)), area.x1 + 0.3 - half), area.x0 - 0.3 + half)
+            self.mob.add(label(word, 0.25, MUTED, at=(x, inner.y0 - 0.15 - small * 0.55), width=gap))
         for v, word in zip(ys, tick_words(ys)):
             self.mob.add(label(word, 0.25, MUTED, at=(inner.x0 - 0.14, self.py(v)), width=left - 0.16, align="right"))
         if x_label:
@@ -1024,6 +1095,11 @@ class Box:
     def facts(self, p) -> dict:
         """Numbers of the final picture, by the names in manifest["facts"]: number, bool, text or None."""
         return {}
+
+    def remarks(self, p) -> list:
+        """What these parameters ask for and the picture cannot show, a sentence each: a mark outside the axis. They stand
+        among the warnings of `facts`, so that a plan is put right before anybody sees it."""
+        return []
 
     def build(self, p):
         """The final state: a mobject, or a list of them from back to front."""

@@ -288,7 +288,7 @@ class ProcessSteps(Box):
                  "pl": "Jedna rzecz przechodzi kolejne etapy; za każdym widać, co z niej zostało i co się w niej zmieniło."},
         "always": {"en": "one thing passes the stages in this order; back only where a way back is drawn",
                    "pl": "jedna rzecz przechodzi etapy w tej kolejności; wraca tylko tam, gdzie narysowano drogę powrotną"},
-        "regime": "exact for offices, procedures, data; a stretch for a thing whose shape, place or colour changes",
+        "regime": "exact for offices, procedures, data; a stretch where shape or place changes. Each change belongs to its own stage; say which of two alike parts",
         "good_for": ["process", "stages", "how it is made", "digestion", "signal path", "recipe", "from raw to finished", "law making", "procedure", "appeal",
                      "proces", "etapy", "jak powstaje", "trawienie", "krok po kroku", "przetwarzanie", "droga ustawy", "procedura", "odwołanie", "ile zostaje"],
         "shape": ["sequence", "transformation step by step", "one way"],
@@ -402,17 +402,14 @@ class ProcessSteps(Box):
             self.base += [arrow_on(path, ORANGE, 4, 0.2), name]
 
     def _thing(self, at, passed, r=None, opacity=1.0):
-        """The thing itself: a disc as large as what is left of it, with one colored slice from every stage it has passed.
-        A thin ring keeps the size it had at the start."""
-        whole, n = r or self.r, self.n
+        """The thing itself: a disc as large as what is left of it, on its way from the color of the first word to that of the
+        last one. Where something is gone, a thin ring keeps the size it had at the start. No slices: they would look like shares."""
+        whole = r or self.r
         r = whole * max(self.left[passed] / 100, 0.0) ** 0.5
         parts = [ring(at, whole, MUTED, 1.5, 0.8)] if self.left[passed] < 99.9 else []
         if r < 0.03:
             return parts
-        parts.append(dot(at, r, "#5B6675", opacity))
-        for k in range(passed):
-            angle = np.pi / 2 - 2 * np.pi * np.linspace(k, k + 1, 13) / n
-            parts.append(polygon([at, *((at[0] + r * np.cos(a), at[1] + r * np.sin(a)) for a in angle)], self.colors[k], opacity))
+        parts.append(dot(at, r, mix("#5B6675", YELLOW, passed / max(self.n, 1)), opacity))
         return [*parts, ring(at, r, INK, 3, opacity)]
 
     def _draw(self, p, t):
@@ -439,8 +436,10 @@ class ProcessSteps(Box):
             parts.append(self.names[j])
             if on:
                 parts.append(self.notes[j])
-            if on and not (here and s < 0.8):       # what this stage has made of it stays to be seen
+            if self.measured and on and not (here and s < 0.8):       # what this stage has left of it stays to be seen
                 parts += self._thing(gate.center, j + 1)
+            if not self.measured and not (here and 0.2 < s < 0.8):      # nothing is measured: the stage only has its place in the order
+                parts.append(label(str(j + 1), min(0.7, 1.1 * gate.h), self.colors[j] if on else FAINT, at=gate.center, width=gate.w, weight="SemiBold"))
         parts.append(self.ends[0])
         parts += self._thing(tuple(stops[0]), 0, min(self.r, 0.42), 0.6) if np.hypot(*(at - stops[0])) > 0.05 else []
         if passed == n and s <= 1e-9:

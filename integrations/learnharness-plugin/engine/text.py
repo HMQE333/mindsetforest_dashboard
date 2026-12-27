@@ -41,6 +41,30 @@ def sized(size: float) -> float:
     return max(float(size) * _times, _floor)
 
 
+# How numbers are written. A Polish picture has a decimal comma and a thin space between thousands. The learner's own words
+# ("f/2.8", "ver 1.2") stay as they are: `_own` holds the numbers that stand in them.
+THIN = "\u202f"
+_language, _own = "en", frozenset()
+_DECIMAL = re.compile(r"(?<![\w.,/])(\d+)\.(\d+)(?![.,]?\d)")
+
+
+def set_language(name: str, words=()) -> None:
+    global _language, _own
+    _language = name
+    _own = frozenset(m.group() for text in words for m in re.finditer(r"\d+\.\d+", str(text)))
+
+
+def language() -> str:
+    return _language
+
+
+def local_numbers(text: str) -> str:
+    """The numbers of a picture as its language writes them, whichever way a box made them."""
+    if _language != "pl":
+        return text
+    return _DECIMAL.sub(lambda m: m.group() if m.group() in _own else f"{m.group(1)},{m.group(2)}", text)
+
+
 class _Outline(BasePen):
     """Collects a glyph as closed quadratic contours."""
 
@@ -118,6 +142,8 @@ def _system_glyph(char: str):
 
 @lru_cache(maxsize=4096)
 def _glyph(char: str, weight: str):
+    if char == THIN:
+        return [], 0.16
     if char.isspace():
         return [], 0.28
     for name in (weight, "Regular", "DejaVu"):
@@ -133,7 +159,7 @@ def clean(text) -> str:
     """One line of printable text."""
     text = unicodedata.normalize("NFC", str(text))
     text = "".join(c if unicodedata.category(c)[0] != "C" else " " for c in text)
-    return re.sub(r"\s+", " ", text).strip()
+    return re.sub(rf"[^\S{THIN}]+", " ", text).strip()      # the thin space holds a number together, also at the end of a line
 
 
 def text_width(text: str, size: float, weight: str = "Regular") -> float:
@@ -376,6 +402,7 @@ def label(text, size=0.34, color="#E8ECF2", at=(0, 0), width=None, lines=1, alig
     Sizes are in scene units of the wide view, 14.2 by 8; the compact view makes them 15% larger, and in
     no view do they go under what can be read there (TYPE).
     """
+    text = [local_numbers(t) for t in text] if isinstance(text, list) else local_numbers(str(text))
     got, s = fit_text(text, sized(size), width, int(lines), sized(smallest), weight, height)
     asked = clean(" ".join(text) if isinstance(text, list) else text)
     return Label(got, s, color, weight, align, (float(at[0]), float(at[1])), "".join(got).count("…") > asked.count("…"), asked)
@@ -383,7 +410,7 @@ def label(text, size=0.34, color="#E8ECF2", at=(0, 0), width=None, lines=1, alig
 
 def reading(name, value, size=0.34, color="#E8ECF2", at=(0, 0), width=None, align="center", join=": ", smallest=0.28, height=None):
     """"name: value" where the value is never cut or broken. A long name is cut, or with `height` it takes more lines."""
-    name, value = clean(name), clean(value)
+    name, value = local_numbers(clean(name)), local_numbers(clean(value))
     whole, least = f"{name}{join}{value}" if name else value, sized(smallest)
     if height and name:
         words = f"{name}{join}".split()

@@ -23,7 +23,8 @@ def test_rows_and_warnings():
     cls = fence.load(box())
     rows = studio.fact_rows(cls, [{}, {"x": 9}, {"x": 99, "nonsense": 1}], True)
     assert [r["facts"] for r in rows] == [{"double": 10}, {"double": 18}, {"double": 20}]
-    assert [r["warnings"] for r in rows] == [[], ["double is 18: x is too large"], ["double is 20: x is too large"]]
+    assert [r["warnings"] for r in rows] == [[], ["double is 18: x is too large"], ["double is 20: x is too large", rows[2]["warnings"][1]]]
+    assert rows[2]["warnings"][1].startswith("x was to be 99, but this box draws only 0 to 10")
     assert rows[2]["params"] == {"x": 10}
 
 

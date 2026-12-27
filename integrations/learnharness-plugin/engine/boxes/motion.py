@@ -123,7 +123,7 @@ class Pendulum(Box):
         "params": {
             "title": TITLE,
             "angle": number(5, 170, 50, "Starting angle, degrees", "Kąt startu, stopnie", 1),
-            "length": number(0.3, 4, 1.5, "Length, m", "Długość, m", 0.1),
+            "length": number(0.1, 100, 1.5, "Length, m", "Długość, m", 0.1, wide=True),
             "gravity": number(1, 25, 9.81, "Gravity, m/s²", "Grawitacja, m/s²", 0.1),
             "damping": number(0, 1, 0, "Friction", "Tarcie", 0.02),
             "height_name": words("height", "Name of the height energy", "Nazwa energii wysokości", max=30),
@@ -178,7 +178,7 @@ class Pendulum(Box):
         self.period = self._period(p)
         area = body(p)
         self.left, right = area.split(0.6, 0.15) if narrow() else area.cut("left", 7.6, 0.4)
-        self.reach = (self.left.h / 2 - 0.45) * (0.55 + 0.45 * (p.length / 4) ** 0.5)
+        self.reach = (self.left.h / 2 - 0.45) * (0.55 + 0.45 * min(p.length / 4, 1) ** 0.5)
         if p.angle < 90:            # it hangs from the top: longer rods have room
             self.reach *= 1.9 if narrow() else 1.0
             self.reach = min(self.reach, self.left.h - 0.7)

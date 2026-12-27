@@ -167,14 +167,14 @@ def main() -> int:
             cls, generated = shelf.find(request.get("box"))
             ((image, params), ms) = studio.clock(
                 studio.picture, cls, request.get("params"), request.get("width") or 854, generated, on_kill=on_kill,
-                view=view, compare=request.get("compare"), theme=request.get("theme"))
+                view=view, compare=request.get("compare"), theme=request.get("theme"), lang=request.get("lang"))
             return {"jpeg": studio.jpeg(image), "params": params, "width": image.width, "height": image.height, "ms": ms}
         if op == "render":
             cls, generated = shelf.find(request.get("box"))
             quality = request.get("quality") or "draft"
             ((seconds, params), ms) = studio.clock(
                 studio.film, cls, request.get("params"), str(request.get("out") or ""), quality, generated, on_kill,
-                view, request.get("compare"), request.get("theme"))
+                view, request.get("compare"), request.get("theme"), request.get("lang"))
             width, height = studio.film_size(studio.manifest_of(cls), quality, view, request.get("compare"))
             return {"path": os.path.abspath(request["out"]), "seconds": round(seconds, 3), "params": params,
                     "width": width, "height": height, "ms": ms}
@@ -183,12 +183,12 @@ def main() -> int:
             many = request.get("params")
             if not isinstance(many, list) or len(many) > 200:
                 raise ValueError("params must be a list of at most 200 sets of parameters")
-            return {"rows": studio.fact_rows(cls, many, generated, on_kill, words=bool(request.get("words")), course=bool(request.get("course")))}
+            return {"rows": studio.fact_rows(cls, many, generated, on_kill, words=bool(request.get("words")), course=bool(request.get("course")), lang=request.get("lang"))}
         if op == "check":
-            return check(request.get("source"), on_kill)
+            return check(request.get("source"), on_kill, request.get("lang"))
         raise ValueError(f"unknown op {op!r}")
 
-    def check(source, on_kill) -> dict:
+    def check(source, on_kill, request_lang=None) -> dict:
         """A generated box must pass the fence, load, give its facts, draw its example and extremes in both views, and animate."""
         import tempfile
         import box as kit
@@ -220,7 +220,7 @@ def main() -> int:
                 seconds, _ = studio.film(cls, cls.manifest["example"], os.path.join(folder, "check.mp4"),
                                          "draft", True, on_kill)
             return {"manifest": {**kit.complete_manifest(studio.manifest_of(cls)), "origin": "user"}, "jpeg": studio.jpeg(image),
-                    "table": table, "seconds": round(seconds, 3)}
+                    "texts": studio.texts_of(cls, cls.manifest["example"], request_lang), "table": table, "seconds": round(seconds, 3)}
         except (Exception, fence.FenceTimeout) as err:
             return {"ok": False, "error": studio.explain(err), "stage": stage}
 

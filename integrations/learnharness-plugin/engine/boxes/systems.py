@@ -224,9 +224,9 @@ class Bottleneck(Box):
                       polygon([(x - w, y - half), (x + w, y - half), (x + w, gate - 0.1), (x - w, gate - 0.1)], color, 0.35),
                       line([(x - w, y + half), (x + w, y + half)], color, 4), line([(x - w, y - half), (x + w, y - half)], color, 4),
                       name.shift(np.array([slot.cx, rest.y0 + 0.5 + tall / 2, 0.0])),
-                      label(fmt(speeds[k]), 0.32, color, at=(slot.cx, rest.y0 + 0.2), width=slot.w * 0.74)]
+                      label(fmt(speeds[k], within=slot.w * 0.74, size=0.32), 0.32, color, at=(slot.cx, rest.y0 + 0.2), width=slot.w * 0.74)]
         self.base = [title(p.title), *parts,
-                     reading(p.result_name, f"{fmt(flow[-1])} {p.unit}", 0.42, YELLOW, at=foot.center, width=foot.w)]
+                     reading(p.result_name, amount(flow[-1], p.unit), 0.42, YELLOW, at=foot.center, width=foot.w)]
         self.y = (gate + rest.y1) / 2 - 0.15
         self._simulate(p, [s * scale for s in speeds], p.arriving * scale)
 
@@ -307,10 +307,10 @@ class StockAndFlow(Box):
             "stock_name": words("level", "What accumulates", "Co się gromadzi", max=30),
             "in_name": words("inflow", "Name of the inflow", "Nazwa dopływu", max=24),
             "out_name": words("outflow", "Name of the outflow", "Nazwa odpływu", max=24),
-            "inflow": number(0, 200, 8, "{in_name}: how much each time", "{in_name}: ile za każdym razem", 0.5, wide=True),
+            "inflow": number(0, 100000, 8, "{in_name}: how much each time", "{in_name}: ile za każdym razem", 0.5, wide=True),
             "drain": number(0, 95, 12, "{out_name}: % lost each time", "{out_name}: jaka część za każdym razem, %", 0.5),
-            "start": number(0, 1000, 10, "{stock_name} at the start", "{stock_name} na starcie", 1, wide=True),
-            "steps": integer(2, 60, 30, "Steps", "Ile kroków"),
+            "start": number(0, 100000, 10, "{stock_name} at the start", "{stock_name} na starcie", 1, wide=True),
+            "steps": integer(2, 365, 30, "Steps", "Ile kroków"),
             "unit": words("", "Unit", "Jednostka", max=10),
             "x_label": words("time", "Horizontal axis", "Oś pozioma"),
         },
@@ -397,7 +397,7 @@ class StockAndFlow(Box):
         wide = self.left.x1 - x
         parts += [reading(p.in_name, f"+{fmt(p.inflow)}", 0.32, GREEN, at=(x, k.y1 + (0.32 if narrow() else 0.55)), width=wide, align="left", height=0.72 if narrow() else 1.0),
                   reading(p.out_name, f"−{fmt(out)}", 0.32, ORANGE, at=(x, k.y0 - (0.36 if narrow() else 0.55)), width=wide, align="left", height=0.72 if narrow() else 1.0)]
-        number_ = f"{fmt(float(f'{level:.3g}'))} {p.unit}".strip()
+        number_ = amount(level, p.unit, self.left.x1 - k.x1 - 0.25, 0.44)
         parts.append(label(number_, 0.44, INK, at=(k.x1 + 0.25, min(max(height, k.y0 + 0.5), k.y1 - 0.5)), width=self.left.x1 - k.x1 - 0.25, align="left", height=1.0))
         n = max(2, int(u * 400) + 1)
         parts += [self.plot.curve(self.t[:n], self.y[:n], BLUE), *self.names.own(t), dot(self.plot.at(t, level), 0.1, YELLOW)]
@@ -430,7 +430,7 @@ class DisturbanceResponse(Box):
             "push": number(-100, 100, 60, "{event_name}, below 0 = down", "{event_name}: jak mocno, poniżej 0 = w dół", 1),
             "strength": number(0, 1, 0.5, "{answer_name}: how strong", "{answer_name}: jak silnie", 0.05),
             "delay": number(0.2, 10, 1, "{answer_name}: how late", "{answer_name}: jak późno", 0.1),
-            "normal": number(0, 200, 100, "{normal_name}", "{normal_name}", 1),
+            "normal": number(0, 100000, 100, "{normal_name}", "{normal_name}", 1, wide=True),
             "span": integer(5, 60, 20, "Time shown", "Jak długo patrzymy"),
             "event_name": words("event", "Name of the event", "Nazwa zdarzenia", max=24),
             "level_name": words("level", "What is pushed", "Co zostaje wytrącone"),
@@ -780,9 +780,9 @@ class CompoundGrowth(Box):
         "shape": ["exponential", "comparison", "doubling"],
         "params": {
             "title": TITLE,
-            "start": number(1, 1000, 100, "At the start", "Ile na starcie", 1),
-            "rate": number(0.5, 30, 8, "Growth per period, %", "Wzrost na okres, %", 0.5),
-            "periods": integer(5, 60, 30, "How long: {x_label}", "Jak długo: {x_label}"),
+            "start": number(1, 100000, 100, "At the start", "Ile na starcie", 1, wide=True),
+            "rate": number(0.1, 50, 8, "Growth per period, %", "Wzrost na okres, %", 0.1),
+            "periods": integer(2, 120, 30, "How long: {x_label}", "Jak długo: {x_label}"),
             "compound_name": words("compounding", "Name of the compounding curve", "Nazwa krzywej składanej", max=32),
             "linear_name": words("steady", "Name of the straight line", "Nazwa prostej", max=32),
             "x_label": words("years", "Horizontal axis", "Oś pozioma"), "y_label": words("", "Vertical axis", "Oś pionowa"),
@@ -866,12 +866,14 @@ class NetworkSpread(Box):
             "links": number(1.5, 8, 4, "Links per node", "Połączeń na węzeł", 0.1),
             "chance": number(0, 1, 0.45, "Chance to pass on", "Szansa przekazania", 0.01),
             "start": integer(1, 5, 1, "Nodes at the start", "Ile węzłów na starcie"),
-            "draw": integer(1, 20, 1, "Another try", "Inny los przy tej samej szansie"),
+            "draw": integer(1, 20, 1, "Another try (1 = a typical one)", "Inny los przy tej samej szansie (1 = typowy)"),
             "reached_name": words("reached", "Word for reached", "Słowo: dotarło do"),
         },
         "facts": {
             "reached": fact("how many it reached", "do ilu dotarło"), "reached_share": fact("part of all", "część wszystkich", unit="%"),
             "rounds": fact("steps from the start to the last one", "kroków od startu do ostatniego"), "died_out": fact("it died out early", "szybko wygasło"),
+            "usually": fact("the usual number over 30 tries (the picture is one try)", "ile zwykle, w 30 próbach (obraz to jedna z nich)"),
+            "from_to": fact("8 tries of 10 end between", "8 prób na 10 kończy się między"),
         },
         "main": ["chance", "links", "draw"], "ghost": [],
         "example": {"people": 60, "links": 4.5, "chance": 0.6, "reached_name": "heard the rumour"},
@@ -880,9 +882,25 @@ class NetworkSpread(Box):
     SHAPE = 1.7               # width over height of the plane in which the network is made
     SEED = 13                 # with this one a small change of the chance decides, as `says` promises
 
+    TRIES = 30
+
     def _spread(self, p):
         """(places in the plane, links, step at which each was reached or -1, links used). Made apart from the
-        picture: neither a title nor the view may change who knows whom."""
+        picture: neither a title nor the view may change who knows whom. Draw 1 is a typical one: of 30 the one nearest to
+        the middle in which anything happens at all; the others are what luck gives."""
+        plane, links, near, first, count = self._net(p)
+        runs = [self._run(p, near, first, count, k) for k in range(1, self.TRIES + 1)]
+        self.sizes = sorted(len(first_) for first_, _ in runs)
+        middle = self.sizes[self.TRIES // 2]
+        moves = [r for r in runs if len(r[0]) > p.start] or runs
+        reached, used = min(moves, key=lambda r: abs(len(r[0]) - middle)) if p.draw == 1 else runs[p.draw - 1]
+        wave = np.full(p.people, -1)
+        for node, step in reached.items():
+            wave[node] = step
+        return plane, links, wave, used
+
+    def _net(self, p):
+        """(places, links, neighbours of each with the number of the pair, who starts, how many pairs there are)."""
         n, size = p.people, np.array([self.SHAPE, 1.0])
         rng = np.random.default_rng(self.SEED)
         # Points that keep their distance: each is the best of several candidates.
@@ -897,35 +915,41 @@ class NetworkSpread(Box):
         length = np.hypot(*(pts[i] - pts[j]).T) * rng.uniform(0.75, 1.35, len(i))
         chosen = np.argsort(length)[:int(round(n * p.links / 2))]
         links = [(int(i[k]), int(j[k])) for k in chosen]
-        # The luck of a link belongs to the link, so more links or a higher chance never reach fewer.
-        luck = np.random.default_rng(100 + p.draw).uniform(0, 1, (len(i), 2))
         near = [[] for _ in range(n)]
         for k, (a, b) in enumerate(links):
-            near[a].append((b, luck[chosen[k]][0], k))
-            near[b].append((a, luck[chosen[k]][1], k))
-        order = np.argsort(np.hypot(*(pts - size / 2).T))
-        wave = np.full(n, -1)
-        front = [int(v) for v in order[:p.start]]
-        wave[front] = 0
-        used, step = {}, 0
+            near[a].append((b, int(chosen[k]), 0, k))
+            near[b].append((a, int(chosen[k]), 1, k))
+        # It starts near the middle, with somebody who has neighbours even where links are few: the slider of the links says
+        # how many there are on average, and one who has a single link would make every try look dead.
+        few = np.bincount(np.concatenate([i[order_ := np.argsort(length)[:n]], j[order_]]), minlength=n)
+        order = np.lexsort((np.hypot(*(pts - size / 2).T), few < 2))
+        return pts / size, links, near, [int(v) for v in order[:p.start]], len(i)
+
+    @staticmethod
+    def _run(p, near, first, count, draw):
+        """One try: ({who was reached: at which step}, links used). The luck of a link belongs to the link, so more links or a
+        higher chance never reach fewer."""
+        luck = np.random.default_rng(100 + draw).uniform(0, 1, (count, 2)).tolist()
+        front, wave, used, step = first, dict.fromkeys(first, 0), {}, 0
         while front:
             step += 1
             new = []
             for a in front:
-                for b, draw, k in near[a]:
+                for b, pair, way, k in near[a]:
                     # One chance per link, as in the independent cascade model.
-                    if wave[b] < 0 and draw < p.chance:
+                    if b not in wave and luck[pair][way] < p.chance:
                         wave[b] = step
                         used[k] = (a, b, step)
                         new.append(b)
             front = new
-        return pts / size, links, wave, used
+        return wave, used
 
     def facts(self, p):
         wave = self._spread(p)[2]
         reached = int((wave >= 0).sum())
         return {"reached": reached, "reached_share": round(100 * reached / p.people, 1), "rounds": int(wave.max()),
-                "died_out": bool(reached < max(0.2 * p.people, p.start + 1))}
+                "died_out": bool(reached < max(0.2 * p.people, p.start + 1)),
+                "usually": self.sizes[self.TRIES // 2], "from_to": f"{self.sizes[self.TRIES // 10]} - {self.sizes[-1 - self.TRIES // 10]}"}
 
     def _setup(self, p):
         self.foot, field = body(p).cut("bottom", 0.6, 0.15)
