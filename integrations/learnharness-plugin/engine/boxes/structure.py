@@ -510,7 +510,7 @@ class Layers(Box):
             for i, at in enumerate(column):
                 on = float(self.values[level][i]) * glow
                 chosen = p.strongest and t >= n - 1 and self.path[level] == i
-                parts.append(ellipse(at, self.r, color=_mix(PANEL, YELLOW if chosen else INK, on), stroke=3, stroke_color=YELLOW if chosen else MUTED))
+                parts.append(ellipse(at, self.r, color=mix(PANEL, YELLOW if chosen else INK, on), stroke=3, stroke_color=YELLOW if chosen else MUTED))
         return parts
 
     def build(self, p):
@@ -524,11 +524,6 @@ class Layers(Box):
         scene.wait(0.4)
         end = len(self.spots) - 1
         scene.play(live.to(end, min(0.9 * end + 0.6, 4.2), linear))
-
-
-def _mix(a, b, s):
-    pa, pb = (np.array([int(c[i:i + 2], 16) for i in (1, 3, 5)]) for c in (a, b))
-    return "#" + "".join(f"{int(round(v)):02X}" for v in pa + (pb - pa) * min(max(s, 0), 1))
 
 
 class SetsOverlap(Box):

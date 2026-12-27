@@ -4,7 +4,6 @@ import numpy as np
 
 from box import *
 
-GHOST = "#9AA5B4"         # the other side of a comparison: there from the first frame, faint, and still
 
 
 def ease(s):

@@ -129,6 +129,16 @@ _fits_compact: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
 
 
 @contextlib.contextmanager
+def painted(theme):
+    """Colors of this theme inside, of the dark one again after."""
+    try:
+        kit.set_theme(theme or "dark")
+        yield
+    finally:
+        kit.set_theme("dark")
+
+
+@contextlib.contextmanager
 def seen_in(cls, view: str):
     """The kit draws for this view inside, and for the wide one again after."""
     try:
@@ -214,16 +224,16 @@ def _page(view, half, names):
     from PIL import Image
     w, h = half
     strip = _even(w * STRIP / _W)
-    page = Image.new("RGB", (2 * w, h + strip) if view == "wide" else (w, 2 * (h + strip)), kit.BG)
+    page = Image.new("RGB", (2 * w, h + strip) if view == "wide" else (w, 2 * (h + strip)), kit.shown(kit.BG))
     corners = [(0, 0), (w, 0) if view == "wide" else (0, h + strip)]
     for (x, y), name, strong in zip(corners, names, (False, True)):
-        page.paste(_name(name, strong, w, strip), (x, y))
+        page.paste(_name(name, strong, w, strip, kit._theme), (x, y))
     rule = (w - 1, 0, w + 1, page.height) if view == "wide" else (0, h + strip - 1, w, h + strip + 1)
     return page, [(x, y + strip) for x, y in corners], rule
 
 
 @functools.lru_cache(maxsize=32)
-def _name(text, strong, width, height):
+def _name(text, strong, width, height, theme):       # `theme` only tells the pictures apart in the cache
     kit.set_view("compact")
     try:
         words = kit.label(text, 0.4, kit.INK if strong else kit.MUTED, at=(0, 0), width=_W - 0.8, weight="SemiBold")
@@ -233,7 +243,7 @@ def _name(text, strong, width, height):
 
 
 def _draw(parts, width, height, frame):
-    scene = headless.BoardScene(width, height, 24, kit.BG, frame=frame)
+    scene = headless.BoardScene(width, height, 24, kit.shown(kit.BG), frame=frame)
     try:
         scene.add(*parts)
         return scene.picture()
@@ -252,12 +262,12 @@ def _still(cls, p, versus, view, width, height, generated, strict=False, whole=F
         return _draw(parts, width, height, SHAPES[framing])
 
 
-def picture(cls, params, width=854, generated=False, strict=False, on_kill=None, view="wide", compare=None, whole=False):
+def picture(cls, params, width=854, generated=False, strict=False, on_kill=None, view="wide", compare=None, whole=False, theme="dark"):
     """(PIL image, normalized params) of the box's final state. `strict` refuses a poor layout, `whole` cut words."""
     view, compare = _view(view), _check_compare(compare)
     width = min(max(int(width or 854), 160), 1920) // 2 * 2
     p, versus, halves = _sides(manifest_of(cls), params, compare)
-    with _Guarded(generated, GENERATED_SECONDS["frame"], on_kill):
+    with painted(theme), _Guarded(generated, GENERATED_SECONDS["frame"], on_kill):
         if not halves:
             height = _even(width * _H / _W) if view == "compact" else round(width * 9 / 16) // 2 * 2
             return _still(cls, p, versus, view, width, height, generated, strict, whole), p
@@ -266,7 +276,7 @@ def picture(cls, params, width=854, generated=False, strict=False, on_kill=None,
         page, places, rule = _page(view, half, (compare.get("other"), compare.get("name")))
         for (side, other), place in zip(halves, places):
             page.paste(_still(cls, side, other, "compact", *half, generated, strict, whole), place)
-        page.paste(kit.FAINT, rule)
+        page.paste(kit.shown(kit.FAINT), rule)
         return page, p
 
 
@@ -282,7 +292,7 @@ def _play(cls, p, versus, view, out, size, encode, generated) -> float:
     with seen_in(cls, framing):
         writer = headless.MovieWriter(out, *size, *encode)
         try:
-            scene = headless.BoardScene(*size, encode[0], kit.BG, writer, SHAPES[framing])
+            scene = headless.BoardScene(*size, encode[0], kit.shown(kit.BG), writer, SHAPES[framing])
             scene.max_seconds = MAX_FILM
             try:
                 box = _box(cls, versus)
@@ -306,7 +316,7 @@ def film_size(manifest, quality="draft", view="wide", compare=None) -> tuple:
     return (2 * w, h) if _view(view) == "wide" else (w, 2 * h)
 
 
-def film(cls, params, out, quality="draft", generated=False, on_kill=None, view="wide", compare=None):
+def film(cls, params, out, quality="draft", generated=False, on_kill=None, view="wide", compare=None, theme="dark"):
     """Renders the box's animation to an mp4 that ends in exactly the picture `picture` gives."""
     if quality not in headless.QUALITY:
         raise ValueError(f"unknown quality {quality!r}")
@@ -317,7 +327,7 @@ def film(cls, params, out, quality="draft", generated=False, on_kill=None, view=
     view, compare = _view(view), _check_compare(compare)
     p, versus, halves = _sides(manifest_of(cls), params, compare)
     fps, preset, crf = encode = headless.QUALITY[quality]
-    with _Guarded(generated, GENERATED_SECONDS["render"], on_kill):
+    with painted(theme), _Guarded(generated, GENERATED_SECONDS["render"], on_kill):
         if not halves:
             return _play(cls, p, versus, view, out, headless.SIZES[quality][view], encode, generated), p
         half = HALF[quality]
@@ -327,7 +337,7 @@ def film(cls, params, out, quality="draft", generated=False, on_kill=None, view=
             # Encoded twice, so the first time almost without loss.
             seconds = max(_play(cls, side, other, "compact", path, half, (fps, "ultrafast", 8), generated)
                           for (side, other), path in zip(halves, films))
-            headless.lay_out(page, films, places, (rule, kit.FAINT), seconds, fps, preset, crf, out)
+            headless.lay_out(page, films, places, (rule, kit.shown(kit.FAINT)), seconds, fps, preset, crf, out)
         return seconds, p
 
 

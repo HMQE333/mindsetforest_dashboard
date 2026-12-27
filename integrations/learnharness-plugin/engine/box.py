@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+from functools import lru_cache
 from typing import Any, Callable, Iterable
 
 import numpy as np
@@ -20,9 +21,11 @@ from manimlib.animation.animation import Animation
 from manimlib.animation.composition import AnimationGroup, LaggedStart
 from manimlib.animation.creation import ShowCreation
 from manimlib.animation.fading import FadeIn, FadeOut
+from manimlib.mobject import mobject as _mobjects
 from manimlib.mobject import numbers as _numbers
 from manimlib.mobject.mobject import Group, Mobject
 from manimlib.mobject.types.vectorized_mobject import VGroup, VMobject
+from manimlib.utils.color import rgb_to_hex
 from manimlib.utils.rate_functions import linear, smooth
 import text as _type
 from text import Label, clean, label, reading, sized, text_width  # noqa: F401
@@ -37,6 +40,84 @@ INK = "#E8ECF2"     # words
 BLUE, YELLOW, GREEN, RED = "#58C4DD", "#FFD35C", "#83C167", "#FC6255"
 PURPLE, TEAL, ORANGE, PINK = "#B58BD9", "#5CD0B3", "#FF9A56", "#F08CB4"
 SERIES = [BLUE, YELLOW, GREEN, PINK, ORANGE, PURPLE, TEAL, RED]
+
+GHOST = "#C3A6E8"   # the other side of a comparison: a color of its own, which no box uses for a curve or a reference line
+
+# The same roles on a light page. Words need 4.5 : 1 against LIGHT[BG], so these are dark versions, not the same colors.
+LIGHT = {
+    BG: "#FBFAF6", PANEL: "#F0EDE4", FAINT: "#CBC7BB", MUTED: "#5C6470", INK: "#1B2028", GHOST: "#7B52B0",
+    BLUE: "#0E6F8E", YELLOW: "#8C6A00", GREEN: "#3B7423", RED: "#C2342B",
+    PURPLE: "#7547A6", TEAL: "#15725F", ORANGE: "#BF4A0A", PINK: "#AE3A6E",
+}
+THEMES = ("dark", "light")
+_theme = "dark"
+
+
+class _Real(str):
+    """A color that belongs to the thing itself and stays the same in every theme."""
+
+
+def real(color) -> str:
+    """For what is bright or dark by nature: sunlight, a shadow, blood. `real("#FFF3C4")` is not changed for a light page."""
+    return _Real(color)
+
+
+def set_theme(name: str) -> None:
+    """Chooses the palette for the pictures that follow. Boxes name roles (INK, BLUE) and never notice."""
+    global _theme
+    if name not in THEMES:
+        raise ValueError(f"unknown theme {name!r}")
+    _theme = name
+
+
+def shown(color) -> str:
+    """The color that is really drawn in the current theme for one that a box names."""
+    return str(color) if _theme == "dark" or isinstance(color, _Real) else _on_light(str(color).upper())
+
+
+@lru_cache(maxsize=4096)
+def _on_light(color: str) -> str:
+    """A color outside the palette (a mix, a shade) keeps its hue and trades light for dark, between the two pairs of ends."""
+    if color in LIGHT:
+        return LIGHT[color]
+    lab, dark, light = _lab(color), [_lab(c)[0] for c in (BG, INK)], [_lab(LIGHT[c])[0] for c in (BG, INK)]
+    lab[0] = light[0] + (lab[0] - dark[0]) / (dark[1] - dark[0]) * (light[1] - light[0])
+    lms = np.array([[1, 0.3963377774, 0.2158037573], [1, -0.1055613458, -0.0638541728], [1, -0.0894841775, -1.2914855480]]) @ lab
+    rgb = np.array([[4.0767416621, -3.3077115913, 0.2309699292], [-1.2684380046, 2.6097574011, -0.3413193965],
+                    [-0.0041960863, -0.7034186147, 1.7076147010]]) @ lms ** 3
+    rgb = np.clip(rgb, 0, 1)
+    rgb = np.where(rgb <= 0.0031308, 12.92 * rgb, 1.055 * rgb ** (1 / 2.4) - 0.055)
+    return "#" + "".join(f"{int(round(255 * v)):02X}" for v in rgb)
+
+
+def _lab(color: str) -> np.ndarray:
+    """Oklab: lightness, and two axes of hue."""
+    rgb = _plain_rgb(color)
+    rgb = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    lms = np.cbrt(np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566],
+                            [0.0883024619, 0.2817188376, 0.6299787005]]) @ rgb)
+    return np.array([[0.2104542553, 0.7936177850, -0.0040720468], [1.9779984951, -2.4285922050, 0.4505937099],
+                     [0.0259040371, 0.7827717662, -0.8086757660]]) @ lms
+
+
+def mix(a, b, share) -> str:
+    """The color a `share` (0..1) of the way from a to b."""
+    pa, pb = _plain_rgb(a), _plain_rgb(b)
+    out = "#" + "".join(f"{int(round(255 * v)):02X}" for v in pa + (pb - pa) * min(max(float(share), 0), 1))
+    return _Real(out) if isinstance(a, _Real) and isinstance(b, _Real) else out
+
+
+# Every color of every shape passes through this one name when it is set.
+_plain_rgb = _mobjects.color_to_rgb
+
+
+def _themed_rgb(color):
+    if _theme == "dark" or isinstance(color, _Real):
+        return _plain_rgb(color)
+    return _plain_rgb(shown(color if isinstance(color, str) and color.startswith("#") else rgb_to_hex(_plain_rgb(color))))
+
+
+_mobjects.color_to_rgb = _themed_rgb
 
 FRAME_X, FRAME_Y = 64 / 9, 4.0
 ORIGIN2 = (0.0, 0.0)
@@ -75,9 +156,9 @@ def words(default, en, pl, max=40) -> dict:
     return {"type": "text", "max": max, "default": default, "label": _words(en, pl)}
 
 
-def items(default, en, pl, lo=1, hi=6, item="text") -> dict:
+def items(default, en, pl, lo=1, hi=6, item="text", max=None) -> dict:
     return {"type": "list", "item": item, "minItems": lo, "maxItems": hi, "default": list(default),
-            "label": _words(en, pl)}
+            "label": _words(en, pl), **({"max": max} if max else {})}
 
 
 def switch(default, en, pl) -> dict:
@@ -138,7 +219,7 @@ def _normal(spec: dict, value: Any):
         got = [n for n in map(_to_number, value) if n is not None]
         filler = got[-1] if got else 0
     else:
-        got = [clean(v)[:ITEM_CHARS] for v in value if not isinstance(v, (dict, list)) and v is not None]
+        got = [clean(v)[:spec.get("max", ITEM_CHARS)].strip() for v in value if not isinstance(v, (dict, list)) and v is not None]
         got = [v for v in got if v]
         filler = "…"
     if not got:
@@ -215,6 +296,8 @@ def check_manifest(m: Any, full: bool = False) -> None:
                  and isinstance(d, list) and s["minItems"] <= len(d) <= s["maxItems"]
                  and all(isinstance(v, str) if s["item"] == "text" else type(v) in (int, float) for v in d),
                  f"params.{name} needs item, minItems, maxItems and a default list that fits")
+            need("max" not in s or type(s["max"]) is int and 1 <= s["max"] <= ITEM_CHARS and s["item"] == "text" and all(len(v) <= s["max"] for v in d),
+                 f"params.{name}.max is the longest one text may be: at most {ITEM_CHARS}, and the default must fit")
         else:
             need(isinstance(d, bool), f"params.{name}.default must be true or false")
     need(isinstance(m.get("example"), dict) and set(m["example"]) <= set(m["params"]),
@@ -971,4 +1054,4 @@ def picture_problems(mobjects, strict: bool = False, whole: bool = False) -> lis
     return out[:8]
 
 
-__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "Any", "Callable", "Iterable")]
+__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "lru_cache", "rgb_to_hex", "Any", "Callable", "Iterable")]

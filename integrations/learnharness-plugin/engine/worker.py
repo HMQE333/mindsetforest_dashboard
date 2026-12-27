@@ -167,14 +167,14 @@ def main() -> int:
             cls, generated = shelf.find(request.get("box"))
             ((image, params), ms) = studio.clock(
                 studio.picture, cls, request.get("params"), request.get("width") or 854, generated, on_kill=on_kill,
-                view=view, compare=request.get("compare"))
+                view=view, compare=request.get("compare"), theme=request.get("theme"))
             return {"jpeg": studio.jpeg(image), "params": params, "width": image.width, "height": image.height, "ms": ms}
         if op == "render":
             cls, generated = shelf.find(request.get("box"))
             quality = request.get("quality") or "draft"
             ((seconds, params), ms) = studio.clock(
                 studio.film, cls, request.get("params"), str(request.get("out") or ""), quality, generated, on_kill,
-                view, request.get("compare"))
+                view, request.get("compare"), request.get("theme"))
             width, height = studio.film_size(studio.manifest_of(cls), quality, view, request.get("compare"))
             return {"path": os.path.abspath(request["out"]), "seconds": round(seconds, 3), "params": params,
                     "width": width, "height": height, "ms": ms}

@@ -251,46 +251,81 @@ def _cut(text, size, weight, width):
     return text.rstrip(" ,.;:") + "…" if text else ""
 
 
+_VOWELS = frozenset("aąeęioóuyAĄEĘIOÓUYéäöüàèô")
+_PAIRS = ("sz", "cz", "rz", "dz", "dż", "dź", "ch", "th", "sh", "ph", "ck", "qu")
+
+
+def syllable_ends(word) -> list[int]:
+    """Where a word may be hyphenated: after a vowel, or inside a group of consonants, never through a pair that is
+    one sound and never without a vowel on both sides. Meant for Polish, harmless in English."""
+    low, out = word.lower(), []
+    for k in range(2, len(word) - 1):
+        if not (word[k - 1].isalpha() and word[k].isalpha()):
+            continue
+        # An i between a consonant and a vowel only softens the consonant: "nie" is one syllable.
+        soft = low[k - 1] == "i" and low[k] in _VOWELS
+        if low[k] in _VOWELS or soft or low[k - 1:k + 1] in _PAIRS:
+            continue
+        rest = low[k:]
+        first = next((j for j, c in enumerate(rest) if c in _VOWELS), None)
+        if first is None or not any(c in _VOWELS for c in low[:k]):
+            continue
+        onset = rest[:first]
+        if low[k - 1] in _VOWELS and (len(onset) == 1 or onset in _PAIRS or len(onset) > 2 and onset[:2] in _PAIRS) \
+                or low[k - 1] not in _VOWELS and (len(onset) == 1 or onset in _PAIRS):
+            out.append(k)
+    return out
+
+
 def _split(word, size, weight, width):
-    """A word wider than its place, in pieces that end with a hyphen."""
+    """A word wider than its place, in pieces that end with a hyphen, between syllables where there is such a place."""
     parts = []
     while _width(word, size, weight) > width:
-        n = len(word) - 1
-        while n > 1 and _width(word[:n] + "-", size, weight) > width:
-            n -= 1
-        if n < 3 or len(word) - n < 2:
+        room = next((n for n in range(len(word) - 1, 0, -1) if _width(word[:n] + "-", size, weight) <= width), 0)
+        n = max((k for k in syllable_ends(word) if k <= room), default=min(room, len(word) - 2))
+        if n < 2 or len(word) - n < 2:
             break
         parts.append(word[:n] + "-")
         word = word[n:]
     return [*parts, word]
 
 
-def fit_text(text, size, width, lines, smallest, weight="Regular"):
-    """(lines, size) such that the text fits: wrap first, then shrink, then cut with an ellipsis."""
-    words = clean(text).split(" ")
-    if words == [""]:
+def _rows(height, size) -> int:
+    """How many lines of this size stand in a place so high."""
+    return max(1, int((height + (LEADING - 1) * size) / (LEADING * size) + 1e-6))
+
+
+def fit_text(text, size, width, lines, smallest, weight="Regular", height=None):
+    """(lines, size) such that the text fits: wrap first, then shrink, then cut with an ellipsis. With `height` as many
+    lines as stand there, more of them the smaller they get. A list of words is never broken inside a word."""
+    words = [w for w in text if w] if isinstance(text, list) else clean(text).split(" ")
+    if not words or words == [""]:
         return [], size
     if not width:
         return [" ".join(words)], size
     smallest = min(smallest, size)
-    if lines > 1:  # a slightly smaller single line reads better than two
+    most = (lambda s: _rows(height, s)) if height else (lambda s: lines)
+    if most(size) > 1:  # a slightly smaller single line reads better than two
         whole = _width(" ".join(words), size, weight)
         if width < whole <= min(width / 0.84, width * size / smallest):
             return [" ".join(words)], size * width / whole * 0.999
     s = size
     while True:
         got = _wrap(words, s, weight, width)
-        if len(got) <= lines and all(_width(t, s, weight) <= width + 1e-9 for t in got):
+        if len(got) <= most(s) and all(_width(t, s, weight) <= width + 1e-9 for t in got):
             break
         if s <= smallest:
-            got = _wrap([part for w in words for part in _split(w, s, weight, width)], s, weight, width)
+            words = [part for w in words for part in _split(w, s, weight, width)]
+            got, room = _wrap(words, s, weight, width), most(s)
+            if len(got) <= room and all(_width(t, s, weight) <= width + 1e-9 for t in got):
+                break
             got = [_cut(t, s, weight, width) for t in got]
-            if len(got) > lines:
-                got = got[:lines]
+            if len(got) > room:
+                got = got[:room]
                 last = got[-1].rstrip("…")
                 while last and _width(last + "…", s, weight) > width:
                     last = last[:-1]
-                got[-1] = last.rstrip(" ,.;:") + "…"
+                got[-1] = last.rstrip(" ,.;:-") + "…"
             return got, s
         s = max(smallest, s * 0.94)
     if len(got) > 1:  # even out the lines instead of leaving one word on the last
@@ -306,22 +341,28 @@ def fit_text(text, size, width, lines, smallest, weight="Regular"):
 
 
 def label(text, size=0.34, color="#E8ECF2", at=(0, 0), width=None, lines=1, align="center",
-          weight="Regular", smallest=0.3) -> Label:
+          weight="Regular", smallest=0.3, height=None) -> Label:
     """Text that stays inside `width`: wrapped to at most `lines`, shrunk down to `smallest`, then cut.
+    With `height` instead of `lines` it takes as many lines as stand in a place so high.
 
     `at` is the middle of the block (align="center"), or the middle of its left or right edge.
     Sizes are in scene units of the wide view, 14.2 by 8; the compact view makes them 15% larger, and in
     no view do they go under what can be read there (TYPE).
     """
-    got, s = fit_text(text, sized(size), width, int(lines), sized(smallest), weight)
+    got, s = fit_text(text, sized(size), width, int(lines), sized(smallest), weight, height)
     return Label(got, s, color, weight, align, (float(at[0]), float(at[1])),
-                 "".join(got).count("…") > clean(text).count("…"))
+                 "".join(got).count("…") > clean(" ".join(text) if isinstance(text, list) else text).count("…"))
 
 
-def reading(name, value, size=0.34, color="#E8ECF2", at=(0, 0), width=None, align="center", join=": ", smallest=0.3):
-    """"name: value" where a long name is cut and the value never is."""
+def reading(name, value, size=0.34, color="#E8ECF2", at=(0, 0), width=None, align="center", join=": ", smallest=0.3, height=None):
+    """"name: value" where the value is never cut or broken. A long name is cut, or with `height` it takes more lines."""
     name, value = clean(name), clean(value)
     whole, least = f"{name}{join}{value}" if name else value, sized(smallest)
+    if height and name:
+        words = f"{name}{join}".split()
+        mob = label([*words, value], size, color, at, width, 1, align, "Regular", smallest, height)
+        if not mob.cut:
+            return mob
     short = whole
     if width and _width(whole, least) > width:
         tail = join + value
