@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { readZip, writeZip, zipProblems } from "../scripts/pack.mjs";
+import { readPacks, readZip, writeZip, zipProblems } from "../scripts/pack.mjs";
 import { pathProblem } from "../scripts/package-rules.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -26,6 +26,22 @@ test("the ZIP reads back unchanged and its check finds faults", () => {
 	const broken = Buffer.from(zip); broken[60] ^= 0xff;
 	assert.ok(zipProblems(broken, "a.zip").length);
 });
+test("extra packs go into a personal ZIP with their licence and notice, and never without them", () => {
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-packs-")), write = (file, text = "x") => { fs.mkdirSync(path.dirname(path.join(folder, file)), { recursive: true }); fs.writeFileSync(path.join(folder, file), text); };
+	try {
+		assert.equal(readPacks(folder).problems.length, 1);
+		assert.equal(readPacks(path.join(folder, "nowhere")).problems.length, 1);
+		for (const file of ["LICENSE", "NOTICE.md", "pack.json", "boxes/one.py", "boxes/__pycache__/one.pyc", "tests/test_one.py", "notes.txt"]) write(`tiny/${file}`);
+		const { files, problems } = readPacks(folder);
+		assert.deepEqual(problems, []);
+		assert.deepEqual([...files.keys()].sort(), ["LICENSE", "NOTICE.md", "boxes/one.py", "pack.json"].map((file) => `assets/engine/packs/tiny/${file}`));
+		assert.deepEqual([...files.keys()].map(pathProblem).filter(Boolean), []);
+		write("tiny/NOTICE.md", " \n");
+		assert.deepEqual(readPacks(folder).problems, ["packs/tiny: NOTICE.md is missing"]);
+	} finally { fs.rmSync(folder, { recursive: true, force: true }); }
+	assert.match(fs.readFileSync(path.join(root, ".gitignore"), "utf8"), /^engine\/packs\/$/m);
+	assert.equal(spawnSync("git", ["ls-files", "engine/packs"], { cwd: root, encoding: "utf8" }).stdout, "");
+});
 test("build: writes a package, never touches data/, refuses links and dist/data", () => {
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-build-")), dist = path.join(folder, "dist");
 	const build = () => spawnSync(process.execPath, [path.join(root, "scripts/build.mjs"), dist], { encoding: "utf8" });
@@ -34,6 +50,7 @@ test("build: writes a package, never touches data/, refuses links and dist/data"
 		let run = build();
 		assert.equal(run.status, 0, run.stderr);
 		assert.ok(fs.existsSync(path.join(dist, "backend.cjs")));
+		assert.ok(fs.existsSync(path.join(dist, "assets/engine/extras.py")) && !fs.existsSync(path.join(dist, "assets/engine/packs")));
 		assert.equal(build().status, 0);
 		assert.deepEqual(fs.readdirSync(folder).sort(), ["data", "dist"]);
 		fs.mkdirSync(path.join(dist, "data"));

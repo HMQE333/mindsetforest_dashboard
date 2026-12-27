@@ -16,3 +16,5 @@ videos/
 .app/
 *.log
 .build-*/
+# extra packs of boxes: they have licences of their own and are never committed
+engine/packs/

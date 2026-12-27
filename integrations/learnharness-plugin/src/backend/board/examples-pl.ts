@@ -75,6 +75,20 @@ export const EXAMPLES_PL: Record<string, Params> = {
 	shifted_rows: { parts: ["wers 1", "wers 2", "wers 3", "wers 4"], rows: ["Ania", "Bartek", "Celina", "Darek"], now_name: "teraz", x_label: "wersy piosenki" },
 	taking_over: { names: ["Ewa", "Marek", "Zosia"], event_name: "na zwolnieniu", level_name: "zamówienia na czas, %", load_name: "kto wykonuje pracę", x_label: "dni" },
 	time_view: { sentence: "She had cooked before we came", event_name: "she cooks", seen_name: "we come", now_name: "teraz" },
+	circle_to_wave: { point_name: "ostatni czubek", x_label: "czas" },
+	circle_drawing: { arrows_name: "obracające się strzałki" },
+	complex_turn: { start_name: "początek", end_name: "po 10 krokach" },
+	signal_winding: { signal_name: "dwa tony naraz", found_name: "ile go jest", x_label: "ton, na sekundę" },
+	eigen_directions: { stays_name: "zachowuje kierunek" },
+	arrows_agree: { first_name: "droga sanek", second_name: "ciągnięcie za linę", shadow_name: "to, co pomaga", product_name: "praca" },
+	series_fit: { curve_name: "cosinus", fit_name: "suma potęg" },
+	neural_votes: { inputs: ["cena", "opinie", "pośpiech"], hidden: ["warto", "potrzebne"], answer: "kupuję" },
+	gradient_descent: { height_name: "błędy", place_name: "najmniej błędów", steps_name: "poprawki" },
+	word_attention: { tokens: ["Ania", "dała", "Tomkowi", "ten", "klucz", "a", "on", "odszedł"], share_name: "uwaga", score_name: "punkty" },
+	sliding_filter: { picture_name: "zdjęcie", filter_name: "szukacz krawędzi", result_name: "znalezione" },
+	halving_search: { names: ["Adam", "Anna", "Beata", "Celina", "Dawid", "Ela", "Feliks", "Greta", "Hugo", "Ida", "Jonasz"], sought_name: "szukane imię", left_name: "zostało imion", halving_name: "od środka", single_name: "po kolei" },
+	close_starts: { gap_name: "odległość prognoz", x_label: "czas w modelu" },
+	ripples_meet: { source_name: "głośnik", strong_name: "głośno", still_name: "cisza" },
 };
 /** General words that boxes come with. They fit any subject, so nobody is asked to write them. */
 const GENERAL: Record<string, string> = {
@@ -87,4 +101,4 @@ const GENERAL: Record<string, string> = {
 /** The box's own word in the language of the picture, when it is a general one. */
 export const generalWord = (word: string, lang: Lang): string | undefined => (Object.hasOwn(GENERAL, word) ? lang === "en" ? word : GENERAL[word] : undefined);
 export const exampleOf = (box: Manifest, lang: Lang): Params =>
-	lang === "pl" && box.origin === "builtin" ? { ...Object.fromEntries(Object.entries(box.params).flatMap(([name, spec]) => { const word = spec.type === "text" ? generalWord(spec.default, lang) : undefined; return !word ? [] : [[name, word]]; })), ...box.example, ...EXAMPLES_PL[box.id] } : box.example;
+	lang === "pl" && box.origin !== "user" ? { ...Object.fromEntries(Object.entries(box.params).flatMap(([name, spec]) => { const word = spec.type === "text" ? generalWord(spec.default, lang) : undefined; return !word ? [] : [[name, word]]; })), ...box.example, ...EXAMPLES_PL[box.id], ...box.example_pl } : box.example;

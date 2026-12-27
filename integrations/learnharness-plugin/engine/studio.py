@@ -20,6 +20,7 @@ import weakref
 import numpy as np
 
 import box as kit
+import extras
 import fence
 import headless
 
@@ -31,9 +32,9 @@ MAX_FILM = 12.0           # seconds of film; boxes aim for 3 to 6
 
 
 class Shelf:
-    """All boxes: ours from boxes/, generated ones from the learner's folder, through the fence."""
+    """All boxes: ours from boxes/, those of extra packs (extras.py), generated ones from the learner's folder, through the fence."""
 
-    def __init__(self, user_dir: str | None = None):
+    def __init__(self, user_dir: str | None = None, packs_dir: str | None = os.path.join(HERE, "packs")):
         self.user_dir = user_dir
         self.builtin, self.user, self.problems = {}, {}, {}
         for name in sorted(os.listdir(os.path.join(HERE, "boxes"))):
@@ -43,10 +44,14 @@ class Shelf:
                     if cls.manifest["id"] in self.builtin:
                         raise RuntimeError(f"two boxes are called {cls.manifest['id']}")
                     self.builtin[cls.manifest["id"]] = cls
+        found, self.pack_problems = extras.read(packs_dir, self.builtin, _module_boxes, explain)
+        self.packs = {box_id: pack for pack in found for box_id in pack.boxes}
+        for place, why in self.pack_problems.items():
+            print(f"[board] left out: {place}: {why}", file=sys.stderr)
         self.reload()
 
     def reload(self) -> None:
-        self.user, self.problems = {}, {}
+        self.user, self.problems = {}, dict(self.pack_problems)
         if not self.user_dir or not os.path.isdir(self.user_dir):
             return
         for name in sorted(os.listdir(self.user_dir)):
@@ -61,18 +66,29 @@ class Shelf:
                 if cls.manifest["id"] in self.builtin:
                     raise ValueError(f"{cls.manifest['id']} is the name of a built-in box")
                 self.user[cls.manifest["id"]] = cls
+                if cls.manifest["id"] in self.packs:      # what the learner has came first, and their boards use it
+                    self.problems[f"packs/{self.packs[cls.manifest['id']].name}: {cls.manifest['id']}"] = "the learner has a box of that name; theirs is shown"
             except (Exception, fence.FenceTimeout) as err:
                 # One bad file must not take the shelf down.
                 self.problems[name] = explain(err)
 
     def find(self, box_id: str):
-        cls = self.builtin.get(box_id) or self.user.get(box_id)
-        if cls is None:
-            raise KeyError(f"no box called {box_id!r}")
-        return cls, box_id not in self.builtin
+        """(the box, was it generated)"""
+        if box_id in self.builtin:
+            return self.builtin[box_id], False
+        if box_id in self.user:
+            return self.user[box_id], True
+        if box_id in self.packs:
+            return self.packs[box_id].boxes[box_id], False
+        raise KeyError(f"no box called {box_id!r}")
+
+    def ids(self) -> list[str]:
+        """Built-in ones first, then those of packs, the learner's last: the start of the planner's prompt stays the same."""
+        return [*self.builtin, *(i for i in self.packs if i not in self.user), *self.user]
 
     def catalog(self) -> list[dict]:
         return ([{**kit.complete_manifest(c.manifest), "origin": "builtin"} for c in self.builtin.values()]
+                + [pack.manifest(i) for i, pack in self.packs.items() if i not in self.user]
                 + [{**kit.complete_manifest(manifest_of(c)), "origin": "user"} for c in self.user.values()])
 
 
@@ -81,8 +97,8 @@ def manifest_of(cls) -> dict:
     return json.loads(cls.sealed) if hasattr(cls, "sealed") else cls.manifest
 
 
-def _module_boxes(path: str):
-    name = "board_boxes_" + os.path.splitext(os.path.basename(path))[0]
+def _module_boxes(path: str, prefix: str = "board_boxes_"):
+    name = prefix + os.path.splitext(os.path.basename(path))[0]
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module

@@ -422,6 +422,12 @@ export const t = (key: WordKey, values: Record<string, string | number> = {}): s
 const options: Record<string, Bilingual> = {
 	above: { en: "above", pl: "powyżej" }, below: { en: "below", pl: "poniżej" }, within: { en: "within", pl: "pomiędzy" },
 	disc: { en: "disc", pl: "koło" }, square: { en: "square", pl: "kwadrat" }, post: { en: "post", pl: "słupek" },
+	circle: { en: "circle", pl: "okrąg" }, saw: { en: "saw", pl: "piła" }, triangle: { en: "triangle", pl: "trójkąt" }, heart: { en: "heart", pl: "serce" }, star: { en: "star", pl: "gwiazda" }, note: { en: "musical note", pl: "nuta" }, own: { en: "own", pl: "własny" },
+	sin: { en: "sin x", pl: "sin x" }, cos: { en: "cos x", pl: "cos x" }, exp: { en: "e to the x", pl: "e do potęgi x" }, "log(1+x)": { en: "log(1 + x)", pl: "ln(1 + x)" }, "1/(1-x)": { en: "1 / (1 − x)", pl: "1 / (1 − x)" }, "sqrt(1+x)": { en: "√(1 + x)", pl: "√(1 + x)" },
+	bowl: { en: "bowl", pl: "misa" }, valley: { en: "long valley", pl: "długa dolina" }, two_pits: { en: "two pits", pl: "dwa dołki" },
+	edge: { en: "edge", pl: "krawędź" }, corner: { en: "corner", pl: "róg" }, line: { en: "slanting line", pl: "ukośna linia" }, spot: { en: "one spot", pl: "jeden punkt" },
+	blur: { en: "blur", pl: "rozmycie" }, upright_edges: { en: "upright edges", pl: "pionowe krawędzie" }, level_edges: { en: "level edges", pl: "poziome krawędzie" }, sharpen: { en: "sharpen", pl: "wyostrzenie" },
+	double_pendulum: { en: "double pendulum", pl: "podwójne wahadło" }, weather: { en: "weather model", pl: "model pogody" }, pendulum: { en: "pendulum", pl: "wahadło" },
 	repels: { en: "repels them", pl: "odpycha" }, flows_round: { en: "they flow round it", pl: "opływają ją" }, stops: { en: "stops them", pl: "zatrzymuje" }, bounces: { en: "they bounce off", pl: "odbijają się" },
 	membrane: { en: "membrane", pl: "błona" }, piston: { en: "piston", pl: "tłok" }, valve: { en: "valve", pl: "zawór" },
 	ratchet: { en: "ratchet", pl: "zapadka" }, escapement: { en: "clock escapement", pl: "wychwyt zegara" }, rail: { en: "lift brake", pl: "hamulec windy" },
@@ -432,7 +438,7 @@ const options: Record<string, Bilingual> = {
 	stack: { en: "stack", pl: "stos" }, queue: { en: "queue", pl: "kolejka" }, reinforcing: { en: "reinforcing", pl: "wzmacniająca" }, balancing: { en: "balancing", pl: "równoważąca" },
 };
 export const knownOptions = Object.keys(options);
-export const optionName = (option: string): string => Object.hasOwn(options, option) ? pick(options[option]!) : option.replaceAll("_", " ");
+export const optionName = (option: string, own?: Record<string, Bilingual>): string => own && Object.hasOwn(own, option) ? pick(own[option]!) : Object.hasOwn(options, option) ? pick(options[option]!) : option.replaceAll("_", " ");
 export const quoted = (text: string): string => lang === "pl" ? `\u201e${text}\u201d` : `\u201c${text}\u201d`;
 /** For the test that checks both languages. */
 export const allWords: Record<string, Bilingual> = words;

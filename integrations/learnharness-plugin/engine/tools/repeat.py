@@ -23,7 +23,7 @@ def main(times, folder):
     print(gl["GL_RENDERER"], "|", gl["GL_VERSION"], flush=True)
     bad = 0
     for box_id in ("function_plot", "analogy_bridge", "bars", "feedback_loop"):
-        cls = shelf.builtin[box_id]
+        cls, _ = shelf.find(box_id)
         for view in ("compact", "wide"):
             first, seen = {}, {}
             for n in range(times):

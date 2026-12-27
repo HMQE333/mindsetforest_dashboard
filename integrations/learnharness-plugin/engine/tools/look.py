@@ -66,7 +66,7 @@ def main(args):
     shelf = studio.Shelf()
     width = PHONE[view] if small else 854 if view == "wide" else 720
     for box_id in ids or shelf.builtin:
-        cls = shelf.builtin[box_id]
+        cls, _ = shelf.find(box_id)
         images, notes = [], []
         for name, params in ([("given", given)] if given is not None else cases(cls.manifest)):
             (image, p), ms = studio.clock(studio.picture, cls, params, width, view=view, compare=compare)

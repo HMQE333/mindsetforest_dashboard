@@ -14,7 +14,7 @@ import { boxLine, catalogText, checkPlan, holdsContrast, systemPrompt } from "..
 import { EXAMPLES as PLANS } from "../src/backend/board/planner-examples.ts";
 import { carriesWords, complete } from "../src/backend/board/params.ts";
 import { EXAMPLES_PL, exampleOf, generalWord } from "../src/backend/board/examples-pl.ts";
-import { knownOptions } from "../src/frontend/i18n.ts";
+import { knownOptions, optionName } from "../src/frontend/i18n.ts";
 import { workerEnv } from "../src/backend/board/worker-process.ts";
 import { languageOf, subject } from "../src/backend/board/words.ts";
 import { reachFor } from "../src/backend/board/plan-checks.ts";
@@ -43,14 +43,17 @@ test("the planner's worked examples are valid answers and can be drawn", { skip 
 		assert.deepEqual(found({ text: says, about: "", lang: languageOf(says), plan: read!, manifests: read!.steps.map((step) => boxes.find((m) => m.id === step.box)!), rows, line: boxLine, contrast: holdsContrast(says), remarks, doubts }), { found: [], look: [] }, says);
 		for (const step of read!.steps) assert.ok((await engine.frame(step.box, step.params, 320)).jpeg.length > 1000);
 	}
-	const prompt = systemPrompt(boxes);
+	const shelf = boxes.filter((m) => m.origin === "builtin"), prompt = systemPrompt(shelf), withPacks = systemPrompt(boxes);
 	assert.match(prompt, /# Decisions, worked out/);
 	// Three quarters of it is the shelf: what each box claims, where it changes and what can be set.
-	assert.ok(prompt.length <= 36_000, `${prompt.length} characters for ${boxes.length} boxes`);
+	assert.ok(prompt.length <= 43_000, `${prompt.length} characters for ${shelf.length} boxes`);
+	// Extra packs may add a seventh to that, and only for whoever has them; none of their lines may be longer than our longest ones.
+	assert.ok(withPacks.startsWith(prompt) && withPacks.length <= 49_000, `${withPacks.length} characters for ${boxes.length} boxes`);
+	for (const m of boxes.filter((m) => m.origin === "pack")) assert.ok(boxLine(m).length <= 600, `${m.id}: ${boxLine(m).length} characters`);
 	// All of it stands in front of what the learner says and is the same for every request, so that a provider can keep it; a box of their own comes last.
-	assert.equal(systemPrompt([...boxes]), prompt);
-	assert.ok(systemPrompt([...boxes, { ...boxes[0]!, id: "a_box_of_mine", origin: "user" }]).startsWith(prompt));
-	const own = prompt.length - catalogText(boxes).length;
+	assert.equal(systemPrompt([...boxes]), withPacks);
+	assert.ok(systemPrompt([...boxes, { ...boxes[0]!, id: "a_box_of_mine", origin: "user" }]).startsWith(withPacks));
+	const own = prompt.length - catalogText(shelf).length;
 	assert.ok(own <= 10_250, `${own} characters besides the shelf`);
 	assert.ok(boxes.length >= 20);
 	const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8"), builtin = boxes.filter((m) => m.origin === "builtin").length;
@@ -58,7 +61,7 @@ test("the planner's worked examples are valid answers and can be drawn", { skip 
 });
 
 test("no two boxes on the shelf claim the same thing, and one that could be taken for another says what it is not for", { skip }, () => {
-	const builtin = boxes.filter((m) => m.origin === "builtin"), wordsOf = (m: Manifest) => new Set(subject(`${m.title.en} ${m.says.en}`).filter((word) => /\p{L}{3}/u.test(word) && !SMALL.has(word)));
+	const builtin = boxes.filter((m) => m.origin !== "user"), wordsOf = (m: Manifest) => new Set(subject(`${m.title.en} ${m.says.en}`).filter((word) => /\p{L}{3}/u.test(word) && !SMALL.has(word)));
 	const all = builtin.map(wordsOf), same: string[] = [];
 	builtin.forEach((m, i) => builtin.slice(0, i).forEach((other, k) => {
 		const shared = [...all[i]!].filter((word) => all[k]!.has(word));
@@ -67,7 +70,8 @@ test("no two boxes on the shelf claim the same thing, and one that could be take
 	assert.deepEqual(same, []);
 	assert.equal(new Set(builtin.map((m) => m.says.en)).size, builtin.length);
 	// Of these pairs a planner has taken, or could take, one for the other: at least one of the two lines tells them apart.
-	for (const [one, other] of [["wave_sum", "shifted_rows"], ["disturbance_response", "taking_over"], ["ray_at_border", "bent_sight"], ["ray_at_border", "lens_focus"], ["tree", "cut_open"], ["template_copy", "meshing_rows"], ["exchange", "shifted_rows"], ["bottleneck", "shifted_rows"]]) {
+	for (const [one, other] of [["wave_sum", "shifted_rows"], ["disturbance_response", "taking_over"], ["ray_at_border", "bent_sight"], ["ray_at_border", "lens_focus"], ["tree", "cut_open"], ["template_copy", "meshing_rows"], ["exchange", "shifted_rows"], ["bottleneck", "shifted_rows"],
+		["circle_to_wave", "wave_sum"], ["circle_to_wave", "circle_drawing"], ["signal_winding", "wave_sum"], ["ripples_meet", "wave_sum"], ["neural_votes", "layers"], ["gradient_descent", "neural_votes"], ["eigen_directions", "matrix_transform"], ["complex_turn", "matrix_transform"], ["series_fit", "tangent_slope"], ["halving_search", "sorting"], ["close_starts", "samples"]]) {
 		const lines = [one, other].map((id) => builtin.find((m) => m.id === id)).filter((m) => m !== undefined);
 		assert.ok(lines.length < 2 || lines.some((m) => /\bnot (?:for|when|to)\b/i.test(boxLine(m))), `${one} and ${other}: neither says what it is not for`);
 	}
@@ -78,10 +82,10 @@ test("both boxes in the author's brief pass the engine's own check", { skip }, a
 });
 
 test("Polish words for the examples and choices of every built-in box, and they fit", { skip }, async () => {
-	const builtin = boxes.filter((m) => m.origin === "builtin");
+	const builtin = boxes.filter((m) => m.origin !== "user"); // a pack brings its own words
 	for (const id of Object.keys(EXAMPLES_PL)) assert.ok(builtin.some((m) => m.id === id), id);
 	for (const m of builtin) {
-		const mine = EXAMPLES_PL[m.id] ?? {}, pl = exampleOf(m, "pl");
+		const mine = EXAMPLES_PL[m.id] ?? m.example_pl ?? {}, pl = exampleOf(m, "pl");
 		for (const [name, value] of Object.entries(mine)) {
 			const spec = m.params[name];
 			assert.ok(spec && (spec.type === "text" || spec.type === "list"), `${m.id}.${name}`);
@@ -92,8 +96,26 @@ test("Polish words for the examples and choices of every built-in box, and they 
 		// Nor does a word the box came with stay English beside them. "x" and formulas are not words.
 		for (const [name, spec] of Object.entries(m.params)) if (spec.type === "text" && carriesWords(spec)) assert.ok(name in mine || pl[name] === generalWord(spec.default, "pl"), `${m.id}.${name} would show "${spec.default}"`);
 		assert.deepEqual((await engine.frame(m.id, pl, 320)).params, complete(m, pl), m.id);
-		for (const spec of Object.values(m.params)) if (spec.type === "choice") for (const option of spec.options) assert.ok(knownOptions.includes(option), `${m.id}: ${option}`);
+		for (const spec of Object.values(m.params)) if (spec.type === "choice") for (const option of spec.options) assert.ok(knownOptions.includes(option) || Object.hasOwn(m.option_names ?? {}, option), `${m.id}: ${option}`);
 	}
+});
+
+test("a box of an extra pack stands behind ours in the prompt, with its own Polish words, and what was left out is told", { skip }, async () => {
+	const pack = path.join(work, "packs", "tiny"), choice = '"kind": {"type": "choice", "options": ["near", "far"], "default": "near", "label": {"en": "Kind", "pl": "Rodzaj"}}, "word": {"type": "text", "max": 20, "default": "stone", "label": {"en": "Word", "pl": "S\u0142owo"}}';
+	const source = (id: string) => `from box import *\n\nclass Tiny(Box):\n    manifest = {"id": "${id}", "title": {"en": "Tiny", "pl": "Ma\u0142y"}, "says": {"en": "A dot near or far.", "pl": "Kropka."}, "always": {"en": "one dot", "pl": "jedna kropka"}, "good_for": ["dot"], "shape": ["dot"], "params": {${choice}},\n                "facts": {"size": {"label": {"en": "size", "pl": "rozmiar"}}}, "main": ["kind"], "example": {"word": "pebble"}}\n\n    def facts(self, p):\n        return {"size": 1 if p.kind == "near" else 2}\n\n    def build(self, p):\n        return [dot((0, 0), 1 if p.kind == "near" else 0.5, BLUE), label(p.word, at=(0, 2), width=5)]\n`;
+	fs.mkdirSync(path.join(pack, "boxes"), { recursive: true });
+	for (const [file, text] of Object.entries({ LICENSE: "Public domain", "NOTICE.md": "Ours", "pack.json": JSON.stringify({ licence: "CC0-1.0", examples_pl: { tiny_box: { word: "kamyk" } }, options: { near: { en: "near", pl: "blisko" }, far: { en: "far off", pl: "daleko" } } }), "boxes/tiny.py": source("tiny_box"), "boxes/taken.py": source("orbit") })) fs.writeFileSync(path.join(pack, file), text);
+	const second = new Engine(() => ({ command: python, args: [path.join(import.meta.dirname, "../engine/worker.py"), "--packs", path.dirname(pack)], cwd: work, env: workerEnv() })), told: string[] = [];
+	second.onLeftOut = (problems) => told.push(...Object.entries(problems).map((entry) => entry.join(": ")));
+	try {
+		const all = await second.catalog(), tiny = all.at(-1)!, shelf = all.slice(0, -1);
+		assert.deepEqual([tiny.id, tiny.origin, tiny.pack, new Set(shelf.map((m) => m.origin))], ["tiny_box", "pack", "tiny", new Set(["builtin"])]);
+		assert.equal(systemPrompt(all), `${systemPrompt(shelf)}\n${boxLine(tiny)}`);
+		assert.deepEqual([exampleOf(tiny, "pl"), exampleOf(tiny, "en")], [{ word: "kamyk" }, { word: "pebble" }]);
+		assert.equal(optionName("far", tiny.option_names), "far off");
+		assert.ok(told.length === 1 && /taken\.py: Tiny: there is already a box called orbit/.test(told[0]!), told.join("\n"));
+		assert.equal((await second.frame("tiny_box", { kind: "far" }, 320)).params.kind, "far");
+	} finally { await second.stop(); }
 });
 
 test("a sketch that the program switches on needs no word from the model", { skip }, () => {

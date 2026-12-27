@@ -552,6 +552,7 @@ class Layers(Box):
                  "pl": "Każda warstwa czyta poprzednią i przekazuje dalej coś bardziej przetworzonego."},
         "always": {"en": "every node reads the whole layer before; how bright a node is means nothing",
                    "pl": "każdy węzeł czyta całą poprzednią warstwę i nic nie wraca; jasność węzłów nic nie znaczy"},
+        "regime": "not for real weights and numbers: neural_votes",
         "good_for": ["neural network", "layers of abstraction", "from senses to decision",
                      "sieć neuronowa", "warstwy", "warstwy abstrakcji", "od zmysłów do decyzji", "sztuczna inteligencja"],
         "shape": ["layers", "transformation step by step", "many to many"],
