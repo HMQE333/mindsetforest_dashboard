@@ -16,7 +16,7 @@ class Cycle(Box):
         "says": {"en": "Each stage leads to the next, round and round.",
                  "pl": "Każdy etap prowadzi do następnego, a ostatni z powrotem do pierwszego."},
         "always": {"en": "the stages follow in this order for ever, the last leads back to the first",
-                   "pl": "etapy następują po sobie w tej kolejności bez końca, a ostatni prowadzi do pierwszego"},
+                   "pl": "etapy następują po sobie w tej kolejności bez końca, każdy obieg jest taki sam, a ostatni prowadzi do pierwszego"},
         "good_for": ["cycle", "seasons", "cell cycle", "water cycle", "learning loop", "daily routine", "business cycle",
                      "cykl", "pory roku", "obieg wody", "cykl komórkowy", "krążenie", "rutyna dnia"],
         "shape": ["cycle", "sequence that repeats"],
@@ -250,6 +250,14 @@ class Tree(Box):
         nodes, children, _ = self._nodes(p)
         return {"levels": max(nodes.values()) + 1, "ends": sum(not c for c in children.values()), "items": len(nodes)}
 
+    @staticmethod
+    def _need(text, tall):
+        """How wide a card must be for this text: its longest word whole, and all of it in the lines that stand there."""
+        size = sized(0.28)
+        lines = max(int((tall + 0.28 * size) / (1.28 * size) + 1e-6), 1)
+        each = [text_width(w, 0.28) for w in clean(text).split()]
+        return max(max(each, default=0), text_width(clean(text), 0.28) / lines * (1.15 if lines > 1 else 1)) * 1.03 + 0.24
+
     def _setup(self, p):
         nodes, children, roots = self._nodes(p)
         area = body(p)
@@ -271,26 +279,41 @@ class Tree(Box):
         row = min(area.h / len(leaves), 1.5)
         top = area.cy + row * (len(leaves) - 1) / 2
         column = area.w / deep
-        wide = min(column - ((0.24 if deep > 3 else 0.34) if narrow() else 0.6), 3.8) if deep > 1 else 6.0
+        gap = (0.24 if deep > 3 else 0.34) if narrow() else 0.6
+        wide = [min(column - gap, 3.8)] * deep if deep > 1 else [6.0]
         high = min(row - 0.06, 1.15 if narrow() else 0.95)
         self.levels = [[] for _ in range(deep)]
         self.links = [[] for _ in range(deep)]
         span = column if deep > 1 else 0
         left = area.cx - span * (deep - 1) / 2
         rows = {path: [k for k, leaf in enumerate(leaves) if leaf[:len(path)] == path] for path in nodes}      # a parent has the rows of its children
-        spots = {path: (left + span * depth, top - row * self.ys[path]) for path, depth in nodes.items()}
+        room = lambda path: min(row * (2 * min(self.ys[path] - rows[path][0], rows[path][-1] - self.ys[path]) + 1) - 0.06, 1.5)      # noqa: E731
+        # A level with longer words gets a wider column, from levels that need less: before a word is cut or broken.
+        needs = [max(self._need(path[-1], room(path)) for path, d in nodes.items() if d == depth) for depth in range(deep)]
+        columns = [left + span * depth for depth in range(deep)]
+        if deep > 1 and any(need > w for need, w in zip(needs, wide)):
+            free = area.w - gap * (deep - 1)
+            spare = free - sum(needs)
+            if spare >= 0:
+                wide = [min(need + spare / deep, 4.6) for need in needs]
+            else:           # those that need little keep it, the others share the rest
+                order, wide = sorted(range(deep), key=lambda k: needs[k]), [0.0] * deep
+                for j, k in enumerate(order):
+                    wide[k] = min(needs[k], free / (deep - j))
+                    free -= wide[k]
+            columns = [area.cx - (sum(wide) + gap * (deep - 1)) / 2 + sum(wide[:k]) + gap * k + wide[k] / 2 for k in range(deep)]
+        spots = {path: (columns[depth], top - row * self.ys[path]) for path, depth in nodes.items()}
         for path, depth in nodes.items():
             x, y = spots[path]
             color = SERIES[depth % len(SERIES)]
-            free = 2 * min(self.ys[path] - rows[path][0], rows[path][-1] - self.ys[path]) + 1
-            tall = min(max(row * free - 0.06, high), 1.15)
-            text = label(path[-1], 0.36, INK, at=(x, y), width=wide - 0.16, height=tall)
+            tall, w = max(room(path), high), wide[depth]
+            text = label(path[-1], 0.36, INK, at=(x, y), width=w - 0.16, height=tall)
             tall = min(max(high, text.get_height() + 0.3), tall)
-            box = Area(x - wide / 2, y - tall / 2, x + wide / 2, y + tall / 2)
+            box = Area(x - w / 2, y - tall / 2, x + w / 2, y + tall / 2)
             self.levels[depth] += [card(box, color, PANEL, 1, 2.5, 0.12), text]
             if depth:
                 px, py = spots[path[:-1]]
-                a, b = (px + wide / 2, py), (x - wide / 2, y)
+                a, b = (px + wide[depth - 1] / 2, py), (x - w / 2, y)
                 s = np.linspace(0, 1, 25)
                 ease = s * s * (3 - 2 * s)
                 self.links[depth].append(line(np.stack([a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * ease], 1), MUTED, 3))
@@ -517,9 +540,9 @@ class Layers(Box):
         "title": {"en": "Signal through layers", "pl": "Sygnał przez warstwy"},
         "says": {"en": "Every layer passes on something more digested.",
                  "pl": "Każda warstwa czyta poprzednią i przekazuje dalej coś bardziej przetworzonego."},
-        "always": {"en": "a layer reads only the one before it; nothing goes back",
-                   "pl": "każda warstwa czyta tylko poprzednią i nic nie wraca"},
-        "good_for": ["neural network", "layers of abstraction", "software stack", "from senses to decision", "chain of command",
+        "always": {"en": "every node reads the whole layer before; nothing goes back; how bright a node is means nothing",
+                   "pl": "każdy węzeł czyta całą poprzednią warstwę i nic nie wraca; jasność węzłów nic nie znaczy"},
+        "good_for": ["neural network", "layers of abstraction", "from senses to decision",
                      "sieć neuronowa", "warstwy", "warstwy abstrakcji", "od zmysłów do decyzji", "sztuczna inteligencja"],
         "shape": ["layers", "transformation step by step", "many to many"],
         "params": {
@@ -610,8 +633,8 @@ class SetsOverlap(Box):
         "title": {"en": "What two things share", "pl": "Co łączy dwie rzeczy"},
         "says": {"en": "Two groups, what is only in one, and what they share.",
                  "pl": "Dwie grupy: co należy tylko do jednej, a co jest wspólne."},
-        "always": {"en": "what is in the middle belongs to both in the same sense",
-                   "pl": "to, co w środku, należy do obu grup w tym samym sensie"},
+        "always": {"en": "what is in the middle belongs to both in the same sense; circles say no sizes",
+                   "pl": "to, co w środku, należy do obu grup w tym samym sensie; koła są równe i nie mówią o wielkości"},
         "good_for": ["Venn diagram", "similarities and differences", "conditional probability", "overlap", "definitions compared",
                      "diagram Venna", "część wspólna", "podobieństwa i różnice", "co łączy", "czym się różni"],
         "shape": ["overlap", "membership", "comparison"],

@@ -517,7 +517,7 @@ def _asks(manifest, p):
             for k, text in enumerate(p[name]):
                 yield f"{name}[{k + 1}]", kit.clean(text)
                 if ">" in text:         # "whole > part", "A > B: what": the picture shows the pieces, each in its own place
-                    for piece in re.split(r"\s*(?:-?>|:\s)\s*", kit.clean(text)):
+                    for piece in [*re.split(r"\s*-?>\s*", kit.clean(text)), *re.split(r"\s*(?:-?>|:\s)\s*", kit.clean(text))]:
                         yield f"{name}[{k + 1}]", piece
 
 
@@ -570,12 +570,60 @@ def example_remarks(cls, lang=None) -> list[str]:
         with speaking(lang, p), seen_in(cls, view):
             for text in kit.drawing_remarks(_parts(cls, p)):
                 out.setdefault(re.sub(r"[\d.]+", "#", text)[-60:], f"in the {view} view: {text}")
-    return list(out.values())
+    return [*out.values(), *same_beginnings(cls)]
+
+
+def beginning(cls, params, versus=None, view="compact") -> bytes:
+    """The first picture of the film, as something that can be compared."""
+    class Seen(Exception):
+        pass
+
+    class First(headless.BoardScene):
+        shapes = b""
+
+        def update_frame(self, dt=0, force_draw=False):
+            self.update_mobjects(dt)
+            for m in (m for one in self.mobjects for m in one.get_family() if len(m.data)):
+                fields = m.data.dtype.names
+                self.shapes += b"".join(np.round(m.data[f], 3).tobytes() for f in ("point", "fill_rgba", "stroke_rgba", "rgba") if f in fields)
+            raise Seen
+
+        def emit_frame(self):
+            pass
+
+        def wait(self, *_, **__):
+            self.update_frame(0)
+
+    with seen_in(cls, view):
+        scene = First(160, 90, 12, kit.BG, None, SHAPES[view])
+        try:
+            _box(cls, versus).animate(fence.Stage(scene), kit.normalize(manifest_of(cls), params))
+        except Seen:
+            pass
+        finally:
+            scene.camera.release()
+    return scene.shapes
+
+
+def same_beginnings(cls) -> list[str]:
+    """Choices and switches that the first picture of the film does not show although the last one does: beside its other side
+    such a film begins as the very thing it is compared with."""
+    m, out = manifest_of(cls), []
+    for name in m.get("main") or []:
+        spec = m["params"][name]
+        if spec["type"] not in ("choice", "bool"):
+            continue
+        sides = [{**m["example"], name: v} for v in (spec["options"][:6] if spec["type"] == "choice" else (False, True))]
+        facts = [cls().facts(kit.normalize(m, side)) for side in sides]
+        if any(f != facts[0] for f in facts) and len({beginning(cls, side) for side in sides}) == 1:
+            out.append(f"the film begins the same whatever {name} is, so in a comparison one half looks like the other at first: show {name} from the first picture on and move only what both have")
+    return out
 
 
 def cuts(cls, p) -> list[str]:
-    """Which texts of these parameters are cut in the picture, in which view, and how much of them would fit."""
-    out, seen = [], set()
+    """Which texts of these parameters are cut in the picture, in which view, and how much of them would fit. All of them at once:
+    whoever mends one and hears of the next one only then has to be asked twice."""
+    found: dict = {}
     for view in ("compact", "wide"):
         with seen_in(cls, view):
             try:
@@ -584,14 +632,17 @@ def cuts(cls, p) -> list[str]:
                 continue
         for mob in labels:
             asked = [(len(text), name, text) for name, text in _asks(manifest_of(cls), p) if len(text) > 2 and text in mob.asked]
-            if not asked or max(asked)[1] in seen:
+            if not asked:
                 continue
             _, name, text = max(asked)
-            seen.add(name)
             kept = mob.text.split("…")[0].replace("- ", "")
             fits = max(len(kept) - mob.asked.find(text), 3)
-            out.append(f'cut in the picture ({view} view): {name} "{text}" shows "{mob.text}"; at most {fits} characters there')
-    return out[:8]
+            one = found.setdefault((name, mob.asked), [set(), text, fits, mob.text])       # two parts of one path are two texts
+            one[0].add(view)
+            if fits < one[2]:
+                one[2:] = fits, mob.text
+    return [f'cut in the picture ({"both views" if len(views) == 2 else min(views) + " view"}): {name} "{text}" shows "{shows}"; at most {fits} characters there'
+            for (name, _), (views, text, fits, shows) in found.items()][:32]
 
 
 def curves(cls, p) -> list[dict]:

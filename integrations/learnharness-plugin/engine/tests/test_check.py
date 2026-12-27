@@ -74,9 +74,26 @@ def test_a_path_is_never_shortened_by_a_branch():
     assert all(len(p) <= spec["max"] for p in paths)
     whole = row("tree", paths=paths, words=True)
     assert whole["cuts"] == [] and whole["facts"]["levels"] == 4 and whole["facts"]["ends"] == 8
-    long = "bardzo długa nazwa gałęzi, która w żadnym widoku nie ma na siebie dość miejsca"
-    found = row("tree", paths=[f"języki > {long}", *(f"języki > gałąź {i}" for i in range(7))], words=True)["cuts"]
+    long = "bardzo długa nazwa gałęzi, która nie ma na siebie dość miejsca"
+    found = row("tree", paths=[f"języki > polski > {long}", *(f"języki > gałąź {i} > liść {i}" for i in range(7))], words=True)["cuts"]
     assert len(found) == 1 and f'paths[1] "{long}"' in found[0]
+
+
+def test_a_cut_names_the_views_that_cut():
+    cls = type("Tight", (SHELF.builtin["tipping_point"],), {})
+    cls.manifest = {**cls.manifest, "params": {**cls.manifest["params"], "after_name": kit.words("x", "a", "a", max=200)}}
+    views = {n: studio.fact_rows(cls, [{"after_name": "poziom cukru we krwi rano " * n}], words=True)[0]["cuts"][0].split("(")[1].split(")")[0] for n in (2, 6)}
+    assert views == {2: "compact view", 6: "both views"}
+
+
+def test_every_cut_is_told_at_once():
+    """Two levels of one path were cut, one was told, and the other cost another round (606)."""
+    long = "nadzwyczajnie długa nazwa numer"
+    found = row("tree", paths=[f"całość > {long} jeden > {long} dwa > x", *(f"całość > część {i} > kawałek {i} > koniec {i}" for i in range(7))], words=True)["cuts"]
+    assert {"jeden", "dwa"} <= {w for note in found for w in note.replace('"', " ").split()} and len(found) == 2, found
+    # The whole name of a card, not what stands behind its colon.
+    found = row("tree", paths=[f"całość > 1: {long} > 2: {long} > x", *(f"całość > część {i} > kawałek {i} > koniec {i}" for i in range(7))], words=True)["cuts"]
+    assert [f'"{k}: {long}"' in note for k, note in enumerate(found, 1)] == [True, True], found
 
 
 def test_a_link_holds_the_longest_names():
