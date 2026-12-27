@@ -82,7 +82,7 @@ function draw(m: Manifest, p: Params, width = 640, view: View = "wide", ghost?: 
 }
 
 // -------------------------------------------------------------------- state
-let paper: Theme = "dark";
+let paper: Theme = "dark", repainting = false;
 let board: Board | null = null, serial = 0;
 let drawn: Board | null = null;
 const past: Board[] = [], future: Board[] = [];
@@ -158,7 +158,8 @@ const ops: { [K in OpName]: (input: OpIn<K>) => OpOut<K> | Promise<OpOut<K>> } =
 	"settings.save": ({ patch, clearModels }) => { for (const [k, v] of Object.entries(patch ?? {})) { const target = view.settings as unknown as Record<string, unknown>; target[k] = v && typeof v === "object" ? { ...(target[k] as object), ...v } : v; } for (const use of clearModels ?? []) delete view.settings.models[use]; for (const use of ["planner", "author", "digest", "byproduct"] as const) { const chosen = view.settings.models[use]; view.models[use] = chosen ? { ...chosen, from: "settings" } : model; } return structuredClone(view); },
 	"setup.status": () => setup, "setup.install": () => { Object.assign(setup, { state: "installing", step: "find-python", progress: 0.02, problem: undefined, log: ["..."] }); emit("setup.changed", setup); setTimeout(() => { Object.assign(setup, { state: "ready", manim: "1.7.2" }); delete setup.step; delete setup.progress; emit("setup.changed", setup); }, 600); return setup; }, "setup.cancel": () => { setup.state = "missing"; emit("setup.changed", setup); return setup; }, "setup.remove": () => { setup.state = "missing"; return setup; },
 	"board.get": ({ scope, theme }) => {
-		if (theme) paper = theme;
+		// In other colours the picture is there at once, the film a little later.
+		if (theme && theme !== paper) { paper = theme; repainting = true; setTimeout(() => { repainting = false; bump(); }, 400); }
 		if (scope.endsWith(".tutor")) { if (s.tutorDrew && !drawn) { const mine = board; drawn = finished(scope); drawn.title = say("Two people pulling one rope", "Dwie osoby ciągną jedną linę"); drawn.source = "teacher"; board = mine; } return drawn; }
 		if (!board && s.startWithBoard) {
 			board = finished(scope);
@@ -189,7 +190,7 @@ const ops: { [K in OpName]: (input: OpIn<K>) => OpOut<K> | Promise<OpOut<K>> } =
 	"board.back": () => { const b = past.pop(); if (!b) return own(); const rev = own().revision; future.push(structuredClone(own())); board = now2({ ...b, revision: rev, steps: b.steps.map((x) => ({ ...x, still: x.still + 10 })) }); bump(); return structuredClone(board); },
 	"board.forward": () => { const b = future.pop(); if (!b) return own(); const rev = own().revision; past.push(structuredClone(own())); board = now2({ ...b, revision: rev, steps: b.steps.map((x) => ({ ...x, still: x.still + 10 })) }); bump(); return structuredClone(board); },
 	"board.compare": ({ stepId, with: other }) => { const x = own().steps.find((y) => y.id === stepId)!; if (other === "nothing") { delete x.compare; delete x.comparedBy; } else { x.compare = { params: { ...past.at(-1)!.steps[0]!.params }, name: say("now", "teraz"), other: say("before", "przed") }; delete x.compare.params.nodes; x.comparedBy = "learner"; for (const key of Object.keys(x.compare.params)) if (key !== "delay" && key !== "gain") delete x.compare.params[key]; } x.still++; film(x, { state: "ready", params: x.params, seconds: 3, ...(x.compare ? { compare: x.compare } : {}) }); bump(); return structuredClone(board!); },
-	"board.video": ({ stepId }) => s.mp4 ? { mp4: s.mp4, seconds: 3, params: own().steps.find((x) => x.id === stepId)!.params } : null,
+	"board.video": ({ stepId }) => s.mp4 && !repainting ? { mp4: s.mp4, seconds: 3, params: own().steps.find((x) => x.id === stepId)!.params } : null,
 	"board.judge": ({ verdict }) => { own().verdict = verdict ?? undefined; bump(); return structuredClone(board!); },
 	"board.author": ({ action }) => { const b = own(); if (action === "accept" && b.author?.box) { b.steps = [step(b.author.box, "")]; delete b.author; b.fit = "exact"; b.phase = "drawing"; void pictureFlow(b.id); } else b.author = action === "start" ? jobOf("writing") : { ...jobOf("cancelled") }; bump(); return structuredClone(board!); },
 	"board.history": ({ scope, limit = 60, offset = 0, query = "" }) => {

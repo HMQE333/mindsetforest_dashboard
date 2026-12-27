@@ -7,6 +7,7 @@ import type { IconName } from "./icons.ts";
 import { t, type WordKey } from "./i18n.ts";
 import { mountPlayer } from "./player.ts";
 import { problemCard, type Shell } from "./ui.ts";
+import { mountWords } from "./words.ts";
 
 /** How our tools look inside the lesson. `openBoard` shows the board beside it. */
 export function registerToolCards(ctx: PluginFrontendContext, api: Api, shell: Shell, openBoard: () => void): void {
@@ -38,7 +39,9 @@ export function registerToolCards(ctx: PluginFrontendContext, api: Api, shell: S
 		headline(out.title);
 		const stageSlot = h("div", { class: "mfc-picture" }), wrong = h("div"), row = h("div", { class: "mfc-row" });
 		if (out.boardId) stageSlot.dataset.showsBoard = out.boardId;
-		fill(body, stageSlot, wrong, out.say && h("p", { class: "mfc-say" }, out.say), row);
+		// The tool's answer keeps the first words; once they are corrected, the board has the right ones.
+		const words = mountWords(life, headline); words.paint({ id: out.boardId ?? "", title: out.title, say: out.say, steps: out.boxes });
+		fill(body, stageSlot, wrong, words.root, row);
 		const store = openBoardStore(api, out.scope, life);
 		let stage: Life | undefined;
 		const paint = () => {
@@ -56,7 +59,7 @@ export function registerToolCards(ctx: PluginFrontendContext, api: Api, shell: S
 			} }));
 		};
 		let was: boolean | undefined;
-		const check = () => { const mine = store.board?.id === out.boardId; if (store.loaded && mine !== was) { was = mine; paint(); } };
+		const check = () => { const mine = store.board?.id === out.boardId; if (mine) words.paint(store.board); if (store.loaded && mine !== was) { was = mine; paint(); } };
 		life.own(store.onChange(check)); check();
 	});
 	register(TOOL.lookup, "search", "toolLookup", (body, out) => folded(body, t("foundN", { n: out.hits.length }), out.hits.map((x) => ({ title: x.title, text: x.excerpt, more: x.from }))));

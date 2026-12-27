@@ -203,13 +203,13 @@ const tests = {
 			await open("panel", { startWithBoard: true }, async (page) => {
 				const see = () => page.evaluate(async () => {
 					const asked = window.__mfc.calls.filter((c) => c.op === "board.get" && c.input.theme).at(-1)?.input.theme, img = document.querySelector(".mfc-panel .mfc-still"), c = document.createElement("canvas").getContext("2d"); c.drawImage(img, 0, 0, 4, 4);
-					return { asked, paper: document.querySelector(".mfc-panel .mfc-screen").dataset.paper, corner: c.getImageData(0, 0, 1, 1).data[0], stills: window.__mfc.calls.filter((x) => x.op === "board.still").length };
+					return { asked, paper: document.querySelector(".mfc-panel .mfc-screen").dataset.paper, corner: c.getImageData(0, 0, 1, 1).data[0], stills: window.__mfc.calls.filter((x) => x.op === "board.still").length, film: !!document.querySelector(".mfc-panel .mfc-film").getAttribute("src") };
 				});
 				const light = await see();
 				check("a light page asks for light pictures", light.asked === "light" && light.paper === "light" && light.corner > 200, JSON.stringify(light));
-				await page.evaluate(() => { document.documentElement.classList.replace("light", "dark"); document.documentElement.style.setProperty("--background", "#111111"); }); await wait(700);
+				await page.evaluate(() => { document.documentElement.classList.replace("light", "dark"); document.documentElement.style.setProperty("--background", "#111111"); }); await wait(1200);
 				const dark = await see();
-				check("and dark ones as soon as the page turns dark", dark.asked === "dark" && dark.paper === "dark" && dark.corner < 60 && dark.stills > light.stills, JSON.stringify(dark));
+				check("and dark ones as soon as the page turns dark", dark.asked === "dark" && dark.paper === "dark" && dark.corner < 60 && dark.stills > light.stills && (!mp4 || light.film && dark.film), JSON.stringify(dark));
 			});
 		} finally { await app.api("PUT", "/api/settings/appearance", { ...before, theme: before.theme ?? "default" }).catch(() => {}); }
 	},

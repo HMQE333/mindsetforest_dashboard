@@ -559,6 +559,10 @@ async function walk() {
 		const inline = await page.$eval('[data-tool="show_on_board"]', (n) => { const i = n.querySelector(".mfc-still"), v = n.querySelector(".mfc-film"); return { picture: i.naturalWidth, film: !!v.src }; });
 		check("O9", "show_on_board puts the picture into the lesson", inline.picture > 300 && inline.film, `${board.title}, ${inline.picture} px wide`);
 		check("O19", "the learner's own picture stays on their board", (await app.op("board.get", { scope: chat })).id !== board.id && !!(await page.$(`${PANEL} [data-id="tutor-here"]`)));
+		const cardWords = () => page.$eval('[data-tool="show_on_board"]', (n) => ({ all: n.innerText, first: !!n.querySelector(".mfc-words > .mfc-hint").getClientRects().length }));
+		const fresh = await cardWords();
+		await app.op("board.set", { boardId: board.id, stepId: board.steps[0].id, params: { ...board.steps[0].params, delay: 0.4 }, view: "wide" });
+		check("O18", "the words in the lesson card follow the board: after a slider they are marked as written for the first setting", fresh.all.includes(board.say) && fresh.all.includes(board.title) && !fresh.first && !!await until("the mark", async () => (await cardWords()).first, 8000));
 		const told = (await app.requests()).findLast((r) => r.after !== undefined);
 		check("O9", "the tutor is told what is really shown", told.after.includes(board.title) && told.after.includes("Sliders:"));
 	});
@@ -591,7 +595,7 @@ async function walk() {
 		check("O6", "a find whose quote is not in the lesson is dropped", titles.includes(FINDS.video) && titles.includes(FINDS.metaphor) && !titles.includes(FINDS.invented), titles.join(" | "));
 		const lesson = app.messages(chat).filter((m) => m.role === "assistant").flatMap((m) => m.content).map((b) => b.text ?? "").join("\n").replace(/\s+/g, " ");
 		check("O6", "each one cites its passage", state.items.every((i) => lesson.includes(i.quote.replace(/\s+/g, " "))));
-		check("O6", "tied to what the learner knows", state.items.some((i) => i.anchorName === "Termostat"), state.items.map((i) => i.anchorName ?? "-").join(", "));
+		check("O6", "tied to something the learner knows and the briefing has not used", state.items.some((i) => i.anchorName === "Wystawianie opcji"), state.items.map((i) => i.anchorName ?? "-").join(", "));
 		const pass = (await app.requests()).filter((r) => r.system.includes("[byproduct collector]"));
 		check("O5", "one pass for one turn of new material", pass.length === 1, `${pass.length} model call`);
 

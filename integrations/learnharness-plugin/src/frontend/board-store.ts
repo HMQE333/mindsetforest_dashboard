@@ -35,7 +35,11 @@ export function openBoardStore(api: Api, scope: BoardScope, life: Life, options:
 	/** By step and view: turning the panel wider and back needs nothing new. */
 	const media = new Map<string, Media>(), listeners = new Set<() => void>();
 	/** Pictures are drawn light on a light page. `drawn`: what the backend has been told by now. */
-	let theme: Theme = onTheme((next) => { theme = next; void read(); }, life), drawn = theme;
+	let theme: Theme = onTheme((next) => {
+		theme = next; flips++; void read();
+		// The backend ignores a change taken back at once. Somebody trying themes on: ask again when it is quiet.
+		settled(); settled = life.after(3500, () => { if (flips > 1) { for (const m of media.values()) release(m); media.clear(); failed.clear(); void read(); } flips = 0; });
+	}, life), drawn = theme, flips = 0, settled = () => {};
 	const at = (id: string, which = view) => `${id}|${drawn}|${which}`;
 	const failed = new Set<string>();
 	const tell = () => { if (!life.over) for (const listener of [...listeners]) listener(); };
@@ -79,14 +83,14 @@ export function openBoardStore(api: Api, scope: BoardScope, life: Life, options:
 				} catch { failed.add(`${at(step.id, seen)}/${step.still}`); }
 				continue;
 			}
-			const film = now.steps.find((s) => videoKey(s, seen) && media.get(at(s.id))?.video?.key !== videoKey(s, seen) && !failed.has(`${at(s.id)}/${videoKey(s, seen)}`));
+			const film = now.steps.find((s) => videoKey(s, seen) && media.get(at(s.id))?.video?.key !== videoKey(s, seen) && !failed.has(`${at(s.id)}/${videoKey(s, seen)}`) && !failed.has(`${at(s.id)}/not yet ${now.revision}`));
 			if (!film) return;
 			const key = videoKey(film, seen);
 			try {
 				const video = await api.call("board.video", { boardId: now.id, stepId: film.id, view: seen });
 				if (colours !== drawn) continue;
 				if (video) set(film.id, seen, { video: { key, url: mediaUrl(video.mp4, "video/mp4"), seconds: video.seconds } });
-				else failed.add(`${at(film.id, seen)}/${key}`);
+				else failed.add(`${at(film.id, seen)}/not yet ${now.revision}`); // The same film is still being made in these colours: the next news of the board may bring it.
 			} catch { failed.add(`${at(film.id, seen)}/${key}`); }
 		}
 	});
