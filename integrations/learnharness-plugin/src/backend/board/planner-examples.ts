@@ -50,10 +50,10 @@ export const EXAMPLES: Example[] = [
 		teaches: "moving_source is the box of the topic, but shows pitch. An amount over a distance is a curve, beside the one they expect.",
 		says: "czemu syrena karetki tak szybko cichnie jak odjeżdża",
 		answer: {
-			see: "Loudness falls with the square of the distance, far quicker than evenly.",
+			see: "The strength of sound falls with the square of the distance, far quicker than evenly.",
 			mode: "new", fit: "exact", missing: "",
-			steps: [{ box: "compare_curves", params: { first: "100/x^2", second: "110 - 10*x", first_name: "syrena", second_name: "gdyby cichła równo", x_min: 1, x_max: 10, x_label: "odległość, x 10 m", y_label: "głośność, %" }, caption: "Dwa razy dalej zostaje jedna czwarta, nie połowa" }],
-			concept: "siren loudness over distance", title: "Dwa razy dalej, cztery razy ciszej",
+			steps: [{ box: "compare_curves", params: { first: "100/x^2", second: "110 - 10*x", first_name: "syrena", second_name: "gdyby cichła równo", x_min: 1, x_max: 10, x_label: "odległość, x 10 m", y_label: "siła dźwięku, %" }, caption: "Dwa razy dalej zostaje ćwierć siły, nie połowa" }],
+			concept: "sound intensity over distance", title: "Dwa razy dalej, cztery razy słabiej",
 			say: "Dźwięk rozchodzi się na coraz większą kulę, więc na każdy jej kawałek przypada mniej. Najwięcej ubywa na początku.",
 			also: ["dlaczego dźwięk słabnie"],
 		},
