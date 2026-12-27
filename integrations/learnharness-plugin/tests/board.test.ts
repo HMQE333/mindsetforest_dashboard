@@ -76,7 +76,8 @@ test("a change moves parameters on the same board and is not remembered as a wor
 
 test("a wrong answer gets one correction that names every fault, then what is usable is used", async () => {
 	const wrong = plan({ steps: [{ box: "feedback_loops", params: {}, caption: "" }, { box: "growth_curve", params: { rate: "fast", colour: 1 }, caption: "" }] });
-	const host = await boardHost({ ask: () => wrong });
+	const answers = [wrong, wrong.replace('"colour":1', '"name":"sugar"')];
+	const host = await boardHost({ ask: () => answers.shift()! });
 	await host.call("board.ask", { scope: "home", text: "insulin", source: "typed" });
 	const board = await host.settled("home");
 	assert.equal(host.requests.length, 2);
@@ -327,5 +328,19 @@ test("the same short question costs a model call once, also beside another pictu
 	for (const text of ["insulina we krwi", "jak działa magnes", "insulina we krwi", "jak działa magnes"]) { await host.call("board.ask", { scope: "home", text, source: "typed" }); await host.settled("home"); }
 	assert.equal(host.requests.length, 2);
 	assert.equal((await host.board("home")).title, "Magnes ma dwa bieguny");
+	await host.close();
+});
+
+test("words that nobody could read are not replaced by those of the box's example (adversary5)", async () => {
+	const good = plan(), broken = [{ parts: [["sugar"], { b: 1 }, null] }, [["gain", 2]], {}].map((params) => plan({ title: "Insulin holds the level", steps: [{ box: "feedback_loop", params, caption: "" }] }));
+	let answer = good;
+	const host = await boardHost({ ask: () => answer });
+	await host.call("board.ask", { scope: "home", text: "compound interest", source: "typed" });
+	const before = await host.settled("home");
+	for (answer of broken) {
+		await host.call("board.ask", { scope: "home", text: "how insulin works in the body", source: "typed" });
+		const after = await host.settled("home");
+		assert.deepEqual([after.phase, after.problem?.code, after.id, after.steps[0]!.params.parts], ["failed", "bad-plan", before.id, ["sugar", "pancreas", "insulin"]], answer);
+	}
 	await host.close();
 });
