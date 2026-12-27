@@ -454,3 +454,41 @@ test("pictures drawn before are not kept in memory (adversary2)", async () => {
 		assert.equal(added.size, 0, "listeners left on a signal that lives as long as the plugin");
 	} finally { await real.stop(); await host.close(); }
 });
+
+test("light pages get light pictures, dark ones stay for later, and two pages that disagree do not fight", async () => {
+	const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-light-"));
+	const host = await boardHost({ ask: () => plan(), dataDirectory });
+	const get = (theme?: "dark" | "light") => host.call("board.get", { scope: "home", view: "wide", ...(theme ? { theme } : {}) }) as Promise<Board>;
+	const film = async (b: Board) => Buffer.from((await host.call("board.video", at(b)))!.mp4, "base64").toString();
+	const dark = await ask(host, "insulin");
+	assert.ok(!(await film(dark)).includes("theme"));
+	const now = await host.call("board.video", at(await get("light")));
+	assert.ok(!now || Buffer.from(now.mp4, "base64").toString().includes("light"), "not the dark film meanwhile");
+	const light = await host.until(async () => { const b = await get(); return b.steps[0]!.films.wide.state === "ready" && b.steps[0]!.still > dark.steps[0]!.still && b; });
+	assert.match(await film(light), /"theme":"light"/);
+	assert.equal(host.sent("frame").at(-1).theme, "light");
+	const drawn = [host.sent("frame").length, host.sent("render").length];
+	for (let i = 0; i < 6; i++) await get(i % 2 ? "light" : "dark");
+	await wait(60);
+	assert.deepEqual([host.sent("frame").length, host.sent("render").length], drawn);
+	assert.match(await film(await get()), /"theme":"light"/, "a page that says something else a moment later is not followed");
+	try {
+		mock.timers.enable({ apis: ["Date"], now: Date.now() + 4000 });
+		const again = await get("dark");
+		await wait(20);
+		assert.equal(again.steps[0]!.films.wide.state, "ready");
+		assert.ok((await get()).steps[0]!.still > light.steps[0]!.still, "the page has to fetch it again");
+		assert.ok(!(await film(again)).includes("theme"));
+		mock.timers.setTime(Date.now() + 4000);
+		await get("light");
+	} finally { mock.timers.reset(); }
+	assert.deepEqual([host.sent("frame").length, host.sent("render").length], drawn, "both are on disk");
+	await host.call("board.show", { scope: "home", steps: [{ box: "plain_steps" }] });
+	assert.match(await film(await host.settled("home")), /"theme":"light"/);
+	await wait(30);
+	await host.close();
+	const next = await boardHost({ dataDirectory, ready: false });
+	assert.match(Buffer.from((await next.call("board.video", at(await next.board("home"))))!.mp4, "base64").toString(), /"theme":"light"/, "remembered over a restart");
+	await next.close();
+	fs.rmSync(dataDirectory, { recursive: true, force: true });
+});

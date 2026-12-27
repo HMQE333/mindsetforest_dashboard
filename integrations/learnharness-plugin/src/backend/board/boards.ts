@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from "node:crypto";
 import { commandIn } from "../../shared/commands.ts";
 import { compareMode } from "../../shared/picture.ts";
-import { MAX_JPEG_BYTES, tutorScope, type AskSource, type Board, type BoardScope, type BoardStep, type BoardSummary, type FactRow, type Manifest, type Params, type Plan, type PlanStep, type Quality, type View } from "../../shared/types.ts";
+import { MAX_JPEG_BYTES, tutorScope, type AskSource, type Board, type BoardScope, type BoardStep, type BoardSummary, type FactRow, type Manifest, type Params, type Plan, type PlanStep, type Quality, type Theme, type View } from "../../shared/types.ts";
 import { ProblemError } from "../../shared/problem.ts";
 import type { Services } from "../services/index.ts";
 import type { Engine, FrameResult } from "./engine.ts";
@@ -30,7 +30,7 @@ const WITH_PAST = 40;
 const SLIDER_MS = 60_000;
 /** A view counts as looked at when it was asked for within this time of the last look at the scope: a page asks again
  * after every change, so one that went away falls behind at once. */
-const LOOK_MS = 5000;
+const LOOK_MS = 5000, THEME_MS = 3000;
 const STILL_WIDTH = { wide: 960, compact: 800, wideHalves: 1280, compactHalves: 640 };
 
 export interface AskRequest { scope: BoardScope; text: string; source: AskSource; about?: string; fresh?: boolean; view?: View | undefined; /** A change starts from this board of another scope; the answer goes to `scope`. */ from?: Board | undefined }
@@ -49,6 +49,9 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	/** When somebody last asked for or changed a board, and when the ask of it began, for `timing`. */
 	const acted = new Map<string, number>(), started = new Map<string, number>();
 	const seen = new Map<BoardScope, Map<View, number>>();
+	/** The palette of the pages. Two pages that do not agree must not take each other's pictures away in turns, so a change is
+	 * taken back only after a while. */
+	let theme: Theme = saved.theme ?? "dark", themeSince = 0;
 
 	const pastOf = (board: Board): Past => { let past = pasts.get(board.id); if (!past) pasts.set(board.id, past = emptyPast()); return past; };
 	const shown = (scope: BoardScope) => { const id = current.get(scope); return id ? boards.get(id) : undefined; };
@@ -59,6 +62,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		engine, media, signal: s.signal,
 		shown: (id) => { const board = boards.get(id); return board && isShown(board) ? board : undefined; },
 		views: (board) => views(board.scope),
+		theme: () => theme,
 		actedAt: (id) => acted.get(id) ?? 0,
 		changed(board, done) {
 			if (done) { board.timing.video ??= Date.now() - (started.get(board.id) ?? Date.now()); void media.tidy(board.id, usedBy(board)); }
@@ -75,6 +79,17 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		if (!looks) seen.set(scope, looks = new Map());
 		looks.set(view, Date.now());
 	}
+	function wear(wanted: Theme | undefined) {
+		if (!wanted || wanted === theme || Date.now() - themeSince < THEME_MS) return;
+		theme = wanted;
+		themeSince = Date.now();
+		films.prune();
+		save();
+		// The board that is asked for is looked after by whoever asks; these are on other pages.
+		for (const scope of seen.keys()) { const board = shown(scope); if (board) heal(board); }
+	}
+	/** The picture that a step shows on the pages as they look now. */
+	const faceOf = (step: BoardStep) => `${contentKey(step)}${theme === "light" ? ".light" : ""}`;
 	/** The views somebody looks at, the latest first. */
 	function views(scope: BoardScope): View[] {
 		const looks = [...(seen.get(scope) ?? [])].sort((a, b) => b[1] - a[1]);
@@ -107,7 +122,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	const save = () => {
 		if (s.signal.aborted) return;
 		if (writing) { again = true; return; }
-		writing = store.update(() => pack({ boards: [...boards.values()], past: Object.fromEntries(pasts), current: Object.fromEntries(current) }) as unknown as Saved)
+		writing = store.update(() => pack({ boards: [...boards.values()], past: Object.fromEntries(pasts), current: Object.fromEntries(current), ...(theme === "light" ? { theme } : {}) }) as unknown as Saved)
 			.catch((error) => { if (!s.signal.aborted) s.log.warn("boards could not be saved", error); })
 			.finally(() => { writing = undefined; if (again) { again = false; save(); } });
 	};
@@ -187,13 +202,13 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	const drawing = new Map<string, Promise<string>>();
 	/** The final state of a step in one view, from disk or drawn now. Resolves with the file. */
 	async function picture(boardId: string, step: BoardStep, view: View, signal?: AbortSignal): Promise<string> {
-		const { box, params, compare, manifest } = step, file = media.still(boardId, contentKey(step), view);
+		const { box, params, compare, manifest } = step, colours = theme, file = media.still(boardId, contentKey(step), view, colours);
 		if (media.has(file)) return file;
 		const now = drawing.get(file);
 		// Somebody else is drawing it; if they give up, it is our turn.
 		if (now) return now.catch((error) => { if (signal?.aborted) throw signal.reason; if (error instanceof EngineRefusal || error instanceof EngineGone || error instanceof ProblemError) throw error; return picture(boardId, step, view, signal); });
 		const work = (async () => {
-			const width = STILL_WIDTH[compareMode(manifest, compare) === "halves" ? `${view}Halves` as const : view], how = { view, compare, signal };
+			const width = STILL_WIDTH[compareMode(manifest, compare) === "halves" ? `${view}Halves` as const : view], how = { view, compare, theme: colours, signal };
 			let { jpeg } = await engine.frame(box, params, width, how);
 			if (jpeg.length > MAX_JPEG_BYTES * 4 / 3) jpeg = (await engine.frame(box, params, 640, how)).jpeg;
 			if (boards.has(boardId)) await media.write(file, Buffer.from(jpeg, "base64"));
@@ -206,11 +221,11 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	async function still(board: Board, id: string, view: View, signal?: AbortSignal): Promise<boolean> {
 		const step = board.steps.find((item) => item.id === id);
 		if (!step) return false;
-		const content = contentKey(step);
+		const face = faceOf(step);
 		await picture(board.id, step, view, signal);
 		const now = board.steps.find((item) => item.id === id) as Step | undefined;
-		if (!now || contentKey(now) !== content || !boards.has(board.id)) return false;
-		if (now.drawn !== content) { now.drawn = content; now.still = Math.max(now.still + 1, Date.now()); }
+		if (!now || faceOf(now) !== face || !boards.has(board.id)) return false;
+		if (now.drawn !== face) { now.drawn = face; now.still = Math.max(now.still + 1, Date.now()); }
 		return true;
 	}
 	/** Films of these steps, for everybody who looks. */
@@ -268,8 +283,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		if (s.signal.aborted || !board.steps.length || (board.phase !== "ready" && board.phase !== "failed") || runs.has(board.scope) || !setup.ready() || !isShown(board)) return;
 		const wanted = views(board.scope);
 		for (const step of board.steps as Step[]) for (const view of wanted) {
-			const content = contentKey(step), file = media.still(board.id, content, view);
-			if (!(step.drawn === content && media.has(file)) && !healed.has(file)) {
+			const file = media.still(board.id, contentKey(step), view, theme);
+			if (!(step.drawn === faceOf(step) && media.has(file)) && !healed.has(file)) {
 				healed.add(file);
 				void still(board, step.id, view, s.signal).then((fresh) => { healed.delete(file); if (fresh) { if (board.phase === "failed" && !board.problem) board.phase = "ready"; touch(board); save(); } }, (error) => {
 					if (s.signal.aborted || step.still) return;
@@ -278,7 +293,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 				});
 			}
 			const { state } = step.films[view];
-			if (state === "none" || ((state === "queued" || state === "rendering") && !films.awaited(board, step, view))) films.want(board, step, view, s.settings.get().board.quality);
+			if (state === "none" || (state === "ready" && !films.fileOf(board.id, step, view)) || ((state === "queued" || state === "rendering") && !films.awaited(board, step, view))) films.want(board, step, view, s.settings.get().board.quality);
 		}
 	}
 
@@ -536,7 +551,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		acted.set(board.id, Date.now());
 		delete board.problem;
 		const view = views(board.scope)[0]!;
-		const whole = (board.steps as Step[]).every((step) => step.drawn === contentKey(step) && media.has(media.still(board.id, contentKey(step), view)));
+		const whole = (board.steps as Step[]).every((step) => step.drawn === faceOf(step) && media.has(media.still(board.id, contentKey(step), view, theme)));
 		if (whole || !setup.ready()) { board.phase = "ready"; if (setup.ready()) film(board, board.steps); touch(board); save(); } else redraw(board);
 		return board;
 	}
@@ -554,7 +569,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		try {
 			for (const step of [...board.steps, ...pastOf(board).list.flatMap((v) => v.steps)] as Step[]) {
 				if (step.drawn === undefined && step.still) { media.adopt(board.id, step.id, contentKey(step)); step.drawn = contentKey(step); }
-				if (!(["wide", "compact"] as const).some((view) => media.has(media.still(board.id, contentKey(step), view)))) delete step.drawn;
+				if (!(["wide", "compact"] as const).some((view) => (["dark", "light"] as const).some((colours) => media.has(media.still(board.id, contentKey(step), view, colours))))) delete step.drawn;
 				if (!step.drawn) step.still = 0;
 				films.know(board.id, step);
 				for (const view of ["wide", "compact"] as const) if (step.films[view].state !== "failed" && !(step.films[view].state === "ready" && films.fileOf(board.id, step, view))) step.films[view] = { state: "none" };
@@ -576,8 +591,9 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	const api = {
 		ask,
 		/** Somebody looks at this scope. */
-		look(scope: BoardScope, view?: View): Board | undefined {
+		look(scope: BoardScope, view?: View, colours?: Theme): Board | undefined {
 			see(scope, view);
+			wear(colours);
 			const board = shown(scope);
 			if (board) heal(board);
 			return board && mark(board);
@@ -639,11 +655,11 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			see(board.scope, view);
 			const none = () => s.problem("not-found", { en: "There is no picture yet.", pl: "Obrazu jeszcze nie ma." });
 			const wish = view ?? views(board.scope)[0]!, content = contentKey(step);
-			let file: string | undefined = media.still(boardId, content, wish);
+			let file: string | undefined = media.still(boardId, content, wish, theme);
 			if (!media.has(file)) {
 				if (setup.ready()) { file = await picture(boardId, step, wish, s.signal).catch((error) => { throw asProblem(error); }); await still(board, stepId, wish, s.signal).catch(() => false); }
-				// Without an engine the other view is better than nothing.
-				else file = [media.still(boardId, content, wish === "wide" ? "compact" : "wide")].find(media.has);
+				// Without an engine another view or palette is better than nothing.
+				else file = ([wish, wish === "wide" ? "compact" : "wide"] as const).flatMap((view) => [media.still(boardId, content, view, theme), media.still(boardId, content, view, theme === "light" ? "dark" : "light")]).find(media.has);
 			}
 			const bytes = file ? await media.read(file) : undefined;
 			if (!bytes) throw none();
@@ -658,7 +674,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		async frame(boardId: string, stepId: string, params: Params, width: number, view?: View): Promise<FrameResult | { overtaken: true }> {
 			const board = need(boardId), step = needStep(board, stepId);
 			if (!setup.ready()) setup.launch();
-			return engine.drag(step.box, complete(step.manifest, params, step.params), width, { view: view ?? views(board.scope)[0]!, compare: step.compare })
+			return engine.drag(step.box, complete(step.manifest, params, step.params), width, { view: view ?? views(board.scope)[0]!, compare: step.compare, theme })
 				.then((result) => ("overtaken" in result ? { overtaken: true as const } : { jpeg: result.jpeg, params: result.params, ms: result.ms }), (error) => { throw asProblem(error); });
 		},
 		set(boardId: string, stepId: string, params: Params, view?: View): Board {
@@ -825,11 +841,11 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			const boxes = await catalog().catch((error) => { throw asProblem(error); });
 			const manifest = boxes.find((m) => m.id === box);
 			if (!manifest) throw s.problem("not-found", { en: "There is no box called {box}.", pl: "Nie ma wizualizacji {box}." }, { values: { box } });
-			const version = createHash("sha256").update(JSON.stringify([s.ctx.manifest.version, manifest, exampleOf(manifest, s.lang())])).digest("hex").slice(0, 10);
+			const version = createHash("sha256").update(JSON.stringify([s.ctx.manifest.version, manifest, exampleOf(manifest, s.lang()), ...(theme === "light" ? [theme] : [])])).digest("hex").slice(0, 10);
 			const file = media.thumb(box, version);
 			const ready = await media.read(file);
 			if (ready) return ready.toString("base64");
-			const { jpeg } = await engine.frame(box, exampleOf(manifest, s.lang()), 320).catch((error) => { throw asProblem(error); });
+			const { jpeg } = await engine.frame(box, exampleOf(manifest, s.lang()), 320, { theme }).catch((error) => { throw asProblem(error); });
 			await media.write(file, Buffer.from(jpeg, "base64"));
 			return jpeg;
 		},

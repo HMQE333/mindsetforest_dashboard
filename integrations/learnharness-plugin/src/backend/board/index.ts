@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { MAX_STEPS, type AskSource, type Quality, type View } from "../../shared/types.ts";
+import { MAX_STEPS, type AskSource, type Quality, type Theme, type View } from "../../shared/types.ts";
 import { count, isObject, needId, needText, oneOf, optionalText } from "../input.ts";
 import type { BackendModule, BoardApi } from "../module.ts";
 import type { Services } from "../services/index.ts";
@@ -52,7 +52,7 @@ export const board: BackendModule<"board" | "setup", BoardApi> = {
 				"setup.remove": () => setup.remove(),
 				"setup.softwareGl": () => setup.softwareGl(),
 
-				"board.get": ({ scope, view }) => { warm(); return boards.look(needId(scope, "scope"), look(view)) ?? null; },
+				"board.get": ({ scope, view, theme }) => { warm(); return boards.look(needId(scope, "scope"), look(view), theme === undefined || theme === null ? undefined : oneOf<Theme>(theme, "theme", ["dark", "light"])) ?? null; },
 				"board.ask"({ scope, text, source, about, fresh, view }) {
 					const place = needId(scope, "scope");
 					boards.ask({ scope: place, text: needText(text, "text", 2000), source: oneOf(source, "source", SOURCES), about: optionalText(about, "about", 20_000), fresh: fresh === true, view: look(view) });

@@ -1,15 +1,17 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { Compare, Params, Quality, View } from "../../shared/types.ts";
+import type { Compare, Params, Quality, Theme, View } from "../../shared/types.ts";
 
 /** What a picture shows, as a name: the same box with the same numbers is the same file, so going back to
  * an earlier version finds its picture and film at once. */
 export const contentKey = (step: { box: string; params: Params; compare?: Compare | undefined }): string =>
 	createHash("sha256").update(JSON.stringify([step.box, Object.entries(step.params).sort(([a], [b]) => (a < b ? -1 : 1)), step.compare ?? null])).digest("hex").slice(0, 20);
 
+const on = (theme: Theme) => (theme === "light" ? ".light" : "");
+
 /** Pictures and films, one file each, below <data>/board/media: <board>.<content>.<view>.jpg and
- * <board>.<content>.<view>.<quality>.mp4. The names come from ids we made ourselves (letters, digits,
+ * <board>.<content>.<view>.<quality>.mp4, with ".light" after the view when they are for a light page. The names come from ids we made ourselves (letters, digits,
  * "-"), checked again here because paths are built from them. */
 export class Media {
 	#folder: string;
@@ -21,10 +23,10 @@ export class Media {
 		if (!/^[A-Za-z0-9-]+$/.test(board) || !/^[A-Za-z0-9-]+$/.test(content)) throw new Error("bad media id");
 		return path.join(this.#folder, `${board}.${content}.${end}`);
 	}
-	still = (board: string, content: string, view: View) => this.#file(board, content, `${view}.jpg`);
-	film = (board: string, content: string, view: View, quality: Quality) => this.#file(board, content, `${view}.${quality}.mp4`);
+	still = (board: string, content: string, view: View, theme: Theme) => this.#file(board, content, `${view}${on(theme)}.jpg`);
+	film = (board: string, content: string, view: View, theme: Theme, quality: Quality) => this.#file(board, content, `${view}${on(theme)}.${quality}.mp4`);
 	/** The best film there is, "good" before "draft". */
-	bestFilm = (board: string, content: string, view: View) => (["good", "draft"] as const).map((quality) => this.film(board, content, view, quality)).find(this.has);
+	bestFilm = (board: string, content: string, view: View, theme: Theme) => (["good", "draft"] as const).map((quality) => this.film(board, content, view, theme, quality)).find(this.has);
 	thumb = (box: string, version: string) => this.#file("thumb", `${box.replaceAll("_", "-")}-${version}`, "jpg");
 	/** Through a second name, so that a reader never sees half a file. */
 	async write(file: string, bytes: Buffer) {
@@ -35,7 +37,7 @@ export class Media {
 	has = (file: string) => fs.existsSync(file);
 	/** Until 0.1.0 files were named after the step and always wide. */
 	adopt(board: string, step: string, content: string) {
-		for (const [from, to] of [[this.#file(board, step, "jpg"), this.still(board, content, "wide")], [this.#file(board, step, "mp4"), this.film(board, content, "wide", "draft")]] as const) {
+		for (const [from, to] of [[this.#file(board, step, "jpg"), this.still(board, content, "wide", "dark")], [this.#file(board, step, "mp4"), this.film(board, content, "wide", "dark", "draft")]] as const) {
 			try { fs.renameSync(from, to); } catch { /* never made */ }
 		}
 	}

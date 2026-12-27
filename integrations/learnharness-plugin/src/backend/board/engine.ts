@@ -1,4 +1,4 @@
-import type { Compare, EngineReady, EngineResults, FactRow, Manifest, Params, Quality, View } from "../../shared/types.ts";
+import type { Compare, EngineReady, EngineResults, FactRow, Manifest, Params, Quality, Theme, View } from "../../shared/types.ts";
 import { EngineCancelled, EngineGone, WorkerProcess, type EngineCall, type EngineOp, type Launch } from "./worker-process.ts";
 
 /** Two warm workers. "frames" answers slider drags and stills, "films" renders animations and tests
@@ -122,8 +122,8 @@ class Lane {
 
 export interface FrameResult { jpeg: string; params: Params; ms: number }
 /** How a picture is framed, for the calls that draw. */
-export interface Look { view?: View | undefined; compare?: Compare | undefined; signal?: AbortSignal | undefined }
-const look = ({ view, compare }: Look) => ({ ...(view ? { view } : {}), ...(compare ? { compare } : {}) });
+export interface Look { view?: View | undefined; compare?: Compare | undefined; theme?: Theme | undefined; signal?: AbortSignal | undefined }
+const look = ({ view, compare, theme }: Look) => ({ ...(view ? { view } : {}), ...(compare ? { compare } : {}), ...(theme === "light" ? { theme } : {}) });
 interface Drag { call: EngineCall & { op: "frame" }; resolve(value: FrameResult | { overtaken: true }): void; reject(error: unknown): void }
 
 export class Engine {

@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { MAX_VIDEO_BYTES, type Board, type BoardStep, type Compare, type Film, type Quality, type View } from "../../shared/types.ts";
+import { MAX_VIDEO_BYTES, type Board, type BoardStep, type Compare, type Film, type Quality, type Theme, type View } from "../../shared/types.ts";
 import type { Engine } from "./engine.ts";
 import { contentKey, type Media } from "./media.ts";
 import { EngineRefusal } from "./worker-process.ts";
@@ -15,6 +15,8 @@ export interface FilmsHost {
 	shown(boardId: string): Board | undefined;
 	/** The views somebody looks at, the latest first. */
 	views(board: Board): View[];
+	/** The palette of the pages now. */
+	theme(): Theme;
 	/** When somebody last asked for or changed this board. */
 	actedAt(boardId: string): number;
 	/** A film changed its state; `done`: a new one can be played. */
@@ -22,7 +24,7 @@ export interface FilmsHost {
 	/** One sentence for the learner. */
 	why(error: unknown): string;
 }
-interface Entry { boardId: string; stepId: string; view: View; content: string; quality: Quality; /** Asked for by name, not only because somebody looks. */ explicit: boolean; /** It already made room once. */ yielded: boolean }
+interface Entry { boardId: string; stepId: string; view: View; theme: Theme; content: string; quality: Quality; /** Asked for by name, not only because somebody looks. */ explicit: boolean; /** It already made room once. */ yielded: boolean }
 
 export type Films = ReturnType<typeof createFilms>;
 export function createFilms(host: FilmsHost) {
@@ -36,7 +38,7 @@ export function createFilms(host: FilmsHost) {
 	/** Where this entry's film belongs now; undefined when nobody waits for it. */
 	function target(entry: Entry): { board: Board; step: BoardStep } | undefined {
 		const board = host.shown(entry.boardId), step = board?.steps.find((item) => item.id === entry.stepId);
-		if (!board || !step || contentKey(step) !== entry.content) return undefined;
+		if (!board || !step || contentKey(step) !== entry.content || entry.theme !== host.theme()) return undefined;
 		return entry.explicit || host.views(board).includes(entry.view) ? { board, step } : undefined;
 	}
 	const rank = (entry: Entry): number[] => {
@@ -47,6 +49,11 @@ export function createFilms(host: FilmsHost) {
 	const set = (step: BoardStep, view: View, film: Film) => { step.films = { ...step.films, [view]: film }; };
 	const playable = (step: BoardStep, content: string, file: string): Film => ({ state: "ready", params: step.params, ...(step.compare ? { compare: step.compare } : {}), seconds: lengths.get(file)! });
 
+	/** The film that can be played now, perhaps of the values before. */
+	function fileOf(boardId: string, step: BoardStep, view: View): string | undefined {
+		const film = step.films[view];
+		return film.params ? media.bestFilm(boardId, contentKey({ box: step.box, params: film.params, compare: film.compare }), view, host.theme()) : undefined;
+	}
 	/** Forget what is no longer wanted, and stop it if it is being made. */
 	function prune() {
 		queue = queue.filter((entry) => {
@@ -64,17 +71,18 @@ export function createFilms(host: FilmsHost) {
 
 	/** This step should have a film in this view. Finds one made before. */
 	function want(board: Board, step: BoardStep, view: View, quality: Quality, explicit = false) {
-		const content = contentKey(step);
-		const file = quality === "good" && explicit ? [media.film(board.id, content, view, "good")].find(media.has) : media.bestFilm(board.id, content, view);
+		const content = contentKey(step), theme = host.theme();
+		const file = quality === "good" && explicit ? [media.film(board.id, content, view, theme, "good")].find(media.has) : media.bestFilm(board.id, content, view, theme);
 		if (file && lengths.has(file)) { set(step, view, playable(step, content, file)); return; }
 		// An older card in the lesson, not a board on a screen: its still is enough until it is opened.
 		if (!host.shown(board.id)) { const { state: _state, ...before } = step.films[view]; set(step, view, { ...before, state: "none" }); return; }
 		const same = (entry: Entry) => entry.boardId === board.id && entry.stepId === step.id && entry.view === view;
-		if (running && same(running.entry) && running.entry.content === content && running.entry.quality === quality && !running.stop.signal.aborted) return;
+		if (running && same(running.entry) && running.entry.content === content && running.entry.theme === theme && running.entry.quality === quality && !running.stop.signal.aborted) return;
 		queue = queue.filter((entry) => !same(entry));
-		queue.push({ boardId: board.id, stepId: step.id, view, content, quality, explicit, yielded: false });
+		queue.push({ boardId: board.id, stepId: step.id, view, theme, content, quality, explicit, yielded: false });
 		const { error: _old, ...before } = step.films[view];
-		set(step, view, { ...before, state: "queued" });
+		// The film of the values before stays available, unless it is one for the other palette.
+		set(step, view, fileOf(board.id, step, view) ? { ...before, state: "queued" } : { state: "queued" });
 		// The one asked for now does not wait for a film on another board; that one is made again after it.
 		if (running && running.entry.boardId !== board.id && !running.entry.yielded && host.actedAt(board.id) > host.actedAt(running.entry.boardId)) { running.yields = true; running.stop.abort(); }
 		void roll();
@@ -92,20 +100,20 @@ export function createFilms(host: FilmsHost) {
 		rolling = false;
 	}
 	async function make(entry: Entry) {
-		const { boardId, stepId, view, content } = entry;
+		const { boardId, stepId, view, theme, content } = entry;
 		const at = target(entry)!;
 		const { box, params, compare } = at.step;
-		const part = `${media.film(boardId, content, view, entry.quality).slice(0, -4)}.part.mp4`;
+		const part = `${media.film(boardId, content, view, theme, entry.quality).slice(0, -4)}.part.mp4`;
 		const stop = new AbortController(), signal = AbortSignal.any([stop.signal, host.signal]);
 		const mine = running = { entry, stop, yields: false };
 		set(at.step, view, { ...at.step.films[view], state: "rendering" }); // the previous film stays available
 		host.changed(at.board, false);
 		try {
 			let { quality } = entry;
-			let film = await engine.render(box, params, quality, part, { view, compare, signal });
-			if (fs.statSync(part).size > MAX_VIDEO_BYTES && quality === "good") { quality = "draft"; film = await engine.render(box, params, quality, part, { view, compare, signal }); }
+			let film = await engine.render(box, params, quality, part, { view, theme, compare, signal });
+			if (fs.statSync(part).size > MAX_VIDEO_BYTES && quality === "good") { quality = "draft"; film = await engine.render(box, params, quality, part, { view, theme, compare, signal }); }
 			if (fs.statSync(part).size > MAX_VIDEO_BYTES) throw new EngineRefusal("the film is too large");
-			const file = media.film(boardId, content, view, quality);
+			const file = media.film(boardId, content, view, theme, quality);
 			fs.renameSync(part, file);
 			lengths.set(file, film.seconds);
 			const now = target(entry);
@@ -121,10 +129,10 @@ export function createFilms(host: FilmsHost) {
 		} finally { running = undefined; }
 	}
 	return {
-		want, prune,
+		want, prune, fileOf,
 		/** Is this film really being made or waiting for its turn? */
 		awaited(board: Board, step: BoardStep, view: View): boolean {
-			const content = contentKey(step), same = (entry: Entry) => entry.boardId === board.id && entry.stepId === step.id && entry.view === view && entry.content === content;
+			const content = contentKey(step), same = (entry: Entry) => entry.boardId === board.id && entry.stepId === step.id && entry.view === view && entry.content === content && entry.theme === host.theme();
 			return queue.some(same) || (!!running && same(running.entry) && (!running.stop.signal.aborted || running.yields));
 		},
 		/** From the saved boards: how long the films on disk are. */
@@ -132,14 +140,11 @@ export function createFilms(host: FilmsHost) {
 			for (const view of ["wide", "compact"] as const) {
 				const film = step.films[view];
 				if (!film.params || !film.seconds) continue;
-				const file = media.bestFilm(boardId, contentKey({ box: step.box, params: film.params, compare: film.compare as Compare | undefined }), view);
-				if (file) lengths.set(file, film.seconds);
+				for (const theme of ["dark", "light"] as const) {
+					const file = media.bestFilm(boardId, contentKey({ box: step.box, params: film.params, compare: film.compare as Compare | undefined }), view, theme);
+					if (file) lengths.set(file, film.seconds);
+				}
 			}
-		},
-		/** The film that can be played now, perhaps of the values before. */
-		fileOf(boardId: string, step: BoardStep, view: View): string | undefined {
-			const film = step.films[view];
-			return film.params ? media.bestFilm(boardId, contentKey({ box: step.box, params: film.params, compare: film.compare }), view) : undefined;
 		},
 	};
 }

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { MAX_VERSIONS, type AskSource, type Board, type BoardStep, type Compare, type Lang, type Manifest, type Params } from "../../shared/types.ts";
+import { MAX_VERSIONS, type AskSource, type Board, type BoardStep, type Compare, type Lang, type Manifest, type Params, type Theme } from "../../shared/types.ts";
 import { isObject } from "../input.ts";
 import { sameParams } from "./params.ts";
 
@@ -98,16 +98,16 @@ export function compareWith(before: Version | undefined, step: BoardStep, lang: 
 }
 
 // ------------------------------------------------------------------ on disk
-export interface Saved { boards: Board[]; past: Record<string, Past>; current: Record<string, string> }
+export interface Saved { boards: Board[]; past: Record<string, Past>; current: Record<string, string>; /** The palette the pages had last. */ theme?: Theme }
 /** A manifest is 3 KB and stands in every step of every version: on disk each one is kept once. */
-interface Packed { boards: unknown[]; past: Record<string, unknown>; current: Record<string, string>; manifests: Record<string, Manifest> }
+interface Packed { boards: unknown[]; past: Record<string, unknown>; current: Record<string, string>; theme?: Theme; manifests: Record<string, Manifest> }
 const names = new WeakMap<Manifest, string>();
 const nameOf = (manifest: Manifest) => { let name = names.get(manifest); if (!name) names.set(manifest, name = createHash("sha256").update(JSON.stringify(manifest)).digest("hex").slice(0, 16)); return name; };
 
 export function pack(saved: Saved): Packed {
 	const manifests: Packed["manifests"] = {};
 	const flat = <T extends { steps: BoardStep[] }>(item: T) => ({ ...item, steps: item.steps.map((step) => { const name = nameOf(step.manifest); manifests[name] = step.manifest; return { ...step, manifest: name }; }) });
-	return { boards: saved.boards.map(flat), past: Object.fromEntries(Object.entries(saved.past).map(([id, past]) => [id, { ...past, list: past.list.map(flat) }])), current: saved.current, manifests };
+	return { boards: saved.boards.map(flat), past: Object.fromEntries(Object.entries(saved.past).map(([id, past]) => [id, { ...past, list: past.list.map(flat) }])), current: saved.current, ...(saved.theme ? { theme: saved.theme } : {}), manifests };
 }
 /** Today's shape out of whatever the file holds. A damaged entry costs only itself: a step that cannot be
  * shown is dropped, and a board or version left without steps with it. */
@@ -148,5 +148,5 @@ export function unpack(data: unknown): Saved {
 		past[board.id] = known;
 	}
 	const ids = new Set(boards.map((b) => b.id));
-	return { boards, past, current: Object.fromEntries(Object.entries(isObject(d.current) ? d.current : {}).filter(([, id]) => ids.has(id as string))) as Record<string, string> };
+	return { boards, past, current: Object.fromEntries(Object.entries(isObject(d.current) ? d.current : {}).filter(([, id]) => ids.has(id as string))) as Record<string, string>, ...(d.theme === "light" ? { theme: "light" as const } : {}) };
 }
