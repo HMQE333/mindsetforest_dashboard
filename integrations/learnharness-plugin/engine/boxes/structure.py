@@ -5,6 +5,7 @@ import math
 import numpy as np
 
 from box import *
+from boxes.common import ease, same_scale
 
 
 class Cycle(Box):
@@ -13,7 +14,10 @@ class Cycle(Box):
         "title": {"en": "Cycle", "pl": "Cykl"},
         "says": {"en": "Each stage leads to the next, and the last one back to the first.",
                  "pl": "Każdy etap prowadzi do następnego, a ostatni z powrotem do pierwszego."},
-        "good_for": ["cycle", "seasons", "cell cycle", "water cycle", "learning loop", "daily routine", "business cycle"],
+        "always": {"en": "the stages follow each other in this order for ever, and the last one leads back to the first",
+                   "pl": "etapy następują po sobie w tej kolejności bez końca, a ostatni prowadzi do pierwszego"},
+        "good_for": ["cycle", "seasons", "cell cycle", "water cycle", "learning loop", "daily routine", "business cycle",
+                     "cykl", "pory roku", "obieg wody", "cykl komórkowy", "krążenie", "rutyna dnia"],
         "shape": ["cycle", "sequence that repeats"],
         "params": {
             "title": TITLE,
@@ -21,14 +25,20 @@ class Cycle(Box):
             "center": words("", "Word in the middle", "Słowo w środku"),
             "highlight": integer(0, 8, 0, "Stage to stress (0 = none)", "Wyróżniony etap (0 = żaden)"),
         },
-        "example": {"stages": ["evaporation", "clouds", "rain", "rivers"], "center": "water"},
+        "facts": {"stages": fact("stages in a round", "etapy w obiegu"), "stressed": fact("the stage that stands out", "wyróżniony etap")},
+        "main": ["highlight"], "ghost": [],
+        "example": {"stages": ["evaporation", "clouds", "rain", "rivers"], "center": "water", "highlight": 1},
     }
+
+    def facts(self, p):
+        n = len(p.stages)
+        return {"stages": n, "stressed": p.stages[p.highlight - 1] if 0 < p.highlight <= n else None}
 
     def _setup(self, p):
         area = body(p)
         n = len(p.stages)
-        c, rx, ry = area.center, 4.9 if n > 4 else 4.0, area.h / 2 - 0.5
-        w, h = (1.28 if n > 6 else 1.45), 0.42
+        w, h = (1.12 if n > 6 else 1.4) if narrow() else (1.28 if n > 6 else 1.45), 0.48 if narrow() else 0.42
+        c, rx, ry = area.center, min(4.9 if n > 4 else 4.0, area.w / 2 - w - 0.05), area.h / 2 - 0.5
         self.angles = [np.pi / 2 - 2 * np.pi * k / n for k in range(n)]
         self.at = lambda a: np.array([c[0] + rx * np.cos(a), c[1] + ry * np.sin(a)])
         self.arrows, self.cards = [], []
@@ -43,7 +53,7 @@ class Cycle(Box):
             strong = p.highlight == k + 1
             box = Area(x - w, y - h, x + w, y + h)
             self.cards.append(VGroup(card(box, color, color if strong else PANEL, 0.35 if strong else 1, 4 if strong else 2.5),
-                                     label(p.stages[k], 0.36, INK, at=box.center, width=box.w - 0.24, lines=2)))
+                                     label(p.stages[k], 0.36, INK, at=box.center, width=box.w - 0.18, lines=2)))
         self.base = [title(p.title), label(p.center, 0.55, INK, at=c, width=2 * rx - 2 * w - 0.8, lines=3, weight="SemiBold")]
 
     def build(self, p):
@@ -80,7 +90,10 @@ class Timeline(Box):
         "title": {"en": "Timeline", "pl": "Oś czasu"},
         "says": {"en": "What came after what, and how far apart the events are.",
                  "pl": "Co było po czym i jak daleko od siebie leżą wydarzenia."},
-        "good_for": ["history", "order of events", "plan", "stages of a project", "biography", "evolution"],
+        "always": {"en": "events stand in order of time; with dates that are numbers the gaps are true",
+                   "pl": "wydarzenia stoją w kolejności; gdy daty to liczby, odstępy są prawdziwe"},
+        "good_for": ["history", "order of events", "plan", "stages of a project", "biography", "evolution",
+                     "historia", "kolejność wydarzeń", "oś czasu", "biografia", "ewolucja", "harmonogram", "daty"],
         "shape": ["sequence", "time", "distance between events"],
         "params": {
             "title": TITLE,
@@ -88,22 +101,49 @@ class Timeline(Box):
             "events": items(["first", "then", "finally"], "Events", "Wydarzenia", 2, 8),
             "to_scale": switch(True, "Keep true distances", "Zachowaj odległości"),
         },
+        "facts": {"events": fact("events", "wydarzenia"), "to_scale": fact("the gaps are true", "odstępy są prawdziwe"),
+                  "span": fact("from the first to the last", "od pierwszego do ostatniego"), "longest_gap": fact("longest gap between neighbours", "najdłuższa przerwa między sąsiadami")},
+        "main": ["to_scale"], "ghost": [],
         "example": {"dates": ["1687", "1865", "1905", "1915"],
                     "events": ["Newton: gravity", "Maxwell: light is a wave", "Einstein: special relativity", "general relativity"]},
     }
 
+    def _when(self, p):
+        """(how many events, their dates as numbers or None when the gaps cannot be true)."""
+        n = min(len(p.dates), len(p.events))
+        values = [_year(d) for d in p.dates[:n]]
+        return n, values if p.to_scale and all(v is not None for v in values) and max(values) > min(values) else None
+
+    def facts(self, p):
+        n, values = self._when(p)
+        if values is None:
+            return {"events": n, "to_scale": False, "span": None, "longest_gap": None}
+        return {"events": n, "to_scale": True, "span": round(max(values) - min(values), 4), "longest_gap": round(float(np.diff(sorted(values)).max()), 4)}
+
     def _setup(self, p):
         area = body(p)
-        n = min(len(p.dates), len(p.events))
+        n, values = self._when(p)
+        share = np.linspace(0, 1, n) if values is None else [(v - min(values)) / (max(values) - min(values)) for v in values]
+        self.down = narrow()
+        if self.down:                       # time runs down the left edge, so that every event has a whole line
+            x, y0, y1 = area.x0 + 0.3, area.y1 - 0.35, area.y0 + 0.45
+            self.line_at, self.axis = x, (area.y1, area.y0)
+            self.spots = [float(y0 + (y1 - y0) * s) for s in share]
+            self.order = sorted(range(n), key=lambda k: -self.spots[k])
+            gap = min((y0 - y1) / max(n - 1, 1), 1.0)
+            rows = spread(self.spots, gap, y1, y0)
+            size = 0.36 if gap > 0.7 else 0.32
+            dates = min(max(text_width(clean(d), 0.36) for d in p.dates[:n]) + 0.15, 2.3)
+            self.marks = [None] * n
+            for k in range(n):
+                y, row, color = self.spots[k], rows[k], SERIES[self.order.index(k) % len(SERIES)]
+                left = x + 0.75
+                self.marks[k] = [line([(x, y), (x + 0.3, y), (left - 0.25, row), (left - 0.08, row)], color, 2.5, 0.8), dot((x, y), 0.15, color),
+                                 label(p.dates[k], 0.36, color, at=(left, row), width=dates, align="left", weight="SemiBold"),
+                                 label(p.events[k], size, INK, at=(left + dates + 0.15, row), width=area.x1 - left - dates - 0.15, lines=2 if gap > 0.95 else 1, align="left")]
+            return
         x0, x1, y = area.x0 + 0.95, area.x1 - 0.95, area.cy
-        even = np.linspace(x0, x1, n)
-        spots = even
-        values = [_year(d) for d in p.dates[:n]]
-        if p.to_scale and all(v is not None for v in values) and max(values) > min(values):
-            lo, hi = min(values), max(values)
-            true = [x0 + (v - lo) / (hi - lo) * (x1 - x0) for v in values]
-            spots = true
-        self.y, self.spots = y, [float(v) for v in spots]
+        self.y, self.spots = y, [float(x0 + (x1 - x0) * s) for s in share]
         self.order = sorted(range(n), key=lambda k: self.spots[k])
         # Labels alternate above and below, so neighbours on one side are two events apart.
         side_gap = 1.0 if n > 2 else 2.0
@@ -132,6 +172,8 @@ class Timeline(Box):
 
     def _axis(self, s):
         a, b = self.axis
+        if self.down:
+            return arrow((self.line_at, a), (self.line_at, a + (b - a) * max(s, 0.02)), MUTED, 5)
         return arrow((a, self.y), (a + (b - a) * max(s, 0.02), self.y), MUTED, 5)
 
     def build(self, p):
@@ -144,7 +186,7 @@ class Timeline(Box):
 
         def draw(s):
             reach = a + (b - a) * s
-            return [self._axis(s), *(m for k in self.order if self.spots[k] <= reach for m in self.marks[k])]
+            return [self._axis(s), *(m for k in self.order if (self.spots[k] - reach) * (b - a) <= 1e-9 for m in self.marks[k])]
 
         scene.add(title(p.title))
         scene.play(Live(draw, 0).to(1, 1.6 + 0.4 * len(self.order), linear))
@@ -167,22 +209,27 @@ class Tree(Box):
         "title": {"en": "Hierarchy", "pl": "Hierarchia"},
         "says": {"en": "What belongs under what: a whole split into parts, and those into smaller parts.",
                  "pl": "Co należy do czego: całość dzieli się na części, a te na mniejsze."},
-        "good_for": ["classification", "hierarchy", "decision tree", "breakdown of a goal", "taxonomy", "table of contents", "family"],
+        "always": {"en": "every branch belongs to the one before it; nothing belongs to two at once",
+                   "pl": "każda gałąź należy do poprzedniej; nic nie należy do dwóch naraz"},
+        "good_for": ["classification", "hierarchy", "decision tree", "breakdown of a goal", "taxonomy", "table of contents", "family",
+                     "hierarchia", "podział", "klasyfikacja", "drzewo", "rozbicie celu", "taksonomia", "rodzina"],
         "shape": ["tree", "part and whole", "branching"],
         "params": {
             "title": TITLE,
             "paths": items(["animals > birds > owl", "animals > birds > penguin", "animals > mammals > whale"],
                            "Paths, written as: whole > part > smaller part", "Ścieżki w postaci: całość > część > mniejsza część", 1, 12),
         },
+        "facts": {"levels": fact("levels", "poziomy"), "ends": fact("last branches", "końcowe gałęzie"), "items": fact("things in all", "wszystkie pozycje")},
+        "main": [], "ghost": [],
         "example": {"paths": ["health > sleep > 8 hours", "health > sleep > no screens", "health > food > protein", "health > movement"]},
     }
 
-    def _setup(self, p):
+    def _nodes(self, p):
+        """(depth of every path, children of every path, roots)."""
         nodes, children, roots = {}, {}, []
         for text in p.paths:
-            names = [clean(t) for t in text.replace("→", ">").replace("/", ">").split(">")]
             path = ()
-            for name in [t for t in names if t][:4]:
+            for name in [t for t in (clean(t) for t in text.replace("→", ">").replace("/", ">").split(">")) if t][:4]:
                 parent, path = path, (*path, name)
                 if path not in nodes:
                     nodes[path] = len(path) - 1
@@ -190,6 +237,14 @@ class Tree(Box):
                     (children[parent] if parent else roots).append(path)
         if not nodes:
             raise ValueError("the tree needs at least one path")
+        return nodes, children, roots
+
+    def facts(self, p):
+        nodes, children, _ = self._nodes(p)
+        return {"levels": max(nodes.values()) + 1, "ends": sum(not c for c in children.values()), "items": len(nodes)}
+
+    def _setup(self, p):
+        nodes, children, roots = self._nodes(p)
         area = body(p)
         deep = max(nodes.values()) + 1
         leaves = []
@@ -209,8 +264,8 @@ class Tree(Box):
         row = min(area.h / len(leaves), 1.5)
         top = area.cy + row * (len(leaves) - 1) / 2
         column = area.w / deep
-        wide = min(column - 0.75, 3.6) if deep > 1 else 6.0
-        high = min(row - 0.12, 0.85)
+        wide = min(column - (0.4 if narrow() else 0.75), 3.6) if deep > 1 else 6.0
+        high = min(row - 0.12, 1.0 if narrow() else 0.85)
         self.levels = [[] for _ in range(deep)]
         self.links = [[] for _ in range(deep)]
         span = column if deep > 1 else 0
@@ -221,7 +276,7 @@ class Tree(Box):
             color = SERIES[depth % len(SERIES)]
             box = Area(x - wide / 2, y - high / 2, x + wide / 2, y + high / 2)
             self.levels[depth] += [card(box, color, PANEL, 1, 2.5, 0.12),
-                                   label(path[-1], 0.36, INK, at=box.center, width=wide - 0.2, lines=2 if high > 0.7 else 1, smallest=0.22)]
+                                   label(path[-1], 0.36, INK, at=box.center, width=wide - 0.16, lines=2 if high > 2.05 * sized(0.34) else 1)]
             if depth:
                 px, py = spots[path[:-1]]
                 a, b = (px + wide / 2, py), (x - wide / 2, y)
@@ -246,9 +301,12 @@ class Bars(Box):
     manifest = {
         "id": "bars",
         "title": {"en": "Amounts compared", "pl": "Porównanie wielkości"},
-        "says": {"en": "How much of each, side by side from the same line.",
-                 "pl": "Ile czego, obok siebie od tej samej linii."},
-        "good_for": ["comparison of amounts", "ranking", "budget", "survey results", "before and after"],
+        "says": {"en": "How much of each, side by side from the same line, and where the mean and the median lie.",
+                 "pl": "Ile czego, obok siebie od tej samej linii, i gdzie leżą średnia i mediana."},
+        "always": {"en": "all amounts are of the same kind, in the same unit, and start at zero",
+                   "pl": "wszystkie wielkości są tego samego rodzaju, w tej samej jednostce i zaczynają się od zera"},
+        "good_for": ["comparison of amounts", "ranking", "budget", "survey results", "before and after", "average of a few amounts",
+                     "porównanie wielkości", "ranking", "budżet", "wydatki", "wyniki ankiety", "ile czego", "przed i po"],
         "shape": ["amounts", "comparison", "ranking"],
         "params": {
             "title": TITLE,
@@ -257,56 +315,115 @@ class Bars(Box):
             "unit": words("", "Unit", "Jednostka", max=12),
             "highlight": integer(0, 10, 0, "Bar to stress (0 = none)", "Wyróżniony słupek (0 = żaden)"),
             "sort": switch(False, "Largest first", "Od największego"),
+            "marks": choice(["none", "mean", "median", "both"], "none", "Lines across the bars", "Linie przez słupki"),
+            "mean_name": words("mean", "Word for the mean", "Słowo: średnia", max=24),
+            "median_name": words("median", "Word for the median", "Słowo: mediana", max=24),
         },
+        "facts": {
+            "largest": fact("largest", "największe"), "smallest": fact("smallest", "najmniejsze"), "total": fact("all together", "razem"),
+            "mean": fact("mean", "średnia"), "median": fact("median", "mediana"), "stressed_share": fact("the stressed bar, part of all together", "wyróżniony słupek, część całości", unit="%"),
+        },
+        "main": ["highlight", "sort", "marks"], "ghost": [],
         "example": {"names": ["car", "train", "plane"], "values": [170, 35, 245], "unit": "g CO2/km", "highlight": 2},
     }
 
-    def _setup(self, p):
-        area = body(p)
+    def _rows(self, p):
+        """(name, value, stressed) of every bar, from the top."""
         n = min(len(p.names), len(p["values"]))
         rows = [(p.names[k], float(p["values"][k]), k + 1 == p.highlight) for k in range(n)]
-        if p.sort:
-            rows.sort(key=lambda r: -r[1])
-        names, field = area.cut("left", 3.5, 0.2)
-        low, high = min(0.0, min(r[1] for r in rows)), max(0.0, max(r[1] for r in rows))
-        room = 2.1  # for the number at the end of a bar
-        width = field.w - room * (2 if low < 0 else 1)
-        scale = width / max(high - low, 1e-12)
-        zero = field.x0 + (room if low < 0 else 0) - low * scale
-        strip = area.h / n
-        thick = min(strip * 0.62, 0.95)
-        self.rows = []
-        for k, (name, value, strong) in enumerate(rows):
-            y = area.y1 - strip * (k + 0.5)
-            color = YELLOW if strong else BLUE if not p.highlight else "#3F7F92"
-            self.rows.append((y, value, zero, scale, color, thick))
-        self.unit = p.unit
-        self.base = [title(p.title), line([(zero, area.y0), (zero, area.y1)], MUTED, 3),
-                     *(label(r[0], 0.36, YELLOW if r[2] else INK, at=(names.x1, row[0]), width=names.w, lines=2 if strip > 0.75 else 1, align="right")
-                       for r, row in zip(rows, self.rows))]
+        return sorted(rows, key=lambda r: -r[1]) if p.sort else rows
 
-    def _draw(self, t):
-        parts = []
-        for k, (y, value, zero, scale, color, thick) in enumerate(self.rows):
-            s = min(max(t * (1 + 0.12 * len(self.rows)) - 0.12 * k, 0), 1)
-            s = s * s * (3 - 2 * s)
-            end = zero + value * scale * s
-            if abs(end - zero) > 0.01:
-                parts.append(polygon([(zero, y - thick / 2), (end, y - thick / 2), (end, y + thick / 2), (zero, y + thick / 2)], color, 0.9))
-            if s > 0:
+    def facts(self, p):
+        rows = self._rows(p)
+        values = [r[1] for r in rows]
+        stressed, together = next((r[1] for r in rows if r[2]), None), sum(values)
+        big, small = max(rows, key=lambda r: r[1]), min(rows, key=lambda r: r[1])
+        return {"largest": big[0], "smallest": small[0], "total": round(sum(values), 4), "mean": round(sum(values) / len(values), 4),
+                "median": round(float(np.median(values)), 4), "stressed_share": round(100 * stressed / together, 1) if stressed is not None and together > 0 and min(values) >= 0 else None}
+
+    def _setup(self, p):
+        rows = self._rows(p)
+        area, n = body(p), len(rows)
+        self.values = [r[1] for r in rows]
+        self.means = p.marks in ("mean", "both")
+        self.medians = p.marks in ("median", "both")
+        strip = sized(0.34) * 1.4
+        if self.medians:
+            self.median_row, area = area.cut("top", strip, 0.05)
+        if self.means:
+            self.mean_row, area = area.cut("bottom", strip, 0.05)
+        self.area = area
+        seen = [v for q in same_scale(self, p) for _, v, _ in self._rows(q)]
+        low, high = min(0.0, min(seen)), max(0.0, max(seen))
+        strip = area.h / n
+        # Names stand beside the bars in the wide view, above them in the compact one.
+        above = narrow()
+        names, field = (area, area) if above else area.cut("left", 3.5, 0.2)
+        room = 0.0 if above else 2.5  # for the number at the end of a bar
+        scale = (field.w - room * (2 if low < 0 else 1)) / max(high - low, 1e-12)
+        self.zero = zero = field.x0 + (room if low < 0 else 0) - low * scale
+        self.scale, self.unit, self.field = scale, p.unit, field
+        self.rows, words_ = [], []
+        for k, (name, value, strong) in enumerate(rows):
+            color = YELLOW if strong else BLUE if not p.highlight else "#3F7F92"
+            ink = YELLOW if strong else INK
+            number_ = f"{fmt(value)} {p.unit}".strip()
+            top = area.y1 - strip * k
+            if above:
+                line_ = min(strip * 0.6, 0.5)
+                block = min(strip, 1.25)
+                top -= (strip - block) / 2
+                y, thick = top - line_ - (block - line_) * 0.42, (block - line_) * 0.72
+                wide = min(text_width(number_, 0.34) + 0.1, area.w * 0.5)
+                words_.append(label(name, 0.34, ink, at=(area.x0, top - line_ * 0.52), width=area.w - wide - 0.2, align="left"))
+                word = label(number_, 0.34, ink, at=(area.x1, top - line_ * 0.52), width=wide, align="right")
+            else:
+                y, thick = top - strip / 2, min(strip * 0.62, 0.95)
+                words_.append(label(name, 0.36, ink, at=(names.x1, y), width=names.w, lines=2 if strip > 0.85 else 1, align="right"))
                 way = 1 if value >= 0 else -1
-                parts.append(label(f"{fmt(value * s if s < 1 else value)} {self.unit}", 0.34, INK, at=(end + way * 0.15, y), width=1.9,
-                                   align="left" if way > 0 else "right", smallest=0.22))
+                word = label(number_, 0.34, INK, at=(zero + value * scale + way * 0.15, y), width=room - 0.2, align="left" if way > 0 else "right")
+            self.rows.append((y, value, color, thick, word))
+        # In the compact view the line of zero stands only beside the bars: it would cross the names.
+        zero_line = [[(zero, y - t / 2 - 0.04), (zero, y + t / 2 + 0.04)] for y, _, _, t, _ in self.rows] if above else [[(zero, area.y0), (zero, area.y1)]]
+        self.base = [title(p.title), segments(zero_line, MUTED, 3), *words_]
+
+    def _draw(self, p, t):
+        """0 to 1: the bars grow, one after another. 1 to 2: the lines find their places."""
+        parts, n = [], len(self.rows)
+        for k, (y, value, color, thick, word) in enumerate(self.rows):
+            s = ease(min(t, 1) * (1 + 0.12 * n) - 0.12 * k)
+            end = self.zero + value * self.scale * s
+            if abs(end - self.zero) > 0.01:
+                parts.append(polygon([(self.zero, y - thick / 2), (end, y - thick / 2), (end, y + thick / 2), (self.zero, y + thick / 2)], color, 0.9))
+            if s >= 0.999:      # a number only when it is true: 4.47 people never existed
+                parts.append(word)
+        a = self.area
+        if t > 1:
+            s = ease(t - 1)
+            for on, value, name, color, row, y0, y1 in (
+                    (self.medians, float(np.median(self.values)), p.median_name, GREEN, "median_row", a.y0, a.y1 + 0.05),
+                    (self.means, sum(self.values) / n, p.mean_name, ORANGE, "mean_row", a.y0 - 0.05, a.y1)):
+                if not on:
+                    continue
+                x = self.zero + value * self.scale * s
+                parts.append(dashed((x, y0), (x, y1), color, 4))
+                if s >= 0.999:
+                    text = f"{fmt(value)} {self.unit}".strip()
+                    half = min((text_width(f"{clean(name)}: {text}", 0.36) + 0.1) / 2, a.w / 2)
+                    parts.append(reading(name, text, 0.36, color, at=(min(max(x, a.x0 + half), a.x1 - half), getattr(self, row).cy), width=2 * half))
         return parts
 
     def build(self, p):
         self._setup(p)
-        return [*self.base, *self._draw(1)]
+        return [*self.base, *self._draw(p, 2)]
 
     def animate(self, scene, p):
         self._setup(p)
-        scene.add(*self.base)
-        scene.play(Live(self._draw, 0).to(1, 2.6, linear))
+        live = Live(lambda t: self._draw(p, t), 0)
+        scene.add(*self.base, live)
+        scene.play(live.to(1, 2.6, linear))
+        if self.means or self.medians:
+            scene.play(live.to(2, 1.4, linear))
 
 
 class Layers(Box):
@@ -315,7 +432,10 @@ class Layers(Box):
         "title": {"en": "Signal through layers", "pl": "Sygnał przez warstwy"},
         "says": {"en": "Every layer reads the one before it and passes on something more digested.",
                  "pl": "Każda warstwa czyta poprzednią i przekazuje dalej coś bardziej przetworzonego."},
-        "good_for": ["neural network", "layers of abstraction", "software stack", "from senses to decision", "chain of command"],
+        "always": {"en": "every layer reads only the layer just before it, and nothing goes back",
+                   "pl": "każda warstwa czyta tylko poprzednią i nic nie wraca"},
+        "good_for": ["neural network", "layers of abstraction", "software stack", "from senses to decision", "chain of command",
+                     "sieć neuronowa", "warstwy", "warstwy abstrakcji", "od zmysłów do decyzji", "sztuczna inteligencja"],
         "shape": ["layers", "transformation step by step", "many to many"],
         "params": {
             "title": TITLE,
@@ -323,14 +443,23 @@ class Layers(Box):
             "sizes": items([6, 5, 4, 2], "Nodes in each layer", "Węzły w każdej warstwie", 2, 6, item="number"),
             "strongest": switch(True, "Show the strongest path", "Pokaż najsilniejszą ścieżkę"),
         },
+        "facts": {"layers": fact("layers", "warstwy"), "nodes": fact("nodes in all", "wszystkie węzły"), "links": fact("links in all", "wszystkie połączenia")},
+        "main": ["strongest"], "ghost": [],
         "example": {"names": ["raw data", "signals", "patterns", "decision"], "sizes": [8, 6, 4, 1]},
     }
+
+    def _sizes(self, p):
+        given = (list(p.sizes) + [p.sizes[-1]] * len(p.names))[:len(p.names)]
+        return [min(max(int(round(abs(v))), 1), 8) for v in given]
+
+    def facts(self, p):
+        sizes = self._sizes(p)
+        return {"layers": len(sizes), "nodes": sum(sizes), "links": sum(a * b for a, b in zip(sizes, sizes[1:]))}
 
     def _setup(self, p):
         area = body(p)
         n = len(p.names)
-        given = (list(p.sizes) + [p.sizes[-1]] * n)[:n]
-        sizes = [min(max(int(round(abs(v))), 1), 8) for v in given]
+        sizes = self._sizes(p)
         foot, field = area.cut("bottom", 0.95, 0.1)
         columns = field.columns(n)
         rng = np.random.default_rng(4)
@@ -342,7 +471,7 @@ class Layers(Box):
         for w in self.weights:
             value = 1 / (1 + np.exp(-2.2 * (w @ value)))
             self.values.append(value)
-        self.names = [label(name, 0.34, INK, at=(c.cx, foot.cy), width=c.w - 0.3, lines=2) for name, c in zip(p.names, columns)]
+        self.names = [label(name, 0.34, INK, at=(c.cx, foot.cy), width=c.w - 0.15, lines=2) for name, c in zip(p.names, columns)]
         # The strongest path, traced back from the most active node at the end.
         k = int(np.argmax(self.values[-1]))
         path = [k]
@@ -401,7 +530,10 @@ class SetsOverlap(Box):
         "title": {"en": "What two things share", "pl": "Co łączy dwie rzeczy"},
         "says": {"en": "Two groups, what belongs only to one, and what they have in common.",
                  "pl": "Dwie grupy: co należy tylko do jednej, a co jest wspólne."},
-        "good_for": ["Venn diagram", "similarities and differences", "conditional probability", "overlap", "definitions compared"],
+        "always": {"en": "a thing in the middle belongs to both groups in the same sense",
+                   "pl": "to, co w środku, należy do obu grup w tym samym sensie"},
+        "good_for": ["Venn diagram", "similarities and differences", "conditional probability", "overlap", "definitions compared",
+                     "diagram Venna", "część wspólna", "podobieństwa i różnice", "co łączy", "czym się różni"],
         "shape": ["overlap", "membership", "comparison"],
         "params": {
             "title": TITLE,
@@ -411,22 +543,31 @@ class SetsOverlap(Box):
             "only_right": items(["bark", "fetch"], "Only in the right", "Tylko w prawym", 0, 4),
             "overlap": number(0, 1, 0.4, "How much they overlap", "Jak bardzo się pokrywają", 0.02),
         },
+        "facts": {"shared": fact("things in both", "rzeczy wspólne"), "only_one": fact("things in one group only", "rzeczy tylko w jednej"),
+                  "covered": fact("part of each circle that is shared", "wspólna część każdego koła", unit="%")},
+        "main": ["overlap"], "ghost": [],
         "example": {"left": "stress", "right": "excitement", "only_left": ["threat", "avoid"], "both": ["fast heart", "alertness"],
                     "only_right": ["chance", "approach"], "overlap": 0.6},
     }
+
+    def facts(self, p):
+        half = 2.1 * (1 - p.overlap) / 2        # half of the distance between the centres, in radii
+        share = 0 if half >= 1 else 2 / math.pi * (math.acos(half) - half * math.sqrt(1 - half * half))
+        return {"shared": len(p.both), "only_one": len(p.only_left) + len(p.only_right), "covered": round(100 * share, 1)}
 
     def _setup(self, p):
         area = body(p)
         # The words live in columns under the circles, so that any overlap leaves room for them.
         most = max(len(p.only_left), len(p.both), len(p.only_right), 1)
-        self.lists, rest = area.cut("bottom", 0.42 * most + 0.15, 0.15)
+        row = 0.42 if not narrow() else 0.5
+        self.lists, rest = area.cut("bottom", row * most + 0.15, 0.15)
         self.head, self.field = rest.cut("top", 0.55, 0.1)
-        self.r = min(self.field.h / 2, 2.6)
-        self.columns = self.lists.columns(3, 0.3)
+        self.r = min(self.field.h / 2, 2.6, area.w / 4.25)
+        self.columns = self.lists.columns(3, 0.15 if narrow() else 0.3)
         self.base = [title(p.title)]
         for names, column, color in ((p.only_left, self.columns[0], BLUE), (p.both, self.columns[1], GREEN), (p.only_right, self.columns[2], YELLOW)):
             for k, name in enumerate(names):
-                self.base.append(label(name, 0.34, color, at=(column.cx, column.y1 - 0.25 - 0.42 * k), width=column.w))
+                self.base.append(label(name, 0.34, color, at=(column.cx, column.y1 - 0.25 - row * k), width=column.w))
 
     def _draw(self, p, overlap):
         r, c = self.r, self.field.center
@@ -442,7 +583,7 @@ class SetsOverlap(Box):
         width = self.head.w / 2 - 0.3
         gap = max(d / 2, 1.0) + 0.3
         for name, x, color, align in ((p.left, c[0] - gap + 0.8, BLUE, "right"), (p.right, c[0] + gap - 0.8, YELLOW, "left")):
-            parts.append(label(name, 0.44, color, at=(x, self.head.cy), width=min(width, 6.7 - abs(x - c[0])), align=align, weight="SemiBold"))
+            parts.append(label(name, 0.44, color, at=(x, self.head.cy), width=min(width, BODY.x1 - abs(x - c[0])), align=align, weight="SemiBold"))
         return parts
 
     def build(self, p):
@@ -466,7 +607,10 @@ class Sorting(Box):
         "title": {"en": "Sorting step by step", "pl": "Sortowanie krok po kroku"},
         "says": {"en": "Order grows out of many small swaps, and the method decides how many are needed.",
                  "pl": "Porządek powstaje z wielu małych zamian, a metoda decyduje, ile ich trzeba."},
-        "good_for": ["sorting algorithm", "bubble sort", "insertion sort", "selection sort", "complexity", "putting things in order"],
+        "always": {"en": "only two things are compared at a time; a swap moves exactly two",
+                   "pl": "naraz porównywane są tylko dwie rzeczy; zamiana przenosi dokładnie dwie"},
+        "good_for": ["sorting algorithm", "bubble sort", "insertion sort", "selection sort", "complexity", "putting things in order",
+                     "sortowanie", "algorytm", "sortowanie bąbelkowe", "porządkowanie", "złożoność"],
         "shape": ["algorithm", "order from disorder", "steps"],
         "params": {
             "title": TITLE,
@@ -475,6 +619,11 @@ class Sorting(Box):
             "progress": number(0, 100, 100, "Progress, %", "Postęp, %", 1),
             "steps_name": words("comparisons", "Word for comparisons", "Słowo: porównania"),
         },
+        "facts": {
+            "comparisons": fact("comparisons so far", "porównania do tej chwili"), "all_comparisons": fact("comparisons it takes in all", "ile porównań trzeba razem"),
+            "swaps": fact("swaps it takes in all", "ile zamian trzeba razem"), "sorted": fact("it is finished", "jest skończone"),
+        },
+        "main": ["progress", "method"], "ghost": [],
         "example": {"values": [6, 3, 9, 1, 4, 8, 2], "method": "selection", "steps_name": "comparisons"},
     }
 
@@ -514,6 +663,11 @@ class Sorting(Box):
                     look(i, best, j == n - 1 and best != i, set(range(i))) if j == n - 1 else out.append((list(order), list(order), (best, j), set(range(i))))
         return out
 
+    def facts(self, p):
+        steps = self._steps(list(p["values"]), p.method)
+        done = min(int(math.ceil(len(steps) * p.progress / 100 - 1e-9)), len(steps))
+        return {"comparisons": done, "all_comparisons": len(steps), "swaps": sum(before != after for before, after, *_ in steps), "sorted": done == len(steps)}
+
     def _setup(self, p):
         area = body(p)
         self.numbers = list(p["values"])
@@ -540,7 +694,7 @@ class Sorting(Box):
             color = GREEN if done or i in fixed else YELLOW if looked else BLUE
             w, h, y = self.gap * 0.36, self.height(value), self.field.y0
             parts += [polygon([(x - w, y), (x + w, y), (x + w, y + h), (x - w, y + h)], color, 0.85),
-                      label(fmt(value), 0.32, INK, at=(x, y - 0.28), width=self.gap * 0.95, smallest=0.18)]
+                      label(fmt(value), 0.32, INK, at=(x, y - 0.3), width=self.gap * 0.97)]
         parts.append(reading(p.steps_name, str(min(int(math.ceil(t - 1e-9)), total)), 0.36, YELLOW, at=self.foot.center, width=self.foot.w))
         return parts
 
@@ -564,7 +718,10 @@ class StackOrQueue(Box):
         "title": {"en": "Stack or queue", "pl": "Stos albo kolejka"},
         "says": {"en": "A stack gives back what came last; a queue serves whoever came first.",
                  "pl": "Stos oddaje to, co przyszło ostatnie; kolejka obsługuje tego, kto był pierwszy."},
-        "good_for": ["stack", "queue", "LIFO", "FIFO", "order of service", "undo", "waiting line", "inbox"],
+        "always": {"en": "one thing leaves at a time; a stack gives the newest, a queue the oldest",
+                   "pl": "naraz wychodzi jedna rzecz; stos oddaje najnowszą, kolejka najstarszą"},
+        "good_for": ["stack", "queue", "LIFO", "FIFO", "order of service", "undo", "waiting line", "inbox",
+                     "stos", "kolejka", "kolejność obsługi", "cofnij", "poczekalnia", "skrzynka"],
         "shape": ["order of handling", "in and out"],
         "params": {
             "title": TITLE,
@@ -573,24 +730,32 @@ class StackOrQueue(Box):
             "taken": integer(0, 7, 2, "How many were taken out", "Ile już wyjęto"),
             "in_name": words("waiting", "Word for what is inside", "Słowo na to, co w środku"),
             "out_name": words("taken out", "Word for what left", "Słowo na to, co wyszło"),
+            "results": items([], "What each one becomes when it leaves", "Czym staje się każdy po wyjściu", 0, 8),
         },
+        "facts": {"inside": fact("still inside", "nadal w środku"), "out": fact("taken out", "już wyszło"), "next_out": fact("next to leave", "następny do wyjścia")},
+        "main": ["taken", "kind"], "ghost": [],
         "example": {"kind": "queue", "items": ["Ann", "Bob", "Eve", "Tom"], "taken": 1, "in_name": "in line", "out_name": "served"},
     }
 
+    def facts(self, p):
+        n = len(p["items"])
+        out = min(p.taken, n)
+        return {"inside": n - out, "out": out, "next_out": None if out == n else p["items"][out if p.kind == "queue" else n - 1 - out]}
+
     def _setup(self, p):
         area = body(p)
-        heads, field = area.cut("top", 0.6, 0.1)
+        heads, field = area.cut("top", 0.6, 0.35)
         names = p["items"]
         n = len(names)
-        left, right = field.columns(2, 1.4)
+        left, right = field.columns(2, 0.7 if narrow() else 1.4)
         high = min(field.h / n, 0.95)
         self.home = [(left.cx, field.y0 + high * (k + 0.5)) for k in range(n)]
         self.out = [(right.cx, field.y0 + high * (k + 0.5)) for k in range(n)]
-        self.size = (min(left.w, 4.6) / 2, high / 2 - 0.05)
+        self.size = (min(left.w - 0.3, 4.6) / 2, high / 2 - 0.05)
         self.count = min(p.taken, n)
         # A queue is served from the bottom, where the first one stands; a stack from the top.
         self.leaves = list(range(n)) if p.kind == "queue" else list(range(n - 1, -1, -1))
-        self.start = (left.cx, field.y1 + 0.2)
+        self.start = (left.cx, field.y1 - high / 2 + 0.3)
         x, y0, y1 = left.cx, field.y0 - 0.08, field.y1
         wide = self.size[0] + 0.14
         walls = [[(x - wide, y1), (x - wide, y0), (x + wide, y0), (x + wide, y1)]] if p.kind == "stack" else [
@@ -601,8 +766,10 @@ class StackOrQueue(Box):
     def _block(self, p, k, at, out):
         w, h = self.size
         box = Area(at[0] - w, at[1] - h, at[0] + w, at[1] + h)
-        return [card(box, GREEN if out else BLUE, PANEL, 1, 3, 0.1),
-                label(p["items"][k], 0.36, INK, at=box.center, width=box.w - 0.3, smallest=0.22)]
+        text = p["items"][k]
+        if out and k < len(p.results):      # what came of it is what leaves
+            text = f"{text} → {p.results[k]}"
+        return [card(box, GREEN if out else BLUE, PANEL, 1, 3, 0.1), label(text, 0.36, INK, at=box.center, width=box.w - 0.25)]
 
     def _draw(self, p, t):
         """t from 0 to n puts things in, then one unit for each taken out."""
@@ -617,7 +784,7 @@ class StackOrQueue(Box):
             home = np.array(self.home[k], dtype=float)
             if p.kind == "queue" and s == 0:  # everybody steps forward
                 # Once the first one is out of the way.
-                step = int(gone) + _ease(min(max((gone % 1 - 0.5) * 2, 0), 1))
+                step = int(gone) + ease(min(max((gone % 1 - 0.5) * 2, 0), 1))
                 home[1] -= (self.home[1][1] - self.home[0][1]) * min(step, self.count)
                 home[1] = max(home[1], self.home[0][1])
             if s > 0:
@@ -626,12 +793,12 @@ class StackOrQueue(Box):
                 if p.kind == "queue":
                     at = home * 1.0
                     at[1] = self.home[0][1]
-                    at = at + (goal - at) * _ease(s)
+                    at = at + (goal - at) * ease(s)
                 else:
-                    q = _ease(s)
+                    q = ease(s)
                     at = home + (lift - home) * min(q * 3, 1) if q < 1 / 3 else lift + (goal - lift) * (q - 1 / 3) * 1.5
             else:
-                drop = 1 - _ease(into)
+                drop = 1 - ease(into)
                 at = home + np.array([0, (self.start[1] - home[1]) * drop])
             parts += self._block(p, k, at, s > 0.5)
         return parts
@@ -650,17 +817,16 @@ class StackOrQueue(Box):
             scene.play(live.to(n + self.count, 0.4 + 0.5 * self.count, linear))
 
 
-def _ease(s):
-    return s * s * (3 - 2 * s)
-
-
 class Quadrants(Box):
     manifest = {
         "id": "quadrants",
         "title": {"en": "Map with two axes", "pl": "Mapa z dwiema osiami"},
         "says": {"en": "Two questions at once: where each thing lands, and what the four corners mean.",
                  "pl": "Dwa pytania naraz: gdzie ląduje każda rzecz i co znaczą cztery rogi."},
-        "good_for": ["Eisenhower matrix", "effort and value", "positioning", "risk map", "personality axes", "prioritising"],
+        "always": {"en": "two separate questions, each from little to much; places in the picture are true",
+                   "pl": "dwa osobne pytania, każde od mało do dużo; miejsca na obrazie są prawdziwe"},
+        "good_for": ["Eisenhower matrix", "effort and value", "positioning", "risk map", "personality axes", "prioritising",
+                     "macierz Eisenhowera", "pilne i ważne", "priorytety", "wysiłek i korzyść", "mapa ryzyka", "dwie osie"],
         "shape": ["two dimensions", "classification", "position"],
         "params": {
             "title": TITLE,
@@ -671,8 +837,17 @@ class Quadrants(Box):
             "x": items([8, 7], "Their horizontal values, 0 to 10", "Ich wartości poziome, 0 do 10", 0, 8, item="number"),
             "y": items([9, 3], "Their vertical values, 0 to 10", "Ich wartości pionowe, 0 do 10", 0, 8, item="number"),
         },
+        "facts": {"top_left": fact("in the top left corner", "w lewym górnym rogu"), "top_right": fact("in the top right corner", "w prawym górnym rogu"),
+                  "bottom_left": fact("in the bottom left corner", "w lewym dolnym rogu"), "bottom_right": fact("in the bottom right corner", "w prawym dolnym rogu")},
+        "main": [], "ghost": [],
         "example": {"things": ["sleep", "tax form", "news feed", "phone call"], "x": [3, 8.5, 2, 7], "y": [9, 8, 1.5, 3]},
     }
+
+    def facts(self, p):
+        found = {"top_left": [], "top_right": [], "bottom_left": [], "bottom_right": []}
+        for name, x, y in zip(p.things, p.x, p.y):
+            found[("top" if y >= 5 else "bottom") + ("_right" if x >= 5 else "_left")].append(name)
+        return {k: ", ".join(v) or None for k, v in found.items()}
 
     def _setup(self, p):
         area = body(p)
@@ -684,7 +859,7 @@ class Quadrants(Box):
         quads = [Area(f.x0, f.cy, f.cx, f.y1), Area(f.cx, f.cy, f.x1, f.y1), Area(f.x0, f.y0, f.cx, f.cy), Area(f.cx, f.y0, f.x1, f.cy)]
         self.base = [title(p.title)]
         for q, color, text, at in zip(quads, tints, p.corners, spots):
-            self.base += [card(q.inset(0.05), color, color, 0.12, 0), label(text, 0.36, color, at=at, width=f.w / 2 - 0.5)]
+            self.base += [card(q.inset(0.05), color, color, 0.12, 0), label(text, 0.36, color, at=at, width=f.w / 2 - 0.35)]
         self.base += [arrow((f.x0, f.cy), (f.x1, f.cy), MUTED, 4), arrow((f.cx, f.y0), (f.cx, f.y1), MUTED, 4),
                       label(p.x_name + " →", 0.32, INK, at=(f.x1, foot.cy), width=f.w, align="right"),
                       label("↑ " + p.y_name, 0.32, INK, at=(f.cx, head.cy), width=f.w)]
@@ -696,13 +871,17 @@ class Quadrants(Box):
         for right, upper in ((False, False), (False, True), (True, False), (True, True)):
             half = [k for k in range(n) if (self.points[k][0] >= f.cx) == right and (self.points[k][1] >= f.cy) == upper]
             lo, hi = (f.cy + 0.25, inner.y1) if upper else (inner.y0, f.cy - 0.25)
-            size = min(0.32, 0.85 * (hi - lo) / max(len(half) - 1, 1))
-            heights = spread([self.points[k][1] for k in half], size * 1.3, lo, hi)
+            heights = spread([self.points[k][1] for k in half], sized(0.32) * 1.25, lo, hi)
+            if len(half) == 1:      # alone in its corner a name may take two lines, clear of the corner's own word
+                heights = [min(max(heights[0], lo + 0.25), hi - 0.25)]
             for k, y in zip(half, heights):
                 px, py = self.points[k]
                 toward = -1 if px > (f.cx + f.x1) / 2 or (not right and px > f.cx - f.w / 4) else 1
-                edge = (f.x1 - 0.1 if right else f.cx - 0.15) if toward > 0 else (f.cx + 0.15 if right else f.x0 + 0.1)
-                text = label(p.things[k], size, INK, at=(px + toward * 0.28, y), width=max(abs(edge - px) - 0.28, 0.6), smallest=0.2,
+                rooms = {1: (f.x1 - 0.1 if right else f.cx - 0.15) - px - 0.28, -1: px - (f.cx + 0.15 if right else f.x0 + 0.1) - 0.28}
+                need = text_width(p.things[k], 0.32)
+                if rooms[toward] < need and rooms[-toward] > rooms[toward]:
+                    toward = -toward
+                text = label(p.things[k], 0.32, INK, at=(px + toward * 0.28, y), width=max(rooms[toward], 0.6), lines=2 if len(half) == 1 else 1,
                              align="left" if toward > 0 else "right")
                 link = [line([(px, py), (px + toward * 0.24, y)], YELLOW, 2, 0.6)] if abs(y - py) > 0.08 else []
                 self.marks[k] = [*link, dot((px, py), 0.13, YELLOW), text]
@@ -724,7 +903,10 @@ class ScaleLadder(Box):
         "title": {"en": "Orders of magnitude", "pl": "Rzędy wielkości"},
         "says": {"en": "Every step along the ladder is ten times more: how far apart things really are.",
                  "pl": "Każdy krok drabiny to dziesięć razy więcej: jak daleko od siebie są rzeczy naprawdę."},
-        "good_for": ["orders of magnitude", "logarithmic scale", "sizes in nature", "decibels", "earthquakes", "money from wage to budget"],
+        "always": {"en": "every step of the ruler is ten times more; places are true on that scale",
+                   "pl": "każdy krok miarki to dziesięć razy więcej; miejsca na tej skali są prawdziwe"},
+        "good_for": ["orders of magnitude", "logarithmic scale", "sizes in nature", "decibels", "earthquakes", "money from wage to budget",
+                     "rzędy wielkości", "skala logarytmiczna", "jak wielkie", "jak małe", "decybele", "porównanie rozmiarów"],
         "shape": ["scale", "logarithm", "distance between amounts"],
         "params": {
             "title": TITLE,
@@ -732,26 +914,55 @@ class ScaleLadder(Box):
             "values": items([0.005, 1.7, 3000], "Sizes (above zero)", "Wielkości (większe od zera)", 2, 8, item="number"),
             "unit": words("m", "Unit", "Jednostka", max=12),
         },
+        "facts": {"times": fact("largest against smallest", "największe względem najmniejszego", unit="×"), "steps_of_ten": fact("steps of ten between them", "kroków po dziesięć między nimi")},
+        "main": [], "ghost": [],
         "example": {"names": ["atom", "virus", "hair", "person", "Earth"], "values": [1e-10, 1e-7, 7e-5, 1.7, 1.27e7], "unit": "m"},
     }
 
-    def _setup(self, p):
-        area = body(p)
-        pairs = sorted(((float(v), name) for name, v in zip(p.names, p["values"]) if float(v) > 0))
+    def _pairs(self, p):
+        """(size, name) from the smallest."""
+        pairs = sorted((float(v), name) for name, v in zip(p.names, p["values"]) if float(v) > 0)
         if not pairs:
             raise ValueError("the sizes must be above zero")
+        return pairs
+
+    def facts(self, p):
+        pairs = self._pairs(p)
+        times = pairs[-1][0] / pairs[0][0]
+        return {"times": float(f"{times:.4g}"), "steps_of_ten": round(math.log10(times), 1)}
+
+    def _setup(self, p):
+        area = body(p)
+        pairs = self._pairs(p)
         logs = [math.log10(v) for v, _ in pairs]
         lo, hi = math.floor(logs[0] - 1e-9), math.ceil(logs[-1] + 1e-9)
         if hi - lo < 1:
             hi = lo + 1
+        self.span, self.down = (lo, hi), narrow()
+        if self.down:                       # the ruler stands up, and every thing has a line of its own
+            x, y0, y1, n = area.x0 + 1.35, area.y0 + 0.3, area.y1 - 0.3, len(pairs)
+            self.at = lambda e: (x, y0 + (e - lo) / (hi - lo) * (y1 - y0))
+            step = max(1, math.ceil((hi - lo) / 11))
+            self.base = [title(p.title), line([(x, y0), (x, y1)], MUTED, 4), segments([[(x - 0.1, self.at(e)[1]), (x + 0.1, self.at(e)[1])] for e in range(lo, hi + 1)], MUTED, 3)]
+            self.base += [label("10" + _superscript(e), 0.3, MUTED, at=(x - 0.25, self.at(e)[1]), width=1.05, align="right") for e in range(lo, hi + 1, step)]
+            rows = spread([self.at(v)[1] for v in logs], min(1.0, (y1 - y0) / max(n - 1, 1)), y0, y1)
+            self.marks = []
+            for k, ((value, name), row) in enumerate(zip(pairs, rows)):
+                (_, y), color, left = self.at(logs[k]), SERIES[k % len(SERIES)], x + 0.95
+                self.marks.append((logs[k], [
+                    line([(x, y), (x + 0.35, y), (left - 0.25, row), (left - 0.08, row)], color, 2.5, 0.8), dot((x, y), 0.14, color),
+                    label(name, 0.38, color, at=(left, row), width=(area.x1 - left) * 0.52, align="left", weight="SemiBold"),
+                    label(f"{_size(value)} {p.unit}", 0.32, INK, at=(area.x1, row), width=(area.x1 - left) * 0.45, align="right")]))
+            return
         x0, x1, y = area.x0 + 0.5, area.x1 - 0.5, area.cy
         self.x = lambda e: x0 + (e - lo) / (hi - lo) * (x1 - x0)
+        self.at = lambda e: (self.x(e), y)
         step = max(1, math.ceil((hi - lo) / 12))
         ticks = list(range(lo, hi + 1, step))
         self.base = [title(p.title), line([(x0, y), (x1, y)], MUTED, 4),
                      segments([[(self.x(e), y - 0.1), (self.x(e), y + 0.1)] for e in range(lo, hi + 1)], MUTED, 3)]
         for e in ticks:
-            self.base.append(label("10" + _superscript(e), 0.26, MUTED, at=(self.x(e), y - 0.36), width=(x1 - x0) / len(ticks) - 0.05))
+            self.base.append(label("10" + _superscript(e), 0.3, MUTED, at=(self.x(e), y - 0.36), width=(x1 - x0) / len(ticks) - 0.05))
         self.marks, n = [], len(pairs)
         for side in (0, 1):
             group = list(range(n))[side::2]
@@ -770,7 +981,6 @@ class ScaleLadder(Box):
                     label(pairs[k][1], 0.4, color, at=(x, base + way * 0.3), width=wide, lines=1, weight="SemiBold"),
                     label(f"{_size(pairs[k][0])} {p.unit}", 0.3, INK, at=(x, base + way * 0.8), width=wide)]))
         self.marks.sort(key=lambda m: m[0])
-        self.span = (lo, hi)
 
     def build(self, p):
         self._setup(p)
@@ -779,10 +989,8 @@ class ScaleLadder(Box):
     def animate(self, scene, p):
         self._setup(p)
         scene.add(*self.base)
-        y = self.base[1].get_center()[1]
-
         def draw(e):
-            tip = [dot((self.x(e), y), 0.12, YELLOW)] if e < self.span[1] else []
+            tip = [dot(self.at(e), 0.12, YELLOW)] if e < self.span[1] else []
             return [*tip, *(m for at, mark in self.marks if at <= e + 1e-9 for m in mark)]
 
         scene.play(Live(draw, self.span[0]).to(self.span[1], 1.8 + 0.4 * len(self.marks), linear))

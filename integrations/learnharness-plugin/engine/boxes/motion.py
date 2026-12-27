@@ -1,8 +1,11 @@
 """Boxes about things that move: swings, orbits, flows, particles, transformed space."""
 
+import math
+
 import numpy as np
 
 from box import *
+from boxes.common import ghost_curve, names_row, other_side, settled_from
 
 
 def oscillation(t, zeta, freq, height=1.0):
@@ -24,31 +27,53 @@ class Oscillator(Box):
         "title": {"en": "Mass on a spring, with friction", "pl": "Ciężarek na sprężynie, z tarciem"},
         "says": {"en": "A push away from balance swings back; friction decides whether it rings, settles or creeps.",
                  "pl": "Wychylenie z równowagi wraca; tarcie decyduje, czy układ drga, uspokaja się czy pełznie."},
-        "good_for": ["oscillation", "damping", "spring", "overshoot", "settling down after a shock", "suspension"],
+        "always": {"en": "one push away from balance at the start, a pull back that grows with distance, and friction",
+                   "pl": "jedno wychylenie na starcie, siła powrotna rosnąca z odległością i tarcie"},
+        "regime": "damping 0 never stops, below 1 swings past, 1 and more creeps back; settles after about 0.5 / (damping x frequency)",
+        "good_for": ["oscillation", "damping", "spring", "overshoot", "settling down after a shock", "suspension",
+                     "drgania", "sprężyna", "tłumienie", "tarcie", "powrót do równowagi", "amortyzator"],
         "shape": ["oscillation", "return to balance", "decay"],
         "params": {
             "title": TITLE,
             "damping": number(0, 2, 0.12, "Friction (1 = no overshoot)", "Tarcie (1 = bez przekroczenia)", 0.01),
-            "frequency": number(0.1, 1.5, 0.5, "Swings per second", "Drgania na sekundę", 0.05),
+            "frequency": number(0.1, 1.5, 0.5, "How often it swings", "Jak często się waha", 0.05),
             "height": number(0.1, 1, 1, "First push", "Pierwsze wychylenie", 0.05),
             "x_label": words("time", "Horizontal axis", "Oś pozioma"),
             "y_label": words("distance from balance", "Vertical axis", "Oś pionowa"),
         },
+        "facts": {
+            "overshoot": fact("how far it swings past the middle", "jak daleko przelatuje za środek", unit="% of the push"),
+            "settles_at": fact("time it settles, of 10", "kiedy się uspokaja, z 10"), "keeps_swinging": fact("it never stops", "nigdy się nie zatrzymuje"),
+            "swings": fact("full swings before it settles or the picture ends", "pełne wahnięcia, nim się uspokoi lub skończy obraz"),
+        },
+        "main": ["damping", "frequency"], "ghost": ["damping", "frequency", "height"],
         "example": {"damping": 0.2, "frequency": 0.6, "y_label": "mood after bad news", "x_label": "days"},
     }
     SECONDS = 10.0
 
+    def facts(self, p):
+        t = np.linspace(0, self.SECONDS, 4001)
+        y = oscillation(t, p.damping, p.frequency)
+        settles = settled_from(t, y, 0.05)
+        turns = p.frequency * math.sqrt(1 - p.damping ** 2) * (self.SECONDS if settles is None else settles) if p.damping < 1 else 0
+        return {"overshoot": round(100 * max(-float(y.min()), 0), 1), "settles_at": None if settles is None else round(settles, 1),
+                "keeps_swinging": p.damping == 0, "swings": round(turns, 1)}
+
     def _setup(self, p):
-        left, right = body(p).cut("left", 3.2, 0.2)
+        names, area = names_row(self, body(p), BLUE)
+        left, right = area.cut("left", 1.75 if narrow() else 3.2, 0.1 if narrow() else 0.2)
         self.plot = Plot(right, (0, self.SECONDS), (-1.15, 1.15), p.x_label, p.y_label)
         self.t = np.linspace(0, self.SECONDS, 601)
         self.y = oscillation(self.t, p.damping, p.frequency, p.height)
         self.x, self.top = left.cx, self.plot.area.y1 + 0.1
         w = 2 * np.pi * p.frequency
-        self.base = [title(p.title), self.plot.mob,
-                     line([(self.x - 1, self.top), (self.x + 1, self.top)], MUTED, 6),
+        self.base = [title(p.title), self.plot.mob, *names,
+                     line([(self.x - 0.85, self.top), (self.x + 0.85, self.top)], MUTED, 6),
                      dashed((self.x - 0.9, self.plot.py(0)), (self.x + 0.9, self.plot.py(0)), FAINT)]
-        if 0 < p.damping < 0.95:
+        q = other_side(self)
+        if q:
+            self.base.append(ghost_curve(self.plot, self.t, oscillation(self.t, q.damping, q.frequency, q.height)))
+        elif 0 < p.damping < 0.95:
             edge = p.height * np.exp(-p.damping * w * self.t) / np.sqrt(1 - p.damping ** 2)
             self.base += [self.plot.curve(self.t, edge, FAINT, 2.5), self.plot.curve(self.t, -edge, FAINT, 2.5)]
 
@@ -84,7 +109,11 @@ class Pendulum(Box):
         "title": {"en": "Pendulum", "pl": "Wahadło"},
         "says": {"en": "Energy moves between height and speed; the period depends on length, not on mass.",
                  "pl": "Energia przepływa między wysokością a prędkością; okres zależy od długości, nie od masy."},
-        "good_for": ["pendulum", "energy conservation", "potential and kinetic energy", "swinging between extremes", "clock"],
+        "always": {"en": "one weight on a rod, let go at rest; its energy only moves between height and speed, friction takes it away",
+                   "pl": "jeden ciężar na pręcie, puszczony bez pchnięcia; energia przechodzi między wysokością a prędkością, tarcie ją zabiera"},
+        "regime": "small angles: period 2.0 s x sqrt(length); it grows slowly with the angle, twice as long near 160 degrees",
+        "good_for": ["pendulum", "energy conservation", "potential and kinetic energy", "swinging between extremes", "clock", "swing",
+                     "wahadło", "huśtawka", "zachowanie energii", "energia kinetyczna", "energia potencjalna", "zegar"],
         "shape": ["swing", "exchange", "period"],
         "params": {
             "title": TITLE,
@@ -96,51 +125,75 @@ class Pendulum(Box):
             "speed_name": words("speed", "Name of the speed energy", "Nazwa energii prędkości"),
             "period_name": words("period", "Word for period", "Słowo: okres"),
         },
+        "facts": {
+            "period": fact("one full swing without friction", "jedno pełne wahnięcie bez tarcia", unit="s"),
+            "top_speed": fact("greatest speed", "największa prędkość", unit="m/s"), "energy_left": fact("energy left after 7 s", "energia po 7 s", unit="%"),
+        },
+        "main": ["angle", "length", "damping"], "ghost": [],
         "example": {"angle": 70, "length": 2, "height_name": "potential energy", "speed_name": "kinetic energy"},
     }
 
-    def _setup(self, p):
+    SECONDS, STEPS = 7.0, 1400
+
+    def _motion(self, p):
+        """Angle and turning speed at every step, by Runge-Kutta: exact enough for every angle, not only small ones."""
         w2 = p.gravity / p.length
 
         def rate(s):
             return np.array([s[1], -w2 * np.sin(s[0]) - p.damping * s[1]])
 
-        self.seconds = 7.0
-        n = 1400
-        h, s = self.seconds / n, np.array([np.radians(p.angle), 0.0])
+        h, s = self.SECONDS / self.STEPS, np.array([np.radians(p.angle), 0.0])
         states = [s]
-        for _ in range(n):
+        for _ in range(self.STEPS):
             k1 = rate(s)
             k2 = rate(s + h / 2 * k1)
             k3 = rate(s + h / 2 * k2)
             k4 = rate(s + h * k3)
             s = s + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
             states.append(s)
-        self.states = np.array(states)
-        self.w2 = w2
-        # The exact period of the undamped swing: arithmetic-geometric mean.
+        return w2, np.array(states)
+
+    def _period(self, p):
+        """The exact period of the undamped swing: arithmetic-geometric mean."""
         a, g = 1.0, np.cos(np.radians(p.angle) / 2)
         for _ in range(30):
             a, g = (a + g) / 2, np.sqrt(a * g)
-        self.period = 2 * np.pi / np.sqrt(w2) / a
+        return float(2 * np.pi / np.sqrt(p.gravity / p.length) / a)
+
+    def facts(self, p):
+        w2, states = self._motion(p)
+        total = w2 * (1 - np.cos(np.radians(p.angle)))
+        left = w2 * (1 - np.cos(states[-1, 0])) + states[-1, 1] ** 2 / 2
+        return {"period": round(self._period(p), 2), "top_speed": round(float(np.abs(states[:, 1]).max()) * p.length, 2),
+                "energy_left": round(100 * float(left / total), 1)}
+
+    def _setup(self, p):
+        self.seconds = self.SECONDS
+        self.w2, self.states = self._motion(p)
+        self.period = self._period(p)
         area = body(p)
-        self.left, right = area.cut("left", 7.6, 0.4)
+        self.left, right = area.split(0.6, 0.15) if narrow() else area.cut("left", 7.6, 0.4)
         self.reach = (self.left.h / 2 - 0.45) * (0.55 + 0.45 * (p.length / 4) ** 0.5)
-        self.pivot = (self.left.cx, self.left.cy + (self.reach * 0.35 if p.angle < 90 else 0))
-        if p.angle < 90:
+        if p.angle < 90:            # it hangs from the top: longer rods have room
+            self.reach *= 1.9 if narrow() else 1.0
+            self.reach = min(self.reach, self.left.h - 0.7)
             self.pivot = (self.left.cx, min(self.left.y1 - 0.2, self.left.cy + self.reach * 0.55))
+        else:
+            self.pivot = self.left.center
         self.right = right
+        foot, bars = right.cut("bottom", 0.5, 0.05 if narrow() else 0.4)
+        self.slots = bars.rows(2) if narrow() else bars.columns(2, 0.3)
         self.arc = bend = np.linspace(-np.radians(p.angle), np.radians(p.angle), 81)
         self.base = [title(p.title),
                      line([self._place(v) for v in bend], FAINT, 2.5),
                      dashed(self.pivot, self._place(0), FAINT),
-                     reading(p.period_name, f"{fmt(self.period)} s", 0.34, MUTED, at=(right.cx, right.y0 + 0.25), width=right.w)]
+                     reading(p.period_name, f"{fmt(self.period)} s", 0.34, MUTED, at=foot.center, width=foot.w)]
 
     def _place(self, angle):
         return (self.pivot[0] + self.reach * np.sin(angle), self.pivot[1] - self.reach * np.cos(angle))
 
     def _draw(self, p, t):
-        i = min(int(round(t / self.seconds * 1400)), 1400)
+        i = min(int(round(t / self.seconds * self.STEPS)), self.STEPS)
         angle, speed = self.states[i]
         total = max(self.w2 * (1 - np.cos(np.radians(p.angle))), 1e-9)
         high, fast = self.w2 * (1 - np.cos(angle)) / total, speed ** 2 / 2 / total
@@ -148,15 +201,19 @@ class Pendulum(Box):
         trail = [self._place(a) for a in self.states[max(0, i - 60):i + 1:4, 0]]
         parts = [line(trail, YELLOW, 4, 0.45) if len(trail) > 1 else None,
                  line([self.pivot, bob], INK, 3.5), dot(self.pivot, 0.09, MUTED), dot(bob, 0.3, BLUE)]
-        a, b = self.right.cut("bottom", 0.9)[1].columns(2, 0.3)
-        for slot, share, name, color in ((a, high, p.height_name, BLUE), (b, fast, p.speed_name, YELLOW)):
-            foot = slot.y0 + 0.9
-            full = slot.y1 - 0.2 - foot
-            wide = 0.55
-            parts += [card(Area(slot.cx - wide, foot, slot.cx + wide, foot + full), FAINT, PANEL, radius=0.05),
-                      polygon([(slot.cx - wide, foot), (slot.cx + wide, foot), (slot.cx + wide, foot + full * min(share, 1)),
-                               (slot.cx - wide, foot + full * min(share, 1))], color, 0.85),
-                      label(name, 0.3, color, at=(slot.cx, foot - 0.45), width=slot.w, lines=2)]
+        for slot, share, name, color in zip(self.slots, (high, fast), (p.height_name, p.speed_name), (BLUE, YELLOW)):
+            share = min(share, 1)
+            if narrow():
+                words_, track = slot.cut("left", slot.w * 0.42, 0.2)
+                track = Area(track.x0, slot.cy - 0.22, track.x1, slot.cy + 0.22)
+                level = [(track.x0, track.y0), (track.x0 + track.w * share, track.y0), (track.x0 + track.w * share, track.y1), (track.x0, track.y1)]
+                parts.append(label(name, 0.32, color, at=(words_.x0, slot.cy), width=words_.w, lines=2, align="left"))
+            else:
+                words_, track = slot.cut("bottom", 0.9, 0.1)
+                track = Area(slot.cx - 0.55, track.y0, slot.cx + 0.55, track.y1 - 0.1)
+                level = [(track.x0, track.y0), (track.x1, track.y0), (track.x1, track.y0 + track.h * share), (track.x0, track.y0 + track.h * share)]
+                parts.append(label(name, 0.32, color, at=words_.center, width=slot.w, lines=2))
+            parts += [card(track, FAINT, PANEL, radius=0.05), polygon(level, color, 0.85)]
         return parts
 
     def build(self, p):
@@ -181,7 +238,10 @@ class FlowField(Box):
         "title": {"en": "Field with particles", "pl": "Pole z cząstkami"},
         "says": {"en": "At every place there is a push; follow the particles to see where it all leads.",
                  "pl": "W każdym miejscu coś popycha; podążaj za cząstkami, by zobaczyć, dokąd to prowadzi."},
-        "good_for": ["vector field", "attractor", "differential equation", "flow of air or water", "forces", "incentives"],
+        "always": {"en": "the arrows never change in time; every particle only follows the arrow where it is",
+                   "pl": "strzałki nie zmieniają się w czasie; każda cząstka idzie tylko za strzałką w swoim miejscu"},
+        "good_for": ["vector field", "attractor", "differential equation", "flow of air or water", "forces", "incentives",
+                     "pole wektorowe", "przepływ", "atraktor", "równanie różniczkowe", "wir", "portret fazowy"],
         "shape": ["field", "flow", "attraction", "phase portrait"],
         "params": {
             "title": TITLE,
@@ -192,11 +252,16 @@ class FlowField(Box):
             "particles": integer(5, 150, 60, "Particles", "Cząstki"),
             "x_label": words("", "Horizontal axis", "Oś pozioma"), "y_label": words("", "Vertical axis", "Oś pionowa"),
         },
+        "facts": {
+            "closer": fact("particles that end nearer the middle", "cząstki, które kończą bliżej środka", unit="%"),
+            "left_the_picture": fact("particles that leave the picture", "cząstki, które opuszczają obraz", unit="%"),
+        },
+        "main": ["strength", "kind"], "ghost": [],
         "example": {"kind": "custom", "u": "y", "v": "-sin(x) - y/4", "x_label": "angle", "y_label": "speed", "strength": 1},
     }
-    X, Y, STEPS = 4.4, 2.2, 90
+    X, Y, STEPS, SHOWN = 4.4, 2.2, 90, 0.62       # SHOWN: the particles are still under way then, not piled up in one point
 
-    def _setup(self, p):
+    def _field(self, p):
         source = (p.u, p.v) if p.kind == "custom" else FIELDS[p.kind]
         u, v = (compile_expression(s, ("x", "y")) for s in source)
 
@@ -205,9 +270,34 @@ class FlowField(Box):
             return np.nan_to_num(np.stack([np.broadcast_to(u(x=x, y=y), x.shape), np.broadcast_to(v(x=x, y=y), x.shape)], -1),
                                  posinf=1e3, neginf=-1e3)
 
+        return field
+
+    def _paths(self, p, field, wide):
+        """Places of all particles at every step (Runge-Kutta), from anywhere in a picture that is `wide` to each side."""
+        rng = np.random.default_rng(3)
+        q = np.stack([rng.uniform(-wide, wide, p.particles), rng.uniform(-self.Y, self.Y, p.particles)], -1)
+        path, h = [q], 4.0 * p.strength / self.STEPS
+        for _ in range(self.STEPS):
+            k1 = field(q)
+            k2 = field(q + h / 2 * k1)
+            k3 = field(q + h / 2 * k2)
+            q = np.clip(q + h / 6 * (k1 + 2 * k2 + 2 * k3 + field(q + h * k3)), -50, 50)
+            path.append(q)
+        return np.array(path)
+
+    def facts(self, p):
+        path = self._paths(p, self._field(p), self.X)[:int(self.SHOWN * self.STEPS) + 1]
+        far = np.hypot(path[..., 0], path[..., 1])
+        gone = ((np.abs(path[..., 0]) > self.X) | (np.abs(path[..., 1]) > self.Y)).any(0)
+        return {"closer": round(100 * float((far[-1] < 0.98 * far[0]).mean()), 1), "left_the_picture": round(100 * float(gone.mean()), 1)}
+
+    def _setup(self, p):
+        field = self._field(p)
+        if narrow():                # the same scale up and across, so a circle stays a circle
+            self.X = 3.1
         plot = Plot(body(p), (-self.X, self.X), (-self.Y, self.Y), p.x_label, p.y_label, grid=False)
         self.plot = plot
-        gx, gy = np.meshgrid(np.linspace(-self.X, self.X, 18)[1:-1], np.linspace(-self.Y, self.Y, 10)[1:-1])
+        gx, gy = np.meshgrid(np.linspace(-self.X, self.X, 14 if narrow() else 18)[1:-1], np.linspace(-self.Y, self.Y, 10)[1:-1])
         q = np.stack([gx, gy], -1).reshape(-1, 2)
         push = field(q)
         size = np.hypot(*push.T)
@@ -229,16 +319,7 @@ class FlowField(Box):
         for level in range(4):
             if shafts[level]:
                 self.base += [segments(shafts[level], colors[level], 2.5), polygons(tips[level], colors[level])]
-        rng = np.random.default_rng(3)
-        q = np.stack([rng.uniform(-self.X, self.X, p.particles), rng.uniform(-self.Y, self.Y, p.particles)], -1)
-        path, h = [q], 4.0 * p.strength / self.STEPS
-        for _ in range(self.STEPS):
-            k1 = field(q)
-            k2 = field(q + h / 2 * k1)
-            k3 = field(q + h / 2 * k2)
-            q = np.clip(q + h / 6 * (k1 + 2 * k2 + 2 * k3 + field(q + h * k3)), -50, 50)
-            path.append(q)
-        path = np.array(path)
+        path = self._paths(p, field, self.X)
         gone = (np.abs(path[..., 0]) > self.X) | (np.abs(path[..., 1]) > self.Y)
         self.alive = ~np.maximum.accumulate(gone, axis=0)
         self.path = np.stack([plot.px(path[..., 0]), plot.py(path[..., 1])], -1)
@@ -253,13 +334,12 @@ class FlowField(Box):
 
     def build(self, p):
         self._setup(p)
-        # Early enough that the particles are still under way, not already piled up in one point.
-        return [*self.base, *self._draw(p, 0.62)]
+        return [*self.base, *self._draw(p, self.SHOWN)]
 
     def animate(self, scene, p):
         self._setup(p)
         scene.add(*self.base)
-        scene.play(Live(lambda u: self._draw(p, u), 0).to(0.62, 4.4, linear))
+        scene.play(Live(lambda u: self._draw(p, u), 0).to(self.SHOWN, 4.4, linear))
 
 
 def _on_the_way(m, s):
@@ -283,7 +363,11 @@ class MatrixTransform(Box):
         "title": {"en": "Matrix moves the whole plane", "pl": "Macierz przekształca całą płaszczyznę"},
         "says": {"en": "A matrix is a movement of space: watch where the two unit arrows land and how area changes.",
                  "pl": "Macierz to ruch przestrzeni: patrz, gdzie lądują dwie strzałki jednostkowe i jak zmienia się pole."},
-        "good_for": ["matrix", "linear transformation", "determinant", "basis change", "rotation", "shear", "scaling"],
+        "always": {"en": "straight lines stay straight, the middle stays put, and every small square changes alike",
+                   "pl": "proste zostają proste, środek stoi w miejscu, a każdy mały kwadrat zmienia się tak samo"},
+        "regime": "a d - b c is the area; 0 flattens the plane, below 0 turns it over",
+        "good_for": ["matrix", "linear transformation", "determinant", "basis change", "rotation", "shear", "scaling",
+                     "macierz", "przekształcenie liniowe", "wyznacznik", "obrót", "algebra liniowa", "skalowanie"],
         "shape": ["transformation", "grid", "area scaling"],
         "params": {
             "title": TITLE,
@@ -293,13 +377,26 @@ class MatrixTransform(Box):
             "d": number(-2, 2, 1.5, "Second arrow lands at y", "Druga strzałka ląduje w y", 0.05),
             "area_name": words("area ×", "Word before the determinant", "Słowo przed wyznacznikiem", max=24),
         },
+        "facts": {
+            "area_times": fact("how many times larger the area", "ile razy większe pole", unit="×"), "turned_over": fact("the plane is turned over", "płaszczyzna jest odwrócona"),
+            "flattened": fact("everything falls onto one line", "wszystko spada na jedną prostą"),
+            "first_arrow_turns": fact("angle of the first arrow", "kąt pierwszej strzałki", unit="degrees"),
+        },
+        "main": ["a", "c", "b"], "ghost": [],
         "example": {"a": 0, "c": 1, "b": -1, "d": 0, "title": "A quarter turn"},
     }
 
+    def facts(self, p):
+        det = p.a * p.d - p.b * p.c
+        return {"area_times": round(abs(det), 3), "turned_over": det < -1e-9, "flattened": abs(det) < 1e-9,
+                "first_arrow_turns": round(math.degrees(math.atan2(p.c, p.a)), 1) if p.a or p.c else None}
+
     def _setup(self, p):
-        self.field, self.side = body(p).cut("left", 9.9, 0.3)
+        self.field, self.side = body(p).cut("top", body(p).h - 1.85, 0.15) if narrow() else body(p).cut("left", 9.9, 0.3)
         self.o = self.field.center
-        self.unit = self.field.h / 2 / 4.1
+        # Two scales only, so that a slider moves the arrows and not the ruler.
+        far = max(abs(p.a), abs(p.b), abs(p.c), abs(p.d), abs(p.a + p.b), abs(p.c + p.d), 1)
+        self.unit = self.field.h / 2 / (2.3 if far <= 2 else 4.1)
 
     def _lines(self, m, color, width, opacity, reach=14):
         out, u = [], self.unit
@@ -321,7 +418,7 @@ class MatrixTransform(Box):
         parts.append(segments([a for a in axes if a], INK, 2, 0.6))
         parts += [arrow(o, o + i, GREEN, 6, tip=0.28), arrow(o, o + j, RED, 6, tip=0.28), dot(o, 0.07, INK)]
         # The numbers of the matrix, column by column in the colors of the arrows.
-        cx, cy = self.side.cx, self.side.cy + 0.9
+        cx, cy = (self.side.x0 + 2.0, self.side.cy) if narrow() else (self.side.cx, self.side.cy + 0.9)
         for col, color in ((0, GREEN), (1, RED)):
             for row in (0, 1):
                 parts.append(label(f"{m[row, col]:.2f}".replace("-", "−"), 0.42, color,
@@ -329,7 +426,8 @@ class MatrixTransform(Box):
         for way in (-1, 1):
             x = cx + way * 1.42
             parts.append(line([(x - way * 0.16, cy + 0.8), (x, cy + 0.8), (x, cy - 0.8), (x - way * 0.16, cy - 0.8)], INK, 3))
-        parts.append(reading(p.area_name, fmt(det), 0.38, YELLOW if det >= 0 else RED, at=(cx, cy - 1.5), width=self.side.w, join=" "))
+        parts.append(reading(p.area_name, fmt(det), 0.38, YELLOW if det >= 0 else RED, at=(self.side.x1 - 2.4, cy) if narrow() else (cx, cy - 1.5),
+                             width=4.4 if narrow() else self.side.w, join=" "))
         return parts
 
     def build(self, p):
@@ -348,61 +446,113 @@ class Orbit(Box):
     manifest = {
         "id": "orbit",
         "title": {"en": "Orbit", "pl": "Orbita"},
-        "says": {"en": "Closer means faster: in equal times the line to the centre sweeps equal areas.",
-                 "pl": "Bliżej znaczy szybciej: w równych czasach linia do środka zakreśla równe pola."},
-        "good_for": ["planet", "Kepler", "satellite", "angular momentum", "recurring close approach", "comet"],
+        "says": {"en": "Closer means a stronger pull and more speed: in equal times the line to the centre sweeps equal areas.",
+                 "pl": "Bliżej znaczy silniejsze przyciąganie i większa prędkość: w równych czasach linia do środka zakreśla równe pola."},
+        "always": {"en": "one light body on a closed path round one heavy centre; only gravity acts",
+                   "pl": "jedno lekkie ciało na zamkniętej drodze wokół jednego ciężkiego środka; działa tylko grawitacja"},
+        "regime": "eccentricity 0 is a circle at one speed; at 0.5 it is 3 times faster near than far, at 0.8 it is 9 times",
+        "good_for": ["planet", "Kepler", "satellite", "angular momentum", "recurring close approach", "comet", "gravity",
+                     "planeta", "kometa", "satelita", "grawitacja", "Słońce", "prawa Keplera", "księżyc"],
         "shape": ["orbit", "cycle with changing speed"],
         "params": {
             "title": TITLE,
-            "eccentricity": number(0, 0.85, 0.5, "How stretched", "Jak wydłużona", 0.01),
+            "eccentricity": number(0, 0.85, 0.5, "How stretched the path is", "Jak wydłużona jest droga", 0.01),
             "center_name": words("star", "Name of the centre", "Nazwa środka", max=24),
             "body_name": words("planet", "Name of the body", "Nazwa ciała", max=24),
             "fast_name": words("fast", "Word at the near end", "Słowo przy bliskim końcu", max=24),
             "slow_name": words("slow", "Word at the far end", "Słowo przy dalekim końcu", max=24),
-            "start": number(0, 1, 0.3, "Place on the orbit", "Miejsce na orbicie", 0.01),
+            "pull_name": words("pull", "Word for the pull", "Słowo na przyciąganie", max=24),
+            "start": number(0, 1, 0.3, "{body_name}: place on the path", "{body_name}: miejsce na drodze", 0.01),
         },
+        "facts": {
+            "speed_times": fact("speed at the near end against the far end", "prędkość blisko względem daleko", unit="×"),
+            "pull_times": fact("pull at the near end against the far end", "przyciąganie blisko względem daleko", unit="×"),
+            "speed_here": fact("speed now, 1 = on a circle of the same period", "prędkość teraz, 1 = na okręgu o tym samym okresie", unit="×"),
+        },
+        "main": ["eccentricity", "start"], "ghost": [],
         "example": {"eccentricity": 0.7, "center_name": "Sun", "body_name": "comet"},
     }
 
+    def facts(self, p):
+        e = p.eccentricity
+        r = 1 - e * math.cos(self._angle(p.start, e))
+        return {"speed_times": round((1 + e) / (1 - e), 2), "pull_times": round(((1 + e) / (1 - e)) ** 2, 1),
+                "speed_here": round(math.sqrt(max(2 / r - 1, 0)), 2)}
+
     def _setup(self, p):
-        area, e = body(p), p.eccentricity
-        self.e, self.a = e, min(4.6, (area.h / 2 - 0.75) / np.sqrt(1 - e * e))
-        self.b = self.a * np.sqrt(1 - e * e)
+        foot, area = body(p).cut("bottom", 0.55, 0.05)
+        self.e = e = p.eccentricity
+        self.a = min(area.w / 2 - 0.25 if narrow() else 4.6, (area.h / 2 - 0.62) / math.sqrt(1 - e * e))
+        self.b = self.a * math.sqrt(1 - e * e)
         self.c = area.center
         self.focus = (self.c[0] + self.a * e, self.c[1])  # the near end is on the right
-        share = 0.09
-        def wedge(mid):
-            return [self.focus, *(self.place(v) for v in np.linspace(mid - share / 2, mid + share / 2, 25))]
-        ring_points = [self.place(v) for v in np.linspace(0, 1, 181)]
-        near, far = self.place(0), self.place(0.5)
-        self.base = [title(p.title), line(ring_points, MUTED, 3),
-                     polygon(wedge(0.0), BLUE, 0.35), polygon(wedge(0.5), BLUE, 0.35),
-                     label(p.fast_name, 0.32, YELLOW, at=(near[0] + 0.25, self.c[1]), width=6.9 - near[0] - 0.25, align="left"),
-                     label(p.slow_name, 0.32, YELLOW, at=(far[0] - 0.25, self.c[1]), width=6.9 + far[0] - 0.25, align="right"),
-                     dot(self.focus, 0.26, ORANGE),
-                     label(p.center_name, 0.3, ORANGE, at=(self.focus[0] - 0.1, self.focus[1] - 0.55), width=2.4)]
+        near, far = (self.c[0] + self.a, self.c[1]), (self.c[0] - self.a, self.c[1])
+        if narrow():
+            ends = [label(p.fast_name, 0.32, YELLOW, at=(foot.x1, foot.cy), width=foot.w * 0.32, align="right"),
+                    label(p.slow_name, 0.32, YELLOW, at=(foot.x0, foot.cy), width=foot.w * 0.32, align="left")]
+        else:
+            ends = [label(p.fast_name, 0.32, YELLOW, at=(near[0] + 0.25, near[1]), width=BODY.x1 - near[0] - 0.2, align="left"),
+                    label(p.slow_name, 0.32, YELLOW, at=(far[0] - 0.25, far[1]), width=far[0] - BODY.x0 - 0.2, align="right")]
+        name = label(p.center_name, 0.32, ORANGE, at=(self.focus[0] - 0.1, self.focus[1] - 0.58), width=2.4)
+        self.words = [_reach(w) for w in (*ends, name) if len(w.submobjects)]
+        # Even steps of the angle, not of time: the comet is fastest where the path bends most.
+        self.base = [title(p.title), line([self._spot(v) for v in np.linspace(0, 2 * np.pi, 241)], MUTED, 3),
+                     *(polygon(self._wedge(mid), BLUE, 0.35) for mid in (0.0, 0.5)), *ends, dot(self.focus, 0.26, ORANGE), name,
+                     legend([(p.pull_name, RED)], foot.inset(foot.w * 0.33, 0), 0.32)]
 
-    def place(self, share):
-        """Where the body is after a share of the period, from Kepler's equation."""
-        mean = 2 * np.pi * (share % 1.0)
-        E = mean if self.e < 0.8 else np.pi
+    def _wedge(self, mid, share=0.09):
+        """What the line to the centre sweeps in a set share of the period around `mid`."""
+        a, b = (self._angle(mid + way * share / 2, self.e, wrap=False) for way in (-1, 1))
+        return [self.focus, *(self._spot(v) for v in np.linspace(a, b, 41))]
+
+    @staticmethod
+    def _angle(share, e, wrap=True):
+        """The eccentric angle after a share of the period, from Kepler's equation."""
+        turns = math.floor(share)
+        mean = 2 * math.pi * (share - turns)
+        E = mean if e < 0.8 else math.pi
         for _ in range(40):
-            step = (E - self.e * np.sin(E) - mean) / (1 - self.e * np.cos(E))
+            step = (E - e * math.sin(E) - mean) / (1 - e * math.cos(E))
             E -= step
             if abs(step) < 1e-10:
                 break
-        return (self.c[0] + self.a * np.cos(E), self.c[1] + self.b * np.sin(E))
+        return E + (0 if wrap else 2 * math.pi * turns)
+
+    def _spot(self, angle):
+        return (self.c[0] + self.a * math.cos(angle), self.c[1] + self.b * math.sin(angle))
+
+    def place(self, share):
+        """Where the body is after a share of the period."""
+        return self._spot(self._angle(share, self.e))
 
     def _draw(self, p, share):
         at = np.array(self.place(share))
         ahead = np.array(self.place(share + 1e-4)) - np.array(self.place(share - 1e-4))
         speed = np.hypot(*ahead) / 2e-4 / (2 * np.pi * self.a)  # 1 on a circle
         tip = at + ahead / np.hypot(*ahead) * min(0.75 * speed, 2.0)
-        out = at - np.array(self.c)
-        out = out / max(np.hypot(*out), 1e-9)
-        top = out[1] >= -1e-6
-        return [line([self.focus, at], BLUE, 2.5), arrow(at, tip, YELLOW, 5, tip=0.22), dot(at, 0.17, BLUE),
-                label(p.body_name, 0.3, BLUE, at=(at[0], self.c[1] + (self.b + 0.42) * (1 if top else -1)), width=3)]
+        to_centre = np.array(self.focus) - at
+        far = float(np.hypot(*to_centre))
+        # The pull falls with the square of the distance; the arrow stops short of the centre.
+        pull = min(max(0.7 * (self.a / far) ** 2, 0.25), max(far - 0.35, 0.25))
+        parts = [line([self.focus, at], BLUE, 2.5), arrow(at, tip, YELLOW, 5, tip=0.22),
+                 arrow(at, at + to_centre / far * pull, RED, 6, tip=0.2), dot(at, 0.17, BLUE)]
+        name = label(p.body_name, 0.32, BLUE, width=3)
+        if len(name.submobjects):
+            x0, y0, x1, y1 = _reach(name)
+            half = np.array([(x1 - x0) / 2, (y1 - y0) / 2])
+            out = (at - np.array(self.c)) / (self.a, self.b)
+            out = out / max(np.hypot(*out), 1e-9)
+            spot = at + out * (half + 0.32)
+            spot[0] = min(max(spot[0], BODY.x0 + half[0]), BODY.x1 - half[0])
+            spot[1] = min(max(spot[1], self.c[1] - self.b - 0.5), self.c[1] + self.b + 0.45)
+            if (np.abs(spot - at) < half + 0.22).all():   # held back by the edge of the picture: above or below the body then
+                spot[1] = at[1] + (half[1] + 0.3) * (1 if at[1] >= self.c[1] - 1e-6 else -1)
+            for wx0, wy0, wx1, wy1 in self.words:     # it slides past the words that stand still
+                if spot[0] + half[0] > wx0 - 0.1 and spot[0] - half[0] < wx1 + 0.1 and wy0 - 0.08 - half[1] < spot[1] < wy1 + 0.08 + half[1]:
+                    spot[1] = wy1 + 0.08 + half[1] if at[1] >= self.c[1] - 1e-6 else wy0 - 0.08 - half[1]
+            name.shift(np.array([spot[0] - (x0 + x1) / 2, spot[1] - (y0 + y1) / 2, 0.0]))
+            parts.append(name)
+        return parts
 
     def build(self, p):
         self._setup(p)
@@ -414,13 +564,22 @@ class Orbit(Box):
         scene.play(Live(lambda s: self._draw(p, s), p.start).to(p.start + 1, 5.0, linear))
 
 
+def _reach(word):
+    (x0, y0), (x1, y1) = word.get_corner((-1, -1, 0))[:2], word.get_corner((1, 1, 0))[:2]
+    return float(x0), float(y0), float(x1), float(y1)
+
+
 class Diffusion(Box):
     manifest = {
         "id": "diffusion",
         "title": {"en": "Particles spread out", "pl": "Cząstki się rozchodzą"},
         "says": {"en": "Nobody steers, yet random motion evens things out through the opening.",
                  "pl": "Nikt nie steruje, a jednak losowy ruch wyrównuje obie strony przez otwór."},
-        "good_for": ["diffusion", "entropy", "osmosis", "mixing", "concentration gradient", "spread of ideas or money"],
+        "always": {"en": "everybody starts on the left; each moves at random, and nobody is pushed towards the right",
+                   "pl": "wszyscy zaczynają po lewej; każdy porusza się losowo i nikt nie jest popychany w prawo"},
+        "regime": "opening 0 keeps all on the left; anything from 0.1 up ends even, a smaller opening or less heat only takes longer",
+        "good_for": ["diffusion", "entropy", "osmosis", "mixing", "concentration gradient", "spread of ideas or money",
+                     "dyfuzja", "entropia", "osmoza", "mieszanie", "stężenie", "zapach w pokoju", "cząsteczki"],
         "shape": ["spreading", "evening out", "randomness"],
         "params": {
             "title": TITLE,
@@ -429,51 +588,77 @@ class Diffusion(Box):
             "heat": number(0.2, 2, 1, "How lively", "Jak ruchliwe", 0.05),
             "left_name": words("left", "Left side", "Lewa strona"), "right_name": words("right", "Right side", "Prawa strona"),
         },
+        "facts": {
+            "left_percent": fact("still on the left at the end", "na końcu nadal po lewej", unit="%"), "even": fact("both sides are even at the end", "na końcu po równo"),
+            "time_times": fact("how long it took, against the fastest", "jak długo to trwało, względem najszybszego", unit="×"),
+        },
+        "main": ["opening", "heat"], "ghost": [],
         "example": {"left_name": "inside the cell", "right_name": "outside", "opening": 0.2},
     }
-    STEPS = 140
+    STEPS = 140               # steps in one mark of the time axis, at heat 1
+
+    def _walk(self, p):
+        """Places of all particles in a room 2 wide and 1 high, wall in the middle, until both sides had time to even out."""
+        # Heat does not bend the paths, it only sets how fast they are run: it belongs to the clock, not here.
+        steps = int(np.clip(119 / max(p.opening, 0.1), self.STEPS, 1200))
+        rng, gap, r = np.random.default_rng(11), p.opening, 0.023
+        lo, hi = np.array([-self.WIDE + r, -0.5 + r]), np.array([self.WIDE - r, 0.5 - r])
+        q = np.stack([rng.uniform(lo[0], -r, p.particles), rng.uniform(lo[1], hi[1], p.particles)], 1)
+        way, speed = rng.uniform(0, 2 * np.pi, p.particles), 0.072
+        path = [q.copy()]
+        for _ in range(steps):
+            # Straight flight with small random turns, and mirrors for walls.
+            way = way + rng.normal(0, 0.25, p.particles)
+            new = q + speed * np.stack([np.cos(way), np.sin(way)], 1)
+            for k in (0, 1):
+                under, over = new[:, k] < lo[k], new[:, k] > hi[k]
+                new[:, k] = np.clip(np.where(under, 2 * lo[k] - new[:, k], np.where(over, 2 * hi[k] - new[:, k], new[:, k])), lo[k], hi[k])
+                way = np.where(under | over, np.pi - way if k == 0 else -way, way)
+            crosses = q[:, 0] * new[:, 0] <= 0
+            across = new[:, 0] - q[:, 0]
+            share = np.clip(-q[:, 0] / np.where(np.abs(across) < 1e-9, 1e-9, across), 0, 1)
+            bounce = crosses & (np.abs(q[:, 1] + share * (new[:, 1] - q[:, 1])) > gap / 2)
+            side = np.where(q[:, 0] < 0, -1, 1)
+            new[:, 0] = np.where(bounce, side * np.maximum(np.abs(new[:, 0]), 0.03), new[:, 0])
+            way = np.where(bounce, np.pi - way, way)
+            q = new
+            path.append(q.copy())
+        return np.array(path)
+
+    WIDE = 1.6                # half of the room, in heights of the room
+
+    def facts(self, p):
+        path = self._walk(p)
+        # Averaged over the last tenth: a few particles always go to and fro.
+        left = 100 * float((path[-len(path) // 10:, :, 0] < 0).mean())
+        return {"left_percent": round(left, 1), "even": abs(left - 50) <= 10, "time_times": round((len(path) - 1) / self.STEPS * 2 / p.heat, 1)}
 
     def _setup(self, p):
         area = body(p)
         words_row, rest = area.cut("top", 0.6, 0.1)
         self.names = words_row.columns(2, 0.4)
-        self.room, self.graph = rest.cut("top", rest.h * 0.68, 0.1)
+        self.room, self.graph = rest.cut("top", rest.h * (0.6 if narrow() else 0.68), 0.1)
         room, gap = self.room, p.opening * self.room.h
-        rng = np.random.default_rng(11)
-        r = 0.09
-        q = np.stack([rng.uniform(room.x0 + r, room.cx - r, p.particles), rng.uniform(room.y0 + r, room.y1 - r, p.particles)], 1)
-        way, speed = rng.uniform(0, 2 * np.pi, p.particles), 0.3 * p.heat
-        path = [q.copy()]
-        for _ in range(self.STEPS):
-            # Straight flight with small random turns, and mirrors for walls.
-            way = way + rng.normal(0, 0.25, p.particles)
-            new = q + speed * np.stack([np.cos(way), np.sin(way)], 1)
-            for k, (lo, hi) in enumerate(((room.x0 + r, room.x1 - r), (room.y0 + r, room.y1 - r))):
-                out = (new[:, k] < lo) | (new[:, k] > hi)
-                new[:, k] = np.clip(np.where(new[:, k] < lo, 2 * lo - new[:, k], np.where(new[:, k] > hi, 2 * hi - new[:, k], new[:, k])), lo, hi)
-                way = np.where(out, np.pi - way if k == 0 else -way, way)
-            crosses = (q[:, 0] - room.cx) * (new[:, 0] - room.cx) <= 0
-            share = np.clip((room.cx - q[:, 0]) / np.where(np.abs(new[:, 0] - q[:, 0]) < 1e-9, 1e-9, new[:, 0] - q[:, 0]), 0, 1)
-            height = q[:, 1] + share * (new[:, 1] - q[:, 1])
-            bounce = crosses & (np.abs(height - room.cy) > gap / 2)
-            side = np.where(q[:, 0] < room.cx, -1, 1)
-            new[:, 0] = np.where(bounce, room.cx + side * np.maximum(np.abs(new[:, 0] - room.cx), 0.12), new[:, 0])
-            way = np.where(bounce, np.pi - way, way)
-            q = new
-            path.append(q.copy())
-        self.path = np.array(path)
-        self.left = (self.path[..., 0] < room.cx).mean(1)
+        walk = self._walk(p)
+        self.steps = len(walk) - 1
+        self.left = (walk[..., 0] < 0).mean(1)
+        self.path = np.stack([room.cx + walk[..., 0] / self.WIDE * room.w / 2, room.cy + walk[..., 1] * room.h], -1)
         wall = [[(room.cx, room.y0), (room.cx, room.cy - gap / 2)], [(room.cx, room.cy + gap / 2), (room.cx, room.y1)]]
         self.plot = Plot(self.graph, (0, 1), (0, 100), x_ticks=False, grid=False)
-        half = self.plot.at(0, 50)[1]
+        a, half = self.plot.area, self.plot.at(0, 50)[1]
+        # Marks at equal times: a slower mixing shows as more of them, not as an unfinished picture.
+        self.pace = self.STEPS * p.heat
+        marks = [float(self.plot.px(k * self.pace / self.steps)) for k in range(1, int(self.steps / self.pace) + 1)]
         self.base = [title(p.title), card(room, MUTED, BG, 1, 3, 0.1), segments([w for w in wall if w[1][1] - w[0][1] > 0.01], INK, 6),
-                     self.plot.mob, dashed((self.plot.area.x0, half), (self.plot.area.x1, half), FAINT)]
+                     self.plot.mob, dashed((a.x0, half), (a.x1, half), FAINT), segments([[(x, a.y0 - 0.08), (x, a.y0 + 0.1)] for x in marks], MUTED, 3)]
 
     def _draw(self, p, u):
-        k = min(int(round(u * self.STEPS)), self.STEPS)
+        # The first part runs at the true pace of the slider, the rest is a time-lapse up to the end.
+        true_pace = min(self.pace, self.steps)
+        k = min(int(round(true_pace * u + (self.steps - true_pace) * max((u - 0.35) / 0.65, 0) ** 2)), self.steps)
         q, room = self.path[k], self.room
         start_left = q[:, 0] < room.cx
-        x = np.linspace(0, 1, self.STEPS + 1)[:max(k, 1) + 1]
+        x = np.linspace(0, 1, self.steps + 1)[:max(k, 1) + 1]
         left = self.left[:len(x)] * 100
         share = round(self.left[k] * 100)
         return [dots(q[start_left], 0.08, BLUE), dots(q[~start_left], 0.08, YELLOW),

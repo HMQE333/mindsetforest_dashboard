@@ -53,19 +53,21 @@ def test_enough_boxes():
     assert {"memory_palace", "analogy_bridge", "feedback_loop", "function_plot"} <= set(IDS)
 
 
+@pytest.mark.parametrize("view", ["wide", "compact"])
 @pytest.mark.parametrize("box_id", IDS)
-def test_layout_holds_everywhere(box_id):
+def test_layout_holds_everywhere(box_id, view):
     cls = SHELF.builtin[box_id]
     m = cls.manifest
     cases = [{}, *studio.extremes(m), stretched(m), {**stretched(m), **studio.extremes(m)[-1]}, *(anything(m, s) for s in range(12))]
     for params in cases:
         p = kit.normalize(m, params)
-        try:
-            parts = kit.layers(cls().build(p))
-        except ValueError:
-            assert box_id == "scale_ladder" and all(v <= 0 for v in p["values"])  # nothing above zero to place
-            continue
-        assert kit.picture_problems(parts) == [], params
+        with studio.seen_in(cls, view):
+            try:
+                parts = kit.layers(cls().build(p))
+            except ValueError:
+                assert box_id == "scale_ladder" and all(v <= 0 for v in p["values"])  # nothing above zero to place
+                continue
+            assert kit.picture_problems(parts) == [], params
 
 
 @pytest.mark.parametrize("box_id", IDS)
@@ -186,9 +188,9 @@ def test_feedback_behaviour():
     calm, _ = ready("feedback_loop", gain=0.3, delay=0)
     assert calm.x[-1] == pytest.approx(5, abs=0.05) and (np.diff(calm.x) <= 1e-9).all()
     ringing, _ = ready("feedback_loop", gain=1, delay=1.2)  # above 1/e, below pi/2: overshoots and settles
-    assert ringing.x.min() < 4 and abs(ringing.x[-1] - 5) < 1
+    assert ringing.x.min() < 4.5 and abs(ringing.x[-1] - 5) < 0.3
     wild, _ = ready("feedback_loop", gain=1, delay=2)       # above pi/2: never settles
-    assert np.ptp(wild.x[-600:]) > 5
+    assert np.ptp(wild.x[-900:]) > 2
     grows, _ = ready("feedback_loop", kind="reinforcing", gain=1, delay=0)
     assert grows.x[-1] == pytest.approx(0.6 * np.exp(5), rel=0.02)
 
@@ -210,7 +212,7 @@ def test_tank_settles():
 
 def test_balance_point_is_on_both_lines():
     b, p = ready("balance_point", falling_shift=2, rising_shift=-1)
-    x, y = b._meet(p, 2, -1)
+    x, y = b._meet(b._lines(p))
     assert y == pytest.approx(5 - p.falling_slope * (x - 5) + 2) == pytest.approx(5 + p.rising_slope * (x - 5) - 1)
 
 

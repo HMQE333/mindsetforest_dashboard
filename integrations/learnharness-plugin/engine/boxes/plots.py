@@ -3,6 +3,7 @@
 import numpy as np
 
 from box import *
+from boxes.common import ghost_curve, names_row, other_side, same_scale
 
 
 def _span(p):
@@ -16,13 +17,27 @@ X_MIN = number(-100, 100, -6, "From x", "Od x", 0.5)
 X_MAX = number(-100, 100, 6, "To x", "Do x", 0.5)
 
 
+def _known(value, places=4):
+    """A number for facts, or None where the formula has none."""
+    return round(float(value), places) if np.isfinite(value) else None
+
+
+def _row(area):
+    """A strip above the plot for two readings, and the rest: side by side when wide, one under the other when compact."""
+    top, rest = area.cut("top", sized(0.34) * (2.8 if narrow() else 1.75), 0.05)
+    return (top.rows(2) if narrow() else top.columns(2, 0.4)), rest
+
+
 class FunctionPlot(Box):
     manifest = {
         "id": "function_plot",
         "title": {"en": "Function with movable parameters", "pl": "Funkcja z ruchomymi parametrami"},
         "says": {"en": "How the output follows the input, and what each parameter does to the shape.",
                  "pl": "Jak wynik zależy od wejścia i co każdy parametr robi z kształtem."},
-        "good_for": ["function", "graph of an equation", "effect of a coefficient", "sine", "parabola", "exponential"],
+        "always": {"en": "one curve of one formula, true at every x; in the film a sways to show what it does",
+                   "pl": "jedna krzywa jednego wzoru, prawdziwa w każdym x; w filmie a się waha, by pokazać, co robi"},
+        "good_for": ["function", "graph of an equation", "effect of a coefficient", "sine", "parabola", "exponential",
+                     "funkcja", "wykres", "równanie", "współczynnik", "funkcja kwadratowa", "sinus", "wzór"],
         "shape": ["curve", "input-output", "parameter"],
         "params": {
             "title": TITLE,
@@ -31,31 +46,59 @@ class FunctionPlot(Box):
             "c": number(-5, 5, 0, "c", "c", 0.05), "x_min": X_MIN, "x_max": X_MAX,
             "x_label": words("x", "Horizontal axis", "Oś pozioma"), "y_label": words("y", "Vertical axis", "Oś pionowa"),
         },
+        "facts": {
+            "lowest": fact("lowest value shown", "najmniejsza wartość na obrazie"), "highest": fact("highest value shown", "największa wartość na obrazie"),
+            "lowest_at": fact("x of the lowest value", "x najmniejszej wartości"), "highest_at": fact("x of the highest value", "x największej wartości"),
+            "zeros": fact("how many times it crosses zero", "ile razy przecina zero"),
+        },
+        "main": ["a", "b", "c"], "ghost": ["a", "b", "c"],
         "example": {"expression": "a*x^2 + b*x + c", "a": 0.5, "b": 1, "c": -2, "x_min": -5, "x_max": 4},
     }
 
-    def _setup(self, p):
+    def _formula(self, p):
         self.f = compile_expression(p.expression, ("x", "a", "b", "c"))
+        self.xs = np.linspace(*_span(p), 401)
+        return self.values(p.a, p)
+
+    def facts(self, p):
+        ys = np.asarray(self._formula(p), dtype=float)
+        seen = np.where(np.isfinite(ys), ys, np.nan)
+        if np.isnan(seen).all():
+            return dict.fromkeys(self.manifest["facts"])
+        low, high = int(np.nanargmin(seen)), int(np.nanargmax(seen))
+        sign = np.sign(np.round(seen[~np.isnan(seen)], 9))
+        sign = sign[sign != 0]
+        jumps = np.abs(np.diff(seen[~np.isnan(seen)])) > 50 * max(np.nanpercentile(np.abs(np.diff(seen)), 50), 1e-9)   # 1/x does not cross zero
+        plain = not jumps.any()
+        return {"lowest": _known(seen[low]), "highest": _known(seen[high]), "lowest_at": _known(self.xs[low], 3), "highest_at": _known(self.xs[high], 3),
+                "zeros": int((np.diff(sign) != 0).sum()) if plain else None}
+
+    def _setup(self, p):
+        ys = self._formula(p)
         lo, hi = _span(p)
-        self.xs = np.linspace(lo, hi, 401)
-        ys = self.values(p.a, p)
         if not np.isfinite(ys).any():
             raise ValueError("the formula has no value anywhere between these x")
-        y = steady_range(np.concatenate([ys, self.values(1.6 * p.a, p)]), zero=True)
-        top, rest = body(p).cut("top", 0.6, 0.05)
+        y = steady_range(np.concatenate([v for q in same_scale(self, p) for v in (self.values(q.a, q), self.values(1.6 * q.a, q))]), zero=True)
+        names, area = names_row(self, body(p), BLUE)
+        top, rest = area.cut("top", 1.2 if narrow() else 0.65, 0.05)
         self.plot = Plot(rest, (lo, hi), y, p.x_label, p.y_label)
         used = [n for n in "abc" if any(ch == n for ch in _names(p.expression))]
         self.used = used
-        left, right = top.cut("left", top.w * (0.6 if used else 1.0), 0.3)
-        self.base = [title(p.title), self.plot.mob,
-                     formula("y = " + to_tex(p.expression, ("x", "a", "b", "c")), 0.42, BLUE, at=(self.plot.area.x0, top.cy),
+        if narrow():
+            left, right = top.rows(2) if used else (top, top)
+        else:
+            left, right = top.cut("left", top.w * (0.6 if used else 1.0), 0.3)
+        self.base = [title(p.title), self.plot.mob, *names,
+                     formula("y = " + to_tex(p.expression, ("x", "a", "b", "c")), 0.42, BLUE, at=(self.plot.area.x0, left.cy),
                              width=left.w - 1, height=0.62, align="left")]
-        self.spot = (self.plot.area.x1, top.cy), right.w
+        if other_side(self):
+            self.base.append(ghost_curve(self.plot, self.xs, self.values(other_side(self).a, other_side(self))))
+        self.spot = ((self.plot.area.x0, right.cy) if narrow() else (self.plot.area.x1, right.cy)), right.w - (1 if narrow() else 0)
 
     def _readout(self, p, a):
         """The parameters the formula uses, with a moving value of a."""
         text = ",  ".join(f"{n} = {fmt(a if n == 'a' else p[n])}" for n in self.used)
-        return [label(text, 0.36, YELLOW, at=self.spot[0], width=self.spot[1], align="right")] if text else []
+        return [label(text, 0.36, YELLOW, at=self.spot[0], width=self.spot[1], align="left" if narrow() else "right")] if text else []
 
     def values(self, a, p):
         return self.f(x=self.xs, a=float(a), b=float(p.b), c=float(p.c)) * np.ones(len(self.xs))
@@ -78,7 +121,7 @@ class FunctionPlot(Box):
 
         live = Live(trace, 0)
         scene.play(live.to(1, 2.4))
-        if "a" in self.used and p.a:
+        if "a" in self.used and p.a and not other_side(self):
             ghost = self.plot.curve(self.xs, ys, FAINT, 3)
 
             def sway(u):
@@ -109,7 +152,10 @@ class CompareCurves(Box):
         "title": {"en": "Two curves compared", "pl": "Porównanie dwóch krzywych"},
         "says": {"en": "Which of two dependencies is larger, where they cross, and how the gap grows.",
                  "pl": "Która z dwóch zależności jest większa, gdzie się przecinają i jak rośnie różnica."},
-        "good_for": ["comparison", "linear against exponential", "crossover point", "break-even", "gap between two trends"],
+        "always": {"en": "two formulas of the same x on the same axes; every ring is a place where they are equal",
+                   "pl": "dwa wzory tego samego x na tych samych osiach; każde kółko to miejsce, gdzie są równe"},
+        "good_for": ["comparison", "linear against exponential", "crossover point", "break-even", "gap between two trends",
+                     "porównanie", "próg opłacalności", "przecięcie", "różnica", "co się bardziej opłaca", "dwie krzywe"],
         "shape": ["two curves", "crossing", "gap"],
         "params": {
             "title": TITLE,
@@ -121,23 +167,38 @@ class CompareCurves(Box):
             "x_label": words("x", "Horizontal axis", "Oś pozioma"), "y_label": words("", "Vertical axis", "Oś pionowa"),
             "show_gap": switch(True, "Shade the gap", "Zacieniuj różnicę"),
         },
+        "facts": {
+            "first_crossing": fact("where they first cross", "gdzie przecinają się pierwszy raz"), "crossings": fact("how many times they cross", "ile razy się przecinają"),
+            "first_end": fact("the first one at the end", "pierwsza na końcu"), "second_end": fact("the second one at the end", "druga na końcu"),
+        },
+        "main": ["x_max"], "ghost": [],
         "example": {"first": "20*x", "second": "8*1.5^x", "first_name": "steady work", "second_name": "compounding",
                     "x_min": 0, "x_max": 10, "x_label": "years", "y_label": "result"},
     }
 
-    def _setup(self, p):
-        lo, hi = _span(p)
-        xs = np.linspace(lo, hi, 401)
-        self.xs, self.a, self.b = xs, curve_function(p.first)(xs), curve_function(p.second)(xs)
-        top, rest = body(p).cut("top", 0.6, 0.05)
-        self.plot = Plot(rest, (lo, hi), steady_range(np.concatenate([self.a, self.b]), zero=True), p.x_label, p.y_label)
-        self.base = [title(p.title), legend([(p.first_name, BLUE), (p.second_name, YELLOW)], top), self.plot.mob]
-        d = self.a - self.b
-        cross = []
+    def _both(self, p):
+        """(x, first, second, places where they meet)."""
+        xs = np.linspace(*_span(p), 401)
+        first, second = curve_function(p.first)(xs), curve_function(p.second)(xs)
+        d, cross = first - second, []
         for i in range(400):
             if np.isfinite(d[i]) and np.isfinite(d[i + 1]) and (d[i] == 0 or d[i] * d[i + 1] < 0) and d[i] != d[i + 1]:
                 t = d[i] / (d[i] - d[i + 1])
-                cross.append((xs[i] + t * (xs[i + 1] - xs[i]), self.a[i] + t * (self.a[i + 1] - self.a[i])))
+                cross.append((xs[i] + t * (xs[i + 1] - xs[i]), first[i] + t * (first[i + 1] - first[i])))
+        if d[-1] == 0 and d[-2] != 0:
+            cross.append((xs[-1], first[-1]))
+        return xs, first, second, cross
+
+    def facts(self, p):
+        _, first, second, cross = self._both(p)
+        return {"first_crossing": _known(cross[0][0], 3) if cross else None, "crossings": len(cross), "first_end": _known(first[-1]), "second_end": _known(second[-1])}
+
+    def _setup(self, p):
+        self.xs, self.a, self.b, cross = self._both(p)
+        top, rest = body(p).cut("top", 1.1 if narrow() else 0.6, 0.05)
+        everything = np.concatenate([v for q in same_scale(self, p) for v in self._both(q)[1:3]])
+        self.plot = Plot(rest, _span(p), steady_range(everything, zero=True), p.x_label, p.y_label)
+        self.base = [title(p.title), legend([(p.first_name, BLUE), (p.second_name, YELLOW)], top, 0.32), self.plot.mob]
         self.cross = cross[:6]
 
     def _draw(self, p, u):
@@ -172,35 +233,55 @@ class TangentSlope(Box):
         "title": {"en": "Slope as a sliding tangent", "pl": "Nachylenie jako sunąca styczna"},
         "says": {"en": "The rate of change at a moment: the tangent slides along the curve and its slope draws the derivative.",
                  "pl": "Tempo zmiany w danej chwili: styczna sunie po krzywej, a jej nachylenie rysuje pochodną."},
-        "good_for": ["derivative", "rate of change", "velocity from position", "marginal cost", "speeding up and slowing down"],
+        "always": {"en": "the lower curve is the exact slope of the upper one at the same x",
+                   "pl": "dolna krzywa to dokładne nachylenie górnej w tym samym x"},
+        "good_for": ["derivative", "rate of change", "velocity from position", "marginal cost", "speeding up and slowing down",
+                     "pochodna", "styczna", "nachylenie", "tempo zmian", "prędkość", "przyspieszenie", "różniczka"],
         "shape": ["curve", "slope", "two linked graphs"],
         "params": {
             "title": TITLE,
             "expression": words("sin(x) + x/3", "Formula in x", "Wzór w x", max=120),
-            "at": number(-100, 100, 4, "Where to stop", "Gdzie się zatrzymać", 0.05),
+            "at": number(-100, 100, 4, "{x_label}: where to stop", "{x_label}: gdzie się zatrzymać", 0.05),
             "x_min": number(-100, 100, 0, "From x", "Od x", 0.5), "x_max": number(-100, 100, 8, "To x", "Do x", 0.5),
             "x_label": words("x", "Horizontal axis", "Oś pozioma"),
             "value_name": words("value", "Name of the curve", "Nazwa krzywej"),
             "slope_name": words("slope", "Name of the slope", "Nazwa nachylenia"),
         },
+        "facts": {
+            "value_there": fact("value where it stops", "wartość tam, gdzie się zatrzymuje"), "slope_there": fact("slope where it stops", "nachylenie tam, gdzie się zatrzymuje"),
+            "steepest": fact("greatest slope shown", "największe nachylenie na obrazie"), "steepest_at": fact("x of the greatest slope", "x największego nachylenia"),
+        },
+        "main": ["at"], "ghost": [],
         "example": {"expression": "x^2/4", "at": 3, "x_min": -4, "x_max": 4, "value_name": "position",
                     "slope_name": "speed", "x_label": "time"},
     }
 
-    def _setup(self, p):
+    def _formula(self, p):
         lo, hi = _span(p)
         self.f = curve_function(p.expression)
         self.lo, self.hi, self.stop = lo, hi, min(max(float(p.at), lo), hi)
         self.xs = np.linspace(lo, hi, 401)
         self.ys, self.h = self.f(self.xs), (hi - lo) * 1e-5
         self.ds = self.slope(self.xs)
+        return lo, hi
+
+    def facts(self, p):
+        self._formula(p)
+        there = np.array([self.stop])
+        ds = np.where(np.isfinite(self.ds), self.ds, np.nan)
+        top = None if np.isnan(ds).all() else int(np.nanargmax(ds))
+        return {"value_there": _known(self.f(there)[0]), "slope_there": _known(self.slope(there)[0], 3),
+                "steepest": None if top is None else _known(ds[top], 3), "steepest_at": None if top is None else _known(self.xs[top], 2)}
+
+    def _setup(self, p):
+        lo, hi = self._formula(p)
         upper, lower = body(p).rows(2, 0.12)
         margin = 0.0
         for _ in range(2):  # the second time both have the wider margin, so their x axes line up
             self.top = Plot(upper, (lo, hi), steady_range(self.ys), "", p.value_name, x_ticks=False, margin=margin)
             self.low = Plot(lower, (lo, hi), steady_range(self.ds, zero=True), p.x_label, " ", margin=margin)
             margin = max(self.top.margin, self.low.margin)
-        self.name_at = (self.low.area.x0, lower.y1 - 0.2)
+        self.name_at = (self.low.area.x0, lower.y1 - 0.22)
         self.base = [title(p.title), self.top.mob, self.low.mob, self.top.curve(self.xs, self.ys, BLUE)]
 
     def slope(self, x):
@@ -245,7 +326,10 @@ class AreaUnderCurve(Box):
         "title": {"en": "Area as many thin strips", "pl": "Pole jako wiele cienkich pasków"},
         "says": {"en": "A total built from small pieces: thinner strips come closer to the exact area.",
                  "pl": "Suma z małych kawałków: im cieńsze paski, tym bliżej dokładnego pola."},
-        "good_for": ["integral", "accumulation", "distance from speed", "total from a rate", "Riemann sum"],
+        "always": {"en": "equal strips, each as high as the curve in its middle; parts below zero count as minus",
+                   "pl": "równe paski, każdy tak wysoki jak krzywa w jego środku; części poniżej zera liczą się na minus"},
+        "good_for": ["integral", "accumulation", "distance from speed", "total from a rate", "Riemann sum",
+                     "całka", "pole pod krzywą", "droga z prędkości", "suma", "zużycie", "sumowanie"],
         "shape": ["accumulation", "approximation", "area"],
         "params": {
             "title": TITLE,
@@ -257,37 +341,54 @@ class AreaUnderCurve(Box):
             "sum_name": words("strips", "Name of the sum", "Nazwa sumy"),
             "area_name": words("exact", "Name of the area", "Nazwa pola"),
         },
-        "example": {"expression": "3 + 2*sin(x)", "start": 0, "end": 6, "strips": 10, "x_label": "hours",
+        "facts": {
+            "strips_sum": fact("sum of the strips", "suma pasków"), "exact": fact("exact area", "dokładne pole"),
+            "off_by": fact("how far the strips are off", "o ile mylą się paski", unit="%"),
+        },
+        "main": ["strips", "end"], "ghost": [],
+        "example": {"expression": "1 + x^2/6", "start": 0, "end": 6, "strips": 10, "x_label": "hours",
                     "y_label": "km/h", "sum_name": "distance from strips", "area_name": "true distance"},
     }
 
-    def _setup(self, p):
+    def _formula(self, p):
         a, b = sorted((float(p.start), float(p.end)))
         if b - a < 1e-6:
             b = a + 1
         self.a, self.b, self.f = a, b, curve_function(p.expression)
+        values = self.f(np.linspace(a, b, 4001))
+        self.exact = float(np.sum((values[1:] + values[:-1]) / 2) * (b - a) / 4000)
+
+    def _heights(self, n):
+        edges = np.linspace(self.a, self.b, n + 1)
+        heights = np.nan_to_num(self.f((edges[1:] + edges[:-1]) / 2))
+        return edges, heights, float(heights.sum() * (self.b - self.a) / n)
+
+    def facts(self, p):
+        self._formula(p)
+        total = self._heights(p.strips)[2]
+        off = 100 * abs(total - self.exact) / abs(self.exact) if np.isfinite(self.exact) and abs(self.exact) > 1e-9 else np.nan
+        return {"strips_sum": _known(total), "exact": _known(self.exact), "off_by": _known(off, 3)}
+
+    def _setup(self, p):
+        self._formula(p)
+        a, b = self.a, self.b
         pad = (b - a) * 0.12
         self.xs = np.linspace(a - pad, b + pad, 401)
         self.ys = self.f(self.xs)
-        inside = np.linspace(a, b, 4001)
-        values = self.f(inside)
-        self.exact = float(np.sum((values[1:] + values[:-1]) / 2) * (inside[1] - inside[0]))
-        self.top, rest = body(p).cut("top", 0.6, 0.05)
+        self.slots, rest = _row(body(p))
         self.plot = Plot(rest, (a - pad, b + pad), steady_range(self.ys, zero=True), p.x_label, p.y_label)
         self.base = [title(p.title), self.plot.mob]
         self.curve = self.plot.curve(self.xs, self.ys, BLUE)
 
     def _strips(self, p, n):
-        edges = np.linspace(self.a, self.b, n + 1)
-        heights = np.nan_to_num(self.f((edges[1:] + edges[:-1]) / 2))
+        edges, heights, total = self._heights(n)
         plot, up, down = self.plot, [], []
         for i, h in enumerate(heights):
             x0, x1 = float(plot.px(edges[i])), float(plot.px(edges[i + 1]))
             y0, y1 = plot.at(0, 0)[1], plot.at(0, h)[1]
             gap = min(0.02, (x1 - x0) * 0.1)
             (up if h >= 0 else down).append([(x0 + gap, y0), (x1 - gap, y0), (x1 - gap, y1), (x0 + gap, y1)])
-        total = float(heights.sum() * (self.b - self.a) / n)
-        left, right = self.top.columns(2, 0.4)
+        left, right = self.slots
         return [polygons(up, YELLOW, 0.6), polygons(down, RED, 0.6), self.curve,
                 reading(p.sum_name, f"{fmt(total, 4)} ({n})", 0.34, YELLOW, at=left.center, width=left.w),
                 reading(p.area_name, fmt(self.exact, 4), 0.34, BLUE, at=right.center, width=right.w)]
@@ -314,42 +415,88 @@ class WaveSum(Box):
         "title": {"en": "Two waves added", "pl": "Suma dwóch fal"},
         "says": {"en": "Two rhythms add up point by point: they strengthen, cancel or beat against each other.",
                  "pl": "Dwa rytmy dodają się punkt po punkcie: wzmacniają się, znoszą albo dudnią."},
-        "good_for": ["interference", "superposition", "beats", "noise cancelling", "sound", "cycles in and out of phase"],
+        "always": {"en": "both waves are at the same place at the same time, and their sum is always drawn",
+                   "pl": "obie fale są w tym samym miejscu w tym samym czasie, a ich suma jest zawsze narysowana"},
+        "regime": "equal waves: phase 0 doubles, 180 cancels; nearly equal ones beat, as many beats on screen as the difference",
+        "good_for": ["interference", "superposition", "beats", "noise cancelling", "sound", "cycles in and out of phase", "guitar tuning",
+                     "interferencja", "dudnienia", "dźwięk", "fale", "strojenie gitary", "wygłuszanie hałasu", "faza"],
         "shape": ["wave", "sum", "phase"],
         "params": {
             "title": TITLE,
             "first_name": words("wave A", "First name", "Nazwa pierwszej"),
             "second_name": words("wave B", "Second name", "Nazwa drugiej"),
             "sum_name": words("A + B", "Name of the sum", "Nazwa sumy"),
-            "height_a": number(0, 2, 1, "Height of A", "Wysokość A", 0.05),
-            "height_b": number(0, 2, 1, "Height of B", "Wysokość B", 0.05),
-            "waves_a": number(0.5, 12, 4, "Waves of A on screen", "Ile fal A na ekranie", 0.1),
-            "waves_b": number(0.5, 12, 4, "Waves of B on screen", "Ile fal B na ekranie", 0.1),
-            "phase": number(0, 360, 90, "Shift of B, degrees", "Przesunięcie B, stopnie", 5),
+            "height_a": number(0, 2, 1, "{first_name}: height", "{first_name}: wysokość", 0.05),
+            "height_b": number(0, 2, 1, "{second_name}: height", "{second_name}: wysokość", 0.05),
+            "waves_a": number(0.5, 40, 4, "{first_name}: waves on screen", "{first_name}: ile fal na ekranie", 0.1),
+            "waves_b": number(0.5, 40, 4, "{second_name}: waves on screen", "{second_name}: ile fal na ekranie", 0.1),
+            "phase": number(0, 360, 90, "{second_name}: shift, degrees", "{second_name}: przesunięcie, stopnie", 5),
         },
-        "example": {"waves_a": 8, "waves_b": 9, "phase": 0, "sum_name": "what you hear"},
+        "facts": {
+            "beats": fact("times it swells on screen", "ile razy wzbiera na ekranie"), "strongest": fact("greatest height of the sum", "największa wysokość sumy"),
+            "weakest": fact("smallest height of the sum", "najmniejsza wysokość sumy"), "cancels": fact("somewhere they cancel out", "gdzieś się znoszą"),
+        },
+        "main": ["waves_b", "phase", "height_b"], "ghost": [],
+        "example": {"waves_a": 20, "waves_b": 23, "phase": 0, "sum_name": "what you hear"},
     }
 
+    def _swell(self, p, u, travel=0.0):
+        """Height of the sum of two waves around each place: exact for any two waves."""
+        turn = 2 * np.pi * ((p.waves_b - p.waves_a) * u + travel * (1 - p.waves_b / p.waves_a)) + np.radians(p.phase)
+        return np.sqrt(np.maximum(p.height_a ** 2 + p.height_b ** 2 + 2 * p.height_a * p.height_b * np.cos(turn), 0))
+
+    def facts(self, p):
+        height = self._swell(p, np.linspace(0, 1, 4001))
+        low, high = float(height.min()), float(height.max())
+        return {"beats": round(abs(p.waves_a - p.waves_b), 2) if p.height_a and p.height_b else 0, "strongest": round(high, 3), "weakest": round(low, 3),
+                "cancels": bool(low < 0.05 * max(p.height_a, p.height_b) and high > 0) or bool(high < 0.05 and p.height_a > 0)}
+
+    def _setup(self, p):
+        area = body(p)
+        waves = (p.first_name, BLUE, 2, 4), (p.second_name, YELLOW, 2, 4), (p.sum_name, GREEN, 4, 5)
+        self.rows, self.still = [], [title(p.title)]
+        if narrow():
+            word = sized(0.34) * 1.35
+            unit = (area.h - 3 * word - 0.2) / 16
+            y = area.y1
+            for name, color, half, width in waves:
+                self.still.append(label(name, 0.34, color, at=(area.x0, y - word / 2), width=area.w, align="left"))
+                y -= word
+                self.rows.append((y - half * unit, color, width))
+                y -= 2 * half * unit + 0.1
+            self.field, self.unit = area, unit
+        else:
+            names, self.field = area.cut("left", 2.4, 0.2)
+            self.unit = unit = area.h / 17
+            y = area.y1
+            for name, color, half, width in waves:
+                self.still.append(label(name, 0.36, color, at=(names.x1, y - half * unit), width=names.w, lines=3, align="right"))
+                self.rows.append((y - half * unit, color, width))
+                y -= (2 * half + 0.5) * unit
+        f = self.field
+        self.still.append(segments([[(f.x0, mid), (f.x1, mid)] for mid, _, _ in self.rows], FAINT, 2))
+
     def _draw(self, p, travel):
-        names, field = body(p).cut("left", 2.4, 0.2)
-        unit = field.h / 17
-        rows = ((2 * unit, p.first_name, BLUE, 3), (2 * unit, p.second_name, YELLOW, 3), (4 * unit, p.sum_name, GREEN, 6))
-        u = np.linspace(0, 1, 361)
+        f = self.field
+        u = np.linspace(0, 1, int(min(max(361, 26 * max(p.waves_a, p.waves_b)), 1041)))
         a = p.height_a * np.sin(2 * np.pi * (p.waves_a * u - travel))
         # Both travel at the same speed, so the pattern moves without changing.
         b = p.height_b * np.sin(2 * np.pi * (p.waves_b * u - travel * p.waves_b / p.waves_a) + np.radians(p.phase))
-        parts, y = [], field.y1
-        for (half, name, color, width), wave in zip(rows, (a, b, a + b)):
-            mid = y - half
-            parts += [line([(field.x0, mid), (field.x1, mid)], FAINT, 2),
-                      line(np.stack([field.x0 + u * field.w, mid + wave * unit], 1), color, width + 1),
-                      label(name, 0.36, color, at=(names.x1, mid), width=names.w, lines=3, align="right")]
-            y -= 2 * half + unit / 2
+        parts = [line(np.stack([f.x0 + u * f.w, mid + wave * self.unit], 1), color, width) for (mid, color, width), wave in zip(self.rows, (a, b, a + b))]
+        if abs(p.waves_a - p.waves_b) > 0.05 and p.height_a and p.height_b and min(p.waves_a, p.waves_b) >= 3:
+            # What the ear follows when two tones beat.
+            x, mid = np.linspace(0, 1, 241), self.rows[2][0]
+            swell = self._swell(p, x, travel) * self.unit
+            dash = [slice(k, k + 4) for k in range(0, 240, 5)]
+            parts.append(segments([np.stack([f.x0 + x[d] * f.w, mid + way * swell[d]], 1) for way in (1, -1) for d in dash], INK, 2.5, 0.8))
         return parts
 
     def build(self, p):
-        return [title(p.title), *self._draw(p, 0)]
+        self._setup(p)
+        return [*self.still, *self._draw(p, 0)]
 
     def animate(self, scene, p):
-        scene.add(title(p.title))
+        self._setup(p)
+        scene.add(*self.still)
+        # About two waves pass, however many there are.
         scene.play(Live(lambda s: self._draw(p, s), -min(p.waves_a * 0.35, 2.0)).to(0, 4.2, linear))

@@ -1,5 +1,7 @@
 """Boxes for remembering and for carrying understanding over from something already known."""
 
+import math
+
 import numpy as np
 
 from box import *
@@ -11,7 +13,10 @@ class MemoryPalace(Box):
         "title": {"en": "Memory palace", "pl": "Pałac pamięci"},
         "says": {"en": "A walk through places you know; in each one a vivid image holds one thing to remember.",
                  "pl": "Spacer po znanych miejscach; w każdym żywy obraz trzyma jedną rzecz do zapamiętania."},
-        "good_for": ["mnemonic", "memorising a list", "method of loci", "speech without notes", "vocabulary", "exam"],
+        "always": {"en": "a walk in one order; one image in each place stands for one fact",
+                   "pl": "spacer w jednej kolejności; jeden obraz w każdym miejscu oznacza jeden fakt"},
+        "good_for": ["mnemonic", "memorising a list", "method of loci", "speech without notes", "vocabulary", "exam",
+                     "pałac pamięci", "zapamiętać listę", "mnemotechnika", "nauka na pamięć", "egzamin", "słówka"],
         "shape": ["path", "place and image", "ordered list"],
         "params": {
             "title": TITLE,
@@ -20,22 +25,30 @@ class MemoryPalace(Box):
             "facts": items(["fact 1", "fact 2", "fact 3", "fact 4"], "What each image stands for", "Co oznacza każdy obraz", 2, 8),
             "hide_facts": switch(False, "Hide the answers (quiz)", "Ukryj odpowiedzi (sprawdzian)"),
         },
+        "facts": {"places": fact("places on the walk", "miejsca na trasie"), "answers_hidden": fact("the answers are hidden", "odpowiedzi są ukryte")},
+        "main": ["hide_facts"], "ghost": [],
         "example": {"title": "Planets by distance from the Sun", "places": ["door", "hall", "kitchen", "garden"],
                     "images": ["thermometer that burst", "Venus statue on skates", "globe in the sink", "red chocolate bar"],
                     "facts": ["Mercury", "Venus", "Earth", "Mars"]},
     }
 
+    def _count(self, p):
+        return min(len(p.places), len(p.images), len(p["facts"]))
+
+    def facts(self, p):
+        return {"places": self._count(p), "answers_hidden": p.hide_facts}
+
     def _setup(self, p):
         area = body(p)
-        n = min(len(p.places), len(p.images), len(p.facts))
-        columns = n if n <= 4 else (n + 1) // 2
-        grid = area.rows(1 if n <= 4 else 2, 0.55)
+        n = self._count(p)
+        columns = 2 if narrow() else n if n <= 4 else (n + 1) // 2
+        grid = area.rows(math.ceil(n / columns), 0.3 if n > 6 and narrow() else 0.45 if narrow() else 0.55)
         rooms = []
         for r, row in enumerate(grid):
-            line_of = [c for c in row.columns(columns, 0.55)]
-            rooms += line_of if r == 0 else line_of[::-1]  # the walk turns around at the end of a row
+            line_of = row.columns(columns, 0.55)
+            rooms += line_of[::-1] if r % 2 else line_of  # the walk turns around at the end of a row
         rooms = rooms[:n]
-        if n <= 4:
+        if n <= 4 and not narrow():
             rooms = [Area(r.x0, max(r.y0, area.cy - 2.35), r.x1, min(r.y1, area.cy + 2.35)) for r in rooms]
         self.rooms = rooms
         self.links, self.cards = [], []
@@ -53,16 +66,20 @@ class MemoryPalace(Box):
     def _room(self, p, k, a, color):
         """A room in perspective, its name on the floor, the image on the back wall."""
         tall = a.h
-        head, foot = min(0.52, tall * 0.2), min(0.75, tall * 0.26)
+        head, foot = max(0.42, min(0.52, tall * 0.2)), max(0.42, min(0.8, tall * 0.26))
         back = Area(a.x0 + 0.2, a.y0 + foot, a.x1 - 0.2, a.y1 - head)
         corners = [[(a.x0, a.y0), (back.x0, back.y0)], [(a.x1, a.y0), (back.x1, back.y0)],
                    [(a.x0, a.y1), (back.x0, back.y1)], [(a.x1, a.y1), (back.x1, back.y1)]]
         room = [card(a, color, PANEL, 1, 3, 0.05), segments(corners, color, 1.5, 0.45),
                 polygon([(back.x0, back.y0), (back.x1, back.y0), (back.x1, back.y1), (back.x0, back.y1)], color, 0.16, 1.5, color),
-                label(f"{k + 1}. {p.places[k]}", 0.3, color, at=(a.cx, a.y1 - head / 2), width=a.w - 0.35, smallest=0.2)]
-        image = label(p.images[k], 0.46, INK, at=back.center, width=back.w - 0.2, lines=max(1, min(int(back.h / 0.42), 4)), weight="SemiBold", smallest=0.24)
-        fact = label("?" if p.hide_facts else p.facts[k], 0.32, YELLOW, at=(a.cx, a.y0 + foot / 2), width=a.w - 0.4,
-                     lines=2 if foot > 0.6 else 1, smallest=0.21)
+                label(f"{k + 1}. {p.places[k]}", 0.3, color, at=(a.cx, a.y1 - head / 2), width=a.w - 0.35)]
+        # The most telling thing in the room: as large as the back wall allows, on as many lines as fit there.
+        for size, lines in ((0.46, 4), (0.46, 3), (0.46, 2), (0.36, 4), (0.36, 3), (0.36, 2), (0.36, 1)):
+            image = label(p.images[k], size, INK, at=back.center, width=back.w - 0.2, lines=lines, weight="SemiBold")
+            if not len(image.submobjects) or image.get_height() <= back.h - 0.1 and not (image.cut and lines < 4 and size > 0.4):
+                break
+        fact = label("?" if p.hide_facts else p["facts"][k], 0.34, YELLOW, at=(a.cx, a.y0 + foot / 2), width=a.w - 0.4,
+                     lines=2 if foot > 0.75 else 1)
         return [room, image, fact]
 
     def build(self, p):
@@ -101,7 +118,10 @@ class AnalogyBridge(Box):
         "title": {"en": "Analogy: the known carries the new", "pl": "Analogia: znane niesie nowe"},
         "says": {"en": "Part by part, something you know matches something new, up to the place where the likeness breaks.",
                  "pl": "Część po części coś znanego pasuje do nowego, aż do miejsca, w którym podobieństwo się kończy."},
-        "good_for": ["analogy", "metaphor", "transfer of knowledge", "explaining the new by the known", "limits of a comparison"],
+        "always": {"en": "each part on the left truly matches the part on its right; it compares two things and shows no process",
+                   "pl": "każda część po lewej naprawdę odpowiada części po prawej; to porównanie, a nie przebieg"},
+        "good_for": ["analogy", "metaphor", "transfer of knowledge", "explaining the new by the known", "limits of a comparison",
+                     "analogia", "metafora", "porównanie do", "co jest jak co", "podobieństwo"],
         "shape": ["mapping", "correspondence", "comparison of structures"],
         "params": {
             "title": TITLE,
@@ -110,62 +130,68 @@ class AnalogyBridge(Box):
             "known_parts": items(["pump", "pipe width", "flow"], "Parts of the known", "Części znanego", 2, 6),
             "new_parts": items(["battery", "resistance", "current"], "Matching parts of the new", "Pasujące części nowego", 2, 6),
             "links": items(["pushes", "limits", "moves"], "What each pair has in common", "Co łączy każdą parę", 0, 6),
-            "break_at": integer(0, 6, 0, "Pair that does not fit (0 = none)", "Para, która nie pasuje (0 = żadna)"),
-            "breaks": words("a cut pipe leaks, a cut wire does not", "Where the analogy breaks", "Gdzie analogia się kończy", max=140),
+            "break_at": integer(0, 6, 0, "Pair where the likeness stops (0 = none)", "Para, przy której podobieństwo się kończy (0 = żadna)"),
+            "breaks": words("a cut pipe leaks, a cut wire does not", "Where the likeness stops and what is true there", "Gdzie podobieństwo się kończy i co jest prawdą", max=240),
         },
+        "facts": {"pairs": fact("matched parts", "dopasowane części"), "stops_at": fact("the pair where it stops", "para, przy której się kończy")},
+        "main": ["break_at"], "ghost": [],
         "example": {"known": "training a muscle", "new": "learning a language", "known_parts": ["load", "rest", "soreness"],
                     "new_parts": ["hard sentences", "sleep", "feeling lost"], "links": ["stimulus", "growth happens here", "sign of work"],
                     "break_at": 3, "breaks": "being lost for weeks is not progress, soreness passes in days"},
     }
 
+    def _count(self, p):
+        return min(len(p.known_parts), len(p.new_parts))
+
+    def facts(self, p):
+        n = self._count(p)
+        return {"pairs": n, "stops_at": p.known_parts[p.break_at - 1] if 0 < p.break_at <= n else None}
+
     def _setup(self, p):
-        area = body(p)
-        n = min(len(p.known_parts), len(p.new_parts))
-        rest = area
+        rest, n = body(p), self._count(p)
         self.end = []
         if p.breaks:
-            foot, rest = area.cut("bottom", 0.95, 0.2)
-            cross = (foot.x0 + 0.5, foot.cy)
-            self.end = [card(foot, RED, RED, 0.1, 2, 0.12), _cross(cross, 0.16, RED, 6),
-                        label(p.breaks, 0.34, INK, at=(foot.x0 + 0.95, foot.cy), width=foot.w - 1.25, lines=2, align="left")]
-        heads, rows = rest.cut("top", 0.75, 0.05)
-        side = 4.1
-        self.heads = [label(p.known, 0.44, BLUE, at=(heads.x0 + side / 2, heads.cy), width=side, lines=2, weight="SemiBold"),
-                      label(p.new, 0.44, YELLOW, at=(heads.x1 - side / 2, heads.cy), width=side, lines=2, weight="SemiBold")]
-        strips = rows.rows(n, 0.0)
+            # As high as the sentence needs: what is true instead is the half that must not be lost.
+            wide = rest.w - (1.05 if narrow() else 1.25)
+            words_ = label(p.breaks, 0.34, INK, width=wide, lines=3 if not narrow() else 6 if n < 5 else 4, align="left")
+            foot, rest = rest.cut("bottom", max(words_.get_height() + 0.35, 0.8), 0.15)
+            words_.shift(np.array([rest.x0 + rest.w - wide - 0.15, foot.cy, 0.0]) - np.array([0.0, float(words_.get_center()[1]), 0.0]))
+            self.end = [card(foot, RED, RED, 0.1, 2, 0.12), _cross((foot.x0 + 0.45, foot.cy), 0.16, RED, 6), words_]
+        heads, rows = rest.cut("top", 0.95 if narrow() else 0.75, 0.05)
+        side = 2.95 if narrow() else 4.1
+        self.heads = [label(p.known, 0.4 if narrow() else 0.44, BLUE, at=(heads.x0 + side / 2, heads.cy), width=side, lines=2, weight="SemiBold"),
+                      label(p.new, 0.4 if narrow() else 0.44, YELLOW, at=(heads.x1 - side / 2, heads.cy), width=side, lines=2, weight="SemiBold")]
         self.pairs = []
-        for k, strip in enumerate(strips):
-            half = min(strip.h * 0.4, 0.5)
+        for k, strip in enumerate(rows.rows(n, 0.0)):
+            half = min(strip.h * 0.43, 0.52)
             left = Area(strip.x0, strip.cy - half, strip.x0 + side, strip.cy + half)
             right = Area(strip.x1 - side, strip.cy - half, strip.x1, strip.cy + half)
             broken = p.break_at == k + 1
-            color = RED if broken else GREEN
-            two = 2 if half > 0.36 else 1
-            a, b = (left.x1 + 0.12, strip.cy), (right.x0 - 0.12, strip.cy)
-            known = [card(left, BLUE, PANEL, 1, 2.5, 0.12), label(p.known_parts[k], 0.36, INK, at=left.center, width=side - 0.3, lines=two, smallest=0.22)]
-            new = [card(right, RED if broken else YELLOW, PANEL, 1, 2.5, 0.12),
-                   label(p.new_parts[k], 0.36, INK, at=right.center, width=side - 0.3, lines=two, smallest=0.22)]
-            word = label(p.links[k], 0.3, color, at=(strip.cx, strip.cy + 0.27), width=b[0] - a[0] - 0.5) if k < len(p.links) and strip.h > 0.6 else None
-            self.pairs.append((known, new, a, b, broken, color, word))
+            two = 2 if half > 0.4 * sized(0.34) / 0.34 else 1
+            word = label(p.links[k], 0.32, MUTED if broken else GREEN, width=right.x0 - left.x1 - 0.3, lines=2 if strip.h > 1.2 else 1) if k < len(p.links) and strip.h > 0.6 else None
+            # The arrow makes room for its word: under one line, or under two.
+            low = strip.cy - (0.24 if word else 0)
+            if word:
+                word.shift(np.array([strip.cx, low + 0.14 + word.get_height() / 2, 0.0]) - np.array([0.0, float(word.get_center()[1]), 0.0]))
+            a, b = (left.x1 + 0.12, low), (right.x0 - 0.12, low)
+            # Where the likeness stops both parts stay true, so nothing is crossed out: the pair only steps back.
+            known = [card(left, MUTED if broken else BLUE, PANEL, 1, 2.5, 0.12), label(p.known_parts[k], 0.36, INK, at=left.center, width=side - 0.25, lines=two)]
+            new = [card(right, MUTED if broken else YELLOW, PANEL, 1, 2.5, 0.12), label(p.new_parts[k], 0.36, INK, at=right.center, width=side - 0.25, lines=two)]
+            self.pairs.append((known, new, a, b, broken, word))
         self.base = [title(p.title)]
 
     def _link(self, pair, s):
-        _, _, a, b, broken, color, _ = pair
+        _, _, a, b, broken, _ = pair
         if s <= 0.02:
             return []
         tip = (a[0] + (b[0] - a[0]) * s, a[1])
-        if not broken:
-            return [arrow(a, tip, color, 4.5)]
-        parts = [dashed(a, tip, color, 4)]
-        if s > 0.95:
-            parts.append(_cross((b[0] - 0.4, a[1]), 0.18, color, 7))
-        return parts
+        return [dashed(a, tip, MUTED, 4)] if broken else [arrow(a, tip, GREEN, 4.5)]
 
     def build(self, p):
         self._setup(p)
         parts = [*self.base, *self.heads]
         for pair in self.pairs:
-            parts += [*pair[0], *pair[1], *self._link(pair, 1), *([pair[6]] if pair[6] else [])]
+            parts += [*pair[0], *pair[1], *self._link(pair, 1), *([pair[5]] if pair[5] else [])]
         return [*parts, *self.end]
 
     def animate(self, scene, p):
@@ -181,7 +207,7 @@ class AnalogyBridge(Box):
                 s = min(max(t - k, 0) / 0.7, 1)
                 parts += self._link(pair, s * s * (3 - 2 * s))
                 if s >= 1:
-                    parts += [*pair[1], *([pair[6]] if pair[6] else [])]
+                    parts += [*pair[1], *([pair[5]] if pair[5] else [])]
             return parts
 
         n = len(self.pairs)

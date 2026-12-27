@@ -5,6 +5,7 @@ import math
 import numpy as np
 
 from box import *
+from boxes.common import ghost_curve, names_row, other_side, same_scale
 
 
 def bell(x, mean, spread):
@@ -21,7 +22,11 @@ class BellCurve(Box):
         "title": {"en": "Bell curve: average and spread", "pl": "Krzywa dzwonowa: średnia i rozrzut"},
         "says": {"en": "Where the middle is, how far cases stray from it, and what share lies beyond a limit.",
                  "pl": "Gdzie jest środek, jak daleko odbiegają przypadki i jaka część leży za granicą."},
-        "good_for": ["normal distribution", "standard deviation", "percentile", "risk of extreme values", "test scores", "tolerance"],
+        "always": {"en": "a perfectly even bell: as many cases below the average as above, extremes very rare",
+                   "pl": "idealnie równy dzwon: tyle samo przypadków poniżej średniej co powyżej, skrajne bardzo rzadkie"},
+        "regime": "within 1 spread of the average lie 68%, within 2 lie 95%, within 3 lie 99.7%",
+        "good_for": ["normal distribution", "standard deviation", "percentile", "risk of extreme values", "test scores", "tolerance",
+                     "rozkład normalny", "odchylenie standardowe", "krzywa Gaussa", "centyl", "średnia i rozrzut", "wyniki testu"],
         "shape": ["distribution", "spread", "tail"],
         "params": {
             "title": TITLE,
@@ -32,21 +37,42 @@ class BellCurve(Box):
             "x_label": words("", "What is measured", "Co mierzymy"),
             "share_name": words("share", "Word before the percentage", "Słowo przed procentem"),
         },
+        "facts": {
+            "share": fact("part that is shaded", "zacieniowana część", unit="%"), "limit_in_spreads": fact("distance of the limit from the average, in spreads", "odległość granicy od średniej, w rozrzutach"),
+            "limit_shown": fact("the limit lies on the axis", "granica leży na osi", is_=True, why="the limit is outside the axis; move axis_from or axis_to"),
+        },
+        "main": ["limit", "mean", "spread"], "ghost": ["mean", "spread"],
         "example": {"mean": 100, "spread": 15, "limit": 120, "x_label": "test score", "share_name": "better than 120"},
     }
 
-    def _setup(self, p):
+    def _axis(self, p):
         lo, hi = sorted((float(p.axis_from), float(p.axis_to)))
-        if hi - lo < 5:
-            lo, hi = lo - 5, hi + 5
-        top, rest = body(p).cut("top", 0.65, 0.05)
+        return (lo, hi) if hi - lo >= 5 else (lo - 5, hi + 5)
+
+    def _share(self, p):
+        """(from, to, part of all cases between them)."""
+        below, far = share_below(p.limit, p.mean, p.spread), abs(p.limit - p.mean)
+        return {"above": (p.limit, math.inf, 1 - below), "below": (-math.inf, p.limit, below),
+                "within": (p.mean - far, p.mean + far, 2 * share_below(p.mean + far, p.mean, p.spread) - 1)}[p.side]
+
+    def facts(self, p):
+        lo, hi = self._axis(p)
+        return {"share": float(f"{100 * self._share(p)[2]:.4g}"), "limit_in_spreads": round((p.limit - p.mean) / p.spread, 2), "limit_shown": lo <= p.limit <= hi}
+
+    def _setup(self, p):
+        lo, hi = self._axis(p)
+        names, area = names_row(self, body(p), BLUE)
+        top, rest = area.cut("top", 0.65, 0.05)
         # Height is measured against a spread of an eighth of the axis, so a narrow bell visibly grows.
-        own = bell(0, 0, p.spread)
+        own = max(bell(0, 0, q.spread) for q in same_scale(self, p))
         peak = max(own, min(bell(0, 0, (hi - lo) / 8), 4 * own)) * 1.12
         self.plot = Plot(rest, (lo, hi), (0, peak), p.x_label, y_ticks=False)
         self.xs = np.linspace(lo, hi, 401)
         self.top = top
-        self.base = [title(p.title), self.plot.mob]
+        self.base = [title(p.title), self.plot.mob, *names]
+        if other_side(self):
+            q = other_side(self)
+            self.base.append(ghost_curve(self.plot, self.xs, bell(self.xs, q.mean, q.spread)))
 
     def _draw(self, p, spread, shade):
         plot, xs = self.plot, self.xs
@@ -54,10 +80,8 @@ class BellCurve(Box):
         lo, hi = plot.x
         a = plot.area
         parts = []
-        below = share_below(p.limit, p.mean, spread)
         far = abs(p.limit - p.mean)
-        x0, x1, share = {"above": (p.limit, hi, 1 - below), "below": (lo, p.limit, below),
-                         "within": (p.mean - far, p.mean + far, 2 * share_below(p.mean + far, p.mean, spread) - 1)}[p.side]
+        x0, x1, share = self._share(p)
         x0, x1 = max(x0, lo), min(x1, hi)
         if x1 > x0 and shade > 0:
             part = np.linspace(x0, x0 + (x1 - x0) * shade, 200)
@@ -72,8 +96,8 @@ class BellCurve(Box):
             if lo <= x <= hi:
                 at = plot.at(x, 0)[0]
                 parts.append(line([(at, a.y0), (at, plot.at(x, bell(x, p.mean, spread))[1])], YELLOW, 4))
-        if shade > 0:
-            text = "<0.1" if 0 < share < 0.001 else fmt(100 * share * shade)
+        if shade >= 0.999:  # not while the part is still being filled: a number in between would mean nothing
+            text = "<0.1" if 0 < share < 0.001 else fmt(100 * share)
             parts.append(reading(p.share_name, f"{text}%", 0.4, YELLOW, at=self.top.center, width=self.top.w))
         return parts
 
@@ -96,7 +120,11 @@ class SamplingBell(Box):
         "title": {"en": "Averages make a bell", "pl": "Średnie układają się w dzwon"},
         "says": {"en": "Average a few random draws, repeat many times: the averages gather in a bell, whatever the source looks like.",
                  "pl": "Uśrednij kilka losowań i powtórz wiele razy: średnie zbiorą się w dzwon, niezależnie od źródła."},
-        "good_for": ["central limit theorem", "sampling", "why averages are stable", "polling", "law of large numbers"],
+        "always": {"en": "every draw is independent and comes from the same fixed source",
+                   "pl": "każde losowanie jest niezależne i pochodzi z tego samego, stałego źródła"},
+        "regime": "averages of n draws spread sqrt(n) times less than single draws: 4 halve it, 25 leave a fifth",
+        "good_for": ["central limit theorem", "sampling", "why averages are stable", "polling", "law of large numbers",
+                     "centralne twierdzenie graniczne", "próba", "sondaż", "średnie", "prawo wielkich liczb", "kostka"],
         "shape": ["accumulation of samples", "distribution", "order from randomness"],
         "params": {
             "title": TITLE,
@@ -106,24 +134,36 @@ class SamplingBell(Box):
             "source_name": words("single draws", "Name of the source", "Nazwa źródła"),
             "result_name": words("averages", "Name of the averages", "Nazwa średnich"),
         },
+        "facts": {
+            "average": fact("middle of the averages", "środek średnich"), "spread_single": fact("spread of single draws", "rozrzut pojedynczych losowań"),
+            "spread_of_averages": fact("spread of the averages", "rozrzut średnich"), "narrower_times": fact("how many times narrower", "ile razy węziej", unit="×"),
+        },
+        "main": ["sample_size", "samples", "source"], "ghost": [],
         "example": {"source": "two_peaks", "sample_size": 10, "source_name": "one voter", "result_name": "average of 10 voters"},
     }
 
+    MEAN_SD = {"even": (5, 10 / math.sqrt(12)), "skewed": (10 / 3, 10 / math.sqrt(18)), "two_peaks": (5, math.sqrt(3.5 ** 2 + 4 / 12)), "dice": (3.5, math.sqrt(35 / 12))}
+
+    def facts(self, p):
+        mean, sd = self.MEAN_SD[p.source]
+        root = math.sqrt(p.sample_size)
+        return {"average": round(mean, 2), "spread_single": round(sd, 2), "spread_of_averages": round(sd / root, 2), "narrower_times": round(root, 2)}
+
     def _setup(self, p):
         rng = np.random.default_rng(5)
+        mean, sd = self.MEAN_SD[p.source]
         shape = (p.samples, p.sample_size)
         if p.source == "even":
-            draws, mean, sd, dens = rng.uniform(0, 10, shape), 5, 10 / math.sqrt(12), lambda x: np.full_like(x, 0.1)
+            draws, dens = rng.uniform(0, 10, shape), lambda x: np.full_like(x, 0.1)
         elif p.source == "skewed":  # triangle falling from 0 to 10
             draws = 10 * (1 - np.sqrt(rng.uniform(0, 1, shape)))
-            mean, sd, dens = 10 / 3, 10 / math.sqrt(18), lambda x: (10 - x) / 50
+            dens = lambda x: (10 - x) / 50
         elif p.source == "two_peaks":
             pick = rng.uniform(0, 1, shape) < 0.5
             draws = np.where(pick, rng.uniform(0.5, 2.5, shape), rng.uniform(7.5, 9.5, shape))
-            mean, sd = 5, math.sqrt(3.5 ** 2 + 4 / 12)
             dens = lambda x: np.where(((x >= 0.5) & (x <= 2.5)) | ((x >= 7.5) & (x <= 9.5)), 0.25, 0.0)
         else:
-            draws, mean, sd = rng.integers(1, 7, shape).astype(float), 3.5, math.sqrt(35 / 12)
+            draws = rng.integers(1, 7, shape).astype(float)
             dens = None
         self.mean, self.sd = mean, sd / math.sqrt(p.sample_size)
         self.values = draws.mean(1)
@@ -143,9 +183,11 @@ class SamplingBell(Box):
         start = lo + 0.5 - step / 2 if dens is None else lo
         self.edges = np.arange(start, hi + step, step)
         top = 1.35 * bell(0, 0, max(self.sd, step / 2.5))
-        self.big = Plot(lower, (lo, hi), (0, top), "", p.result_name, y_ticks=False)
+        self.big = Plot(lower, (lo, hi), (0, top), "", " ", y_ticks=False)
+        self.count_y = lower.y1 - sized(0.3) * 0.67
         self.step = step
-        self.base = [title(p.title), small.mob, *source, self.big.mob]
+        self.base = [title(p.title), small.mob, *source, self.big.mob,
+                     label(p.result_name, 0.3, MUTED, at=(self.big.area.x0, self.count_y), width=self.big.area.w - 1.4, align="left")]
 
     def _draw(self, p, n):
         n = max(1, int(round(n)))
@@ -161,7 +203,7 @@ class SamplingBell(Box):
         x = np.linspace(lo, hi, 301)
         fade = min(1.0, n / max(p.samples, 1) * 1.2)
         return [polygons(shapes, YELLOW, 0.7), self.big.curve(x, bell(x, self.mean, self.sd), INK, 3.5, 0.15 + 0.85 * fade),
-                label(str(n), 0.4, YELLOW, at=(self.big.area.x1, self.big.area.y1 + 0.25), width=2, align="right")]
+                label(str(n), 0.36, YELLOW, at=(self.big.area.x1, self.count_y), width=1.2, align="right")]
 
     def build(self, p):
         self._setup(p)
