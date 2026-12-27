@@ -5,8 +5,8 @@ import { jsonIn } from "../services/models.ts";
 import { readParam } from "./params.ts";
 import { isAside } from "./plan-checks.ts";
 import { numbersSaid } from "./spoken-numbers.ts";
-import { subject } from "./words.ts";
-import { alike, disclaims, flat, hedged, pointsAtPicture, proportions, sentences, wholeSentences } from "./wording.ts";
+import { subject, wrongLanguage } from "./words.ts";
+import { alike, disclaims, flat, hedged, leavesIt, pointsAtPicture, proportions, saysNothing, sentences, wholeSentences } from "./wording.ts";
 
 /** Reading a picture's words against what it shows. The program knows the numbers of every picture; the planner
  * wrote its sentences before anybody had computed them. So each plan is read once more, beside the drawing, with
@@ -149,6 +149,9 @@ export function strangeNumbers(r: Reading): string[] {
 		}
 	return [...out.values()].slice(0, 6);
 }
+
+/** Numbers that came into the sentences and that the picture does not hold. */
+export const invented = (before: Reading, after: Reading): string[] => { const had = strangeNumbers(before); return strangeNumbers(after).filter((note) => !had.includes(note)); };
 
 // ---------------------------------------------------------------- what the program sees
 /** A text that only counts, such as "10 mln km" or "1."; a name before the number makes it a thing. */
@@ -311,8 +314,8 @@ const UNDRAWN = /\bnie (?:pokazuje|widac|rysuje|ma)\b|\bpokazuj\w+ (?:tylko|jedy
 const DENIES = /\b(?:odwrot\w*|przeciw\w*|sprzecz\w*|zaprzecz\w*|rosni\w*|wzrost\w*|spad\w*|male\w*|wyzej|nizej|wyzsz\w*|nizsz\w*|najpierw|zamiast|opposite|contradict\w*|den(?:y|ies)|instead|ris\w+|fall\w*|grow\w*|drop\w*|high\w*|low\w*|larg\w+|small\w+|first|before|after|settles?|never)\b/;
 const OPPOSES = /\b(?:odwrot\w*|przeciw\w*|sprzecz\w*|zaprzecz\w*|opposite|contradict\w*|den(?:y|ies))\b/;
 const undrawn = (v: { why: string; kind: string }): boolean => (v.kind === "not there" && !OPPOSES.test(flat(v.why))) || ((v.kind === "" || v.kind === "opposite") && UNDRAWN.test(flat(v.why)) && !DENIES.test(flat(v.why)));
-/** A step and, as another one, what its other side shows. */
-const bothSides = (steps: readonly unknown[]): { params?: unknown }[] => steps.filter(isObject).flatMap((step) => [step, ...(isObject(step.compare) ? [{ params: step.compare.params }] : [])]);
+/** A step and, as another one, what its other side shows, with the names of both. */
+const bothSides = (steps: readonly unknown[]): { params?: unknown }[] => steps.filter(isObject).flatMap((step) => [step, ...(isObject(step.compare) ? [{ params: step.compare.params }, { params: { name: step.compare.name, other: step.compare.other } }] : [])]);
 const wordsIn = (steps: readonly { params?: unknown }[]): Set<string> => new Set(steps.flatMap(({ params }) => (isObject(params) ? Object.values(params) : [])).flat().filter((value): value is string => typeof value === "string").flatMap(subject));
 /** Things of the request that stood in the picture and are gone from it, whatever the sentences beside it say. */
 export function lostNames(asked: string, before: readonly { params?: unknown }[], after: readonly { params?: unknown }[]): string[] {
@@ -347,6 +350,25 @@ function renamed(asked: string, old: unknown, now: unknown, siblings: readonly u
 	const first = /^\p{Lu}\p{Ll}{2,}/u.exec(old.trim())?.[0];
 	const proper = !!first && (new RegExp(`(?<=[\\p{L}\\d,] )${first}(?!\\p{L})`, "u").test(asked) || siblings.some((one) => typeof one === "string" && /^\p{Ll}/u.test(one)));
 	return proper && !translated && /^\p{Ll}/u.test(now.trim()) && !subject(old).some((word) => subject(now).some((one) => alike(one, word)));
+}
+/** Whether words that change nothing the program computes would still make another picture: a name at another thing, the two sides with each other's
+ * names, an arrow the other way round, another choice or formula, another number in a label. Somebody has to read it again, as with new numbers. */
+export function replaced(before: readonly PlanStep[], after: readonly PlanStep[], manifests: readonly Manifest[]): boolean {
+	const plain = (text: string) => flat(text).replace(/\s+/g, " "), digits = (text: string) => brief(text.match(/\d+(?:[.,]\d+)?/g) ?? []);
+	return before.length !== after.length || before.some((step, i) => {
+		const next = after[i]!, manifest = manifests[i];
+		if (!step.compare !== !next.compare) return true;
+		const slots = ({ params, compare }: PlanStep): Map<string, string> => new Map([["", params], ["other ", compare?.params ?? {}], ["side ", compare ? { name: compare.name, other: compare.other } : {}]].flatMap(([side, all]) => Object.entries(all as Params).flatMap(([name, value]) => (Array.isArray(value) ? value : [value]).flatMap((item, k): [string, string][] => (typeof item === "string" ? [[`${side as string}${name} ${k}`, item]] : [])))));
+		const old = slots(step), now = slots(next), group = (slot: string) => slot.replace(/ \d+$/, "").replace(/^side .*/, "side").replace(/^other /, "");
+		return [...now].some(([slot, text]) => {
+			const was = old.get(slot);
+			if (was === undefined || plain(was) === plain(text)) return false;
+			const spec = manifest?.params[group(slot)], drawn = !slot.startsWith("side ") && spec;
+			if (drawn && (spec.type === "choice" || (spec.type === "text" && isFormula(spec.default)))) return true;
+			if (digits(was) !== digits(text) || /\S\s*[>→]\s*\S/.test(text) || /\S\s+-\s+\S[^:]*(?::|$)/.test(was)) return true;
+			return [...old].some(([place, one]) => place !== slot && group(place) === group(slot) && plain(one) === plain(text));
+		});
+	});
 }
 // ---------------------------------------------------------------- a repair is whole or none
 /** The empty form, copied. */
@@ -483,7 +505,7 @@ export function guarded(asked: string, answer: Record<string, unknown>, verdict:
 }
 const boxesOf = (plan: Plan) => plan.steps.map((step) => step.box).join();
 /** Whether another plan is worse than the one it would replace: the answer is gone, or a named thing out of the same kind of picture. */
-export const worse = (asked: string, before: Plan, after: Plan): boolean => (!!before.say.trim() && !after.say.trim()) || (disclaims(after.say) && !disclaims(before.say)) || boxesOf(before) === boxesOf(after) && lostNames(asked, before.steps, after.steps).length > 0;
+export const worse = (asked: string, before: Plan, after: Plan): boolean => (!!before.say.trim() && !after.say.trim()) || (disclaims(after.say) && !disclaims(before.say)) || boxesOf(before) === boxesOf(after) && lostNames(asked, bothSides(before.steps), bothSides(after.steps)).length > 0;
 /** The complaint leaves what the words say about the picture standing: when nothing better comes, they stay too. */
 export const harmless = (verdict: { why: string; kind: string; other?: string }): boolean => /^(?:question|lost|language|no answer|denies them|wording|found)$/.test(verdict.kind) || undrawn(verdict) || (!verdict.kind && !!verdict.other && !DENIES.test(flat(verdict.why)));
 export interface Denied { title: boolean; /** Sentences of "say". */ say: string[]; captions: number[] }
@@ -542,6 +564,18 @@ export function verdictOf(answer: string): Verdict | undefined {
 	const other = typeof said.other === "string" ? said.other.trim() : "";
 	return { ok: false, ...more, why: why.slice(0, 600), kind: typeof said.kind === "string" ? said.kind.trim().toLowerCase() : "", ...(other ? { other: other.slice(0, 600) } : isObject(said.fix) ? { fix: said.fix } : {}) };
 }
+/** The verdict as it was meant: a word for "leave it" is no new text, and a repair in another language than theirs is none. */
+export function sound(verdict: Verdict | undefined, r: Reading): Verdict | undefined {
+	if (!verdict || verdict.ok || !verdict.fix) return verdict;
+	const { plan, lang } = r, none = (value: unknown, old = "") => typeof value === "string" && !!value.trim() && saysNothing(value, old);
+	const texts = (value: unknown): string[] => (typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(texts) : isObject(value) ? Object.values(value).flatMap(texts) : []);
+	const { title, say, steps } = verdict.fix;
+	// The words of a formula or a choice are English by right.
+	const spoken = texts([title, say, ...(Array.isArray(steps) ? steps.map((step) => (isObject(step) ? step.caption : "")) : [])]);
+	if (lang && [...spoken, spoken.join(" "), texts(steps).filter((text) => !isFormula(text)).join(" ")].some((text) => wrongLanguage(text, lang))) return { ...verdict, fix: {} };
+	const bare = (all: unknown): unknown => (isObject(all) ? Object.fromEntries(Object.entries(all).filter(([, value]) => !(typeof value === "string" && leavesIt(value)))) : all);
+	return { ...verdict, fix: { ...verdict.fix, title: none(title, plan.title) ? "" : title, say: none(say, plan.say) ? "" : say, ...(Array.isArray(steps) ? { steps: steps.map((step, i) => (!isObject(step) ? step : { ...step, ...(none(step.caption, plan.steps[i]?.caption) ? { caption: "" } : {}), ...(isObject(step.params) ? { params: bare(step.params) } : {}), ...(isObject(step.compare) ? { compare: { ...bare(step.compare) as object, ...(isObject(step.compare.params) ? { params: bare(step.compare.params) } : {}) } } : {}) })) } : {}) } };
+}
 /** Most of its words stand in the picture or beside it: the topic, or a thing that is dealt with. */
 function stands(thing: string, plan: Plan): boolean {
 	const words = subject(thing).filter((word) => /\p{L}{3}/u.test(word)), has = [...subject([plan.title, plan.say, ...plan.steps.map((step) => step.caption)].join(" ")), ...wordsIn(plan.steps)];
@@ -555,7 +589,7 @@ export function question(verdict: Verdict, r: Reading, asked: ReadonlySet<string
 	if (!fix) return undefined;
 	const written = (answer: string, most: number): string => {
 		const said = jsonIn(answer, "sentence"), text = isObject(said) && typeof said.sentence === "string" ? said.sentence.trim() : "";
-		return /^\W*(?:no|nie|none)\W*$/i.test(text) || text.length > most || disclaims(text) ? "" : text;
+		return /^\W*(?:no|nie|none)\W*$/i.test(text) || text.length > most || disclaims(text) || saysNothing(text, r.plan.say) || (r.lang && wrongLanguage(text, r.lang)) ? "" : text;
 	};
 	const says = (say: string, why: string): Verdict => (!say ? verdict : verdict.ok ? { ...verdict, ok: false, why, kind: "denies them", fix: {}, say } : { ...verdict, say });
 	const now = verdict.say ?? r.plan.say, plan = { ...r.plan, say: now };

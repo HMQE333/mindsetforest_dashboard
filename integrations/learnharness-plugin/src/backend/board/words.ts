@@ -87,6 +87,11 @@ export function smallWords(text: string): { words: number; en: number; pl: numbe
 	const all = tokens(text);
 	return { words: all.length, en: all.filter((word) => EN_SMALL.has(word) && !PL_SMALL.has(word)).length, pl: all.filter((word) => PL_SMALL.has(word) && word !== "to" && word !== "a" && word !== "i" && word !== "do").length + (/[ąćęłńśźż]/i.test(text) ? 2 : 0) };
 }
+/** Long enough to show its language, and in the other one. */
+export function wrongLanguage(value: string, lang: Lang): boolean {
+	const { words, en, pl } = smallWords(value);
+	return words >= 5 && (lang === "pl" ? en >= 2 && pl === 0 : pl >= 2 && en === 0);
+}
 /** 0..1: how much of `wanted` occurs in `given`. */
 export function overlap(wanted: readonly string[], given: ReadonlySet<string>): number {
 	if (!wanted.length) return 0;

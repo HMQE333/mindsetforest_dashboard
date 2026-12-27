@@ -6,7 +6,7 @@ import { isObject } from "../input.ts";
 import type { Services } from "../services/index.ts";
 import { jsonIn } from "../services/models.ts";
 import { authorSystem } from "./author-brief.ts";
-import { CHECK_SYSTEM, checkPrompt, deniedIn, guarded, misleading, numbersIn, quoted, sameSides, strangeNumbers, verdictOf, type Reading } from "./check.ts";
+import { CHECK_SYSTEM, checkPrompt, deniedIn, guarded, invented, misleading, numbersIn, quoted, sameSides, sound, strangeNumbers, type Reading, verdictOf } from "./check.ts";
 import type { Engine } from "./engine.ts";
 import { complete } from "./params.ts";
 import { boxLine, checkPlan, holdsContrast } from "./planner.ts";
@@ -131,7 +131,7 @@ async function answering(s: Services, engine: Engine, box: Manifest, step: PlanS
 	const rows = await engine.facts(box.id, [step.params, ...(step.compare ? [{ ...step.params, ...step.compare.params }] : [])], signal, { words: true, course: true });
 	const reading: Reading = { text: wanted.asked, about: "", lang: wanted.lang, plan: { ...plan, fit: "exact" }, manifests: [box], rows, line: boxLine, contrast: holdsContrast(wanted.asked), remarks: [], doubts: [] };
 	if (strangeNumbers(reading).some((note) => note.includes("the picture has"))) return {};
-	const verdict = verdictOf(await s.models.ask({ use: "planner", purpose: "background", system: CHECK_SYSTEM, prompt: checkPrompt(reading), signal, limits: { silent: 30_000, total: 60_000 }, options: { maxRetries: 0, cacheRetention: "long" } }).catch(() => { signal.throwIfAborted(); return ""; }));
+	const verdict = sound(verdictOf(await s.models.ask({ use: "planner", purpose: "background", system: CHECK_SYSTEM, prompt: checkPrompt(reading), signal, limits: { silent: 30_000, total: 60_000 }, options: { maxRetries: 0, cacheRetention: "long" } }).catch(() => { signal.throwIfAborted(); return ""; })), reading);
 	if (!verdict || verdict.ok) return { say: plan.say, asked: wanted.asked };
 	/** A caption that the numbers deny does not go out either, whether or not a better one was written. */
 	const denied = deniedIn(reading, verdict)?.captions.length ? { caption: box.says[wanted.lang] } : {};
@@ -140,6 +140,8 @@ async function answering(s: Services, engine: Engine, box: Manifest, step: PlanS
 	// The words were written for numbers that this box does not open with.
 	if (fix.refused || (Array.isArray(fix.steps) && isObject(fix.steps[0]) && (fix.steps[0].compare !== undefined || Object.keys(isObject(fix.steps[0].params) ? fix.steps[0].params : {}).length))) return denied;
 	const caption = Array.isArray(fix.steps) && isObject(fix.steps[0]) && typeof fix.steps[0].caption === "string" ? fix.steps[0].caption : "";
+	// Nobody reads these words again, so they bring no number that the picture does not have.
+	if (invented(reading, { ...reading, plan: { ...reading.plan, say: String(fix.say || plan.say), steps: [{ ...plan.steps[0]!, caption: caption || plan.steps[0]!.caption }] } }).length) return denied;
 	// Fault was found with the words and nothing better written: they do not go out as they are.
 	const say = typeof fix.say === "string" && fix.say.trim() ? fix.say : verdict.kind === "wording" || caption ? plan.say : "";
 	return { ...denied, ...(say ? { say, asked: wanted.asked } : {}), ...(caption ? { caption } : {}) };

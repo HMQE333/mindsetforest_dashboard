@@ -3,14 +3,14 @@ import { compareMode, wordsOnly } from "../../shared/picture.ts";
 import { isObject } from "../input.ts";
 import type { Services } from "../services/index.ts";
 import { jsonIn } from "../services/models.ts";
-import { CHECK_SYSTEM, checkPrompt, corrected as fixed, deniedBy, deniedIn, found, guarded, harmless, isBlank, isGiven, isUsed, knownGap, lifted, LOOK_SYSTEM, misleading, numbersIn, ONCE, question, quoted, sameSides, strangeNumbers, suspects, verdictOf, worse, type Denied, type Reading, type Verdict } from "./check.ts";
+import { CHECK_SYSTEM, checkPrompt, corrected as fixed, deniedBy, deniedIn, found, guarded, harmless, invented, isBlank, isGiven, isUsed, knownGap, lifted, LOOK_SYSTEM, misleading, numbersIn, ONCE, question, quoted, replaced, sameSides, sound, strangeNumbers, suspects, verdictOf, worse, type Denied, type Reading, type Verdict } from "./check.ts";
 import { generalWord } from "./examples-pl.ts";
 import { carriesWords, complete, readParam } from "./params.ts";
 import { IN_FULL, type Evidence } from "./graph.ts";
 import { EXAMPLES } from "./planner-examples.ts";
 import { brokenPair, isAside, needsNoBox, ONE_TRY, oneMechanism, reachFor, tryWords, typicalTry, whereItEnds } from "./plan-checks.ts";
 import { brokenProduct, numbersSaid } from "./spoken-numbers.ts";
-import { asksInside, goesOn, languageOf, pointsElsewhere, smallWords } from "./words.ts";
+import { asksInside, goesOn, languageOf, pointsElsewhere, wrongLanguage } from "./words.ts";
 import { answerIn, disclaims, isSketch, mendPolish, pointsAtPicture, sentences, sideName, wholeSentences } from "./wording.ts";
 
 /** One model call from "what the learner said" to "which boxes, with which parameters", and beside the drawing a
@@ -243,11 +243,6 @@ function readCompare(raw: unknown, manifest: Manifest, params: Params, at: strin
 	if (!Object.keys(other).length) { problems.push(`${at}.compare: both sides have the same values, so there is nothing to compare. Give the other side its own value, or leave compare out.`); return undefined; }
 	if (!name || !other_ || name === other_) { problems.push(`${at}.compare needs two different short names: "name" for this side, "other" for the other.`); return undefined; }
 	return { params: other, name, other: other_ };
-}
-/** Texts long enough to show their language that are in the wrong one. */
-function wrongLanguage(value: string, lang: Lang): boolean {
-	const { words, en, pl } = smallWords(value);
-	return words >= 5 && (lang === "pl" ? en >= 2 && pl === 0 : pl >= 2 && en === 0);
 }
 
 export interface Asked { text: string; /** What the picture on the board was asked for with. */ earlier?: readonly string[] | undefined; /** Undefined when the request does not show its language. */ lang?: Lang | undefined; another?: boolean; full?: ReadonlySet<string> | undefined }
@@ -570,18 +565,18 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 		}
 		/** Nothing better came, or nobody has read it. */
 		const back = (why: string) => { if (state !== base) s.log.info(`back to the first plan: ${why}`); return settle(base); };
-		/** New numbers with no round left for a whole reading: one question about them. */
-		async function holds(next: State): Promise<boolean> {
+		/** New numbers with no round left for a whole reading, or in the words only: one question about them. */
+		async function holds(next: State, where = "The picture has just got other numbers."): Promise<boolean> {
 			const reading = await readingOf(next), was = state.read!.reading;
-			if (refusedBy(reading).length || reading.same!.length || strangeNumbers(reading).some((note) => note.includes("the picture has") && !strangeNumbers(was).includes(note))) return false;
-			const said = await reader(`${checkPrompt(reading)}\n\nANSWER THIS ONLY:\nThe picture has just got other numbers. Is there a sentence in TITLE, SAY, a caption or the names that they deny, or a number that is not so in the real thing? Write it. Answer NO if all of it holds.`, LOOK_SYSTEM);
+			if (refusedBy(reading).length || reading.same!.length || invented(was, reading).some((note) => note.includes("the picture has"))) return false;
+			const said = await reader(`${checkPrompt(reading)}\n\nANSWER THIS ONLY:\n${where} Is there a sentence in TITLE, SAY, a caption or the names that they deny, or a number that is not so in the real thing? Write it. Answer NO if all of it holds.`, LOOK_SYSTEM);
 			request.signal.throwIfAborted();
 			next.read = { reading, verdict: { ok: true } };
 			return sentenceIn(said) === "NO";
 		}
 		for (let round = 1; ; round++) {
 			const { now, text } = state, plan = now.plan!, reading = await readingOf(state), prompt = checkPrompt(reading);
-			let verdict = verdictOf(await reader(prompt));
+			let verdict = sound(verdictOf(await reader(prompt)), reading);
 			request.signal.throwIfAborted();
 			// Nobody waits for the second look: the picture is up.
 			for (let open = verdict && question(verdict, reading, asked); verdict && open && asked.size < QUESTIONS; open = question(verdict, reading, asked)) {
@@ -621,9 +616,12 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 			}
 			s.log.info(`the picture is corrected: ${verdict.why}`);
 			// New words were written beside the numbers they are about. New numbers have to be read once more.
-			const later = await factsOf(request, changed.plan.steps), moved = figures(changed.plan.steps, later) !== figures(plan.steps, reading.rows), after: State = { text: next, now: changed };
+			const later = await factsOf(request, changed.plan.steps), moved = figures(changed.plan.steps, later) !== figures(plan.steps, reading.rows) || replaced(plan.steps, changed.plan.steps, reading.manifests), after: State = { text: next, now: changed };
 			request.signal.throwIfAborted();
 			if (!moved) {
+				// A number that came with the new words is not in the picture: it is no better read than new numbers of the picture. Where nothing was answered before, it is better than that.
+				const unsaid = !plan.say.trim() || disclaims(plan.say), strange = invented(reading, { ...reading, plan: changed.plan, rows: later }).filter((note) => !unsaid || note.includes("the picture has"));
+				if (strange.length && !(await holds(after, `The words have just got a number that the picture does not show: ${strange.join("; ")}.`))) return rest();
 				after.read = { reading: { ...reading, plan: changed.plan, rows: later }, verdict: refused.length ? { ...verdict, fix: {} } : { ok: true } };
 				return refused.length ? settle(after, refused.map(([i]) => Number(i))) : stands(after);
 			}

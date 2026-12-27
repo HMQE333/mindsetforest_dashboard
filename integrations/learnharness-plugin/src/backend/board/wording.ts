@@ -43,6 +43,15 @@ const DISCLAIMER = [
 	/\b(?:is|are) not (?:shown|drawn|pictured)\b/, /\b(?:isn't|aren't) (?:shown|drawn|pictured)\b/, /\b(?:picture|drawing|chart|graph|animation) (?:does not|doesn't|cannot|can't) (?:show|draw|say|tell|explain)\b/, /\b(?:only shows|shows only)\b/, /\bnot (?:in|on) (?:this|the) (?:picture|chart|graph)\b/,
 ];
 export const disclaims = (text: string): boolean => DISCLAIMER.some((said) => said.test(flat(text)));
+/** Written in place of a text: "unchanged", "bez zmian", "...", "<new sentence>", or one word where a sentence stood. */
+const AS_IT_WAS = /^(?:(?:the )?same(?: as (?:before|above|now))?|unchanged|no changes?(?: needed)?|(?:keep|stays?|leave)(?: (?:it|as is|as it is|the same))?|as (?:is|before|above)|bez zmian\w*|nie zmienia\w*|(?:tak )?jak (?:bylo|wyzej|teraz|poprzednio|przedtem)|to samo|(?:zostaje|zostaw)(?: jak (?:jest|bylo))?)$/, NO_WORD = /^(?:ok|okay|null|none|nothing|undefined|n\/?a|todo|brak|nic)$/;
+const IN_BRACKETS = /^\s*(?:<[^>]*>|\[[^\]]*\]|\{[^}]*\})\s*$/;
+/** The same for a name in a picture, where "none", "-" and "%" are words. */
+export const leavesIt = (text: string): boolean => AS_IT_WAS.test(flat(text).replace(/[.!…]+$/, "")) || /^\s*[.…]+\s*$/.test(text) || IN_BRACKETS.test(text);
+export function saysNothing(text: string, old = ""): boolean {
+	const count = (value: string) => value.match(/[\p{L}\d]+/gu)?.length ?? 0, bare = flat(text).replace(/^[\W_]+|[\W_]+$/g, "");
+	return !bare || AS_IT_WAS.test(bare) || NO_WORD.test(bare) || IN_BRACKETS.test(text) || (count(old) > 2 && count(text) < 2);
+}
 /** Sends the eye to the picture: a word for looking, a place, a part of a drawing. */
 const POINTS = /\b(?:patrz\w*|popatrz\w*|spojrz\w*|zobacz\w*|zauwaz\w*|widac|widzisz|widzimy|porownaj\w*|sledz\w*|obraz(?:ek|ku|ie|u)?|rysun\w+|wykres\w*|animacj\w+|slup(?:ek|k\w+)|krzyw(?:a|ej|e|ych)|strzalk\w+|po (?:lewej|prawej)|na (?:gorze|dole)|look|watch|see|notice|follow|compare|picture|drawing|chart|graph|animation|bars?|curves?|arrows?|on the (?:left|right)|at the (?:top|bottom))\b/;
 /** A colour is a thing of the world (a leaf, a light, a wine) unless it stands at something drawn. */
