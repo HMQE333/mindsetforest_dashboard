@@ -63,6 +63,16 @@ def test_frame(worker):
     assert reply["params"]["eccentricity"] == 0.85 and "x" not in reply["params"] and reply["ms"] >= 0
 
 
+def test_the_language_of_a_request_and_the_words_of_a_new_box(worker):
+    row = {"names": ["a", "b"], "values": [1.5, 109200]}
+    pl, en = (worker.ask(op="frame", box="bars", params=row, width=640, lang=lang)["jpeg"] for lang in ("pl", "en"))
+    assert pl != en and en == worker.ask(op="frame", box="bars", params=row, width=640)["jpeg"]
+    reply = worker.ask(op="check", source=source("return [title('ok'), label(f'{p.x:.1f} min', at=(0, 1), width=4), dot((p.x / 9, 0), 0.5, BLUE)]", animate="scene.play(reveal(self.build(p), 3.0))", name="other_box",
+                       params='"x": {"type": "number", "min": 0, "max": 9, "step": 0.1, "default": 4.6, "label": {"en": "x", "pl": "x"}}', facts='return {"size": p.x}').replace('"main": []', '"main": ["x"]'), lang="pl")
+    assert reply["ok"], reply
+    assert reply["texts"] == ["ok", "4,6 min"]
+
+
 def test_live_frames_are_fast(worker):
     times = []
     for k in range(20):
