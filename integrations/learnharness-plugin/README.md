@@ -7,8 +7,10 @@ It adds one button to the top bar of a lesson and one page called **Board**. [Po
 
 **Board.** Say or type what you want to see: "how insulin keeps blood sugar steady". A picture drawn by
 [manim](https://github.com/3b1b/manim), the tool behind 3Blue1Brown, appears first, then its animation, with
-sliders that redraw it while you drag. "What if it reacts twice as late?" changes the same picture. The board
-thinks in boxes: 32 ready animations whose words and numbers can be anything. A model picks the box, or a chain of
+sliders that redraw it while you drag. "What if it reacts twice as late?" changes the same picture;
+**Undo** and **Compare with before** are one click away. **Bigger** opens the same board, sliders included, in a large
+window over the lesson. The board
+thinks in boxes: 40 ready animations whose words and numbers can be anything. A model picks the box, or a chain of
 up to three, and dresses it as your subject. What it has shown once it remembers, and draws again without a model.
 When nothing fits you get the nearest box now, while a new one is written, checked and offered. The tutor can use
 the board too, and the picture then stands in the lesson.
@@ -44,15 +46,17 @@ For a newer version replace `dist/` and restart LearnHarness. `data/` next to it
 | For | Do this |
 |---|---|
 | Anything that thinks | Have a model in the app's Settings. The plugin uses your Cheap model, and your Strong one to write new boxes. Each use can get its own model in the plugin's settings. |
+| Speaking to the board | LearnHarness itself turns speech into text. Press **Speak** once: if it is not set up yet, the board says so and a button opens **Settings > Providers** at Dictation. Choose **Parakeet (on-device)** and press Download: free, local, and it recognises Polish by itself. Other engines need a key and the right Dictation language. |
 | Board | Open the board and press **Prepare the board**. It installs manim into the plugin's own folder: no terminal, no LaTeX, no ffmpeg. About 660 MB on disk (have 1.5 GB free), and Python is downloaded when the computer has none that fits. |
 | Obsidian | Paste or pick the vault folder in a context. To save finds, choose the vault in the plugin's settings. |
-| MindsetForest | In MindsetForest open **Settings > Agents**, make a key, and paste key and address into the plugin's settings. Give it `read`, and `notes` if it may save. |
+| MindsetForest | In MindsetForest open **Settings > Agents (MCP)**, copy the server address, make a key, and paste both into the plugin's settings (one paste that holds both is fine too). Give it `read`, and `notes` if it may save. |
 
 The board needs 64-bit Windows, macOS or x64 Linux with OpenGL 3.3; software rendering is enough. There are no
 ready-made packages for Linux on ARM. Without the engine, a key or a vault the rest keeps working, and each
 part says what it is missing.
 
-Shortcuts: `Ctrl+Shift+O` board, `Ctrl+Shift+K` panel, `Ctrl+Shift+Y` start or stop talking. LearnHarness turns
+Shortcuts: `Ctrl+Shift+O` board, `Ctrl+Shift+K` panel, `Ctrl+Shift+Y` start talking; it stops when you go quiet, or
+when you press again. Short sentences work as buttons and cost nothing: "slower", "again", "undo", "compare", "bigger". LearnHarness turns
 the Tab key off, so Up and Down move between our controls.
 
 ## Privacy and costs
@@ -66,7 +70,8 @@ There is no server of ours and no telemetry. Your data goes to three places, eac
     returns passages to the tutor.
   - Byproduct: the new text of the lesson.
 - **Your MindsetForest server**, with your key: the words that are searched and the notes that are saved.
-- **pypi.org and GitHub**, when you press Prepare, for Python and its packages.
+- **pypi.org and GitHub**, when you press Prepare, for Python and its packages. On a Windows computer without
+  OpenGL 3.3 the board offers to fetch Mesa from GitHub too (67 MB), only when you press that button.
 
 Files that look like passwords or keys are left out by a pattern check. It can miss one: do not point a context at
 a folder with secrets. The vault is read-only, except for one file of ours that finds are appended to. The
@@ -75,9 +80,9 @@ MindsetForest key lies unencrypted in `data/credentials.json`, readable by your 
 | Model call | When | Size |
 |---|---|---|
 | Plan of a picture | a request the board does not remember | about 10,000 tokens in, of which most are the same each time and can come from the provider's cache; a second call if the answer cannot be used |
-| New box, Strong model | nothing fits; can be switched off | 1 to 4 calls |
+| New box, Strong model | nothing fits, at most 5 a day by itself; can be switched off | 1 to 4 calls, and one that reads the box's numbers against your request |
 | Profile, note at the side | a pack is switched on or changed; a new lesson | one call each, sometimes a second |
-| Byproduct | off until you say what to collect; about 900 characters of new lesson text | one short task, at most 3 finds; pauses while 12 are unread |
+| Byproduct | off until you say what to collect; after about 3,000 characters of new lesson text and 5 minutes, or a pause of 3 minutes with at least 900 | one call, sometimes a second, at most 3 finds; the panel shows what an hour costs; pauses while 12 are unread |
 
 ## The fence around generated code
 
@@ -93,10 +98,13 @@ readable files in `data/board/boxes/` and can be deleted in the gallery.
 
 ## What is not proven
 
-- It was tested on Linux in Chrome, against a LearnHarness source checkout that calls itself 0.9.3. Windows,
-  macOS and the desktop app have not been tried.
+- It was tested in Chrome, against a LearnHarness source checkout that calls itself 0.9.3: on Linux, and on Windows
+  and macOS only on build machines without a person in front of them. The desktop app has not been tried.
 - All tests use a scripted model. How well a real one picks boxes, writes them, or finds analogies depends on it.
-- Dictation uses LearnHarness's own control. It was not tried with a real voice.
+- Dictation uses LearnHarness's own control. It was tried with a recorded tone and a stand-in for speech recognition,
+  not with a real voice. "Stop when I go quiet" reads the level meter the app draws, so it depends on that drawing.
+- The large window gets its size by pulling the app's own window corners. If a later LearnHarness changes its
+  windows, it opens small and can be resized by hand.
 - The MindsetForest part was tested against a stand-in written from the server's source.
 - Remembered requests match by word stems, not by meaning. Another way of saying it costs one call.
 
@@ -118,7 +126,7 @@ node tests/e2e.mjs                                     # the whole walk, 3 to 5 
 ```
 
 `tests/e2e.mjs` installs the packed ZIP, drives the real interface in Chrome with the real engine, and prints
-pass or fail with measured numbers for each objective O1 to O16. Licence: AGPL-3.0-only; the font in `engine/fonts`
+pass or fail with measured numbers for each objective O1 to O19. Licence: AGPL-3.0-only; the font in `engine/fonts`
 is under the OFL.
 
 ## Po polsku
@@ -126,7 +134,8 @@ is under the OFL.
 Wtyczka do LearnHarness. Cztery rzeczy:
 
 - **Tablica**: mówisz, co chcesz zobaczyć, i po chwili masz obraz, a potem animację z manima z suwakami. Dalej
-  wystarczy mówić, co zmienić. Tablica składa obrazy z gotowych klocków, pamięta to, co już pokazała, a gdy
+  wystarczy mówić, co zmienić; każdą zmianę można cofnąć albo porównać z poprzednim obrazem. „Powiększ” otwiera
+  ten sam obraz z suwakami w dużym oknie. Tablica składa obrazy z gotowych klocków, pamięta to, co już pokazała, a gdy
   niczego nie ma, pokazuje najbliższy klocek i w tle robi nowy.
 - **Kontekst**: włączane paczki z twoim celem, tym, kim chcesz się stać, i tym, co już umiesz (wpisane, z Obsidiana
   albo z MindsetForest). Nauczyciel celuje w twój cel i tłumaczy nowe przez znane, a przy każdej analogii mówi,
@@ -140,9 +149,13 @@ Rozpakuj ZIP do `mindsetforest-companion/dist/`, naciśnij Refresh plugins i wł
 naciśnij **Przygotuj tablicę**: manim zainstaluje się sam, bez terminala (około 660 MB). Klucz do Archiwum robisz w
 MindsetForest, w Settings > Agents, i wklejasz razem z adresem w ustawieniach wtyczki.
 
+**Mówienie.** Mowę na tekst zamienia sam LearnHarness. Naciśnij **Mów** na tablicy: jeśli dyktowanie nie jest włączone,
+przycisk otworzy właściwe miejsce w ustawieniach. Wybierz Parakeet (on-device) i naciśnij Download. Jest za darmo, działa
+na tym komputerze i sam rozpoznaje polski. Potem wystarczy nacisnąć raz, powiedzieć i zamilknąć.
+
 **Prywatność.** Dane idą tylko do modelu, którego używasz w LearnHarness, i do twojego MindsetForest. Notatki, które
 wyglądają na hasła, są pomijane, ale to tylko wzorzec, więc nie wskazuj folderu z sekretami.
 
 **Uczciwie.** Kod nowych klocków pisze model i działa on na twoim komputerze za ogrodzeniem, które łapie błędy i
-proste ataki, ale nie jest pełną izolacją. Możesz to wyłączyć w ustawieniach. Wtyczki nie sprawdzono jeszcze na
-Windowsie, z prawdziwym modelem ani z prawdziwym głosem.
+proste ataki, ale nie jest pełną izolacją. Możesz to wyłączyć w ustawieniach. Na Windowsie i macOS wtyczkę
+sprawdzały tylko automaty, a nigdzie nie sprawdzono jej z prawdziwym modelem ani z prawdziwym głosem.

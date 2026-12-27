@@ -103,7 +103,7 @@ export function mountParams(root: HTMLElement, ui: PluginUi, life: Life, manifes
 	}
 	if (main.childElementCount) root.append(main);
 	if (rest.childElementCount || words.childElementCount) {
-		root.append(h("details", { class: "mfc-details mfc-more", open: moreOpen || !main.childElementCount, on: { toggle: (e: Event) => { moreOpen = (e.currentTarget as HTMLDetailsElement).open; } } }, h("summary", {}, t(rest.childElementCount ? "moreSettings" : "wordsInPicture")),
+		root.append(h("details", { class: "mfc-details mfc-more", open: moreOpen, on: { toggle: (e: Event) => { moreOpen = (e.currentTarget as HTMLDetailsElement).open; } } }, h("summary", {}, t(rest.childElementCount ? "moreSettings" : "wordsInPicture")),
 			rest.childElementCount > 0 && rest, rest.childElementCount > 0 && words.childElementCount > 0 && h("p", { class: "mfc-hint mfc-more-words" }, t("wordsInPicture")), words.childElementCount > 0 && words));
 	}
 	const rename = () => { for (const [key, say] of naming) say(nameOf(key).label); };

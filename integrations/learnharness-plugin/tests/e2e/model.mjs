@@ -83,6 +83,7 @@ export function rules({ think = 1500 } = {}) {
 		})),
 		planner("teacher", "Pętla z opóźnieniem", plan("delayed insulin loop", [{ box: "feedback_loop", params: { ...feedback, delay: 2 }, caption: "Reakcja przychodzi, gdy poziom już spadł" }], { title: "Reakcja, która się spóźnia" })),
 		{ name: "planner: the model is down", when: { system: PLANNER, user: asked("nie dowiezie") }, reply: { error: { status: 400, message: "model overloaded" } } },
+		{ name: "author: is it true", when: { system: AUTHOR, user: "It can be drawn." }, delayMs: 200, reply: { text: "OK" } },
 		{ name: "author", when: { system: AUTHOR }, delayMs: think, replies: [{ text: code(`import numpy as np\nimport os\n\n${box}`) }, { text: code(box) }] },
 
 		{ name: "digest", when: { system: DIGEST }, delayMs: 300, reply: { json: { goal: GOAL, becoming: BECOMING, season: "", anchors: [
@@ -100,7 +101,7 @@ export function rules({ think = 1500 } = {}) {
 			],
 			tips: ["Gdy padnie słowo opóźnienie, zapytaj, co w tej pętli jest rurą."],
 		} } },
-		{ name: "byproduct", when: { system: BYPRODUCT }, delayMs: 300, replies: [{ result: { items: first } }, { result: { items: second } }, { result: { items: [] } }] },
+		{ name: "byproduct", when: { system: BYPRODUCT }, delayMs: 300, replies: [{ json: { items: first } }, { json: { items: second } }, { json: { items: [] } }] },
 
 		tool("pokaż mi to", "show_on_board", { request: ASKS.teacher }),
 		tool("na podstawie mojego archiwum", "archive_search", { question: "{{user}}" }),

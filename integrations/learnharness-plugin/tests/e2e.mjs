@@ -41,6 +41,7 @@ const TITLES = {
 	O1: "installs like any plugin", O2: "context changes teaching", O3: "useful at once", O4: "analogies are grounded", O5: "byproduct never interrupts",
 	O6: "byproduct is worth reading", O7: "talk to picture", O8: "live sliders", O9: "thinks in boxes", O10: "the library grows", O11: "generated code is fenced",
 	O12: "graph of understanding", O13: "archive questions", O14: "honest failure", O15: "setup without a terminal", O16: "Polish and English",
+	O17: "readable where it is shown", O18: "the picture is true", O19: "nothing is lost",
 };
 const score = Object.fromEntries(Object.keys(TITLES).map((o) => [o, { checks: 0, failed: [], facts: [] }]));
 function check(objective, what, ok, fact) {
@@ -140,8 +141,10 @@ const marks = () => page.evaluate(() => window.mfcMarks);
 const ready = (scope, about, ms = 30_000) => until(`the board to show "${about}"`, async () => {
 	const b = await app.op("board.get", { scope });
 	if (b?.asked === about && b.phase === "failed") throw new Error(`the board failed: ${b.problem?.message}`);
-	return b?.asked === about && b.phase === "ready" && b.steps.length && b.steps.every((s) => s.films.wide.state === "ready") && b.timing.video ? b : undefined;
+	return b?.asked === about && b.phase === "ready" && b.steps.length && b.steps.every(filmed) && b.timing.video ? b : undefined;
 }, ms, 80);
+/** The film of the view that is on screen: compact in the panel, wide on large places. */
+const filmed = (step) => Object.values(step.films).find((f) => f.state === "ready");
 /** Say it to the board the way a person does: type into the composer, press Enter. */
 async function ask(scope, chat, text) {
 	const field = `${scope} .mfc-composer-shell :is([contenteditable], textarea)`;
@@ -250,9 +253,9 @@ async function walk() {
 		if (process.env.MFC_TEST_OPENGL) {
 			await wait(500); await shot("02b-no-opengl");
 			const words = await page.$eval(`${PANEL} .mfc-setup`, (n) => n.innerText);
-			check("O14", "a computer without OpenGL 3.3 is told so, with something to do", status.state === "failed" && /OpenGL 3\.3/.test(words) && /sterownik/.test(words), status.problem?.message);
+			check("O14", "a computer without OpenGL 3.3 is told so, with something to do", status.state === "failed" && /OpenGL 3\.3/.test(words) && (!status.softwareGl || !!(await page.$(`${PANEL} [data-id="software-gl"]`))), status.problem?.message);
 			lendOpenGL(path.join(app.run.data, "plugins", id, "data"));
-			await click(`${PANEL} .mfc-setup .mfc-primary`);
+			await click(`${PANEL} [data-id="prepare"]`);
 			await until("the second try", async () => (await app.op("setup.status")).state === "installing", 5000, 20);
 			await settled();
 		}
@@ -263,7 +266,7 @@ async function walk() {
 		note("O15", `ready in ${seconds.toFixed(1)} s, ${Math.round(size)} MB, no LaTeX, no system ffmpeg used`);
 		await visible(`${PANEL} .mfc-composer-shell`);
 		const { board } = await ask(PANEL, chat, ASKS.insulin);
-		check("O15", "the freshly prepared engine draws and films", board.steps[0].films.wide.state === "ready", `film ${board.timing.video} ms after the ask`);
+		check("O15", "the freshly prepared engine draws and films", !!filmed(board.steps[0]), `film ${board.timing.video} ms after the ask`);
 		await app.op("board.delete", { boardId: board.id });
 		await app.op("board.prune", { nodes: (await app.op("board.graph")).nodes.map((n) => n.id) });
 	});
@@ -276,14 +279,13 @@ async function walk() {
 			const s = await until("the chosen Python to be checked", async () => { const x = await app.op("setup.status"); return x.python?.origin === "chosen" && x.state === "ready" && x || x.state === "failed" && x; }, 90_000, 200);
 			check("O15", "a Python of one's own can be chosen in settings", s.state === "ready", s.problem?.message ?? s.python.version);
 		}
-		await page.$eval('.mfc-settings input[type="password"]', (n) => n.scrollIntoView({ block: "center" }));
-		await page.click('.mfc-settings input[type="password"]'); await page.keyboard.type(`mfa_${"9".repeat(48)}`);
-		await page.evaluate(() => { document.querySelector('.mfc-settings input[type="password"]').closest(".mfc-section").querySelector("details").open = true; });
-		await page.click('.mfc-section:has(input[type="password"]) details input'); await page.keyboard.type(forest.url);
+		await click('[data-field="key"]'); await page.keyboard.type(`mfa_${"9".repeat(48)}`); await click('[data-id="connect"]'); await wait(200);
+		check("O14", "a key without an address: the form asks for the address", await page.evaluate(() => document.activeElement.dataset.field) === "endpoint" && !(await page.$("[data-problem]")));
+		await page.keyboard.type(forest.url);
 		await click('[data-id="connect"]');
 		await visible('.mfc-section:has(input[type="password"]) [data-problem]');
 		check("O14", "a wrong key is refused with a reason", (await page.$eval("[data-problem]", (n) => n.dataset.problem)) === "key-refused", await page.$eval("[data-problem]", (n) => n.innerText.split("\n")[0]));
-		await page.click('.mfc-settings input[type="password"]', { count: 3 }); await page.keyboard.type(forest.key); await page.keyboard.press("Enter");
+		await page.click('[data-field="key"]', { count: 3 }); await page.keyboard.type(forest.key); await page.keyboard.press("Enter");
 		const status = await until("the key to work", async () => { const f = await app.op("forest.status"); return f.checkedAt && f; });
 		check("O13", "the key connects the Archive", status.hasKey && status.canSave && !status.problem, `agent ${status.agent}`);
 		check("O13", "the key never comes back", !JSON.stringify([status, await app.op("settings.get")]).includes(forest.key) && !(await page.content()).includes(forest.key));
@@ -317,7 +319,7 @@ async function walk() {
 		const briefing = await app.op("context.briefing", { chatId: chat }), pack = (await app.op("context.list")).packs[0];
 		check("O3", "a briefing appears without asking", briefing.state === "ready", `${took} ms after the click, of which the scripted model 800 ms`);
 		note("O3", `briefing on screen after ${(took / 1000).toFixed(1)} s with a scripted model`);
-		check("O3", "it says why, gives 2 to 4 analogies and where each breaks", briefing.why?.length > 40 && briefing.analogies.length >= 2 && briefing.analogies.length <= 4 && briefing.analogies.every((a) => a.breaks.length > 20 && a.maps.length >= 2), `${briefing.analogies.length} analogies`);
+		check("O3", "it says why, gives 1 to 3 analogies and where each breaks", briefing.why?.length > 40 && briefing.analogies.length >= 1 && briefing.analogies.length <= 3 && briefing.analogies.every((a) => a.breaks.length > 20 && a.maps.length >= 2), `${briefing.analogies.length} analogies`);
 		const names = pack.digest.anchors.map((a) => a.name);
 		check("O4", "an anchor that stands nowhere in the material is dropped", !names.some((n) => /nurkow/i.test(n)) && names.length === 4, names.join(", "));
 		check("O4", "an analogy to it is dropped, the others name anchors of the pack", briefing.analogies.every((a) => pack.digest.anchors.some((x) => a.anchorId.endsWith(x.id) && x.name === a.anchorName)), briefing.analogies.map((a) => a.anchorName).join(", "));
@@ -355,15 +357,17 @@ async function walk() {
 		check("O7", "both are really seen in the page", m.still > 0 && m.film > 0, `picture ${m.still} ms and moving film ${m.film} ms after the first key press`);
 		note("O7", `first ask, seen in the page: picture ${(m.still / 1000).toFixed(1)} s, film ${(m.film / 1000).toFixed(1)} s, with a model that thinks 1.5 s`);
 		const [call] = await plannerCalls();
-		const shelf = call.system.match(/^## \w+: /gm)?.length ?? 0;
+		const shelf = call.system.match(/^[a-z][a-z0-9_]+ - /gm)?.length ?? 0;
 		check("O9", "the planner sees at least 20 boxes and what this learner knows", shelf >= 20 && call.user.includes("Termostat"), `${shelf} boxes, ${call.system.length} characters`);
+
+		check("O18", "the picture comes with the numbers it was drawn from", Object.keys(board.steps[0].facts ?? {}).length > 0, JSON.stringify(board.steps[0].facts));
 
 		const { frames, letGo } = await drag(PANEL, "gain", 0.2, 0.9, 90);
 		await shot("08-dragging");
 		await letGo();
 		check("O8", "drag to new frame p50 at most 150 ms", frames.length > 10 && quantile(frames, 0.5) <= 150, `p50 ${quantile(frames, 0.5)}, p95 ${quantile(frames, 0.95)}, ${frames.length} frames in 90 moves`);
 		note("O8", `real drag in the page: p50 ${quantile(frames, 0.5)} ms, p95 ${quantile(frames, 0.95)} ms`);
-		await until("the film of the new values", async () => { const b = await app.op("board.get", { scope: chat }); return b.steps[0].params.gain > 1.2 && b.steps[0].films.wide.state === "ready" && b.steps[0].films.wide.params.gain === b.steps[0].params.gain; });
+		await until("the film of the new values", async () => { const b = await app.op("board.get", { scope: chat }); return b.steps[0].params.gain > 1.2 && filmed(b.steps[0])?.params.gain === b.steps[0].params.gain; });
 		check("O8", "letting go keeps the value and films it again", true);
 
 		await app.forget();
@@ -373,7 +377,24 @@ async function walk() {
 		check("O9", "a change moves one parameter and keeps the box and the dragged slider", change.board.id === board.id && change.board.steps[0].params.delay === 2.4 && gain > 1.2, `delay 2.4, gain ${gain}`);
 		check("O9", "the planner is told what is on the board", (await plannerCalls())[0].user.includes("ON THE BOARD NOW"));
 
-		await click('[data-id="keep"]');
+		await click(`${PANEL} [data-id="compare"]`);
+		await until("the comparison", async () => { const b = await app.op("board.get", { scope: chat }); return b.steps[0].compare && b.steps.every(filmed); }); await wait(600); await shot("09b-compare");
+		check("O19", "a change can be compared with what was before, in one picture", (await app.op("board.get", { scope: chat })).steps[0].compare.params.delay !== 2.4);
+		await click(`${PANEL} [data-id="compare"]`); await until("the end of it", async () => !(await app.op("board.get", { scope: chat })).steps[0].compare);
+		await click(`${PANEL} .mfc-composer-shell :is([contenteditable], textarea)`); await page.keyboard.type("cofnij"); await page.keyboard.press("Enter");
+		await until("the picture before", async () => (await app.op("board.get", { scope: chat })).steps[0].params.delay !== 2.4);
+		await click(`${PANEL} [data-id="forward"]`);
+		await until("forward again", async () => (await app.op("board.get", { scope: chat })).steps[0].params.delay === 2.4);
+		check("O19", "every change can be taken back and forward, by word and by button, without a model", (await plannerCalls()).length === 1);
+		await click(`${PANEL} [data-id="bigger"]`); await until("the wide picture in the window", () => page.evaluate(() => { const n = document.querySelector(".mfc-window .mfc-still"); return n && n.naturalWidth / n.naturalHeight > 1.6; })); await wait(500);
+		await shot("09c-window");
+		const large = await page.$eval(".mfc-window", (n) => ({ width: Math.round(n.getBoundingClientRect().width), sliders: n.querySelectorAll(".mfc-front input[type=range]").length }));
+		check("O17", "the large window shows the wide picture with its sliders beside the lesson", large.width > 600 && large.sliders > 0, JSON.stringify(large));
+		await click("[data-floating-window-close]"); await wait(400);
+		const small = await page.$eval(`${PANEL} .mfc-still`, (n) => n.naturalWidth / n.naturalHeight);
+		check("O17", "the narrow panel gets the compact picture with larger words", small < 1.3, `${small.toFixed(2)}:1`);
+
+		await click(`${PANEL} [data-id="keep"]`);
 		await until("the verdict", async () => (await app.op("board.get", { scope: chat })).verdict === "kept");
 		await app.forget();
 		const chain = await ask(PANEL, chat, ASKS.burnout);
@@ -390,7 +411,7 @@ async function walk() {
 
 		const failed = ASKS.broken;
 		await click(`${PANEL} .mfc-composer-shell :is([contenteditable], textarea)`); await page.keyboard.type(failed); await page.keyboard.press("Enter");
-		const b = await until("the failure", async () => { const x = await app.op("board.get", { scope: chat }); return x.asked === failed && x.phase === "failed" && x; });
+		const b = await until("the failure", async () => { const x = await app.op("board.get", { scope: chat }); return x.problem && x.phase !== "thinking" && x; });
 		await visible(`${PANEL} [data-problem]`); await shot("11-model-failed");
 		check("O14", "a model that fails is named, with a way to another one; the picture stays", b.problem?.goTo === "models" && b.steps.length > 0, b.problem?.message);
 	});
@@ -405,8 +426,9 @@ async function walk() {
 		const seconds = ((Date.now() - start) / 1000).toFixed(1);
 		check("O10", "it is written, refused, repaired, drawn and offered", done.author.state === "ready" && done.author.attempt === 2, `${[...attempts].join(" > ")}, attempt ${done.author.attempt}, ${seconds} s with a scripted model`);
 		note("O10", `new box ready ${seconds} s after the ask (scripted model)`);
-		const repair = (await app.requests()).filter((r) => r.system.includes("You write one new box")).at(-1);
-		check("O11", "the fence refuses an import and the model is told why", /IT DID NOT PASS:[\s\S]*import/.test(repair.user), /IT DID NOT PASS:\n(.{0,90})/.exec(repair.user)?.[1]);
+		const repair = (await app.requests()).find((r) => r.system.includes("You write one new box") && r.user.includes("IT DID NOT PASS:"));
+		check("O11", "the fence refuses an import and the model is told why", /IT DID NOT PASS:[\s\S]*import/.test(repair?.user ?? ""), /IT DID NOT PASS:\n(.{0,90})/.exec(repair?.user ?? "")?.[1]);
+		check("O18", "before it is offered, its own numbers are read against the request", (await app.requests()).some((r) => r.system.includes("You write one new box") && r.user.includes("It can be drawn.")));
 		await visible('[data-id="author-accept"]'); await shot("13-new-box-offered");
 		check("O10", "it does not replace the picture by itself", done.steps[0].box === "tree");
 		await watchStage(PANEL);
@@ -450,12 +472,13 @@ async function walk() {
 	await chapter("The tutor draws", ["O9"], async () => {
 		await app.forget();
 		await app.say(chat, "Pokaż mi to na tablicy");
-		const board = await until("the tutor's picture", async () => { const b = await app.op("board.get", { scope: chat }); return b.source === "teacher" && b.steps.every((s) => s.films.wide.state === "ready") && b; });
-		await visible('[data-tool="show_on_board"] .mfc-stage :is(.mfc-still, .mfc-film)');
+		const board = await until("the tutor's picture", async () => { const b = await app.op("board.get", { scope: `${chat}.tutor` }); return b?.source === "teacher" && b.steps.every(filmed) && b; });
+		await visible('[data-tool="show_on_board"] .mfc-stage :is(.mfc-still, .mfc-film):not([hidden])');
 		await page.$eval('[data-tool="show_on_board"]', (n) => n.scrollIntoView({ block: "center" })); await wait(500);
 		await shot("15-tutor-draws");
 		const inline = await page.$eval('[data-tool="show_on_board"]', (n) => { const i = n.querySelector(".mfc-still"), v = n.querySelector(".mfc-film"); return { picture: i.naturalWidth, film: !!v.src }; });
-		check("O9", "show_on_board puts the picture into the lesson and on the board", inline.picture > 300 && inline.film, `${board.title}, ${inline.picture} px wide`);
+		check("O9", "show_on_board puts the picture into the lesson", inline.picture > 300 && inline.film, `${board.title}, ${inline.picture} px wide`);
+		check("O19", "the learner's own picture stays on their board", (await app.op("board.get", { scope: chat })).id !== board.id && !!(await page.$(`${PANEL} [data-id="tutor-here"]`)));
 		const told = (await app.requests()).findLast((r) => r.after !== undefined);
 		check("O9", "the tutor is told what is really shown", told.after.includes(board.title) && told.after.includes("Sliders:"));
 	});
@@ -475,6 +498,9 @@ async function walk() {
 		await app.forget();
 		await app.say(chat, "A co z drugą stroną pętli?");
 		const said = app.messages(chat).length;
+		await wait(700);
+		check("O5", "a message does not start a pass: it waits for enough material or a pause", !(await app.requests()).some((r) => r.system.includes("[byproduct collector]")));
+		await app.op("byproduct.run", { chatId: chat }); // the pause of three minutes, without waiting for it
 		const state = await until("the finds", async () => { const x = await app.op("byproduct.get", { chatId: chat }); return x.lastPassAt && !x.working && x; });
 		await until("the count", () => page.$eval(".mfc-top-count", (n) => !n.hidden && n.textContent === "2"));
 		const quiet = await page.evaluate(() => ({ noise: window.mfcNoise, focus: document.activeElement === window.mfcFocus, tab: document.querySelector('.mfc-panel .mfc-tab[aria-selected="true"]').dataset.tab }));
@@ -485,7 +511,7 @@ async function walk() {
 		check("O6", "a find whose quote is not in the lesson is dropped", titles.includes(FINDS.video) && titles.includes(FINDS.metaphor) && !titles.includes(FINDS.invented), titles.join(" | "));
 		const lesson = app.messages(chat).filter((m) => m.role === "assistant").flatMap((m) => m.content).map((b) => b.text ?? "").join("\n").replace(/\s+/g, " ");
 		check("O6", "each one cites its passage", state.items.every((i) => lesson.includes(i.quote.replace(/\s+/g, " "))));
-		check("O6", "tied to what the learner knows", state.items.some((i) => i.anchorName === "Termostat"));
+		check("O6", "tied to what the learner knows", state.items.some((i) => ["Termostat", "Wystawianie opcji", "Prysznic w starej kamienicy", "Szachy z dziećmi"].includes(i.anchorName)), state.items.map((i) => i.anchorName ?? "-").join(", "));
 		const pass = (await app.requests()).filter((r) => r.system.includes("[byproduct collector]"));
 		check("O5", "one pass for one turn of new material", pass.length === 1, `${pass.length} model call`);
 

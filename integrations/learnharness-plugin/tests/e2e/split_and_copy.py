@@ -5,6 +5,8 @@ class SplitAndCopy(Box):
         "title": {"en": "Split and copy", "pl": "Rozdziel i skopiuj"},
         "says": {"en": "A double chain opens, and each half is the pattern for a new other half.",
                  "pl": "Podwójny łańcuch się otwiera, a każda połowa jest wzorem dla nowej drugiej połowy."},
+        "always": {"en": "one double chain opens from one end; each old half gets a new partner of its own",
+                   "pl": "jeden podwójny łańcuch otwiera się z jednego końca, a każda stara połowa dostaje nową parę"},
         "good_for": ["DNA replication", "making a mould and a cast", "handing down a craft"],
         "shape": ["splitting", "copying", "template", "one becomes two"],
         "params": {
@@ -14,17 +16,28 @@ class SplitAndCopy(Box):
             "pairs": {"type": "int", "min": 5, "max": 16, "step": 1, "default": 11, "label": {"en": "Pairs", "pl": "Pary"}},
             "opened": {"type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.7, "label": {"en": "How far it is open", "pl": "Jak daleko się otworzył"}},
         },
+        "facts": {"finished": {"label": {"en": "share of pairs copied", "pl": "część skopiowanych par"}, "unit": "%"},
+                  "double_chains": {"label": {"en": "complete double chains", "pl": "pełne podwójne łańcuchy"}}},
+        "main": ["opened", "pairs"], "ghost": [],
         "example": {"old_name": "stara nić", "new_name": "nowa nić", "pairs": 12, "opened": 0.75},
     }
+
+    def share_open(self, p, opened, i):
+        """How far pair i has come apart, 0 to 1."""
+        front = opened * (p.pairs + 1.5) - 1.5
+        return smooth(min(max((front - i) / 3 + 0.5, 0), 1))
+
+    def facts(self, p):
+        copied = sum(1 for i in range(p.pairs) if self.share_open(p, p.opened, i) > 0.85)
+        return {"finished": round(100 * copied / p.pairs), "double_chains": 2 if copied == p.pairs else 1 if copied == 0 else 0}
 
     def picture(self, p, opened):
         names, room = body(p).cut("bottom", 0.7, 0.2)
         left, right = names.columns(2, 0.4)
         xs = np.linspace(room.x0 + 0.5, room.x1 - 0.5, p.pairs)
-        front = opened * (p.pairs + 1.5) - 1.5
         top, bottom, rungs, fresh, fresh_top, fresh_bottom = [], [], [], [], [], []
         for i in range(p.pairs):
-            apart = smooth(min(max((front - i) / 3 + 0.5, 0), 1))
+            apart = self.share_open(p, opened, i)
             y = 0.45 + 1.55 * apart
             top.append((xs[i], room.cy + y))
             bottom.append((xs[i], room.cy - y))
