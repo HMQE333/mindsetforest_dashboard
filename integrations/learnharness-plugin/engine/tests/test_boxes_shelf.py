@@ -222,6 +222,10 @@ def test_how_deep_it_goes():
     f = facts("cut_open", reaches=3000, **earth)
     assert f["ends_in"] == "outer" and f["goes_through"] == 2
     assert facts("cut_open", reaches=0, **earth)["ends_in"] is None
+    # A ball is left on the other side: from the middle the layers come in the other order.
+    far = facts("cut_open", reaches=9000, **earth)
+    assert far["ends_in"] == "outer" and far["goes_through"] == 4
+    assert facts("cut_open", reaches=9000, ball=False, **earth)["ends_in"] is None and facts("cut_open", reaches=99999, **earth)["ends_in"] is None
     assert "all layers together" in warnings("cut_open", reaches=9000, **earth)[0] and not warnings("cut_open", reaches=6370, **earth)
 
 
@@ -288,6 +292,52 @@ def test_air_cools_by_expanding():
 def test_warm_air_above_stops_it():
     assert facts("rising_parcel", around_drop=-5, warmer=2)["stops_at"] < 0.2 and not facts("rising_parcel", around_drop=-5, warmer=2)["goes_on_by_itself"]
     assert facts("rising_parcel", around_drop=11, warmer=2)["stops_at"] is None and facts("rising_parcel", around_drop=11, warmer=2)["goes_on_by_itself"]
+
+
+@VIEWS
+def test_the_picture_says_where_a_parcel_no_longer_rises_by_itself(view):
+    """Air that is colder than all around it must not seem to float up."""
+    assert "sam nie" in words("rising_parcel", view, around_drop=-5, push_name="sam nie")
+    assert "sam nie" not in words("rising_parcel", view, push_name="sam nie") and facts("rising_parcel")["goes_on_by_itself"] and facts("rising_parcel")["stops_at"] is None
+    with studio.seen_in(SHELF.builtin["rising_parcel"], view):
+        b, p = ready("rising_parcel", around_drop=5, push_name="sam nie")
+        assert "sam nie" not in [m.text for m in b._draw(p, b.stops - 0.1) if isinstance(m, kit.Label)]
+
+
+@VIEWS
+def test_a_depth_beyond_the_body_is_not_a_point_in_it(view):
+    with studio.seen_in(SHELF.builtin["cut_open"], view):
+        for ball, end in ((True, lambda b: b.o[1] - b.r), (False, lambda b: b.area.y0)):
+            b, p = ready("cut_open", ball=ball, reaches=99999)
+            ways = [m.data["point"][:, 1] for m in b._draw(p, 1, b._goal(p)) if isinstance(m, kit.VMobject) and not isinstance(m, kit.Label)]
+            assert any(y.min() < end(b) - 0.1 for y in ways)
+
+
+def test_no_word_of_a_box_by_itself_is_false_at_the_other_end_of_a_slider():
+    """Which of the layers is warm turns round with the slider, so the box does not say it."""
+    for faster in (-60, 60):
+        assert not [w for w in words("bent_sight", faster_low=faster) if "warm" in w or "cool" in w]
+
+
+@VIEWS
+def test_on_the_way_no_name_stands_at_a_wrong_number(view):
+    """The film stops anywhere: "60 cm away: 660 lux" or "rabbit: 2.06 cm" would be false."""
+    said = lambda parts: [m.text for part in parts for m in part.get_family() if isinstance(m, kit.Label)]     # noqa: E731
+    with studio.seen_in(SHELF.builtin["spreading_out"], view):
+        b, p = ready("spreading_out", far_name="60 cm")
+        assert "60 cm" not in said(b._draw(p, 1.5, False)) and "60 cm" in said(b._draw(p, p.times, True))
+    with studio.seen_in(SHELF.builtin["scaled_solid"], view):
+        b, p = ready("scaled_solid", small=2, times=4)
+        assert not [w for w in said(b._draw(p, 2.5, 0)) if w.startswith("5")] and "8 cm" in said(b._draw(p, 4, 1))
+
+
+@VIEWS
+def test_the_percent_afloat_has_its_mark(view):
+    with studio.seen_in(SHELF.builtin["floating_body"], view):
+        b, p = ready("floating_body", density=0.5, liquid=1)
+        marks = [m.data["point"] for m in b._draw(p, b._end()) if isinstance(m, kit.VMobject) and not isinstance(m, kit.Label) and len(m.data)]
+        right = b.area.cx + b.size / 2
+        assert any(q[:, 0].min() > right + 0.1 and np.ptp(q[:, 0]) < 1e-6 and np.ptp(q[:, 1]) == pytest.approx(b.size / 2, abs=1e-3) for q in marks)
 
 
 @VIEWS

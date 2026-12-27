@@ -176,6 +176,12 @@ both x (1 + growth), together at most 100; it starts full. `disturbance_response
 level = normal + x, x(0) = push; it always settles for strength > 0 and swings past normal when strength x delay > 0.25.
 `regime` says these in one line each.
 
+The wider shelf (`machines.py`, `optics.py`, `bodies.py`, `shifts.py`; parameters stand in their manifests, each law a second time in `test_boxes_shelf.py`):
+`meshing_rows` (a slider hooks two rows), `lever_balance` (weight x arm), `turning_wheels` (speed x turning force), `sieve_by_size`, `lens_focus` (1/f = 1/a + 1/b, eye or camera, glasses), `bent_sight` (Snell in thin layers),
+`spreading_out` (1 / distance squared), `scaled_solid` (edge, surface, volume), `cut_open`, `floating_body` (Archimedes), `rising_parcel` (9.8 degrees per km, less in cloud), `shifted_rows`, `taking_over` (a loss for good), `time_view`.
+Three rules they taught: a default word must stay true at both ends of every slider (`bent_sight` names its layers "upper" and "lower", not "cool" and "warm"); a film stops anywhere, so a name such as "60 cm away" stands only
+where the thing has arrived; and what a box would do against nature is said in the picture (`rising_parcel` marks where the air is no longer warmer and needs a push; `cut_open` draws an arrow out of the body when something reaches further than it is thick).
+
 Changes to existing boxes: `bars` + `marks: choice none|mean|median|both=none`, `mean_name`, `median_name`, `against` (a line at one named bar, the others as multiples of it; fact `times`);
 `bars`, `compare_curves`, `stock_and_flow`, `flow_path`, `parts_of_whole`, `bottleneck`, `disturbance_response`, `compound_growth`, `tangent_slope` and `area_under_curve` + `sketch`, `sketch_name` (made-up sizes: no amounts, a visible word; the numbers of a time axis stay);
 `compare_curves` fact `next_crossing` (x of the nearest meeting beyond either end of the axis, up to 20 lengths of it away, else null; `crossings` and `first_crossing` mean inside; an equal stretch is one meeting). Where two curves are one line the upper is dashed, and both names stand at it;

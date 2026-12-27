@@ -67,7 +67,7 @@ export const EXAMPLES_PL: Record<string, Params> = {
 	scaled_solid: { small_name: "mysz", big_name: "królik", edge_name: "długość", surface_name: "skóra", inside_name: "ciepłe wnętrze", each_name: "skóra na cząstkę" },
 	cut_open: { layers: ["naskórek", "skóra właściwa", "tłuszcz", "mięsień"], reach_name: "igła szczepionki" },
 	floating_body: { body_name: "statek ze stali", liquid_name: "woda morska", down_name: "ciężar", up_name: "wyporność" },
-	rising_parcel: { parcel_name: "powietrze nad zboczem", around_name: "powietrze obok", cloud_name: "tu powstaje chmura", larger_name: "większe" },
+	rising_parcel: { parcel_name: "powietrze nad zboczem", around_name: "powietrze obok", cloud_name: "tu powstaje chmura", larger_name: "większe", push_name: "tu musi pchać wiatr" },
 	shifted_rows: { parts: ["wers 1", "wers 2", "wers 3", "wers 4"], rows: ["Ania", "Bartek", "Celina", "Darek"], now_name: "teraz", x_label: "wersy piosenki" },
 	taking_over: { names: ["Ewa", "Marek", "Zosia"], event_name: "na zwolnieniu", level_name: "zamówienia na czas, %", load_name: "kto wykonuje pracę", x_label: "dni" },
 	time_view: { sentence: "She had cooked before we came", event_name: "she cooks", seen_name: "we come", now_name: "teraz" },

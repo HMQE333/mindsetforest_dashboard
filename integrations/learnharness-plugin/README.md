@@ -14,7 +14,7 @@ and numbers can be anything. A model picks the box, or a chain of up to three, a
 program computes what the picture really shows, and while you already look at it the words are read against those
 numbers and corrected if they say something else, or leave out something you told it. Sizes that are only made up are drawn as
 a sketch, without numbers. What it has shown once it remembers, and draws again without a model. When nothing fits you get the nearest box now, while a new one is written, checked
-and offered. If the nearest one only puts words in frames, the board calls it temporary and puts the new one in its place by itself; one Undo brings the old one back. The tutor can
+and offered. If the nearest one only puts words in frames, the board says that it is only a description for now and puts the drawn one in its place by itself; one Undo brings the old one back. The tutor can
 use the board too, and the picture then stands in the lesson.
 
 **Context.** Packs you switch on and off: what you are after, who you want to become, what you already know well.
@@ -147,8 +147,8 @@ Wtyczka do LearnHarness. Cztery rzeczy:
 - **Tablica**: mówisz, co chcesz zobaczyć, i po chwili masz obraz, a potem animację z manima z suwakami. Dalej
   wystarczy mówić, co zmienić; każdą zmianę można cofnąć albo porównać z poprzednim obrazem. „Powiększ”
   poszerza panel: duży obraz z suwakami stoi obok lekcji i niczego nie zasłania. Tablica składa obrazy z 69 gotowych klocków, pamięta to,
-  co już pokazała, a gdy nic nie pasuje, pokazuje najbliższy klocek i w tle robi nowy. Jeśli ten najbliższy to tylko słowa w ramkach, tablica pisze, że jest tymczasowy, i sama
-  wstawia lepszy obraz; „Cofnij” przywraca poprzedni. Gdy już patrzysz na obraz, podpisy są
+  co już pokazała, a gdy nic nie pasuje, pokazuje najbliższy klocek i w tle robi nowy. Jeśli ten najbliższy to tylko słowa w ramkach, tablica pisze, że to na razie opis, i sama
+  wstawia obraz, gdy jest gotowy; „Cofnij” przywraca poprzedni. Gdy już patrzysz na obraz, podpisy są
   sprawdzane z liczbami, które program z niego policzył, i w razie potrzeby poprawiane. Gdy wielkości są tylko wymyślone dla przykładu, powstaje szkic bez liczb. Na jasnej stronie obrazy też są jasne.
 - **Kontekst**: włączane paczki z twoim celem, tym, kim chcesz się stać, i tym, co już umiesz (wpisane, z Obsidiana
   albo z MindsetForest). Nauczyciel celuje w twój cel i tłumaczy nowe przez znane, a przy każdej analogii mówi,

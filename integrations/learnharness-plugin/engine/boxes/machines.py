@@ -277,7 +277,7 @@ class TurningWheels(Box):
             "first_teeth": integer(8, 60, 40, "{first_name}: teeth", "{first_name}: zęby"), "second_teeth": integer(8, 60, 20, "{second_name}: teeth", "{second_name}: zęby"),
             "first_turns": number(0, 10000, 60, "{first_name}: turns", "{first_name}: obroty", 1, wide=True), "chain": switch(False, "Chain or belt", "Łączy je łańcuch albo pasek"),
             "first_name": words("first wheel", "The wheel that drives", "Koło, które napędza", max=20), "second_name": words("second wheel", "The wheel that is driven", "Koło napędzane", max=20),
-            "turns_name": words("turns", "Word for turns", "Słowo: obroty", max=16), "force_name": words("force", "Word for the turning force", "Słowo: siła obrotu", max=16),
+            "turns_name": words("turns", "Word for turns", "Słowo: obroty", max=16), "force_name": words("turning force", "Word for the turning force", "Słowo: siła obrotu", max=16),
         },
         "facts": {
             "second_turns": fact("turns of the second wheel", "obroty drugiego koła"), "faster": fact("times faster than the first", "ile razy szybciej niż pierwsze"),

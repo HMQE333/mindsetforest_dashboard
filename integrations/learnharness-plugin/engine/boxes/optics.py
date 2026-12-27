@@ -222,7 +222,7 @@ class BentSight(Box):
             "eye_high": number(0.5, 10, 5, "{eye_name}: height", "{eye_name}: wysokość, 0 do 10", 0.5),
             "thing_name": words("thing", "What is seen", "Co się widzi", max=20), "seen_name": words("seen here", "Where it seems to be", "Gdzie zdaje się być", max=20),
             "eye_name": words("eye", "Who sees or hears", "Kto widzi albo słyszy", max=16),
-            "low_name": words("warm air", "The lower layers", "Warstwy na dole", max=28), "high_name": words("cool air", "The upper layers", "Warstwy w górze", max=28),
+            "low_name": words("lower layers", "The lower layers", "Warstwy na dole", max=28), "high_name": words("upper layers", "The upper layers", "Warstwy w górze", max=28),
             "ground_name": words("", "The ground", "Podłoże", max=14),
         },
         "facts": {
@@ -408,7 +408,7 @@ class SpreadingOut(Box):
         parts += [dot(source, 0.42, YELLOW, 0.25), dot(source, 0.22, YELLOW)]
         names = [(p.source_name, YELLOW, (source[0], source[1] + 0.3))]
         parts += along([*names, ("×1", GREEN, tuple(near[3])), *([(f"×{fmt(times ** 2)}", ORANGE, tuple(far[3]))] if times > 1.02 else [])], self.head)
-        for place, name, k, color in ((self.windows[0], p.near_name, 1.0, GREEN), (self.windows[1], p.far_name, times, ORANGE)):
+        for place, name, k, color in ((self.windows[0], p.near_name, 1.0, GREEN), (self.windows[1], p.far_name if done else "", times, ORANGE)):       # a place on the way is not yet that place
             parts += self._window(place, name, p, k, color)
         return parts
 
@@ -439,7 +439,7 @@ class SpreadingOut(Box):
 
     def animate(self, scene, p):
         self._setup(p)
-        live = Live(lambda t: self._draw(p, t, t >= p.times), 1)
+        live = Live(lambda t: self._draw(p, t, t >= p.times - 1e-6), 1)
         scene.add(*self.base, live)
         scene.wait(0.6)
         scene.play(live.to(p.times, 3.2))

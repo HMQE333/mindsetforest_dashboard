@@ -109,6 +109,8 @@ class ScaledSolid(Box):
         for place, name, edge, color in ((small, p.small_name, p.small, BLUE), (big, p.big_name, p.small * k, ORANGE)):
             rows = place.rows(2)
             parts.append(label(name, 0.36, color, at=(place.x0, rows[0].cy) if place is small else (place.cx, rows[0].cy), width=place.w, align="left" if place is small else "center", weight="SemiBold"))
+            if place is big and abs(k - p.times) > 1e-6:
+                continue        # still growing: that is not its size
             parts.append(label(f"{fmt(edge, 3)} {p.unit}".strip(), 0.36, INK, at=(place.x0, rows[1].cy) if place is small else (place.cx, rows[1].cy), width=place.w, align="left" if place is small else "center"))
         done = abs(k - p.times) < 1e-6 and (not p.cut or apart >= 1)
         rows = self.right.rows(4, 0.1)
@@ -192,11 +194,15 @@ class CutOpen(Box):
     def facts(self, p):
         sizes = self._sizes(p)
         total = sum(sizes)
-        edges = np.cumsum(sizes)
-        deep = min(p.reaches, total)
-        k = int(np.searchsorted(edges, deep - 1e-9)) if deep > 0 else None
-        return {"total": round(total, 4), "thickest": p.layers[int(np.argmax(sizes))] if total else None, "ends_in": None if k is None else p.layers[min(k, len(sizes) - 1)],
-                "goes_through": 0 if k is None else int((edges < deep - 1e-9).sum()), "depth_share": round(100 * deep / total, 1) if total else 0}
+        # The whole way: into a ball and out on the other side, or down through flat layers.
+        names, way = list(p.layers[:len(sizes)]), list(sizes)
+        if p.ball:
+            names, way = names + names[-2::-1], way[:-1] + [2 * way[-1]] + way[-2::-1]
+        edges = np.cumsum(way)
+        deep = min(p.reaches, edges[-1])
+        k = int(np.searchsorted(edges, deep - 1e-9)) if 0 < p.reaches <= edges[-1] else None
+        return {"total": round(total, 4), "thickest": p.layers[int(np.argmax(sizes))] if total else None, "ends_in": None if k is None else names[k],
+                "goes_through": int((edges < deep - 1e-9).sum()) if k is not None or not deep else len(way), "depth_share": round(100 * deep / total, 1) if total else 0}
 
     def remarks(self, p):
         total = sum(self._sizes(p))
@@ -255,24 +261,30 @@ class CutOpen(Box):
                 color = self.COLORS[k % len(self.COLORS)]
                 names.append((f"{p.layers[k]}: {amount(size, p.unit)}", color if self.bright[k] else MUTED, self._middle(p, k)))
         parts += beside(names, self.names, "right", 0.34, 0.1)
-        goal = min(p.reaches / self.total, 1)
+        goal = self._goal(p)
         if deep > 0:
             if p.ball:          # drilled in from above, along the flat side of the cut
                 x, top, low = self.o[0] + 0.13, self.o[1] + self.r, self.o[1] + self.r * (1 - deep)
             else:
                 x, top, low = self.area.x0 + 0.25 * self.area.w, self.area.y1, self.area.y1 - self.area.h * deep
-            parts += [line([(x, min(top + 0.25, 3.9)), (x, low)], BG, 13), line([(x, min(top + 0.25, 3.9)), (x, low)], INK, 7), dot((x, low), 0.12, INK)]
+            parts += [line([(x, min(top + 0.25, 3.9)), (x, low)], BG, 13), line([(x, min(top + 0.25, 3.9)), (x, low)], INK, 7)]
+            # Further than the whole body: an arrow that leaves it, no point that lies in it.
+            out = p.reaches > self.total * (2 if p.ball else 1) * 1.0001 and deep >= goal - 1e-9
+            parts.append(polygon([(x - 0.17, low + 0.02), (x + 0.17, low + 0.02), (x, low - 0.2)], INK, 1) if out else dot((x, low), 0.12, INK))
             if deep >= goal - 1e-9:
                 parts += beside([(f"{p.reach_name}: {amount(p.reaches, p.unit)}" if clean(p.reach_name) else amount(p.reaches, p.unit), INK, (x, low))], self.reach, "left", 0.36)
         return parts
 
+    def _goal(self, p):
+        return min(p.reaches / self.total, 2 if p.ball else 1)
+
     def build(self, p):
         self._setup(p)
-        return [*self.base, *self._draw(p, 1, min(p.reaches / self.total, 1))]
+        return [*self.base, *self._draw(p, 1, self._goal(p))]
 
     def animate(self, scene, p):
         self._setup(p)
-        goal = min(p.reaches / self.total, 1)
+        goal = self._goal(p)
         live = Live(lambda t: self._draw(p, min(0.02 + t, 1), goal * max(t - 1, 0)), 0)
         scene.add(*self.base, live)
         scene.wait(0.2)
@@ -340,6 +352,8 @@ class FloatingBody(Box):
         parts.append(card(whole, ORANGE, solid, 1, 4, 0.06))
         parts.append(line([(a.x0, y), (x0, y)], BLUE, 5))
         parts.append(line([(x1, y), (a.x1, y)], BLUE, 5))
+        if low + s < y:
+            parts.append(line([(x0, y), (x1, y)], BLUE, 5))
         if 0 < under:
             parts.append(polygon([(x0, low), (x1, low), (x1, min(y, low + s)), (x0, min(y, low + s))], BLUE, 0.3))
         if p.hollow > 0:        # dry inside; the wall is as thick as the part that is not empty asks for
@@ -353,9 +367,13 @@ class FloatingBody(Box):
         parts.append(arrow((a.cx - 0.3, c), (a.cx - 0.3, c - max(down, 0.02)), RED, 9, tip=0.28))
         if push > 0.01:
             parts.append(arrow((a.cx + 0.3, c), (a.cx + 0.3, c + up), GREEN, 9, tip=0.28))
+        # The percent is that of the side with this mark: what is under the surface.
+        side, top = x1 + 0.14, min(y, low + s)
+        if top - low > 0.05:
+            parts += [line([(side, low), (side, top)], BLUE, 5), segments([[(side - 0.07, v), (side + 0.07, v)] for v in (low, top)], BLUE, 4)]
         percent = f"{fmt(round(100 * min(under, 1)))}%"
         parts += beside([(f"{p.body_name}: {fmt(self._state(p)[0], 3)}" if clean(p.body_name) else fmt(self._state(p)[0], 3), ORANGE, (x0 + 0.02, low + s * 0.86)), (p.down_name, RED, (a.cx - 0.3, c - down * 0.5))], self.left, "left")
-        parts += beside([(p.up_name, GREEN, (a.cx + 0.3, c + up * 0.5)), (percent, BLUE, (x1, (max(low, a.y0) + min(y, low + s)) / 2)),
+        parts += beside([(p.up_name, GREEN, (a.cx + (0.3 if up > 0.3 else 0.45), c + up * 0.5)), (percent, BLUE, (side, (low + top) / 2)),
                          (f"{p.liquid_name}: {fmt(p.liquid, 4)}" if clean(p.liquid_name) else fmt(p.liquid, 4), BLUE, (a.x1 - 0.25, a.y0 + 0.35))], self.right)
         return parts
 
@@ -390,19 +408,20 @@ class RisingParcel(Box):
                  "pl": "Wyżej ciśnienie jest mniejsze, więc wznoszące się powietrze rozpręża się i samo od tego stygnie; gdzie jest dość zimne, powstaje chmura."},
         "always": {"en": "one parcel goes up and takes no heat from around",
                    "pl": "jedna porcja powietrza idzie w górę i nie bierze ciepła z otoczenia; do chmury stygnie o prawie 10 stopni na kilometr, potem wolniej"},
-        "regime": "9.8 degrees colder per km, less in cloud; around_drop < 0: warmer above, it stops; not for something heated on the way",
+        "regime": "9.8 degrees colder per km, less in cloud; push_name stands where it is no longer warmer: alone it stops there; around_drop < 0: at once; not for something heated on the way",
         "good_for": ["why it is colder in the mountains", "clouds", "thunderstorm", "rain on one side of the mountains", "foehn", "hot air", "inversion", "smog", "weather", "adiabatic",
                      "dlaczego w górach jest zimniej", "chmury", "burza", "deszcz po jednej stronie gór", "halny", "inwersja", "smog", "pogoda", "powietrze się rozpręża"],
         "shape": ["rising through layers", "expanding and cooling", "warmer than the surroundings"],
         "params": {
             "title": TITLE,
             "ground": number(-30, 45, 20, "At the ground, °C", "Przy ziemi, stopnie C", 1), "warmer": number(0, 10, 2, "{parcel_name}: warmer by", "{parcel_name}: o ile cieplejsze na starcie", 0.5),
-            "dew": number(-40, 40, 10, "Dew point, °C", "Punkt rosy przy ziemi, stopnie C", 1),
-            "around_drop": number(-8, 12, 6.5, "{around_name}: colder per km", "{around_name}: o ile zimniej na każdy km", 0.5),
+            "dew": number(-40, 40, 15, "Dew point, °C", "Punkt rosy przy ziemi, stopnie C", 1),
+            "around_drop": number(-8, 12, 8, "{around_name}: colder per km", "{around_name}: o ile zimniej na każdy km", 0.5),
             "height": number(0.5, 10, 3, "Height reached, km", "Dokąd dociera, km", 0.1),
             "parcel_name": words("rising air", "What rises", "Co się wznosi", max=20), "around_name": words("air around", "What is around it", "Co jest dookoła", max=20),
             "cloud_name": words("cloud from here", "Where cloud begins", "Gdzie zaczyna się chmura", max=20),
             "larger_name": words("larger", "Word for its size", "Słowo: większe", max=10),
+            "push_name": words("needs a push here", "Where it is no longer warmer", "Gdzie przestaje być cieplejsza", max=20),
         },
         "facts": {
             "colder_by": fact("so much colder it is there than at the start", "o ile jest tam zimniejsza niż na starcie", unit="degrees"), "temperature": fact("its temperature there", "jej temperatura na tej wysokości", unit="degrees"),
@@ -411,7 +430,7 @@ class RisingParcel(Box):
             "stops_at": fact("height at which it is no longer warmer", "wysokość, na której przestaje być cieplejsza", unit="km"),
         },
         "main": ["height", "dew", "around_drop"], "ghost": [],
-        "example": {"ground": 24, "warmer": 2, "dew": 14, "around_drop": 7, "height": 4, "parcel_name": "air over the slope", "around_name": "air beside it", "cloud_name": "cloud begins"},
+        "example": {"ground": 24, "warmer": 2, "dew": 14, "around_drop": 7, "height": 4, "parcel_name": "air over the slope", "around_name": "air beside it", "cloud_name": "cloud begins", "push_name": "the wind must push"},
     }
 
     def _climb(self, p):
@@ -449,10 +468,16 @@ class RisingParcel(Box):
         self.climb = z, air, around, _, cloud = self._climb(p)
         t, e, times = self._at(p, p.height)
         first = float(z[int(np.argmax(cloud))]) if cloud.any() else None
-        below = np.nonzero(air[1:] <= around[1:])[0]
+        stops = self._stops(p)
         return {"colder_by": round(float(air[0]) - t, 1), "temperature": round(t, 1), "around": round(e, 1), "times_larger": round(times, 2),
                 "cloud_from": None if first is None or first > p.height else round(first, 2), "goes_on_by_itself": bool(t > e),
-                "stops_at": None if not len(below) else round(float(z[1:][below[0]]), 2) if p.warmer else 0}
+                "stops_at": None if stops is None else round(stops, 2)}
+
+    def _stops(self, p):
+        """The height at which it is no longer warmer than the air around: without a push it goes no further."""
+        z, air, around, _, _ = self.climb
+        below = np.nonzero(air[1:] <= around[1:])[0]
+        return None if not len(below) else float(z[1:][below[0]]) if p.warmer else 0.0
 
     def _setup(self, p):
         self.climb = self._climb(p)
@@ -481,6 +506,7 @@ class RisingParcel(Box):
             self.base.append(label(self._degrees(self._at(p, km)[1]), 0.38, BLUE, at=(right.cx, self.y(km)), width=right.w - 0.2))
         z, *_, cloud = self.climb
         self.cloud = float(z[int(np.argmax(cloud))]) if cloud.any() else None
+        self.stops = self._stops(p)
         a, b = Area(area.x0 - (ticks.w * 0.8), head.y0, right.x0 - 0.1, head.y1), Area(right.x0, head.y0, right.x1, head.y1)
         self.base += [label(p.parcel_name, 0.36, ORANGE, at=(self.x, a.cy), width=2 * min(self.x - a.x0, a.x1 - self.x), lines=2, weight="SemiBold"), label(p.around_name, 0.36, BLUE, at=b.center, width=b.w, lines=2, weight="SemiBold")]
 
@@ -524,6 +550,16 @@ class RisingParcel(Box):
             if y + h / 2 > self.whole.y1 - 0.05:
                 y = self.y(self.cloud) - 0.1 - h / 2
             parts.append(word.shift(np.array([x0, y, 0])))
+        if self.stops is not None and self.stops < p.height and km >= self.stops:
+            # From here up the air around is as warm or warmer. On the other side than the cloud, under its line where there is room.
+            r, y = self.r(self._at(p, p.height)[2]), self.y(self.stops)
+            x0, x1 = (self.x + r + 0.08, self.right.x0 + 0.35) if narrow() else (self.whole.x0 + 0.15, self.x - r - 0.12)
+            parts.append(dashed((x0, y), (x1, y), YELLOW, 3))
+            if clean(p.push_name):
+                word = label(p.push_name, 0.32, YELLOW, width=x1 - x0, height=1.2, align="left", weight="SemiBold")
+                h = word.get_height()
+                y += -(0.1 + h / 2) if y - h - 0.1 > self.whole.y0 + 0.1 else 0.1 + h / 2
+                parts.append(word.shift(np.array([x0, y, 0])))
         return parts
 
     def build(self, p):
