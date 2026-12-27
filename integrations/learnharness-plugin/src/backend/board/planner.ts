@@ -8,7 +8,7 @@ import { generalWord } from "./examples-pl.ts";
 import { carriesWords, complete, readParam } from "./params.ts";
 import { IN_FULL, type Evidence } from "./graph.ts";
 import { EXAMPLES } from "./planner-examples.ts";
-import { brokenPair, isAside, needsNoBox, ONE_TRY, oneMechanism, reachFor, tryWords, typicalTry, whereItEnds } from "./plan-checks.ts";
+import { brokenPair, heldAt, isAside, needsNoBox, ONE_TRY, oneMechanism, reachFor, tryWords, typicalTry, whereItEnds } from "./plan-checks.ts";
 import { brokenProduct, numbersSaid } from "./spoken-numbers.ts";
 import { asksInside, goesOn, languageOf, pointsElsewhere, wrongLanguage } from "./words.ts";
 import { answerIn, disclaims, isSketch, mendPolish, pointsAtPicture, sentences, sideName, wholeSentences } from "./wording.ts";
@@ -338,6 +338,7 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 			if (bare.length) problems.push(`${at}: ${manifest.id} would show words of its own example: write ${bare.join(", ")} for this subject.${manifest.origin === "user" && asked.full && !asked.full.has(manifest.id) ? ` Its parameters:\n${boxLine(manifest)}` : ""}`);
 		}
 		const params = complete(manifest, { ...given, ...general }, base);
+		if (!base && given.moment === undefined && isBlank(raw.compare ?? "")) { const held = heldAt(manifest, params, text(raw.caption, 200)); if (held) params.moment = held; }
 		// A sketch writes no amounts but the learner's own: the box is told which these are.
 		const own = manifest.params.given;
 		if (own?.type === "text" && isGiven("given", own)) params.given = params.sketch === true ? [...new Set([...(asked.earlier ?? []), asked.text].flatMap(numbersSaid))].join(" ").slice(0, own.max) : "";

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CHECK_SYSTEM, LOOK_SYSTEM, checkPrompt, found, verdictOf, type Reading } from "../src/backend/board/check.ts";
-import { needsNoBox, typicalTry } from "../src/backend/board/plan-checks.ts";
+import { heldAt, needsNoBox, typicalTry } from "../src/backend/board/plan-checks.ts";
 import { boxLine, checkPlan, makePlan, type PlanRequest } from "../src/backend/board/planner.ts";
 import { mendPolish, proportions } from "../src/backend/board/wording.ts";
 import type { Services } from "../src/backend/services/index.ts";
@@ -224,4 +224,16 @@ test("two parts of one mechanism are no analogy: the plan goes back before anyth
 	assert.deepEqual(likened({ ...river, links: [], breaks: "Tama nie puszcza nic." }).problems, []);
 	const { asked, draft } = await planned([answer({ box: "analogy_bridge", params: gears }), answer({ box: "bars", params: { names: ["a"], values: [1] } })], [], { boxes: [...shelf, bridge] });
 	assert.deepEqual([asked.length, draft.plan.steps[0]!.box], [2, "bars"]);
+});
+
+test("a caption about an earlier stage holds the film there", () => {
+	const text = (value: string): Param => ({ type: "text", max: 30, default: value, label: { en: "w", pl: "w" } }), list: Param = { type: "list", item: "text", minItems: 2, maxItems: 6, default: ["a", "b"], label: { en: "l", pl: "l" } };
+	const steps: Manifest = { ...shelf[0]!, id: "process_steps", params: { stages: list, changes: list, end_name: text("end"), moment: { type: "int", min: 0, max: 6, step: 1, default: 6, label: { en: "Hold after stage", pl: "Zatrzymaj po etapie" } } } };
+	const letter = { stages: ["wrzucenie listu", "opróżnienie skrzynki", "doręczenie"], changes: ["leży w skrzynce", "jedzie do sortowni", "trafia do rąk"], end_name: "przeczytany", moment: 6 };
+	assert.equal(heldAt(steps, letter, "Po wrzuceniu listu nadal leży on na rogu ulicy"), 1);
+	assert.equal(heldAt(steps, letter, "Po opróżnieniu skrzynki list wciąż jest w drodze"), 2);
+	assert.equal(heldAt(steps, { ...letter, stages: ["wrzucenie listu", "opróżnienie skrzynki", "zamknięcie skrzynki"] }, "Po wrzuceniu listu nadal widać go w skrzynce"), 1); // the place is no later stage
+	for (const caption of ["Po wrzuceniu listu ktoś go zabiera", "Po doręczeniu list nadal jest zaklejony", "Po wrzuceniu listu nadal czeka na doręczenie", "Nadal nic nie wiadomo", "Po wrzuceniu listu nadal nie jest przeczytany"]) assert.equal(heldAt(steps, letter, caption), undefined, caption);
+	const { moment: _all, ...words } = letter, plan = (params: object, more: object = {}) => checkPlan({ mode: "new", fit: "exact", title: "List", say: "Leży.", steps: [{ box: "process_steps", params, caption: "Po wrzuceniu listu nadal leży on na rogu ulicy", ...more }] }, [steps], undefined, { text: "gdzie jest mój list", lang: "pl" }).plan!.steps[0]!.params.moment;
+	assert.deepEqual([plan(words), plan({ ...words, moment: 3 }), plan(words, { compare: { params: { end_name: "zgubiony" }, name: "a", other: "b" } })], [1, 3, 6]); // what the plan says itself stays
 });

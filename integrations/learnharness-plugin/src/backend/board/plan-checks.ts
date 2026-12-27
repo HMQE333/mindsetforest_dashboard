@@ -1,6 +1,6 @@
 import type { Compare, FactRow, Manifest, Params, PlanStep } from "../../shared/types.ts";
 import { subject } from "./words.ts";
-import { alike } from "./wording.ts";
+import { alike, flat } from "./wording.ts";
 
 const brief = (value: unknown) => JSON.stringify(value);
 /** Faults of a plan that the program can be certain of before anything is drawn, and pictures of chance. */
@@ -71,6 +71,23 @@ const OF_CHART = /\b(?:bars?|curves?|lines?|graphs?|charts?|axis|axes|plots?|poi
 export const wantsScene = (missing: string): boolean => missing.replace(/\b(?:to drag|drag|sliders?|rule|formula|readout)\s*:[^.]*(?:\.(?=\s|$)|$)/gi, " ").split(/[,;:.!?()]\s*|\s(?:and|while|as|then|when|so that|until)\s/i).some((part) => HAPPENS.test(part) && !OF_CHART.test(part) && !ONLY_WORD.test(part));
 /** The planner wishes for what already stands there: bars again, or something that it says itself stays in words. A thing that does something is another wish. */
 export const needsNoBox = (missing: string, steps: readonly PlanStep[]): boolean => steps.length > 0 && !wantsScene(missing) && steps.every((step) => CHARTS.test(step.box)) && (CHART_WORDS.test(missing) || /\b(?:stays?|left|kept) in (?:the )?words\b/i.test(missing));
+
+// ---------------------------------------------------------------- where the learner stands
+const STILL = /\b(?:nadal|wciaz|ciagle|dalej|jeszcze|na razie|still|for now|not yet|yet)\b/;
+const wordsOf = (text: unknown): string[] => (flat(String(text ?? "")).match(/\p{L}{4,}/gu) ?? []);
+const begins = (a: string, b: string): number => { let n = 0; while (n < a.length && a[n] === b[n]) n++; return n; };
+/** A caption that says how things still are after an earlier stage ("after emptying the bin they are still there"): the film ends on that stage and not on
+ * one that they have not come to. The number of the stage, or undefined when the words do not say it plainly or speak of a later one too. */
+export function heldAt(manifest: Manifest, params: Params, caption: string): number | undefined {
+	const { stages, changes, end_name: end } = params;
+	if (manifest.params.moment?.type !== "int" || !Array.isArray(stages) || stages.length < 2 || !STILL.test(flat(caption))) return undefined;
+	const said = wordsOf(caption), near = (word: string) => said.some((one) => begins(one, word) >= Math.max(4, 0.6 * Math.min(one.length, word.length)));
+	const at = stages.findLastIndex((stage) => { const words = wordsOf(stage); return words.length > 0 && words.every(near); });
+	if (at === -1 || at === stages.length - 1) return undefined;
+	// A thing may lie in the same place later on; a later stage is spoken of when most of its words are.
+	const later = [...stages.slice(at + 1), ...(Array.isArray(changes) ? changes.slice(at + 1) : []), end].map(wordsOf);
+	return later.some((words) => words.filter((word) => said.some((one) => begins(one, word) >= 4)).length * 2 > words.length) ? undefined : at + 1;
+}
 
 // ---------------------------------------------------------------- analogies
 const listOf = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
