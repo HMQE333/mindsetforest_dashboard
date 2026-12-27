@@ -74,6 +74,13 @@ test("Polish words for the examples and choices of every built-in box, and they 
 	}
 });
 
+test("a sketch that the program switches on needs no word from the model", { skip }, () => {
+	for (const m of boxes.filter((box) => box.params.sketch)) for (const lang of ["pl", "en"] as const) {
+		const params = Object.fromEntries(Object.entries(exampleOf(m, lang)).filter(([name]) => name !== "sketch_name"));
+		const read = checkPlan({ mode: "new", fit: "exact", title: "T", say: "S.", steps: [{ box: m.id, params, caption: lang === "pl" ? "Schemat: jedno większe" : "A sketch: one is larger" }] }, boxes, undefined, { text: "", lang });
+		assert.deepEqual([read.problems, read.plan!.steps[0]!.params.sketch, read.plan!.steps[0]!.params.sketch_name], [[], true, lang === "pl" ? "szkic" : "sketch"], m.id);
+	}
+});
 test("this side reads parameters the way the engine does", { skip }, async () => {
 	const wild = { title: 5, steps: ["a", "", " b ", 7, "c", "d", "e", "f"], gain: "1,5", delay: 99, x_label: "a rather long name for a horizontal axis that does not fit", target_name: "Donaudampfschifffahrtsgesellschaft", kind: "BALANCING", level_name: "  x  ", unknown: 1 };
 	const loop = boxes.find((m) => m.id === "feedback_loop")!;

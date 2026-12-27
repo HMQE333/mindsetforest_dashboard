@@ -55,7 +55,7 @@ export const EXAMPLES_PL: Record<string, Params> = {
 };
 /** General words that boxes come with. They fit any subject, so nobody is asked to write them. */
 const GENERAL: Record<string, string> = {
-	before: "przed", after: "po", target: "cel", steps: "kroki", seconds: "sekundy", stills: "zdjęcia", amount: "ilość", "real motion": "prawdziwy ruch", "drives it": "napędza", "others hold": "inni mają", mark: "znak", blocked: "odpadli", "new ones": "nowi",
+	sketch: "szkic", before: "przed", after: "po", target: "cel", steps: "kroki", seconds: "sekundy", stills: "zdjęcia", amount: "ilość", "real motion": "prawdziwy ruch", "drives it": "napędza", "others hold": "inni mają", mark: "znak", blocked: "odpadli", "new ones": "nowi",
 	time: "czas", mean: "średnia", median: "mediana", waiting: "czeka", returns: "oddaje", fast: "szybko", slow: "wolno", pull: "przyciąganie", period: "okres",
 	threshold: "próg", "area ×": "pole ×", comparisons: "porównania", height: "wysokość", speed: "prędkość", value: "wartość", slope: "nachylenie", strips: "suma pasków", exact: "dokładnie", share: "część", again: "ponownie", "distance, m": "odległość, m", "height, m": "wysokość, m",
 };
