@@ -9,11 +9,11 @@ It adds one button to the top bar of a lesson and one page called **Board**. [Po
 [manim](https://github.com/3b1b/manim), the tool behind 3Blue1Brown, appears first, then its animation, with sliders
 that redraw it while you drag; light pages get light pictures. "What if it reacts twice as late?" changes the same
 picture; **Undo** and **Compare with before** are one click away. **Bigger** widens the panel, so a large picture with
-its sliders stands beside the lesson and covers none of it. The board thinks in boxes: 49 ready animations whose words
+its sliders stands beside the lesson and covers none of it. The board thinks in boxes: 50 ready animations whose words
 and numbers can be anything. A model picks the box, or a chain of up to three, and dresses it as your subject. The
 program computes what the picture really shows, and while you already look at it the words are read against those
-numbers and corrected if they say something else. What it has shown once it remembers, and draws again without a
-model. When nothing fits you get the nearest box now, while a new one is written, checked and offered. The tutor can
+numbers and corrected if they say something else, or leave out something you told it. Sizes that are only made up are drawn as
+a sketch, without numbers. What it has shown once it remembers, and draws again without a model. When nothing fits you get the nearest box now, while a new one is written, checked and offered. The tutor can
 use the board too, and the picture then stands in the lesson.
 
 **Context.** Packs you switch on and off: what you are after, who you want to become, what you already know well.
@@ -86,7 +86,7 @@ MindsetForest key lies unencrypted in `data/credentials.json`, readable by your 
 | Model call | When | Size |
 |---|---|---|
 | Plan of a picture | a request the board does not remember | about 10,000 tokens in, of which most are the same each time and can come from the provider's cache; a second call if the answer cannot be used. The page's own three examples cost nothing |
-| Reading the picture | beside the drawing of every new or changed picture; you do not wait for it | about 1,000 tokens in, 100 out; once more if it changed the numbers |
+| Reading the picture | beside the drawing of every new or changed picture; you do not wait for it | about 1,000 tokens in, 100 out; once more if it changed the numbers, left out something you told it, or called one try of chance a rule |
 | New box, Strong model | nothing fits, at most 5 a day by itself; can be switched off | 1 to 4 calls, and one that reads the box's numbers against your request |
 | Profile, note at the side | a pack is switched on or changed; a new lesson | one call each, sometimes a second |
 | Byproduct | off until you say what to collect; after about 3,000 characters of new lesson text and 5 minutes, or a pause of 3 minutes with at least 900 | one call, sometimes a second, at most 3 finds; the panel shows what an hour costs; pauses while 12 are unread |
@@ -144,9 +144,9 @@ Wtyczka do LearnHarness. Cztery rzeczy:
 
 - **Tablica**: mówisz, co chcesz zobaczyć, i po chwili masz obraz, a potem animację z manima z suwakami. Dalej
   wystarczy mówić, co zmienić; każdą zmianę można cofnąć albo porównać z poprzednim obrazem. „Powiększ”
-  poszerza panel: duży obraz z suwakami stoi obok lekcji i niczego nie zasłania. Tablica składa obrazy z 49 gotowych klocków, pamięta to,
+  poszerza panel: duży obraz z suwakami stoi obok lekcji i niczego nie zasłania. Tablica składa obrazy z 50 gotowych klocków, pamięta to,
   co już pokazała, a gdy nic nie pasuje, pokazuje najbliższy klocek i w tle robi nowy. Gdy już patrzysz na obraz, podpisy są
-  sprawdzane z liczbami, które program z niego policzył, i w razie potrzeby poprawiane. Na jasnej stronie obrazy też są jasne.
+  sprawdzane z liczbami, które program z niego policzył, i w razie potrzeby poprawiane. Gdy wielkości są tylko wymyślone dla przykładu, powstaje szkic bez liczb. Na jasnej stronie obrazy też są jasne.
 - **Kontekst**: włączane paczki z twoim celem, tym, kim chcesz się stać, i tym, co już umiesz (wpisane, z Obsidiana
   albo z MindsetForest). Nauczyciel celuje w twój cel i tłumaczy nowe przez znane, a przy każdej analogii mówi,
   gdzie się łamie.

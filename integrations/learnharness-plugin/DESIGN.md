@@ -61,15 +61,17 @@ Anything manim prints goes to stderr, never stdout.
 - `{id, op:"catalog"}` -> `{id, ok:true, boxes:[Manifest]}`
 - `{id, op:"frame", box, params, width, view?, compare?}` -> `{id, ok:true, jpeg:<base64>, params:<normalized>, width, height, ms}` final state of the box
 - `{id, op:"render", box, params, quality:"draft"|"good", out:<abs mp4 path>, view?, compare?}` -> `{id, ok:true, path, seconds, width, height, ms}`
-- `{id, op:"facts", box, params:[Params]}` -> `{id, ok:true, rows:[{params, facts, warnings}]}`, no drawing, at most 200 rows. `words:true` adds `row.cuts` (texts that a view would cut, with the length that fits), `course:true` adds `row.course` (what each curve does)
-- `{id, op:"check", source}` -> fence, load, facts, frames in both views, a draft render: `{id, ok:true, manifest, jpeg, table}` or `{id, ok:false, error, stage:"fence"|"load"|"facts"|"frame"|"render"}`
+- `{id, op:"facts", box, params:[Params]}` -> `{id, ok:true, rows:[{params, facts, warnings}]}`, no drawing, at most 200 rows. A number beyond a limit, a mark outside the axis and a pointer to a bar or stage that does not exist are warnings. `words:true` adds `row.cuts` (texts that a view would cut, with the length that fits), `course:true` adds `row.course` (what each curve does)
+- `{id, op:"check", source}` -> fence, load, facts, frames in both views, a draft render: `{id, ok:true, manifest, jpeg, table, texts}` (`texts`: what stands in the last frame of the example) or `{id, ok:false, error, stage:"fence"|"load"|"facts"|"frame"|"render"}`
 - `{id, op:"reload"}` re-reads user boxes
 - `{op:"cancel", target:<id>}` has no id and no reply; the target answers `{id, ok:false, cancelled:true, error:"cancelled"}`
+- `frame`, `render`, `facts` and `check` carry `lang` ("pl" / "en", of the words in the picture): numbers are written 109 200 and 12,5, or 109,200 and 12.5.
+  Whole amounts are not rounded; "109,2 tys." or "109.2k" stands only where there is no room. Facts stay plain numbers.
 - errors: `{id, ok:false, error}`; the worker survives them.
 
 `Manifest = {id, title:{en,pl}, says:{en,pl}, always:{en,pl}, regime?, good_for:[string], shape:[string], params:{name:Param}, facts:{name:FactSpec}, main:[param], ghost:[param], example:{...}, origin:"builtin"|"user"}`
 `Param = {type:"number",min,max,step,default,label:{en,pl},wide?} | {type:"int",...} | {type:"choice",options,default,label} | {type:"text",max,default,label} | {type:"list",item:"text"|"number",minItems,maxItems,default,label} | {type:"bool",default,label}`
-`wide` marks a range that is there for true values in any unit (up to 100,000): its slider spans about four times the value it stands at (`spanOf`).
+`wide` marks a range that is there for true values in any unit (up to 100,000): its slider spans about four times the value it stands at, on both sides of zero where the range goes below it (`spanOf`).
 `used_when` names the settings in which a word is drawn at all.
 Out-of-range numbers clamp, unknown params drop, missing take defaults: a sloppy plan still draws.
 `always`, `facts` and `main` are required of built-in boxes and of anything that passes `check`; a user box saved
@@ -161,6 +163,7 @@ Params as `name: kind range = default`; `title` is in all. Percentages are 0..10
 | `flow_path` | one stream through the places in this order, what it carries changes only there; closed: it comes round again | `places: list text 2..6`, `closed: bool=true`, `upwards: bool=false`, `exchange: list number 0..6`, `at_start: number 0..100000=0`, `speed: number 0..2=1`, `driven_at: int 0..6=1`, `drive_name=drives it`, `carried_name=amount`, `unit=` | `taken_up`, `given_off`, `carries_most_after`, `left_at_end`, `flows`, `from_nowhere` |
 | `generations` | each one makes the same number on average; nothing runs out | `each: number 0..20=3`, `blocked: number 0..100=0`, `start: int 1..100=1`, `steps: int 2..15=5`, `one_name=new ones`, `blocked_name=blocked`, `x_label=steps` | `each_makes`, `course`, `last`, `together`, `blocked_to_stop`, `gone_at` |
 | `linked_records` | a mark is computed from the words and the mark before it; others hold a copy of the last one | `entries: list text 2..5`, `changed: int 0..5=1`, `new_text=Ann pays Bob 500`, `redone: int 0..5=0`, `mark_name=mark`, `copy_name=others hold` | `misfit_at`, `hang_on_it`, `to_redo`, `fits_itself`, `fits_copy` |
+| `parts_of_whole` | every part is an amount in one unit; the parts of a row add up to its whole | `wholes: list text 1..5`, `parts: list text 2..5`, `values: list number 2..25` (all parts of the first, then of the next), `unit=""`, `highlight: int 0..5=0`, `as_share: bool=false` | `totals`, `largest_part`, `stressed`, `stressed_share`, `missing` (`max: 0`) |
 | `samples` | one steady to-and-fro motion, caught at equal intervals; each still stays until the next | `stills: number 1..60=5`, `swings: number 0.2..12=1`, `seconds: number 1..4=2`, `motion_name=real motion`, `still_name=stills`, `x_label=seconds` | `count`, `each_lasts`, `per_swing`, `largest_jump`, `seems_to_swing`, `false_motion` |
 
 Rules behind them. `selection_pressure`, one round: ordinary x (1 - pressure), tough x (1 - pressure x (1 - resist)), then
@@ -168,8 +171,9 @@ both x (1 + growth), together at most 100; it starts full. `disturbance_response
 level = normal + x, x(0) = push; it always settles for strength > 0 and swings past normal when strength x delay > 0.25.
 `regime` says these in one line each.
 
-Changes to existing boxes: `bars` + `marks: choice none|mean|median|both=none`, `mean_name`, `median_name`;
-`stack_or_queue` + `results: list text 0..8=[]`; `network_spread` + `draw: int 1..20=1`; `stock_and_flow` `start` to 1000,
+Changes to existing boxes: `bars` + `marks: choice none|mean|median|both=none`, `mean_name`, `median_name`, `against` (a line at one named bar, the others as multiples of it; fact `times`);
+`bars` and `compare_curves` + `sketch` (made-up sizes: no numbers, a visible word); `process_steps` has no pies: numbers of the order, or discs as large as what is left;
+`stack_or_queue` + `results: list text 0..8=[]`; `network_spread` + `draw: int 1..20=1` (1 is a typical try; facts `usually`, `from_to` over 30); `stock_and_flow` `start` to 1000,
 `inflow` to 200, + `unit`; `balance_point` slopes 0.1..10; `wave_sum` waves to 40; `orbit` + `pull_name=pull`;
 `analogy_bridge` `breaks` max 240, parts max 40, headings max 60, at most 4 pairs; `compare_curves` + `mark_x: list number 0..1` (both values written there). Minimum `ghost` lists: feedback_loop `gain delay`, oscillator `damping frequency
 height`, stock_and_flow `inflow drain start`, compound_growth `rate start`, bell_curve `mean spread`, function_plot `a b c`,
@@ -187,14 +191,17 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
 2. Otherwise one model call: compact catalog, evidence (past concept -> box), the current board, active
    context anchors, utterance -> `Plan`:
    `{title, say, concept, fit:"exact"|"stretch"|"none", steps:[{box, params, caption, controls, compare?}], missing?:string}`
-   with 1-3 steps. Validated against manifests; one correction round, only when the answer cannot be drawn.
+   with 1-3 steps. Validated against manifests; one correction round, only when the answer cannot be drawn or the picture would miss its own point: an axis end is cut, a number
+   that is also said is cut, a mark or a counted number lies outside the axis, a text would break inside a word (`plan-checks.ts`). In code: a comparison that
+   only moves the ring is drawn once, with `against`; `sketch` (no numbers, a visible word) is switched on when the words call it a sketch; a `draw` left open
+   gets a usual try in which something happens.
    A change request ("what if friction is zero") returns the same boxes with patched params.
 3. Frames first (every step), then renders. Two warm workers: one for live frames, one for renders. **Beside** the drawing one short
    model call reads the words against the numbers (see Truth); nothing waits for it.
 4. `fit` not "exact" and `missing` set -> author a new box in the background; when it passes, offer it in place.
 5. Record concept -> box -> params with uses / kept / rejected in `graph.json`.
 
-**The prompt.** One system prompt of at most 29,500 characters with 49 boxes (29,300 now; a test holds it; what makes it long is `always` and
+**The prompt.** One system prompt of at most 29,500 characters with 50 boxes (29,400 now, 10,250 at most without the shelf; tests hold both, so another box fits only if other lines get shorter; what makes it long is `always` and
 `regime`, which keep the pictures true; it is the same every time, so providers can cache it), byte-stable, built-in boxes first, user
 boxes by date after them; everything about the moment is in the user message. One box is two lines: `id - says. ALWAYS always. (regime) | param min..max=default "label"; ...`. Facts do not stand there: the reading computes and shows them. User boxes past
 the 20 most used are id and says only; the correction round sends the full line of one that was picked. A hint line of
@@ -206,9 +213,12 @@ Instead every plan of a model is read once more (`check.ts`, `Draft.check`), bes
 - The program looks first: a number in title, say or caption that the picture does not have (rounding of the last written digit or 2%), lists that hold only
   numbers, shares in % that make more than 100, sides of a comparison that come out equal or differ in one fact only, words that a view cuts, warnings of the box, words of
   the box's own example.
-- Then one model call of about 3,600 characters: the request, the words, the numbers set, the facts with their labels, what each curve does from beginning to end, both
-  sides of a comparison, and what the program found. It answers that all is well, or names what is wrong and of what kind (`opposite`, `not there`, `question`, `lost`, `language`, `no answer`, `found`) and gives new words, new numbers for the box, or "another picture".
-  12 s silent, 20 s in all. New numbers are read once more. What still contradicts them is replaced by the box's own `says`, and "exact" becomes "stretch".
+- It also works out the parts and multiples said in the words ("a quarter", "twice") from the numbers of the things named there, and tells the reading that
+  a picture of chance is one try of many, with the usual result and the range. Slips of Polish that have one right form it mends itself.
+- Then one model call: the request, the words, the numbers set, the facts with their labels, what each curve does from beginning to end, both
+  sides of a comparison, and what the program found. It answers that all is well, or names what is wrong and of what kind (`opposite`, `denies them`, `not there`, `question`, `lost`, `language`, `no answer`, `found`, `wording`) and gives new words, new numbers for the box, or "another picture".
+  12 s silent, 20 s in all. New numbers are read once more. Under `told` it lists what the learner saw or felt; when it notes one as left out or denied and still calls all
+  well, or drops "usually" from a picture of chance, it is asked once more about just that. What still contradicts them is replaced by the box's own `says`, and "exact" becomes "stretch".
 - Only a contradiction is wrong. An explanation that goes beyond the picture stays, and the first sentence of "say" answers the question even when no box draws the answer. In code (`guarded`, `worse`): words
   are not taken away for being "not shown", an answer is never replaced by "this is not shown here", and a thing the learner named does not leave the picture.
 - A formula that the planner wrote is pointed out to the reader: numbers prove only that it was drawn.
@@ -252,11 +262,12 @@ A refused picture that the learner has moved meanwhile is theirs: the plan made 
 (`board.open` into the session). Without one the tutor draws on the session's board. A change the tutor asks for starts from the picture
 touched last. History of a session includes both scopes.
 
-**New boxes.** One is written at a time, three wait at most, joined by concept. By itself only for "none", or for "stretch"
+**New boxes.** None for a wish that only names bars or curves, which already stand there. One is written at a time, three wait at most, joined by concept. By itself only for "none", or for "stretch"
 after 20 s on screen, at most 5 a day (`SettingsView.authored`). The shelf is offered once more: the author may answer that a box of it does the job,
 with words and numbers. After `check` one truth round: the question first, then the table (all values that occur along the main sliders): does the example answer the question, which row
 shows each case they named, does every sentence hold? "OK" with the setting to open with and a second case, or the corrected source; a correction is
-checked again and counts as one of the three repairs. The film starts before the event it explains.
+checked again and counts as one of the three repairs. A text of the last frame that stands with a fact's words but gives another number is named
+to the author; a caption with a wrong number is left out. The film starts before the event it explains.
 
 **Engine that does not start.** One failed start is tried again after 2 s, then by the next request after 20 s, 60 s and 5
 min; the marker stays, the tutor's tool is withdrawn only after the second failure. The films worker failing marks films, not the board.
