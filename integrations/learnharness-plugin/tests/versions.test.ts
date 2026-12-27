@@ -89,8 +89,8 @@ test("compare with before: the values that differ, a new picture, no new version
 	const second = await ask(host, "a gdyby trzustka była słabsza");
 	const on = await host.call("board.compare", { ...at(second), with: "before" });
 	assert.deepEqual([on.version, on.steps[0]!.comparedBy, on.steps[0]!.compare], [2, "learner", { params: { gain: 2 }, name: "teraz", other: "przed" }]);
-	const drawn = await host.settled("home");
-	assert.ok(drawn.steps[0]!.still > second.steps[0]!.still);
+	await host.settled("home");
+	await host.until(async () => (await host.board("home")).steps[0]!.still > second.steps[0]!.still); // the film may be first
 	assert.deepEqual(host.sent("render").at(-1).compare, on.steps[0]!.compare);
 	const moved = await host.call("board.set", { ...at(second), params: { gain: 1 } });
 	assert.deepEqual(moved.steps[0]!.compare, { params: { gain: 0.5 }, name: "teraz", other: "przed" }, "before is the version before this one");
