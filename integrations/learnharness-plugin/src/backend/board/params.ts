@@ -30,7 +30,7 @@ export function readParam(spec: Param, value: unknown): { value: ParamValue } | 
 		}
 		case "list": {
 			if (!Array.isArray(value)) return { wrong: `must be a list of ${spec.minItems} to ${spec.maxItems} ${spec.item === "number" ? "numbers" : "short texts"}` };
-			const items = value.map((item): number | string | undefined => (spec.item === "number" ? number(item) : words(item)?.trim().slice(0, 80))).filter((item) => item !== undefined && item !== "");
+			const items = value.map((item): number | string | undefined => (spec.item === "number" ? number(item) : words(item)?.trim().slice(0, spec.max ?? 80))).filter((item) => item !== undefined && item !== "");
 			if (items.length < spec.minItems) return { wrong: `needs at least ${spec.minItems} ${spec.item === "number" ? "numbers" : "short texts"}, got ${items.length}` };
 			return { value: items.slice(0, spec.maxItems) as ParamValue };
 		}

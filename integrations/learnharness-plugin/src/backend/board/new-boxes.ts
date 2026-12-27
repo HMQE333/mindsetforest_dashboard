@@ -80,8 +80,8 @@ export async function openNewBoxes(s: Services, engine: Engine, boxFolder: strin
 				const box = await writeBox(s, engine, boxFolder, { missing: job.state.missing, asked: job.asked, concept: job.concept, nearest: job.nearest, lang: s.lang() }, signal, (change) => tell(job, change));
 				delete job.state.error;
 				// Offered, not swapped in. It becomes the picture of this idea when the learner takes it.
-				tell(job, { state: "ready", box, params: complete(box, box.example) });
-				s.emit("board.library", { reason: "box-added" });
+				tell(job, { state: "ready", box, params: job.state.params ?? complete(box, box.example) });
+				if (box.origin === "user") s.emit("board.library", { reason: "box-added" });
 			} catch (error) {
 				if (s.signal.aborted) return;
 				if (signal.aborted) tell(job, { state: "cancelled" });

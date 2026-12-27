@@ -176,9 +176,10 @@ export class Engine {
 		}
 		this.#dragging = false;
 	}
-	/** Numbers of the final picture, one row per set of parameters. A few milliseconds. */
-	async facts(box: string, params: Params[], signal?: AbortSignal): Promise<FactRow[]> {
-		return (await this.#lanes.frames.run({ op: "facts", box, params }, { signal, first: true })).rows;
+	/** Numbers of the final picture, one row per set of parameters. A few milliseconds; with `more`, which lays the
+	 * picture out to see what its words and curves do, a few tenths of a second. */
+	async facts(box: string, params: Params[], signal?: AbortSignal, more: { words?: true; course?: true } = {}): Promise<FactRow[]> {
+		return (await this.#lanes.frames.run({ op: "facts", box, params, ...more }, { signal, first: true })).rows;
 	}
 	render(box: string, params: Params, quality: Quality, out: string, how: Look = {}): Promise<EngineResults["render"]> {
 		return this.#lanes.films.run({ op: "render", box, params, quality, out, ...look(how) }, { signal: how.signal });

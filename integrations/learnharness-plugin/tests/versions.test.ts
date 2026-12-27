@@ -401,3 +401,42 @@ test("a step back that leads nowhere ends nothing; opening what is being drawn n
 	assert.deepEqual([(await host.settled("home")).id, (await host.call("board.history", {})).total], [drawing.id, 1]);
 	await host.close();
 });
+
+test("words read against the numbers and corrected: the same version, one undo, and what the learner moved stays", async () => {
+	const right = (more: object) => JSON.stringify({ wrong: "the words promise more", fix: { title: "Right words", say: "It returns.", steps: [{ caption: "Slowly", ...more }] } });
+	const hand = byHand(), answers = [plan(), change({ gain: 3 }), plan({ concept: "third", title: "Third" }), plan({ concept: "fourth", title: "Fourth" })];
+	let reader: () => string | Promise<string> = () => '{"wrong":""}';
+	const host = await boardHost({ ask: () => answers.shift()!, reader: () => reader() });
+	await ask(host, "insulin");
+	// Words and a number.
+	reader = hand.ask;
+	await host.call("board.ask", { scope: "home", text: "what if it is stronger", source: "typed" });
+	const reading = await host.until(async () => { const b = await host.board("home"); return hand.waiting.length && b.steps[0]!.still && gain(b) === 3 && b; });
+	assert.deepEqual([reading.phase, reading.title], ["drawing", "Changed"], "shown at once, but not settled");
+	reader = () => '{"wrong":""}';
+	hand.answer(right({ params: { gain: 1.5 } }));
+	const done = await host.settled("home");
+	assert.deepEqual([gain(done), done.title, done.say, done.steps[0]!.caption, done.version, done.steps[0]!.id], [1.5, "Right words", "It returns.", "Slowly", 2, reading.steps[0]!.id]);
+	assert.ok(done.steps[0]!.still > reading.steps[0]!.still);
+	assert.equal(done.steps[0]!.films.wide.params!.gain, 1.5);
+	assert.deepEqual([gain(await host.call("board.back", { boardId: done.id })), (await host.board("home")).back], [2, false]);
+	// A slider moved while it is read; and a verdict given.
+	reader = hand.ask;
+	await host.call("board.ask", { scope: "home", text: "a third thing of its own", source: "typed" });
+	const third = await host.until(async () => { const b = await host.board("home"); return hand.waiting.length && b.title === "Third" && b.steps[0]!.still && b; });
+	await host.call("board.set", { ...at(third), params: { gain: 0.4 } });
+	await host.call("board.judge", { boardId: third.id, verdict: "kept" });
+	reader = () => '{"wrong":""}';
+	hand.answer(right({ params: { gain: 1.5 } }));
+	const mine = await host.settled("home");
+	assert.deepEqual([gain(mine), mine.title, mine.version, mine.verdict], [0.4, "Right words", 2, "kept"]);
+	await host.until(async () => (await host.call("board.graph")).edges.some((e) => e.kept === 1 && e.params.gain === 0.4));
+	const under = await host.call("board.back", { boardId: mine.id });
+	assert.deepEqual([gain(under), under.title, under.version], [1.5, "Right words", 1]);
+	await host.settled("home");
+	// The correction cannot be drawn: the first picture, with words of the box itself.
+	reader = () => right({ params: { title: "refuse" } });
+	const fourth = await ask(host, "the fourth thing of its own");
+	assert.deepEqual([fourth.phase, fourth.fit, fourth.say, fourth.steps[0]!.params.title, fourth.steps[0]!.films.wide.state], ["ready", "stretch", "Shows feedback", "", "ready"]);
+	await host.close();
+});

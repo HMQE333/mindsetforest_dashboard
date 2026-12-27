@@ -9,7 +9,7 @@ import type { Board } from "../src/shared/types.ts";
 import { boardHost, plan } from "./board-kit.ts";
 
 const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
-const busy = (b: Board | null) => !!b && (b.phase === "thinking" || b.phase === "drawing" || b.steps.some((step) => ["none", "queued", "rendering"].includes(step.films.wide.state)));
+const busy = (b: Board | null) => !!b && (b.phase === "thinking" || b.phase === "drawing" || b.steps.some((step) => ["none", "queued", "rendering"].includes(step.films.wide.state) || (!step.still && step.params.title !== "refuse")));
 
 async function play(seed: number, clicks: number) {
 	let state = seed * 7919 + 1;
@@ -24,6 +24,9 @@ async function play(seed: number, clicks: number) {
 			: plan({ concept: `idea ${asked}`, title: `Idea ${asked}`, steps: Array.from({ length: pick([1, 1, 2]) }, () => pick([{ box: "feedback_loop", params: { parts: ["a", "b", "c"], gain: value(), title }, caption: "" }, { box: "growth_curve", params: { name: "x", rate: value() / 5, title }, caption: "" }])) });
 		await wait(pick([0, 5, 30, 90]));
 		return answer;
+	}, reader: async () => {
+		await wait(pick([0, 5, 60]));
+		return pick(['{"wrong":""}', '{"wrong":""}', "no idea", `{"wrong":"the number","fix":{"say":"Better words.","steps":[{"params":{"title":"${pick(["", "refuse"])}"}}]}}`, '{"wrong":"another thing was asked","other":"show it another way"}']);
 	} });
 	const scope = "home", log: string[] = [], tell = (what: string) => `seed ${seed}: ${what}\n${log.slice(-14).join("\n")}`;
 	const id = (b: Board) => `${b.id.slice(0, 4)} v${b.version}`;
@@ -84,7 +87,7 @@ async function play(seed: number, clicks: number) {
 		for (const end = Date.now() + 9000; ;) {
 			const b = await look();
 			if (!busy(b)) break;
-			assert.ok(Date.now() < end, tell(`the board never comes to rest: ${b!.phase}, ${JSON.stringify(b!.steps.map((step) => step.films.wide))}`));
+			assert.ok(Date.now() < end, tell(`the board never comes to rest: ${b!.phase}, ${JSON.stringify(b!.steps.map(({ still, films }) => ({ still, ...films.wide })))}`));
 			await wait(10);
 		}
 		const b = page;

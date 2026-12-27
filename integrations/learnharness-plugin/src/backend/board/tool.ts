@@ -11,8 +11,8 @@ import type { Boards } from "./boards.ts";
 /** How long the tutor waits for the plan, so that it can talk about what is really there. It never
  * waits for the drawing. */
 const PLAN_MS = 12_000;
-/** Longer than that it does not wait for the numbers of the picture. */
-const FACTS_MS = 1000;
+/** Longer than that it does not wait for the numbers of the picture, and for its words to be read against them. */
+const FACTS_MS = 1000, READ_MS = 4000;
 
 export const INSTRUCTIONS = `## The animated board (${TOOL.show})
 
@@ -62,6 +62,8 @@ export function boardTool(s: Services, boards: Boards, chatId: string): AgentToo
 				const board = await Promise.race([run.planned, late]);
 				if (!board) return reply("The picture is being prepared and will appear on the board by itself. Go on teaching; do not describe it, because you do not know yet what it shows.", details(undefined, { scope: place.scope }));
 				await Promise.race([boards.facts(board), new Promise((resolve) => setTimeout(resolve, FACTS_MS).unref())]);
+				// The words may still be corrected against the numbers; what the tutor says should be the better ones.
+				await Promise.race([run.read, new Promise((resolve) => setTimeout(resolve, READ_MS).unref())]);
 				const shown = board.steps.map((step, i) => {
 					const sliders = Object.entries(step.manifest.params).filter(([, spec]) => spec.type === "number" || spec.type === "int").map(([name, spec]) => `${labelOf(step.manifest, name, step.params, s.lang(), step.controls).label} = ${step.params[name]} (${"min" in spec ? `${spec.min}..${spec.max}` : ""})`);
 					const numbers = Object.entries(step.facts ?? {}).map(([name, value]) => { const spec = step.manifest.facts?.[name]; return `${spec?.label.en ?? name}: ${value === null ? "never" : value}${spec?.unit && value !== null ? ` ${spec.unit}` : ""}`; });

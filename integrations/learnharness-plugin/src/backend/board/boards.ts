@@ -34,7 +34,7 @@ const LOOK_MS = 5000;
 const STILL_WIDTH = { wide: 960, compact: 800, wideHalves: 1280, compactHalves: 640 };
 
 export interface AskRequest { scope: BoardScope; text: string; source: AskSource; about?: string; fresh?: boolean; view?: View | undefined; /** A change starts from this board of another scope; the answer goes to `scope`. */ from?: Board | undefined }
-interface Run { stop: AbortController; source: AskSource; planned: Promise<Board>; done: Promise<void>; /** Takes back what is on the board but was not drawn yet; false when there was nothing of it left. */ undo?: (() => boolean) | undefined }
+interface Run { stop: AbortController; source: AskSource; planned: Promise<Board>; /** The words were read against the picture, or nobody will. */ read: Promise<void>; done: Promise<void>; /** This board goes into the memory when it is done; a verdict on it waits until then. */ recording?: Board | undefined; /** Takes back what is on the board but was not drawn yet; false when there was nothing of it left. */ undo?: (() => boolean) | undefined }
 
 export type Boards = Awaited<ReturnType<typeof openBoards>>;
 
@@ -220,7 +220,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	async function factsOf(steps: readonly PlanStep[], manifestOf: (box: string) => Manifest | undefined, signal?: AbortSignal): Promise<FactRow[]> {
 		return (await Promise.all(steps.map(async ({ box, params, compare }) => {
 			const sides = [params, ...(compare ? [{ ...params, ...compare.params }] : [])];
-			return Object.keys(manifestOf(box)?.facts ?? {}).length ? engine.facts(box, sides, signal) : sides.map((side) => ({ params: side, facts: {}, warnings: [] }));
+			return manifestOf(box) ? engine.facts(box, sides, signal, { words: true, course: true }) : sides.map((side) => ({ params: side, facts: {}, warnings: [] }));
 		}))).flat();
 	}
 	/** The numbers of the picture shown, for the tutor. Quietly: a picture is good without them. */
@@ -233,8 +233,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		}));
 	}
 
-	/** Stills of all steps, then "ready". Throws only when none could be drawn. */
-	async function draw(board: Board, signal: AbortSignal, onFirst = () => {}) {
+	/** Stills of all steps, then "ready", unless its words are still being read. Throws only when none could be drawn. */
+	async function draw(board: Board, signal: AbortSignal, onFirst = () => {}, done = true) {
 		// The first film starts beside the first still: they use different workers.
 		film(board, board.steps);
 		void facts(board);
@@ -256,7 +256,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			}
 		}
 		if (failure && !drawn) throw failure;
-		board.phase = "ready";
+		if (done) board.phase = "ready";
 		touch(board);
 		save();
 	}
@@ -303,15 +303,16 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		delete board.since;
 		delete board.nearby;
 	}
-	function begin(scope: BoardScope, source: AskSource, asked: string, work: (run: Run, signal: AbortSignal, planned: (board: Board) => void) => Promise<void>): Run {
+	function begin(scope: BoardScope, source: AskSource, asked: string, work: (run: Run, signal: AbortSignal, planned: (board: Board) => void, read: () => void) => Promise<void>): Run {
 		const stop = new AbortController();
 		const signal = AbortSignal.any([stop.signal, s.signal]);
 		let tell!: { resolve(board: Board): void; reject(error: unknown): void };
 		const planned = new Promise<Board>((resolve, reject) => { tell = { resolve, reject }; });
 		planned.catch(() => {});
-		const run: Run = { stop, source, planned, done: Promise.resolve() };
+		let read!: () => void;
+		const run: Run = { stop, source, planned, read: new Promise((resolve) => { read = resolve; }), done: Promise.resolve() };
 		runs.set(scope, run);
-		run.done = work(run, signal, tell.resolve).then(() => tell.reject(new Error("ended without a plan")), (error: unknown) => {
+		run.done = work(run, signal, tell.resolve, read).then(() => tell.reject(new Error("ended without a plan")), (error: unknown) => {
 			if (signal.aborted) { tell.reject(s.problem("cancelled", { en: "Stopped.", pl: "Zatrzymano." })); return; }
 			const problem = asProblem(error);
 			run.undo?.();
@@ -320,6 +321,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			if (board) { calm(board); Object.assign(board, { phase: "failed", asked, problem: problem.problem }); touch(board); save(); }
 			tell.reject(problem);
 		}).finally(() => {
+			read();
 			if (runs.get(scope) !== run) return;
 			runs.delete(scope);
 			// What stands there now may lack a picture or a film that made way for this run.
@@ -343,6 +345,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	const filmAgain = (board: Board) => { if (setup.ready()) film(board, board.steps); };
 	/** Takes a board away that could not be drawn, or was stopped before it was. */
 	const undoBoard = (board: Board, before: Board | undefined) => () => {
+		if (pastOf(board).now !== 1) return false; // the learner has moved a slider of it already: it is theirs
 		if (before && boards.has(before.id)) {
 			current.set(before.scope, before.id);
 			remove(board);
@@ -376,7 +379,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		acted.set(mine.id, at);
 		touch(mine);
 
-		return begin(scope, source, text, async (run, signal, planned) => {
+		return begin(scope, source, text, async (run, signal, planned, read) => {
 			const another = !!request.fresh || commandIn(text) === "another";
 			// "Show me this" next to a marked passage is about the passage.
 			const subjectText = another && !request.fresh ? "" : keyOf(text) && !pointsElsewhere(text) ? text : about.length <= 160 ? about : "";
@@ -440,9 +443,17 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 				return board;
 			};
 			const settle = () => { run.undo = undefined; };
-			let board = apply(draft);
-			planned(board);
-			try { await draw(board, signal, settle); } catch (error) {
+			let board!: Board, version = 0, reading: Promise<Draft | undefined> | undefined;
+			const show = async () => {
+				board = apply(draft);
+				version = pastOf(board).now;
+				run.recording = draft?.mode === "change" ? undefined : board;
+				planned(board);
+				reading = draft?.check();
+				reading?.catch(() => {}); // awaited below, when the picture is up
+				await draw(board, signal, settle, !reading);
+			};
+			try { await show(); } catch (error) {
 				signal.throwIfAborted();
 				// The plan was well formed but the engine cannot draw it, for example a formula it does
 				// not understand. The planner sees the reason once, if it was not corrected before.
@@ -454,18 +465,64 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 				touch(mine);
 				draft = await draft.again([`The engine could not draw ${boxesOf}: ${error.message}`]);
 				signal.throwIfAborted();
-				board = apply(draft);
-				await draw(board, signal, settle);
+				await show();
 			}
 			signal.throwIfAborted();
+			const better = await reading;
+			signal.throwIfAborted();
+			if (better) { await amend(board, version, better, manifestOf, signal); draft = { ...better, mode: draft!.mode }; }
+			if (reading) { board.phase = "ready"; touch(board); save(); }
+			read();
 			if (draft?.mode !== "change") {
 				const wordings = [...(draft?.also ?? []), ...(subjectText && !(about && subjectText === text) ? [subjectText] : [])];
 				// The picture is up: that it could not be remembered is no reason to call it failed.
 				await memory.record({ plan: { title: board.title, say: board.say, concept: board.concept, fit: board.fit, steps: board.steps.map(planStep) }, wordings, followUp: !!before }).catch((error) => s.log.warn("the picture could not be remembered", error));
+				run.recording = undefined;
+				if (board.verdict) await memory.judge({ ...judged(board), to: board.verdict }).catch((error) => s.log.warn("the verdict could not be remembered", error));
 			}
 			if (draft?.plan.missing) newBoxes.missing(board, draft.plan.missing);
 		});
 	}
+	/** The words read against the numbers came back corrected: the same version gets them, so that Undo still leads to what
+	 * was there before the ask. What the learner moved meanwhile stays where they put it. */
+	async function amend(board: Board, version: number, better: Draft, manifestOf: (box: string) => Manifest | undefined, signal: AbortSignal) {
+		const { plan, changed } = better, past = pastOf(board), before = { steps: board.steps as Step[], title: board.title };
+		const moved = past.now !== version, words = { title: plan.title, say: plan.say, concept: plan.concept, fit: plan.fit };
+		const corrected = (step: Step, i: number, all: boolean): Step => {
+			const next = plan.steps[i]!, { compare: _compare, comparedBy: _by, own: _own, controls: _controls, ...rest } = step;
+			const sides = !all ? { compare: step.compare, comparedBy: step.comparedBy, own: step.own } : step.comparedBy === "learner" ? { compare: step.compare, comparedBy: step.comparedBy, own: next.compare } : next.compare ? { compare: next.compare, comparedBy: "plan" } : {};
+			const made = { ...rest, ...Object.fromEntries(Object.entries(sides).filter(([, value]) => value)), caption: next.caption, ...(next.controls?.length ? { controls: next.controls } : {}),
+				params: all ? { ...step.params, ...Object.fromEntries(changed![i]!.map((name) => [name, next.params[name]!])) } : step.params } as Step;
+			if (contentKey(made) !== contentKey(step)) delete made.facts;
+			return made;
+		};
+		/** Whether another picture is to be drawn. */
+		let redraw = true;
+		if (changed?.length === board.steps.length) {
+			board.steps = before.steps.map((step, i) => corrected(step, i, !moved));
+			redraw = board.steps.some((step, i) => contentKey(step) !== contentKey(before.steps[i]!));
+			const first = past.list.find((v) => v.n === version);
+			if (moved && first) Object.assign(first, words, { steps: first.steps.map((step, i) => corrected(step, i, true)) });
+		} else {
+			// Another picture altogether. If the learner has begun to play with this one, theirs is one step back.
+			if (moved) beginVersion(board, past, "words", versionNow(past)?.asked ?? board.asked, board.source);
+			board.steps = plan.steps.map((step) => stepOf(step, manifestOf(step.box)!));
+		}
+		Object.assign(board, words);
+		touch(board);
+		save();
+		if (!redraw) return;
+		try { await draw(board, signal, () => {}, false); } catch (error) {
+			signal.throwIfAborted();
+			if (!(error instanceof EngineRefusal)) throw error;
+			// The better picture cannot be drawn. The one before is true as a picture; its words were not.
+			const one = before.steps.length === 1 ? before.steps[0]!.manifest : undefined;
+			board.steps = before.steps.map((step) => ({ ...step, caption: "" }));
+			Object.assign(board, { title: one?.title[s.lang()] ?? before.title, say: one?.says[s.lang()] ?? "", fit: "stretch" });
+			await draw(board, signal, () => {}, false);
+		}
+	}
+	const judged = (board: Board) => ({ concept: board.concept, steps: board.steps.map(planStep), title: board.title, say: board.say, fit: board.fit });
 	/** Pictures for a board that needs no plan. */
 	function redraw(board: Board, undo?: Run["undo"]) {
 		board.phase = "drawing";
@@ -695,7 +752,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			if (verdict) board.verdict = verdict; else delete board.verdict;
 			touch(board);
 			save();
-			await memory.judge({ concept: board.concept, steps: board.steps.map(planStep), from, to: verdict, title: board.title, say: board.say, fit: board.fit });
+			if (runs.get(board.scope)?.recording !== board) await memory.judge({ ...judged(board), from, to: verdict });
 			return mark(board);
 		},
 		authorAction(boardId: string, action: "accept" | "cancel" | "start"): Board {
@@ -706,7 +763,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			const job = board.author;
 			if (job?.state !== "ready" || !job.box) throw s.problem("not-found", { en: "There is no new box to use yet.", pl: "Nowa wizualizacja nie jest jeszcze gotowa." });
 			halt(board.scope);
-			const step = stepOf({ box: job.box.id, params: job.params ?? {}, caption: "" }, job.box);
+			const step = stepOf({ box: job.box.id, params: job.params ?? {}, caption: job.caption ?? "", ...(job.compare ? { compare: job.compare } : {}) }, job.box);
 			const version = beginVersion(board, pastOf(board), "box", board.asked, board.source);
 			Object.assign(board, { steps: [step], say: job.box.says[s.lang()], fit: "exact", timing: {} }); // the old words apologised for the old picture
 			delete board.author;
