@@ -69,7 +69,7 @@ export type Theme = "dark" | "light";
 
 // ------------------------------------------------------------------ boxes (engine contract)
 /** A label may name text parameters: "{in_name} per step" reads "coffee per step". See labelOf in picture.ts. */
-interface ParamBase { label: Bilingual }
+interface ParamBase { label: Bilingual; /** Drawn only when these parameters have one of these values: `{marks: ["mean", "both"]}`. */ used_when?: Record<string, ParamValue[]> }
 export type Param =
 	| (ParamBase & { type: "number" | "int"; min: number; max: number; step: number; default: number })
 	| (ParamBase & { type: "choice"; options: string[]; default: string })
@@ -117,7 +117,9 @@ export interface FactSpec {
 	why?: string;
 }
 /** Numbers of the final picture for one set of parameters, computed by the box, not read off by a model. */
-export interface FactRow { params: Params; facts: Record<string, FactValue>; /** English, for the model. Empty = fine. */ warnings: string[]; /** Only when asked with `words`: texts that a drawing cuts in either view, English, naming the parameter and what is seen. */ cuts?: string[] }
+export interface FactRow { params: Params; facts: Record<string, FactValue>; /** English, for the model. Empty = fine. */ warnings: string[]; /** Only when asked with `words`: texts that a drawing cuts in either view, English, naming the parameter and what is seen. */ cuts?: string[]; /** Only when asked with `course`, for pictures with curves: at most 4. */ course?: Course[] }
+/** What one curve of the final picture does from its first point to its last. */
+export interface Course { name: string; /** Name of the axis it runs along. */ x?: string; first: number; middle: number; last: number; highest: number; highest_at: number; lowest: number; lowest_at: number }
 /** What a planner says the picture must show: a value, or a range [from, to] with null for an open end. */
 export type Expect = Record<string, FactValue | [number | null, number | null]>;
 
@@ -138,7 +140,7 @@ export type EngineRequest = { id: number } & (
 	| { op: "frame"; box: string; params: Params; width: number; view?: View; compare?: Compare; theme?: Theme }
 	| { op: "render"; box: string; params: Params; quality: Quality; out: string; view?: View; compare?: Compare; theme?: Theme }
 	/** One row per entry of `params`, in order. No drawing: a few milliseconds each. */
-	| { op: "facts"; box: string; params: Params[]; /** Also lay the picture out in both views and tell which texts it cuts (FactRow.cuts). For a plan, not for a slider. */ words?: boolean }
+	| { op: "facts"; box: string; params: Params[]; /** Also lay the picture out in both views and tell which texts it cuts (FactRow.cuts). For a plan, not for a slider. */ words?: boolean; /** Also tell what each curve does (FactRow.course). */ course?: boolean }
 	/** Draws the example and the extremes in both views. */
 	| { op: "check"; source: string }
 	| { op: "reload" }
@@ -228,7 +230,10 @@ export interface AuthorJob {
 	attempt: number;
 	/** Set when ready: offer it, do not swap the picture by itself. */
 	box?: Manifest;
+	/** The setting that answers the learner's question, its second case, and what to watch. */
 	params?: Params;
+	compare?: Compare;
+	caption?: string;
 	error?: string;
 }
 export interface Board {
