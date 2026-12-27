@@ -78,6 +78,8 @@ const second = [
 ];
 
 const asked = (words) => `/(?:LEARNER SAYS|FOR THE LEARNER):\\n"""[^"]*${words}/i`;
+/** The reader is told what the picture before was made for as well. */
+const read = (words) => `/THEY ASKED:\\n"""[^"]*${words}/i`;
 const box = fs.readFileSync(new URL("./split_and_copy.py", import.meta.url), "utf8");
 const code = (source) => `\`\`\`python\n${source}\`\`\``;
 
@@ -105,9 +107,9 @@ export function rules({ think = 1500 } = {}) {
 		})),
 		planner("teacher", "Pętla z opóźnieniem", plan("delayed insulin loop", [{ box: "feedback_loop", params: { ...feedback, delay: 2 }, caption: "Reakcja przychodzi, gdy poziom już spadł" }], { title: "Reakcja, która się spóźnia" })),
 		{ name: "planner: the model is down", when: { system: PLANNER, user: asked("nie dowiezie") }, reply: { error: { status: 400, message: "model overloaded" } } },
-		{ name: "reader: a wrong heading", when: { system: READER, user: "/dwa razy później/i" }, delayMs: 2500, reply: { json: { asked: "a pancreas that answers twice as late", seen: "the level falls below the normal value, then swings and settles", wrong: "The title does not say that the level swings.", fix: { title: CORRECTED } } } },
-		{ name: "reader: slow over a first picture", when: { system: READER, user: "/jak insulina trzyma/i" }, delayMs: READING, reply: { json: { asked: "how insulin keeps sugar steady", seen: "the level comes back to the normal value", wrong: "" } } },
-		{ name: "reader: the reason is not drawn", when: { system: READER, user: "/popchnę ją lekko/i" }, delayMs: 300, reply: { json: { asked: "what a wardrobe does", seen: "one side comes back, the other goes over", wrong: "The picture does not show the centre of weight.", kind: "not there", fix: { title: "Dwie strony", say: "Popatrz na dwie strony." } } } },
+		{ name: "reader: a wrong heading", when: { system: READER, user: read("dwa razy później") }, delayMs: 2500, reply: { json: { asked: "a pancreas that answers twice as late", seen: "the level falls below the normal value, then swings and settles", wrong: "The title does not say that the level swings.", fix: { title: CORRECTED } } } },
+		{ name: "reader: slow over a first picture", when: { system: READER, user: read("jak insulina trzyma") }, delayMs: READING, reply: { json: { asked: "how insulin keeps sugar steady", seen: "the level comes back to the normal value", wrong: "" } } },
+		{ name: "reader: the reason is not drawn", when: { system: READER, user: read("popchnę ją lekko") }, delayMs: 300, reply: { json: { asked: "what a wardrobe does", seen: "one side comes back, the other goes over", wrong: "The picture does not show the centre of weight.", kind: "not there", fix: { title: "Dwie strony", say: "Popatrz na dwie strony." } } } },
 		{ name: "reader", when: { system: READER }, delayMs: 200, reply: { json: { asked: "", seen: "", wrong: "" } } },
 		{ name: "author: is it true", when: { system: AUTHOR, user: "It can be drawn." }, delayMs: 200, reply: { text: "OK" } },
 		{ name: "author", when: { system: AUTHOR }, delayMs: think, replies: [{ text: code(`import numpy as np\nimport os\n\n${box}`) }, { text: code(box) }] },

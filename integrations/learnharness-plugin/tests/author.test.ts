@@ -129,3 +129,17 @@ test("numbers of an invented rule are a sketch: not in the caption, and it says 
 	assert.equal(await caption("", []), "Zostaje 12. Bywa ich mniej.");
 	assert.equal(await caption(', "sketch": true'), "Zostaje 12. Bywa ich mniej. To schemat, nie pomiar."); // 12 is what the slider says
 });
+test("the author writes the words beside the new picture, and they are checked like those of any plan", async () => {
+	const open = (say: unknown, more = {}) => `OK\n${JSON.stringify({ params: { taken: 12 }, caption: "Kto zostaje", say, sketch: false, ...more })}`;
+	const good = "Bo zostają te najtwardsze. Słabe giną pierwsze, więc po 12 dawkach nie ma już komu się mnożyć.", ok = '{"wrong":""}';
+	const r = await write([source("right"), open(good), ok]);
+	assert.deepEqual([r.opens.say, r.opens.asked], [good, "czemu nie wolno przerwać antybiotyku"]);
+	assert.match(r.prompts[1]!, /"say": "at most three short sentences in the language of the example: the first answers what they asked/);
+	assert.match(r.prompts[2]!, /^THEY ASKED:\n"""czemu nie wolno przerwać antybiotyku"""[\s\S]*SAY: "Bo zostają/); // read against the numbers, once
+	// An excuse, another language, or words that the reader finds false: what is left of the old answer stands there.
+	for (const [say, verdict] of [["Tego obraz nie pokazuje.", ok], ["The strong ones are left and they grow, so take all of it.", ok], [good, '{"wrong":"the weak ones do not die first","kind":"opposite"}'], [undefined, ok]] as const) assert.equal((await write([source("right"), open(say), verdict])).opens.say, undefined, String(say));
+	assert.equal((await write([source("right"), open(good), '{"wrong":"x","kind":"opposite","fix":{"say":"Zostają najtwardsze."}}'])).opens.say, "Zostają najtwardsze.");
+	// A number of the box's own rule is not told as a fact.
+	const own = await write([source("right"), open("Bo zostają najtwardsze. Zostaje ich 72.", { sketch: true }), ok], { table: [row(16, 72, 3), row(0, 160, 3), row(4, 90, 72)], texts: ["left: 72"] });
+	assert.equal(own.opens.say, "Bo zostają najtwardsze.");
+});

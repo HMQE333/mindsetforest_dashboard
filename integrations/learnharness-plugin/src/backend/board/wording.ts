@@ -43,9 +43,12 @@ const DISCLAIMER = [
 	/\b(?:is|are) not (?:shown|drawn|pictured)\b/, /\b(?:isn't|aren't) (?:shown|drawn|pictured)\b/, /\b(?:picture|drawing|chart|graph|animation) (?:does not|doesn't|cannot|can't) (?:show|draw|say|tell|explain)\b/, /\b(?:only shows|shows only)\b/, /\bnot (?:in|on) (?:this|the) (?:picture|chart|graph)\b/,
 ];
 export const disclaims = (text: string): boolean => DISCLAIMER.some((said) => said.test(flat(text)));
-/** Sends the eye to the picture: a word for looking, a colour, a place, a part of a drawing. */
-const POINTS = /\b(?:patrz\w*|popatrz\w*|spojrz\w*|zobacz\w*|zauwaz\w*|widac|widzisz|widzimy|porownaj\w*|sledz\w*|obraz(?:ek|ku|ie|u)?|rysun\w+|wykres\w*|animacj\w+|slup(?:ek|k\w+)|krzyw(?:a|ej|e|ych)|strzalk\w+|po (?:lewej|prawej)|na (?:gorze|dole)|(?:czerwon|zielon|niebiesk|zolt|szar)\w+|look|watch|see|notice|follow|compare|picture|drawing|chart|graph|animation|bars?|curves?|arrows?|on the (?:left|right)|at the (?:top|bottom)|red|green|blue|yellow|gr[ae]y)\b/;
-export const pointsAtPicture = (text: string): boolean => POINTS.test(flat(text));
+/** Sends the eye to the picture: a word for looking, a place, a part of a drawing. */
+const POINTS = /\b(?:patrz\w*|popatrz\w*|spojrz\w*|zobacz\w*|zauwaz\w*|widac|widzisz|widzimy|porownaj\w*|sledz\w*|obraz(?:ek|ku|ie|u)?|rysun\w+|wykres\w*|animacj\w+|slup(?:ek|k\w+)|krzyw(?:a|ej|e|ych)|strzalk\w+|po (?:lewej|prawej)|na (?:gorze|dole)|look|watch|see|notice|follow|compare|picture|drawing|chart|graph|animation|bars?|curves?|arrows?|on the (?:left|right)|at the (?:top|bottom))\b/;
+/** A colour is a thing of the world (a leaf, a light, a wine) unless it stands at something drawn. */
+const COLOUR = "(?:czerwon|zielon|niebiesk|zolt|szar|pomaranczow|fioletow)\\w+|red|green|blue|yellow|orange|purple|gr[ae]y", DRAWN = "lini\\w+|kresk\\w+|pol(?:e|a|u|em)|krop(?:k\\w+|ek)|punk\\w+|kol(?:ko|ka|ku|kiem|ek)|kul(?:a|e|i|ka|ki|ke)|obszar\\w*|kwadra\\w+|pierscie\\w+|ramk\\w+|lines?|dots?|areas?|fields?|circles?|balls?|squares?|rings?|frames?|half|halves";
+const DRAWN_COLOUR = new RegExp(`\\b(?:(?:${COLOUR}) (?:${DRAWN})|(?:${DRAWN}) (?:${COLOUR}))\\b`);
+export const pointsAtPicture = (text: string): boolean => { const plain = flat(text); return POINTS.test(plain) || DRAWN_COLOUR.test(plain); };
 /** What stays true of the thing whatever picture stands beside it. */
 export const answerIn = (say: string): string => sentences(say).filter((part) => !pointsAtPicture(part) && !disclaims(part)).join(" ");
 

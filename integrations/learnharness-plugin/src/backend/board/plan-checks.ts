@@ -27,6 +27,40 @@ export function whereItEnds(manifest: Manifest, params: Params, words: readonly 
 	return [...new Set(out)];
 }
 
+// ---------------------------------------------------------------- a change that hides what it was asked about
+/** The parameter that says how far a picture goes, in the boxes that have one. */
+const REACH = ["x_max", "span", "periods"] as const;
+/** Facts that name a place on that axis, or a time from its start. The rest are amounts. */
+const PLACE = /^(?:first_crossing|highest_at|lowest_at|steepest_at|back_at|doubles_every)$/, EXTREME = /^(?:highest|lowest|steepest)/;
+const roundUp = (n: number): number => { const unit = 10 ** (Math.floor(Math.log10(Math.abs(n))) - 1); return Number((Math.ceil(n / unit - 1e-9) * unit).toPrecision(3)); };
+export interface Reach { param: string; from: number; to: number; /** Where the thing is, and what it is. */ place: number; label: string }
+/** What stood inside the picture before a change (a crossing, a peak, the end of a swing) and is now beyond its end or in its last tenth: how far
+ * the axis has to go so that it stands at about two thirds. `factsAt` computes the box with other lengths; nothing is drawn. */
+export async function reachFor(manifest: Manifest, before: FactRow, after: FactRow, params: Params, factsAt: (all: Params[]) => Promise<FactRow[]>): Promise<Reach | undefined> {
+	const param = REACH.find((name) => { const spec = manifest.params[name]; return (spec?.type === "number" || spec?.type === "int") && typeof params[name] === "number"; });
+	if (!param) return undefined;
+	const spec = manifest.params[param] as { type: string; max: number }, to = params[param] as number, lowOf = (all: Params) => (typeof all.x_min === "number" ? all.x_min : 0), low = lowOf(params), long = to - low;
+	// The highest point of a line that only rises is wherever the picture ends: no place at all.
+	const at = (row: FactRow, name: string, end: number): number | undefined => { const value = row.facts[name], start = lowOf(row.params); return typeof value === "number" && value >= start && !(EXTREME.test(name) && (value >= end - 0.01 * (end - start) || value <= start + 0.01 * (end - start))) ? value : undefined; };
+	const wasTo = Number(before.params[param] ?? to), wasLow = lowOf(before.params);
+	// What already stood at the edge was no fault of this change.
+	const names = Object.keys(before.facts).filter((name) => { const x = PLACE.test(name) ? at(before, name, wasTo) : undefined; return x !== undefined && x < wasLow + 0.9 * (wasTo - wasLow); });
+	if (!(long > 0) || !names.length) return undefined;
+	const places = names.map((name) => ({ name, x: at(after, name, to) })), far = low + 0.9 * long;
+	let found = places.filter((one): one is { name: string; x: number } => one.x !== undefined && one.x > far).sort((a, b) => b.x - a.x)[0];
+	const lost = places.filter(({ x }) => x === undefined);
+	if (lost.length) {
+		const ends = [...new Set([2, 4, 8, 16].map((times) => Math.min(spec.max, low + long * times)))].filter((end) => end > to), rows = ends.length ? await factsAt(ends.map((end) => ({ ...params, [param]: end }))) : [];
+		for (const [i, row] of rows.entries()) {
+			const back = lost.map(({ name }) => ({ name, x: at(row, name, ends[i]!) })).find((one): one is { name: string; x: number } => one.x !== undefined && one.x > far);
+			if (back) { found = back; break; }
+		}
+	}
+	if (!found) return undefined;
+	const end = low + (found.x - low) * 1.5, end2 = low === 0 ? roundUp(end) : end, next = Math.min(spec.max, spec.type === "int" ? Math.ceil(end2) : end2);
+	return next > to ? { param, from: to, to: next, place: found.x, label: manifest.facts?.[found.name]?.label.en ?? found.name } : undefined;
+}
+
 const CHARTS = /^(?:bars|compare_curves|function_plot|bell_curve)$/;
 const CHART_WORDS = /^\W*(?:(?:a|an|the|two|three|four|five|some|simple|\d+)\s+)*(?:bars?|bar charts?|curves?|lines? charts?|(?:line )?graphs?|charts?|columns|table)\b/i;
 /** The planner wishes for what already stands there: bars again, or something that it says itself stays in words. */

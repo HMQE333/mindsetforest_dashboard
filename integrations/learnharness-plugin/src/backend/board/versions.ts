@@ -21,6 +21,8 @@ export interface Version extends Content {
 	by: "words" | "slider" | "box";
 	/** When it was made, and for a slider version when it was last moved. */
 	at: number;
+	/** The marked passage it was asked about. */
+	about?: string;
 	steps: Step[];
 }
 export interface Past {
@@ -52,9 +54,9 @@ export function capture(board: Board, past: Past): void {
 	for (const { films } of version.steps) for (const view of ["wide", "compact"] as const) if (films[view].state === "queued" || films[view].state === "rendering") films[view] = { ...films[view], state: "none" };
 }
 /** The board changes now: what it is goes into its version, a new one begins. Change the board after this. */
-export function beginVersion(board: Board, past: Past, by: Version["by"], asked: string, source: AskSource): Version {
+export function beginVersion(board: Board, past: Past, by: Version["by"], asked: string, source: AskSource, about = ""): Version {
 	capture(board, past);
-	const version = { n: past.next++, ...(past.list.length ? { from: past.now } : {}), by, at: Date.now(), asked, source, steps: [] } as unknown as Version;
+	const version = { n: past.next++, ...(past.list.length ? { from: past.now } : {}), by, at: Date.now(), asked, source, ...(about ? { about: about.slice(0, 1000) } : {}), steps: [] } as unknown as Version;
 	past.list.push(version);
 	past.now = version.n;
 	delete board.verdict;
@@ -68,6 +70,22 @@ export function dropVersion(past: Past, n: number): void {
 	if (!gone) return;
 	past.list = past.list.filter((v) => v !== gone);
 	for (const v of past.list) if (v.from === n) { if (gone.from === undefined) delete v.from; else v.from = gone.from; }
+}
+/** What the version shown was asked for with, oldest first: the words of its own changes, and of the board it went on from when it was asked for as a
+ * follow-up ("and without friction?"). The numbers of the picture come from there. The first request and the newest ones. */
+export function requestsOf(past: Past, pastOf: (board: string) => Past | undefined, isFollowUp: (text: string) => boolean): string[] {
+	const out: string[] = [];
+	for (let all: Past | undefined = past, boards = 0; all && boards < 4; boards++) {
+		let first = "";
+		for (let v = versionNow(all), n = 0; v && n <= MAX_VERSIONS; n++) {
+			if (v.by === "words" && v.source !== "example") { first = v.about ? "" : v.asked; out.push(v.about ? `${v.asked}\n${v.about}`.trim() : v.asked); }
+			const { from }: Version = v;
+			v = from === undefined ? undefined : all.list.find((one) => one.n === from);
+		}
+		all = first && isFollowUp(first) && all.replaced ? pastOf(all.replaced) : undefined;
+	}
+	const said = [...new Set(out.filter((text) => text.trim()).reverse())];
+	return said.length > 4 ? [said[0]!, ...said.slice(-3)] : said;
 }
 function dropOne(past: Past): boolean {
 	const old = past.list.find((v) => v.n !== past.now && v.verdict !== "kept" && v.n !== versionNow(past)?.from);

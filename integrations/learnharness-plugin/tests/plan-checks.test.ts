@@ -30,7 +30,7 @@ const amounts = (params: object, more: object = {}, step: object = {}) => read({
 type Asked = { prompt: string; system: string };
 async function planned(answers: object[], reader: object[] = [], change: Partial<PlanRequest> = {}) {
 	const asked: Asked[] = [], reading: Asked[] = [];
-	const s = { log: { info() {}, warn() {} }, problem: (code: string) => new Error(code), models: { ask: async (r: Asked) => {
+	const s = { log: { info() {}, warn() {} }, problem: (code: string) => new Error(code), models: { stronger: async () => false, ask: async (r: Asked) => {
 		if (r.system === CHECK_SYSTEM || r.system === LOOK_SYSTEM) { reading.push(r); return JSON.stringify(reader[reading.length - 1] ?? { wrong: "" }); }
 		asked.push(r);
 		return JSON.stringify(answers[asked.length - 1] ?? answers.at(-1));

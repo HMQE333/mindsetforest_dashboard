@@ -6,12 +6,12 @@ import { isObject } from "../input.ts";
 import type { Services } from "../services/index.ts";
 import { jsonIn } from "../services/models.ts";
 import { authorSystem } from "./author-brief.ts";
-import { misleading, numbersIn, quoted, strangeNumbers } from "./check.ts";
+import { CHECK_SYSTEM, checkPrompt, guarded, misleading, numbersIn, quoted, strangeNumbers, verdictOf, type Reading } from "./check.ts";
 import type { Engine } from "./engine.ts";
-import { boxLine, checkPlan } from "./planner.ts";
+import { boxLine, checkPlan, holdsContrast } from "./planner.ts";
 import { EngineGone, EngineRefusal } from "./worker-process.ts";
 import { subject } from "./words.ts";
-import { alike, isSketch, sentences } from "./wording.ts";
+import { alike, disclaims, isSketch, sentences } from "./wording.ts";
 
 /** Writes a box that did not exist: a stronger model writes it, the engine fences, loads, draws and
  * renders it, and the request is read against the numbers the box computes. Each failure goes back to the
@@ -110,11 +110,30 @@ async function opening(engine: Engine, box: Manifest, said: unknown, lang: Lang,
 }
 const howToOpen = (step: PlanStep): Partial<AuthorJob> => ({ params: step.params, ...(step.compare ? { compare: step.compare } : {}), ...(step.caption ? { caption: step.caption } : {}) });
 
+/** The words beside the new picture, from the one who knows both it and the question. They are checked like those of any plan: by the program, and read once
+ * against the numbers. Undefined when they do not hold: then what is left of the old answer stands there. `own`: numbers of the box's own invention. */
+async function answering(s: Services, engine: Engine, box: Manifest, step: PlanStep, said: unknown, wanted: Wanted, own: readonly number[], signal: AbortSignal): Promise<Pick<AuthorJob, "say" | "asked" | "caption">> {
+	if (typeof said !== "string" || !said.trim()) return {};
+	const answer = { mode: "new", fit: "exact", title: box.title[wanted.lang], say: sentences(said).filter((part) => !numbersIn(part).some(({ n }) => own.includes(n))).join(" "), steps: [{ ...step, compare: step.compare ?? null }] };
+	const { plan, remarks } = checkPlan(answer, [box], undefined, { text: wanted.asked, lang: wanted.lang });
+	if (!plan?.say || disclaims(sentences(plan.say)[0]!) || remarks.some((note) => note.startsWith("say is in"))) return {};
+	const rows = await engine.facts(box.id, [step.params, ...(step.compare ? [{ ...step.params, ...step.compare.params }] : [])], signal, { words: true, course: true });
+	const reading: Reading = { text: wanted.asked, about: "", lang: wanted.lang, plan: { ...plan, fit: "exact" }, manifests: [box], rows, line: boxLine, contrast: holdsContrast(wanted.asked), remarks: [], doubts: [] };
+	if (strangeNumbers(reading).some((note) => note.includes("the picture has"))) return {};
+	const verdict = verdictOf(await s.models.ask({ use: "planner", purpose: "background", system: CHECK_SYSTEM, prompt: checkPrompt(reading), signal, limits: { silent: 30_000, total: 60_000 }, options: { maxRetries: 0, cacheRetention: "long" } }).catch(() => { signal.throwIfAborted(); return ""; }));
+	if (!verdict || verdict.ok) return { say: plan.say, asked: wanted.asked };
+	if (!verdict.fix) return {};
+	const fix = guarded(wanted.asked, answer, verdict, verdict.fix, strangeNumbers(reading), plan.steps), caption = Array.isArray(fix.steps) && isObject(fix.steps[0]) && typeof fix.steps[0].caption === "string" ? fix.steps[0].caption : "";
+	// Fault was found with the words and nothing better written: they do not go out as they are.
+	const say = typeof fix.say === "string" && fix.say.trim() ? fix.say : verdict.kind === "wording" || caption ? plan.say : "";
+	return { ...(say ? { say, asked: wanted.asked } : {}), ...(caption ? { caption } : {}) };
+}
+
 /** The box, saved. `onState` also gets how to open it: `params`, `compare`, `caption`. */
 export async function writeBox(s: Services, engine: Engine, folder: string, wanted: Wanted, signal: AbortSignal, onState: (change: Partial<AuthorJob>) => void): Promise<Manifest> {
 	const shelf = await engine.catalog();
 	const nearest = shelf.find((m) => m.id === wanted.nearest);
-	const request = `WHAT THE BOX MUST SHOW:\n${quoted(wanted.missing)}\n\nIT CAME UP WHEN SOMEONE ASKED:\n${quoted(wanted.asked)}\n(concept: ${wanted.concept})\nWrite the words of "example" in ${wanted.lang === "pl" ? "Polish" : "English"}, unless the request is in another language.\n\n${nearest ? `THE NEAREST BOX THERE IS, which was judged not to be enough:\n${boxLine(nearest)}\nIf it does show all of this once it has other words and numbers, write no code: answer only {"reuse": {"params": {every word and number}, "caption": ""}}.\n\n` : ""}IDS THAT ARE TAKEN: ${shelf.map((m) => m.id).join(", ")}`;
+	const request = `WHAT THE BOX MUST SHOW:\n${quoted(wanted.missing)}\n\nIT CAME UP WHEN SOMEONE ASKED:\n${quoted(wanted.asked)}\n(concept: ${wanted.concept})\nWrite the words of "example" in ${wanted.lang === "pl" ? "Polish" : "English"}, unless the request is in another language.\n\n${nearest ? `THE NEAREST BOX THERE IS, which was judged not to be enough:\n${boxLine(nearest)}\nIf it does show all of this once it has other words and numbers, write no code: answer only {"reuse": {"params": {every word and number}, "caption": "", "say": "their question answered in at most three short sentences, then what to look at"}}.\n\n` : ""}IDS THAT ARE TAKEN: ${shelf.map((m) => m.id).join(", ")}`;
 	const system = authorSystem(fs.readFileSync(path.join(s.engineDirectory, "AUTHORING.md"), "utf8"));
 	const { spec } = await s.models.resolve("author");
 	const ask = (prompt: string) => s.models.ask({ use: "author", purpose: "background", system, prompt, signal, limits: { silent: 120_000, total: 420_000 }, options: { maxRetries: 1, cacheRetention: "short" } });
@@ -124,7 +143,7 @@ export async function writeBox(s: Services, engine: Engine, folder: string, want
 2. Every sentence of the request, and the box's own "says" and "always": what goes up, what ends empty, what happens at each end and in the middle of a slider. Does any sentence say something else than the numbers?
 3. Does facts() compute what the picture shows, or does it only repeat the parameters? Is every number and state in the last picture the one that facts() gives, and does what has happened stay so: a time that was reached does not run on?
 If something is wrong, say in one or two sentences what the numbers contradict, find the cause in the rule or in the example, not in facts(), and write the whole corrected source in one Python code block. Matters of taste are no reason to change it.
-If everything holds, answer OK and then how the board opens the box for this question: {"params": {what differs from the example}, "compare": {"params": {what differs in the second case}, "name": "this case", "other": "the second case"}, "caption": "what to watch for, at most 14 words, true of these very numbers", "sketch": true if the rule or its constants are your own and no known law, else false}. Leave "compare" out when they ask about one case.`;
+If everything holds, answer OK and then how the board opens the box for this question: {"params": {what differs from the example}, "compare": {"params": {what differs in the second case}, "name": "this case", "other": "the second case"}, "caption": "what to watch for, at most 14 words, true of these very numbers", "say": "at most three short sentences in the language of the example: the first answers what they asked in plain words, then how it comes about, then what of it to look at", "sketch": true if the rule or its constants are your own and no known law, else false}. Leave "compare" out when they ask about one case.`;
 	let source = "", trouble = "", corrected: string | undefined;
 	for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
 		signal.throwIfAborted();
@@ -136,7 +155,7 @@ If everything holds, answer OK and then how the board opens the box for this que
 		signal.throwIfAborted();
 		if (isObject(again)) {
 			const { step, wrong } = await opening(engine, nearest!, again.reuse, wanted.lang, signal);
-			if (step) { onState(howToOpen(step)); return nearest!; }
+			if (step) { onState({ ...howToOpen(step), ...await answering(s, engine, nearest!, step, isObject(again.reuse) ? again.reuse.say : undefined, wanted, [], signal) }); return nearest!; }
 			trouble = `The box ${nearest!.id} cannot be reused like this. ${wrong ?? ""}`;
 			s.log.info(`new box, attempt ${attempt}: ${trouble}`);
 			onState({ error: trouble.slice(0, 500) });
@@ -175,7 +194,8 @@ If everything holds, answer OK and then how the board opens the box for this que
 				const invented = isObject(open) && open.sketch === true, unsaid = !isObject(open) || typeof open.sketch !== "boolean";
 				// Asked and not answered: then at least the sentence beside the picture does not vouch for them.
 				const caption = invented ? sketched(step.caption, `${wanted.asked} ${claims}`, step, wanted.lang) : unsaid && own.length ? sentences(step.caption).filter((part) => !numbersIn(part).some(({ n }) => own.some((one) => one.n === n))).join(" ") : step.caption;
-				onState(howToOpen({ ...step, caption }));
+				const words = await answering(s, engine, saved, { ...step, caption }, isObject(open) ? open.say : undefined, wanted, invented || unsaid ? own.map(({ n }) => n) : [], signal).catch(() => { signal.throwIfAborted(); return {}; });
+				onState({ ...howToOpen({ ...step, caption }), ...words });
 			}
 			return saved;
 		} catch (error) {

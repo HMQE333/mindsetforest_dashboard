@@ -27,16 +27,17 @@ const answer = (change: Record<string, unknown> = {}, step: Record<string, unkno
 const board = (more: Partial<PlanStep> & { comparedBy?: string } = {}): NonNullable<PlanRequest["board"]> => ({ title: "Insulina", concept: "insulin loop", steps: [{ box: "feedback_loop", params: { title: "", steps: ["cukier", "insulina"], gain: 0.5, delay: 1, level_name: "cukier" }, caption: "Patrz", controls: [{ param: "gain", label: "czułość na insulinę" }], ...more }] as never });
 const request = (change: Partial<PlanRequest> = {}): PlanRequest => ({ text: "pokaż, jak działa insulina", about: "", board: undefined, another: false, boxes: shelf, evidence: [], likely: [], context: undefined, lang: "pl", byTutor: false, signal: new AbortController().signal, ...change });
 /** The planner with scripted answers; `reader` answers the short check beside the drawing. */
-async function planned(answers: object[], change: Partial<PlanRequest> = {}, reader: (object | string)[] = []) {
-	const asked: { prompt: string; system: string; limits: { silent: number; total: number } }[] = [], read: typeof asked = [];
-	const s = { log: { info() {}, warn() {} }, problem: (code: string) => new Error(code), models: { ask: async (r: (typeof asked)[number]) => {
+async function planned(answers: object[], change: Partial<PlanRequest> = {}, reader: (object | string)[] = [], stronger = false) {
+	const logged: string[] = [];
+	const asked: { prompt: string; system: string; strong?: boolean; limits: { silent: number; total: number } }[] = [], read: typeof asked = [];
+	const s = { log: { info: (line: string) => logged.push(line), warn() {} }, problem: (code: string) => new Error(code), models: { stronger: async () => !!stronger, ask: async (r: (typeof asked)[number]) => {
 		if (r.system !== CHECK_SYSTEM && r.system !== LOOK_SYSTEM) { asked.push(r); return JSON.stringify(answers[asked.length - 1] ?? answers.at(-1)); }
 		read.push(r);
 		const said = reader[read.length - 1] ?? { wrong: "" };
 		if (said === "down") throw new Error("the model is down");
 		return typeof said === "string" ? said : JSON.stringify(said);
 	} } };
-	return { draft: await makePlan(s as unknown as Services, request(change)), asked, read };
+	return { draft: await makePlan(s as unknown as Services, request(change)), asked, read, logged };
 }
 const facts = (of: (step: PlanStep) => Partial<FactRow>) => async (steps: PlanStep[]): Promise<FactRow[]> => steps.flatMap((step) => [step, ...(step.compare ? [{ ...step, params: { ...step.params, ...step.compare.params } }] : [])]).map((step) => ({ params: step.params, facts: {}, warnings: [], ...of(step) }));
 
@@ -45,7 +46,7 @@ test("a slider gets the subject's name and unit; a sloppy list of controls costs
 	assert.deepEqual(draft.plan.steps[0]!.controls, [{ param: "gain", label: "jak mocno działa insulina na" }, { param: "delay", label: "opóźnienie", unit: "min" }]);
 	assert.equal(draft.plan.steps[0]!.compare, undefined);
 	assert.equal(asked.length, 1);
-	assert.deepEqual(asked[0]!.limits, { silent: 25_000, total: 60_000 });
+	assert.deepEqual(asked[0]!.limits, { silent: 45_000, total: 120_000 });
 	// In a change the names stay unless new ones are given.
 	const read = checkPlan(answer({ mode: "change" }, { params: { gain: 2 } }), shelf, board(), { text: "x", lang: "pl" });
 	assert.deepEqual(read.plan!.steps[0]!.controls, [{ param: "gain", label: "czułość na insulinę" }]);
@@ -102,8 +103,8 @@ test("the first picture waits for one call; the words are read beside it, agains
 	assert.match(prompt, /WORDS IN IT: steps = \["cukier","insulina"\]; level_name = "cukier"\nSET: gain = 0\.5, delay = 1\nCOMPUTED FROM IT:\n- settles: no\n- peak: 160\nITS CAPTION: "Patrz, jak poziom wraca"/);
 	assert.match(prompt, /does not show: 120\. Wrong where/);
 	assert.match(prompt, /LANGUAGE of the words: Polish/);
-	assert.ok(limits.total <= 25_000);
-	assert.ok(CHECK_SYSTEM.length + prompt.length < 4500, `${CHECK_SYSTEM.length} + ${prompt.length}`);
+	assert.ok(limits.total <= 40_000);
+	assert.ok(CHECK_SYSTEM.length + prompt.length < 4600, `${CHECK_SYSTEM.length} + ${prompt.length}`);
 });
 test("words that say another thing than the numbers are replaced; the picture stays", async () => {
 	const { draft, asked } = await planned([answer()], { facts: real }, [{ asked: "insulin", seen: "it never settles", wrong: "say: it does not return, settles is no", fix: { title: "", say: "Cukier wciąż się kołysze.", steps: [{ caption: "Poziom nie staje", params: {} }] } }]);

@@ -14,10 +14,10 @@ import { complete, sameParams } from "./params.ts";
 import { makePlan, type Draft } from "./planner.ts";
 import { readyPlan } from "./ready-plans.ts";
 import type { Setup } from "./setup.ts";
-import { beginVersion, capture, childOf, compareWith, dropVersion, emptyPast, load, pack, parentOf, thin, unpack, versionNow, type Past, type Saved, type Step } from "./versions.ts";
+import { beginVersion, capture, childOf, compareWith, dropVersion, emptyPast, load, pack, parentOf, requestsOf, thin, unpack, versionNow, type Past, type Saved, type Step } from "./versions.ts";
 import { EngineGone, EngineRefusal } from "./worker-process.ts";
 import { answerIn } from "./wording.ts";
-import { keyOf, pointsElsewhere } from "./words.ts";
+import { goesOn, keyOf, pointsElsewhere } from "./words.ts";
 
 /** The living boards: one per scope (a session, the tutor's place beside it, or our own page), and the ones
  * shown before. Each is one version out of its past (versions.ts), with pictures that are named by what they
@@ -386,7 +386,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		halt(scope);
 		const base = request.from ?? shown(scope);
 		/** What the planner sees; a slider may move while it thinks. */
-		const before = base?.steps.length ? { title: base.title, concept: base.concept, steps: base.steps.map((step) => ({ ...step })) } : undefined;
+		const before = base?.steps.length ? { title: base.title, concept: base.concept, say: base.say, asked: requestsOf(pastOf(base), (id) => pasts.get(id), (said) => goesOn(said) || pointsElsewhere(said)), steps: base.steps.map((step) => ({ ...step })) } : undefined;
 		let holder = shown(scope);
 		if (!holder) { holder = blank(scope, text, source); put(holder); }
 		/** What the answer is put on or after. */
@@ -434,7 +434,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 						return { ...rest, params: { ...step.params, ...Object.fromEntries(names.map((name) => [name, next.params[name]!])) }, caption: next.caption || step.caption, ...(next.controls?.length ? { controls: next.controls } : {}), ...(next.compare ? { compare: next.compare, comparedBy: "plan" as const } : {}) };
 					});
 					if (base !== mine) board = place(steps.map(({ drawn: _drawn, ...step }) => ({ ...step, id: randomUUID().slice(0, 8), still: 0, films: { wide: { state: "none" }, compact: { state: "none" } } })));
-					else { const version = beginVersion(board, pastOf(board), "words", text, source); board.steps = steps; run.undo = undoVersion(board, version.n); }
+					else { const version = beginVersion(board, pastOf(board), "words", text, source, about); board.steps = steps; run.undo = undoVersion(board, version.n); }
 					if (steps.some((step, i) => !sameParams(step.params, plan.steps[i]!.params))) board.moved = true;
 				} else board = place(plan.steps.map((step) => stepOf(step, manifestOf(step.box)!)));
 				Object.assign(board, { phase: "drawing", asked: text, source, planBy: d ? "model" : "graph", title: plan.title, say: plan.say, concept: plan.concept, fit: plan.fit, timing: { plan: Date.now() - at } });
@@ -455,7 +455,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 				delete board.nearby;
 				put(board);
 				follow(board, old);
-				beginVersion(board, pastOf(board), "words", text, source);
+				beginVersion(board, pastOf(board), "words", text, source, about);
 				board.steps = steps;
 				run.undo = undoBoard(board, old);
 				return board;
@@ -549,7 +549,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	function take(board: Board, box: Manifest, step: Step, author?: AuthorJob) {
 		const version = beginVersion(board, pastOf(board), "box", board.asked, board.source);
 		// The answer to the question stays. What was said about the old picture goes with it.
-		Object.assign(board, { steps: [step], say: answerIn(board.say) || box.says[s.lang()], fit: "exact", timing: {} });
+		Object.assign(board, { steps: [step], say: (step.box === board.author?.box?.id && board.author.asked === board.asked && board.author.say) || answerIn(board.say) || box.says[s.lang()], fit: "exact", timing: {} });
 		if (author) board.author = author; else delete board.author;
 		delete board.problem;
 		started.set(board.id, Date.now());

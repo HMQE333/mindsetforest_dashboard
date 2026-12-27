@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test, { after, before } from "node:test";
-import type { FactRow, Manifest } from "../src/shared/types.ts";
+import type { FactRow, Manifest, Params } from "../src/shared/types.ts";
 import { EXAMPLES as BOXES } from "../src/backend/board/author-brief.ts";
 import { Engine } from "../src/backend/board/engine.ts";
 import { found, misleading } from "../src/backend/board/check.ts";
@@ -17,6 +17,7 @@ import { EXAMPLES_PL, exampleOf, generalWord } from "../src/backend/board/exampl
 import { knownOptions } from "../src/frontend/i18n.ts";
 import { workerEnv } from "../src/backend/board/worker-process.ts";
 import { languageOf } from "../src/backend/board/words.ts";
+import { reachFor } from "../src/backend/board/plan-checks.ts";
 import { boardHost, plan } from "./board-kit.ts";
 
 const python = process.env.BOARD_PYTHON ?? "";
@@ -80,6 +81,24 @@ test("a sketch that the program switches on needs no word from the model", { ski
 		const read = checkPlan({ mode: "new", fit: "exact", title: "T", say: "S.", steps: [{ box: m.id, params, caption: lang === "pl" ? "Schemat: jedno większe" : "A sketch: one is larger" }] }, boxes, undefined, { text: "", lang });
 		assert.deepEqual([read.problems, read.plan!.steps[0]!.params.sketch, read.plan!.steps[0]!.params.sketch_name], [[], true, lang === "pl" ? "szkic" : "sketch"], m.id);
 	}
+});
+test("where a line, a swing or a doubling goes when a change makes the axis too short", { skip }, async () => {
+	const reach = async (id: string, was: Params, now: Params) => {
+		const box = boxes.find((m) => m.id === id)!, params = complete(box, { ...was, ...now }), [before, after] = await engine.facts(id, [complete(box, was), params]);
+		const one = await reachFor(box, before!, after!, params, (all) => engine.facts(id, all));
+		if (!one) return undefined;
+		const [wide] = await engine.facts(id, [{ ...params, [one.param]: one.to }]);
+		return { ...one, share: Number(Object.values(wide!.facts).find((value) => typeof value === "number" && Math.abs(value - one.place) < Math.max(0.5, one.place * 0.02))) / one.to };
+	};
+	const lines = { first: "70*x", second: "1200+40*x", x_min: 0, x_max: 60 };
+	const crossing = await reach("compare_curves", lines, { second: "1200+60*x" });
+	assert.ok(crossing && crossing.param === "x_max" && Math.abs(crossing.place - 120) < 1 && crossing.share > 0.6 && crossing.share < 0.7, JSON.stringify(crossing));
+	assert.equal(await reach("compare_curves", lines, { second: "1200+30*x" }), undefined);
+	assert.equal(await reach("compare_curves", lines, { second: "1200+70*x" }), undefined); // they never meet
+	// A line that only rises has its highest point wherever the picture ends: that is no reason to go on.
+	assert.equal(await reach("function_plot", { formula: "10-(x-2)^2", x_min: 0, x_max: 6 }, { formula: "x" }), undefined);
+	const doubling = await reach("compound_growth", { rate: 10, periods: 20 }, { rate: 2 });
+	assert.ok(!doubling || doubling.to > 35, JSON.stringify(doubling));
 });
 test("this side reads parameters the way the engine does", { skip }, async () => {
 	const wild = { title: 5, steps: ["a", "", " b ", 7, "c", "d", "e", "f"], gain: "1,5", delay: 99, x_label: "a rather long name for a horizontal axis that does not fit", target_name: "Donaudampfschifffahrtsgesellschaft", kind: "BALANCING", level_name: "  x  ", unknown: 1 };

@@ -15,7 +15,8 @@ const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const change = (params: Record<string, unknown>, more = {}) => plan({ mode: "change", title: "Changed", say: "Now it is different.", steps: [{ box: "feedback_loop", params, caption: "" }], ...more });
 const ask = async (host: BoardHost, text: string, scope = "home") => { await host.call("board.ask", { scope, text, source: "typed" }); return host.settled(scope); };
 const gain = (b: Board) => b.steps[0]!.params.gain;
-const said = (r: { context: { messages: unknown } }) => JSON.stringify(r.context.messages);
+/** Only what is asked now: the prompt also holds what the picture on the board was made for. */
+const said = (r: { context: { messages: unknown } }) => JSON.stringify(r.context.messages).split("ON THE BOARD NOW")[0]!;
 const at = (b: Board) => ({ boardId: b.id, stepId: b.steps[0]!.id });
 /** Answers by hand: `answer(text)` ends the oldest question that waits. */
 function byHand() {
@@ -539,9 +540,9 @@ test("light pages get light pictures, dark ones stay for later, and two pages th
 // ---------------------------------------------------------------- a stopgap that is only words
 const WRITES = "You write one new box";
 /** A planner that has only words in frames for it, and an author who takes a moment. */
-const stopgap = (written: { n: number }, ms = 0, more: Record<string, unknown> = {}) => boardHost({ ask: async (r) => {
+const stopgap = (written: { n: number }, ms = 0, more: Record<string, unknown> = {}, say = "") => boardHost({ ask: async (r) => {
 	if (!r.context.systemPrompt!.includes(WRITES)) return plan({ fit: "stretch", missing: "pins lifted to a line", concept: "pin lock", steps: [{ box: "tree", params: { paths: ["zamek > szpilka"] }, caption: "Patrz na szpilki" }], say: "Klucz podnosi szpilki do jednej linii. Na rysunku widać je pod zamkiem.", ...more });
-	if (JSON.stringify(r.context.messages).includes("It can be drawn")) return 'OK {"params": {"speed": 6}, "caption": "Szpilki stają równo.", "sketch": false}';
+	if (JSON.stringify(r.context.messages).includes("It can be drawn")) return `OK ${JSON.stringify({ params: { speed: 6 }, caption: "Szpilki stają równo.", sketch: false, ...(say ? { say } : {}) })}`;
 	written.n++; await wait(ms);
 	return '```python\nclass A(Box):\n    manifest = {"id": "pin_lock"}\n```';
 } });
@@ -561,6 +562,13 @@ test("a stopgap of words: the author starts at once, and its box takes the place
 		assert.equal((await host.board("home")).steps[0]!.box, "tree");
 		assert.equal(written.n, 1);
 	} finally { patience.ms = before; await host.close(); }
+});
+test("the words that the author wrote for the new box come with it", async () => {
+	const say = "Klucz poznaje się po ząbkach. Każdy podnosi jedną szpilkę.", host = await stopgap({ n: 0 }, 0, {}, say);
+	await host.call("board.ask", { scope: "home", text: "jak zamek poznaje klucz", source: "typed" });
+	const now = await host.until(async () => { const b = await host.board("home"); return b?.steps[0]?.box === "pin_lock" && b.phase === "ready" && b; });
+	assert.equal(now.say, say);
+	await host.close();
 });
 test("nobody's place is taken: moved, rated, comparing, asking or elsewhere, the new box is only offered", async () => {
 	const touches: Record<string, (host: Awaited<ReturnType<typeof stopgap>>, board: Board) => Promise<unknown>> = {
