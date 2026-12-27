@@ -137,10 +137,10 @@ export type Quality = "draft" | "good";
 export type EngineRequest = { id: number } & (
 	| { op: "catalog" }
 	/** `view` is "wide" when absent. `width` in pixels of the whole picture; the height follows the view. */
-	| { op: "frame"; box: string; params: Params; width: number; view?: View; compare?: Compare; theme?: Theme }
-	| { op: "render"; box: string; params: Params; quality: Quality; out: string; view?: View; compare?: Compare; theme?: Theme }
+	| { op: "frame"; box: string; params: Params; width: number; view?: View; compare?: Compare; theme?: Theme; /** How numbers are written: "109 200", "12,5". */ lang?: Lang }
+	| { op: "render"; box: string; params: Params; quality: Quality; out: string; view?: View; compare?: Compare; theme?: Theme; lang?: Lang }
 	/** One row per entry of `params`, in order. No drawing: a few milliseconds each. */
-	| { op: "facts"; box: string; params: Params[]; /** Also lay the picture out in both views and tell which texts it cuts (FactRow.cuts). For a plan, not for a slider. */ words?: boolean; /** Also tell what each curve does (FactRow.course). */ course?: boolean }
+	| { op: "facts"; box: string; params: Params[]; /** Also lay the picture out in both views and tell which texts it cuts (FactRow.cuts). For a plan, not for a slider. */ words?: boolean; /** Also tell what each curve does (FactRow.course). */ course?: boolean; lang?: Lang }
 	/** Draws the example and the extremes in both views. */
 	| { op: "check"; source: string }
 	| { op: "reload" }
@@ -155,7 +155,7 @@ export interface EngineResults {
 	render: { path: string; seconds: number; ms: number; width?: number; height?: number };
 	facts: { rows: FactRow[] };
 	/** `table`: the example, then each number alone at its lowest and at its highest. For the truth round. */
-	check: { manifest: Manifest; jpeg: string; table?: FactRow[] };
+	check: { manifest: Manifest; jpeg: string; table?: FactRow[]; /** Every text in the last frame of the example. */ texts?: string[] };
 	reload: { boxes?: number };
 }
 export type CheckStage = "fence" | "load" | "facts" | "frame" | "render";

@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { isProblem } from "../src/shared/problem.ts";
+import type { Compare } from "../src/shared/types.ts";
 import { Engine } from "../src/backend/board/engine.ts";
 import { codeIn, freeId } from "../src/backend/board/author.ts";
 import { progress } from "../src/backend/board/setup.ts";
@@ -203,6 +204,18 @@ test("a crashing worker is replaced; a disable leaves no process", async () => {
 	assert.deepEqual(pids.filter(alive), []);
 });
 
+test("the engine hears in which language the words of a picture are: numbers are written differently", async () => {
+	const host = await boardHost(), engine = new Engine(host.launch);
+	const lang = async (names: string[], compare?: Compare) => { await engine.frame("growth_curve", { names }, 100, { compare }); return host.sent("frame").at(-1).lang; };
+	assert.deepEqual([await lang(["Pływanie"]), await lang(["the price"]), await lang(["auto"])], ["pl", "en", undefined]);
+	assert.equal(await lang(["auto"], { params: {}, name: "przed podwyżką", other: "po" }), "pl");
+	engine.fallback = () => "pl";
+	assert.equal(await lang(["auto"]), "pl");
+	await engine.facts("growth_curve", [{ names: ["Pływanie"] }]);
+	assert.equal(host.sent("facts").at(-1).lang, "pl");
+	await engine.stop();
+	await host.close();
+});
 test("an engine that hangs is stopped after its time, and an idle one goes away", async () => {
 	const host = await boardHost();
 	const engine = new Engine(host.launch, 60);

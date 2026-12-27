@@ -19,6 +19,7 @@ export const board: BackendModule<"board" | "setup", BoardApi> = {
 	async activate(s: Services) {
 		const boxFolder = path.join(s.dataDirectory, "board", "boxes");
 		const engine = new Engine(() => { s.signal.throwIfAborted(); return setup.launch(); }, undefined, () => setup.started());
+		engine.fallback = () => s.lang();
 		const memory = await openMemory(s);
 		const setup = await createSetup(s, () => engine, () => changed());
 		const catalog = createCatalog(s, engine, boxFolder);

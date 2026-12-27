@@ -1,5 +1,6 @@
-import type { Compare, EngineReady, EngineResults, FactRow, Manifest, Params, Quality, Theme, View } from "../../shared/types.ts";
+import type { Compare, EngineReady, EngineResults, FactRow, Lang, Manifest, Params, Quality, Theme, View } from "../../shared/types.ts";
 import { EngineCancelled, EngineGone, WorkerProcess, type EngineCall, type EngineOp, type Launch } from "./worker-process.ts";
+import { languageOf } from "./words.ts";
 
 /** Two warm workers. "frames" answers slider drags and stills, "films" renders animations and tests
  * new boxes, so that a film never makes a slider wait. Each does one thing at a time. */
@@ -124,6 +125,8 @@ export interface FrameResult { jpeg: string; params: Params; ms: number }
 /** How a picture is framed, for the calls that draw. */
 export interface Look { view?: View | undefined; compare?: Compare | undefined; theme?: Theme | undefined; signal?: AbortSignal | undefined }
 const look = ({ view, compare, theme }: Look) => ({ ...(view ? { view } : {}), ...(compare ? { compare } : {}), ...(theme === "light" ? { theme } : {}) });
+/** The language in which the words of a picture are, when they show it. */
+export const spokenIn = (params: Params, compare?: Compare): Lang | undefined => languageOf([...Object.values(params).flat(), ...(compare ? [compare.name, compare.other, ...Object.values(compare.params).flat()] : [])].filter((value) => typeof value === "string").join(" "));
 interface Drag { call: EngineCall & { op: "frame" }; resolve(value: FrameResult | { overtaken: true }): void; reject(error: unknown): void }
 
 export class Engine {
@@ -135,6 +138,13 @@ export class Engine {
 	/** `launch` is asked at every start, so that a new interpreter is used from the next start on.
 	 * `onStart` hears of each worker that got ready. */
 	constructor(launch: () => Launch, idleMs = IDLE_MS, onStart = () => {}) { this.#lanes = { frames: new Lane(launch, idleMs, onStart), films: new Lane(launch, idleMs, onStart) }; }
+
+	/** For pictures whose words show no language. */
+	fallback: (() => Lang) | undefined;
+	#lang(params: Params | undefined, compare?: Compare): { lang?: Lang } {
+		const lang = (params && spokenIn(params, compare)) ?? this.fallback?.();
+		return lang ? { lang } : {};
+	}
 
 	/** Bring both workers up in the background, so that the next request finds them warm. */
 	warm(): void {
@@ -155,13 +165,13 @@ export class Engine {
 		return this.#catalog;
 	}
 	frame(box: string, params: Params, width: number, how: Look = {}): Promise<FrameResult> {
-		return this.#lanes.frames.run({ op: "frame", box, params, width, ...look(how) }, { signal: how.signal });
+		return this.#lanes.frames.run({ op: "frame", box, params, width, ...look(how), ...this.#lang(params, how.compare) }, { signal: how.signal });
 	}
 	/** Slider drag: one request runs, at most one waits, and a newer one replaces the waiting one. */
 	drag(box: string, params: Params, width: number, how: Look = {}): Promise<FrameResult | { overtaken: true }> {
 		return new Promise((resolve, reject) => {
 			this.#nextDrag?.resolve({ overtaken: true });
-			this.#nextDrag = { call: { op: "frame", box, params, width, ...look(how) }, resolve, reject };
+			this.#nextDrag = { call: { op: "frame", box, params, width, ...look(how), ...this.#lang(params, how.compare) }, resolve, reject };
 			if (!this.#dragging) void this.#drag();
 		});
 	}
@@ -182,10 +192,10 @@ export class Engine {
 	/** Numbers of the final picture, one row per set of parameters. A few milliseconds; with `more`, which lays the
 	 * picture out to see what its words and curves do, a few tenths of a second. */
 	async facts(box: string, params: Params[], signal?: AbortSignal, more: { words?: true; course?: true } = {}): Promise<FactRow[]> {
-		return (await this.#lanes.frames.run({ op: "facts", box, params, ...more }, { signal, first: true })).rows;
+		return (await this.#lanes.frames.run({ op: "facts", box, params, ...more, ...this.#lang(params[0]) }, { signal, first: true })).rows;
 	}
 	render(box: string, params: Params, quality: Quality, out: string, how: Look = {}): Promise<EngineResults["render"]> {
-		return this.#lanes.films.run({ op: "render", box, params, quality, out, ...look(how) }, { signal: how.signal });
+		return this.#lanes.films.run({ op: "render", box, params, quality, out, ...look(how), ...this.#lang(params, how.compare) }, { signal: how.signal });
 	}
 	/** Tests the source of a new box. Makes room for films. */
 	check(source: string, signal?: AbortSignal): Promise<EngineResults["check"]> {
