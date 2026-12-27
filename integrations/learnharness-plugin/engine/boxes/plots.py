@@ -344,11 +344,13 @@ class CompareCurves(Box):
             half = np.array([word.get_width() / 2, word.get_height() / 2])
             best = None
             for across in (1, -1):
-                for up in (0.55, -0.55, 0, 0.95, -0.95, 1.35, -1.35, 1.75):
+                for up in (0.55, 0.36, -0.36, -0.55, 0, 0.95, -0.95, 1.35, -1.35, 1.75):
                     spot = np.array(at) + (across * (0.3 + half[0]), up)
                     if (spot - half < (a.x0, a.y0)).any() or (spot + half > (a.x1, a.y1)).any():
                         continue
-                    cost = (np.abs(lines - spot) < half + 0.05).all(1).sum() + abs(up) + 100 * sum((np.abs(spot - o) < half + h + 0.08).all() for o, h in taken) + 100 * sum(
+                    # At its own height: a number that stands at the dot of the other curve is read as that one's.
+                    wrong = any(abs(spot[1] - other[1]) < abs(up) - 1e-9 for (other, _, _) in said if abs(other[1] - at[1]) > 1e-6)
+                    cost = (np.abs(lines - spot) < half + 0.05).all(1).sum() + abs(up) + 30 * wrong + 100 * sum((np.abs(spot - o) < half + h + 0.08).all() for o, h in taken) + 100 * sum(
                         (np.abs(np.array(dot_[0]) - spot) < half + 0.15).all() for dot_ in here)
                     if best is None or cost < best[0]:
                         best = cost, spot
@@ -364,6 +366,9 @@ class CompareCurves(Box):
         self.seen = everything[np.isfinite(everything)] if np.isfinite(everything).any() else np.zeros(1)
         # What stops at zero (light, debt) is an amount: its axis begins there. For the rest a thin band would hide the point.
         y = steady_range(everything, zero=p.floor_zero or not far_from_zero(everything))
+        got = self._marked(p)
+        if got and max(got[1:]) > y[1] - 0.16 * (y[1] - y[0]):       # room over the upper dot for its number
+            y = (y[0], y[1] + 0.16 * (y[1] - y[0]))
         self.plot = Plot(rest, _span(p), y, p.x_label, p.y_label, y_ticks=not p.sketch, corner=corner_words(p, y))
         self.base = [title(p.title), legend([(p.first_name, BLUE), (p.second_name, YELLOW)], top, 0.32), self.plot.mob]
         self.cross_names, self.taken = [], []
@@ -670,9 +675,9 @@ class WaveSum(Box):
         "title": {"en": "Two waves added", "pl": "Suma dwóch fal"},
         "says": {"en": "Two rhythms add up point by point: they strengthen, cancel or beat against each other.",
                  "pl": "Dwa rytmy dodają się punkt po punkcie: wzmacniają się, znoszą albo dudnią."},
-        "always": {"en": "both waves are at the same place at the same time",
-                   "pl": "obie fale są w tym samym miejscu w tym samym czasie, a ich suma jest zawsze narysowana"},
-        "regime": "equal: phase 0 doubles, 180 cancels; nearly equal ones beat",
+        "always": {"en": "two steady waves without beginning or end, at the same place at the same time",
+                   "pl": "dwie jednostajne fale bez początku i końca, w tym samym miejscu i czasie, a pod nimi ich suma"},
+        "regime": "equal: phase 0 doubles, 180 cancels; nearly equal ones beat; not for voices or events that come in one after another",
         "good_for": ["interference", "superposition", "beats", "noise cancelling", "sound", "cycles in and out of phase", "guitar tuning",
                      "interferencja", "dudnienia", "dźwięk", "fale", "strojenie gitary", "wygłuszanie hałasu", "faza"],
         "shape": ["wave", "sum", "phase"],

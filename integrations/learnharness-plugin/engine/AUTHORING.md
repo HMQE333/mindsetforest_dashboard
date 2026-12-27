@@ -63,6 +63,11 @@ becomes a slider. All numbers at their minimum and at their maximum must draw wi
 In compact give the picture the top two thirds and at most one small plot, at least 1.2 high. No solid disc may hide another.
 The place that answers the question fills at least a third of the picture, in a comparison of each half: choose the scale for these numbers,
 not for the largest ones. Many lines within half a unit are refused. A part has its name right at it, not in a list beside the drawing, and every number that the rule uses is written.
+Ask of everything the box does by itself (returns to zero, starts full, starts empty, both sides alike, runs smoothly, one falls as the other rises): in which case
+that somebody would bring here is it untrue? Give that a parameter, or say it in `always` and say in `regime` what the box is "not for". What was not given is not drawn as a number:
+no "100%" before the first step. A small rest above zero is visibly more than nothing, and a color never contradicts the word beside it.
+The box is also shown twice, side by side, with one setting changed: what is chosen (a kind, a viewpoint, a switch) shows from the first picture of the film, and only what both sides share moves.
+A half that begins as the other one tells the wrong story for as long as it does.
 The whole film is checked, not only its end: words must not run over words on the way. Start the film before the event it explains. Never write a number that is true only at the end while something still grows.
 
 ## Manifest
@@ -71,7 +76,7 @@ The whole film is checked, not only its end: words must not run over words on th
 - `title`, `says`, `always`, every `label`: `{"en": ..., "pl": ...}`. `good_for` (Polish words too), `shape`: lists of short strings.
 - `always` (English at most 110 characters): what the fixed parts of the picture claim whatever the words are. Another
   subject may use the box only where this is true.
-- `regime` (optional, English): where in the numbers the behaviour changes: `"gain x delay from 2 swings on"`.
+- `regime` (optional, English): where in the numbers the behaviour changes and what the box is not for: `"gain x delay from 2 swings on; not for a lasting load"`.
 - `facts`: 1 to 8 entries `name: {"label": ..., "unit": ""}`, and `def facts(self, p)` returning exactly these names: numbers,
   True or False, a short text, or None for what never happens. They describe the FINAL picture and come from the same methods that
   draw it. A yes or no and a word such as "grows" say what is seen there, not what would happen after the end. They do not depend on the view or on words, and at least one changes with the sliders. Where numbers make the picture

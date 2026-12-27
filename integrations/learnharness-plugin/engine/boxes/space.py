@@ -181,9 +181,9 @@ class RayAtBorder(Box):
                  "pl": "Gdzie fala zwalnia, skręca ku prostopadłej; część odbija się od granicy, a czasem całość."},
         "always": {"en": "one ray meets a flat border between two materials",
                    "pl": "jeden prosty promień trafia na płaską granicę dwóch materiałów; w każdym ma jedną stałą prędkość"},
-        "regime": "air 1, water 1.33, glass 1.5, diamond 2.4. Into a faster one it turns away; past the last angle nothing gets out",
-        "good_for": ["refraction", "reflection", "mirror", "straw in water", "optical fibre", "lens", "diamond sparkle", "pool looks shallow", "speed of light in glass",
-                     "załamanie światła", "odbicie", "lustro", "słomka w wodzie", "światłowód", "soczewka", "całkowite wewnętrzne odbicie", "basen wydaje się płytszy"],
+        "regime": "air 1, water 1.33, glass 1.5, diamond 2.4. Into a faster one it turns away; past the last angle nothing gets out. Not for lenses or a gradual bend",
+        "good_for": ["refraction", "reflection", "mirror", "straw in water", "optical fibre", "diamond sparkle", "pool looks shallow", "speed of light in glass",
+                     "załamanie światła", "odbicie", "lustro", "słomka w wodzie", "światłowód", "całkowite wewnętrzne odbicie", "basen wydaje się płytszy"],
         "shape": ["ray", "border between two materials", "bending"],
         "params": {
             "title": TITLE,

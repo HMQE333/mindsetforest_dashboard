@@ -24,7 +24,7 @@ class BellCurve(Box):
                  "pl": "Gdzie jest środek, jak daleko odbiegają przypadki i jaka część leży za granicą."},
         "always": {"en": "an even bell: as many below the average as above, extremes very rare",
                    "pl": "idealnie równy dzwon: tyle samo przypadków poniżej średniej co powyżej, skrajne bardzo rzadkie"},
-        "regime": "68, 95, 99.7% lie within 1, 2, 3 spreads",
+        "regime": "68, 95, 99.7% lie within 1, 2, 3 spreads; not for lopsided things (incomes, waiting times)",
         "good_for": ["normal distribution", "standard deviation", "percentile", "risk of extreme values", "test scores", "tolerance",
                      "rozkład normalny", "odchylenie standardowe", "krzywa Gaussa", "centyl", "średnia i rozrzut", "wyniki testu"],
         "shape": ["distribution", "spread", "tail"],
