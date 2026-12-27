@@ -686,13 +686,23 @@ def point_along(path, share) -> np.ndarray:
 
 
 def trim(path, start=0.0, end=0.0) -> np.ndarray:
-    """A polyline without its first `start` and last `end` units of length."""
+    """A polyline without its first `start` and last `end` units of LENGTH, not shares: see `first_share` for a line that grows."""
     path = np.asarray(path, dtype=float)[:, :2]
     at = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(path, axis=0).T))])
     lo, hi = start, max(at[-1] - end, start + 1e-3)
     inside = path[(at > lo + 1e-6) & (at < hi - 1e-6)]
     ends = [np.array([np.interp(d, at, path[:, 0]), np.interp(d, at, path[:, 1])]) for d in (lo, hi)]
     return np.array([ends[0], *inside, ends[1]])
+
+
+def first_share(path, share) -> np.ndarray:
+    """The first `share` (0..1) of a polyline: a line that is being drawn. At 1 it is the whole line, to its very end."""
+    path = np.asarray(path, dtype=float)[:, :2]
+    if share >= 1 or len(path) < 2:
+        return path
+    at = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(path, axis=0).T))])
+    here = max(float(share), 1e-3) * at[-1]
+    return np.array([*path[at < here - 1e-9], [np.interp(here, at, path[:, 0]), np.interp(here, at, path[:, 1])]])
 
 
 def arrow_on(path, color=INK, width=4, tip=0.2, opacity=1.0) -> VGroup:
@@ -831,6 +841,95 @@ def amount(value: float, unit: str = "", within: "float | None" = None, size: fl
 def whole_things(value: float, unit: str) -> float:
     """For numbers a box works out: 54.1 cars are 54. A few stay as they are, or 2.4 a day would lose what matters."""
     return float(round(value)) if is_counted(unit) and abs(value) >= 5 else value
+
+
+# --- What touches what -------------------------------------------------------------------------
+
+def name_part(name: str, *parts):
+    """Gives a drawn part (or several together) a name, for `touching` and for the places of moving parts."""
+    parts = layers(list(parts))
+    mob = parts[0] if len(parts) == 1 else VGroup(*parts)
+    mob.part = str(name)
+    return mob
+
+
+def touching(one: str, other: str) -> VMobject:
+    """Draws nothing. As long as it is in the picture, the two named parts must touch: the check measures the gap between them."""
+    mob = VMobject()
+    mob.must_touch = (str(one), str(other))
+    return mob
+
+
+TOUCHES = 0.06            # units: a gap that nobody sees
+
+
+def _outlines(mob) -> tuple[list, list]:
+    """Everything drawn of a part: ([(polyline, half of its stroke)], [closed filled polylines])."""
+    lines, filled = [], []
+    for m in mob.get_family():
+        if isinstance(m, VMobject) and len(m.data):
+            fill = m.data["fill_rgba"][:, 3].max() > 0.05
+            stroke = float(m.data["stroke_width"].max()) if m.data["stroke_rgba"][:, 3].max() > 0.05 else 0.0
+            if not fill and not stroke:
+                continue
+            for path in m.get_subpaths():
+                a, b, c = path[0:-1:2, :2], path[1::2, :2], path[2::2, :2]
+                n = min(len(a), len(b), len(c))
+                if n:
+                    points = np.concatenate([np.stack([a[:n], (a[:n] + 2 * b[:n] + c[:n]) / 4], 1).reshape(-1, 2), c[n - 1:n]])
+                    lines.append((points, 0.005 * stroke))
+                    if fill:
+                        filled.append(points)
+    return lines, filled
+
+
+def _dense(points, step=0.03) -> np.ndarray:
+    at = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(points, axis=0).T))])
+    along = np.linspace(0, at[-1], min(max(int(at[-1] / step), 1), 1500) + 1)
+    return np.stack([np.interp(along, at, points[:, k]) for k in (0, 1)], 1)
+
+
+def _inside(point, polygon_) -> bool:
+    (x, y), a, b = point, polygon_, np.roll(polygon_, -1, 0)
+    cross = (a[:, 1] > y) != (b[:, 1] > y)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return bool(np.count_nonzero(cross & (x < a[:, 0] + (y - a[:, 1]) * (b[:, 0] - a[:, 0]) / (b[:, 1] - a[:, 1]))) % 2)
+
+
+def gap_between(one, other) -> float:
+    """The empty space between two drawn parts, in units; 0 when they touch or one lies in the other."""
+    (lines, filled), (lines2, filled2) = _outlines(one), _outlines(other)
+    if not lines or not lines2:
+        return math.inf
+    if any(_inside(points[0], area) for points, _ in lines for area in filled2) or any(_inside(points[0], area) for points, _ in lines2 for area in filled):
+        return 0.0
+    least = math.inf
+    for points, half in lines:
+        a = _dense(points)
+        for points2, half2 in lines2:
+            far = np.maximum(np.maximum(points.min(0) - points2.max(0), points2.min(0) - points.max(0)), 0)
+            if math.hypot(*far) - half - half2 < least:
+                b = _dense(points2)
+                least = min(least, *(float(np.sqrt(((a[k:k + 200, None] - b[None]) ** 2).sum(2).min())) - half - half2 for k in range(0, len(a), 200)))
+    return max(least, 0.0)
+
+
+def contacts(mobjects) -> list:
+    """[(one name, other name, the gap between them, or None when one of them is not in the picture)] of every `touching`."""
+    named, asked = {}, []
+    for mob in (m for one in mobjects for m in one.get_family()):
+        if hasattr(mob, "part"):
+            named.setdefault(mob.part, []).append(mob)
+        if hasattr(mob, "must_touch"):
+            asked.append(mob.must_touch)
+    return [(a, b, min(gap_between(x, y) for x in named[a] for y in named[b]) if a in named and b in named else None) for a, b in dict.fromkeys(asked)]
+
+
+def contact_problems(mobjects) -> list[str]:
+    """Parts that the box says touch, and that do not."""
+    return [f'touching("{a}", "{b}"): ' + ("one of them is not in the picture: give both a name_part of that name" if gap is None else
+            f"there is a gap of {gap:.2f} units between them: compute the place of the one from the place of the other, starting at the point where they meet")
+            for a, b, gap in contacts(mobjects) if gap is None or gap > TOUCHES]
 
 
 # --- Plots -------------------------------------------------------------------------------------
@@ -1321,4 +1420,4 @@ def _covered(apart, small, big) -> float:
     return (small ** 2 * (a - math.sin(2 * a) / 2) + big ** 2 * (b - math.sin(2 * b) / 2)) / (math.pi * small ** 2)
 
 
-__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "lru_cache", "rgb_to_hex", "hex_to_rgb", "Any", "Callable", "Iterable", "after_number", "is_counted", "axis_problems", "pile_problems", "drawing_remarks")]
+__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "lru_cache", "rgb_to_hex", "hex_to_rgb", "Any", "Callable", "Iterable", "after_number", "is_counted", "axis_problems", "pile_problems", "drawing_remarks", "contacts", "contact_problems", "gap_between", "TOUCHES")]

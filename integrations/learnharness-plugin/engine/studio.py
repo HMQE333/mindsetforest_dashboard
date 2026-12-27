@@ -290,7 +290,7 @@ def _still(cls, p, versus, view, width, height, generated, strict=False, whole=F
     with seen_in(cls, framing):
         parts = _parts(cls, p, versus)
         if strict:
-            problems = kit.picture_problems(parts, strict=True, whole=whole, room=whole) + (kit.axis_problems(parts) if generated else [])
+            problems = kit.picture_problems(parts, strict=True, whole=whole, room=whole) + kit.contact_problems(parts) + (kit.axis_problems(parts) if generated else [])
             if problems:
                 raise ValueError(f"in the {view} view: " + "; ".join(problems))
         return _draw(parts, width, height, SHAPES[framing])
@@ -344,8 +344,9 @@ def _play(cls, p, versus, view, out, size, encode, generated) -> float:
 
 def watch(cls, params, view, generated=False, on_kill=None) -> list[str]:
     """Runs the animation without drawing it and says what is wrong in its first picture, or stays wrong for more than a
-    moment: words over words, or anything outside the frame. Things may pass each other."""
-    found: dict = {}
+    moment: words over words, or anything outside the frame. Things may pass each other. Parts that the box says touch must do so
+    in every picture that says it."""
+    found, apart = {}, {}
 
     class Watched(headless.BoardScene):
         def update_frame(self, dt=0, force_draw=False):
@@ -354,6 +355,8 @@ def watch(cls, params, view, generated=False, on_kill=None) -> list[str]:
             if self.time > MAX_FILM:
                 raise RuntimeError(f"the animation is longer than {MAX_FILM:.0f} s")
             self.update_mobjects(dt)
+            for problem in kit.contact_problems(self.mobjects):
+                apart.setdefault(problem.split(":")[0], f"at {self.time:.1f} s {problem}")
             if self.time >= self.next_look:
                 self.next_look = self.time + 0.4
                 self.looks += 1
@@ -377,7 +380,85 @@ def watch(cls, params, view, generated=False, on_kill=None) -> list[str]:
             _box(cls).animate(fence.Stage(scene), p)
         finally:
             scene.camera.release()
-    return [problem for problem, looks in found.values() if looks[0] == 1 or any(b - a == 1 and c - b == 1 for a, b, c in zip(looks, looks[1:], looks[2:]))]
+    return [*apart.values()] + [problem for problem, looks in found.values() if looks[0] == 1 or any(b - a == 1 and c - b == 1 for a, b, c in zip(looks, looks[1:], looks[2:]))]
+
+
+def _place(lo, hi) -> list:
+    """The middle of something, in % of the picture from its left and from its lower edge."""
+    return [round(100 * (0.5 + float(lo[k] + hi[k]) / 4 / size)) for k, size in enumerate((kit.FRAME_X, kit.FRAME_Y))]
+
+
+def moves(cls, params, generated=False, on_kill=None) -> tuple[list, list]:
+    """Where the parts that travel are when they come, half way and at the end, named ones first:
+    [{"part": ..., "from": [x, y], "middle": [x, y], "to": [x, y], "seconds": [first, last]}] in % from the left and from below. And what the box said touches:
+    [{"parts": [a, b], "seconds": [first, last], "of": how long the film is}]."""
+    looks: list = []
+
+    class Followed(headless.BoardScene):
+        def update_frame(self, dt=0, force_draw=False):
+            headless.check_wanted()
+            self.increment_time(dt)
+            if self.time > MAX_FILM:
+                raise RuntimeError(f"the animation is longer than {MAX_FILM:.0f} s")
+            self.update_mobjects(dt)
+            self.look()
+
+        def look(self):
+            named, plain = {}, {}
+            touching = {m.must_touch for one in self.mobjects for m in one.get_family() if hasattr(m, "must_touch")}
+            for m in (m for one in self.mobjects for m in one.get_family()):
+                if hasattr(m, "part") and (seen := kit._drawn([m])):
+                    named[m.part] = np.min([lo for lo, *_ in seen], 0), np.max([hi for _, hi, *_ in seen], 0)
+            for lo, hi, color, *_ in kit._drawn(self.mobjects):
+                plain.setdefault((color_word(color), bool(np.max(hi - lo) < 0.9)), []).append((lo, hi))
+            looks.append((float(self.time), named, plain, touching))
+
+        def emit_frame(self):
+            pass
+
+        def wait(self, duration=None, *_, **__):
+            self.update_frame(0)
+            self.increment_time(self.default_wait_time if duration is None else float(duration))
+
+    p = kit.normalize(manifest_of(cls), params)
+    with _Guarded(generated, GENERATED_SECONDS["render"], on_kill), seen_in(cls, "wide"):
+        scene = Followed(160, 90, 12, kit.BG, None, SHAPES["wide"])
+        try:
+            _box(cls).animate(fence.Stage(scene), p)
+            scene.clear()
+            scene.add(*_parts(cls, p))
+            scene.look()
+        finally:
+            scene.camera.release()
+    whole, out = looks[-1][0], []
+
+    def follow(name, seen):
+        """`seen`: [(second, (low corner, high corner))] of one thing for as long as it is there."""
+        first, last = seen[0], seen[-1]
+        middle = min(seen, key=lambda one: abs(one[0] - (first[0] + last[0]) / 2))
+        way = [_place(*one[1]) for one in (first, middle, last)]
+        size = [float(np.max(hi - lo)) for _, (lo, hi) in (first, middle, last)]
+        if max(abs(a - b) for one in way for two in way for a, b in zip(one, two)) >= 4 and max(size) < 1.5 * min(size) + 0.2:
+            out.append({"part": name, "from": way[0], "middle": way[1], "to": way[2], "seconds": [round(first[0], 1), round(last[0], 1)]})
+
+    for name in dict.fromkeys(name for look in looks for name in look[1]):
+        follow(name, [(look[0], look[1][name]) for look in looks if name in look[1]])
+    for kind in dict.fromkeys(kind for look in looks for kind in look[2]):
+        # Things without a name are told apart by their order, so only while there are as many of them: the longest such time.
+        many, best, start = [len(look[2].get(kind, [])) for look in looks], (0, 0), 0
+        for k in range(1, len(many) + 1):
+            if k == len(many) or many[k] != many[start]:
+                if many[start] and k - start > best[1] - best[0]:
+                    best = start, k
+                start = k
+        run = looks[best[0]:best[1]]
+        if run and len(run[0][2][kind]) <= 40:
+            n = len(run[0][2][kind])
+            for k in range(n):
+                follow(("small " if kind[1] else "") + kind[0] + (f", {k + 1} of {n}" if n > 1 else ""), [(look[0], look[2][kind][k]) for look in run])
+    said = [{"parts": list(pair), "seconds": [round(times[0], 1), round(times[-1], 1)], "of": round(whole, 1)}
+            for pair in dict.fromkeys(pair for look in looks for pair in sorted(look[3])) if (times := [look[0] for look in looks if pair in look[3]])]
+    return out[:16], said[:12]
 
 
 def film_size(manifest, quality="draft", view="wide", compare=None) -> tuple:
@@ -481,6 +562,8 @@ def fact_rows(cls, many, generated=False, on_kill=None, strict=False, words=Fals
                     rows[-1]["course"] = seen
             if words and generated:         # a built-in box is known; one that a model wrote was seen by nobody
                 rows[-1]["drawn"] = drawn_things(cls, p)
+                if len(rows) <= 4:
+                    rows[-1]["moves"], rows[-1]["touching"] = moves(cls, p)
     return rows
 
 
@@ -605,14 +688,40 @@ def drawn_things(cls, params) -> list[dict]:
     return kept[:16]
 
 
-def example_remarks(cls, lang=None) -> list[str]:
+def example_remarks(cls, lang=None, moving=None) -> list[str]:
     """What the drawing of the example should be looked at for, in either view, each once."""
     p, out = kit.normalize(manifest_of(cls), manifest_of(cls)["example"]), {}
     for view in ("compact", "wide"):
         with speaking(lang, p), seen_in(cls, view):
             for text in kit.drawing_remarks(_parts(cls, p)):
                 out.setdefault(re.sub(r"[\d.]+", "#", text)[-60:], f"in the {view} view: {text}")
-    return [*out.values(), *same_beginnings(cls)]
+    travel, said = moving or moves(cls, manifest_of(cls)["example"])
+    return [*out.values(), *same_beginnings(cls), *against_the_stream(travel), *([] if said else untold_contacts(cls))]
+
+
+def against_the_stream(travel) -> list[str]:
+    """Things that are drawn alike and travel in opposite directions: often one of them is a mirrored formula."""
+    groups: dict = {}
+    for one in travel:
+        if found := re.match(r"(.*), \d+ of \d+$", one["part"]):
+            groups.setdefault(found[1], []).append(one["to"][0] - one["from"][0])
+    return [f"of {len(ways)} moving things that look the same ({kind}) {left} go to the left and {right} to the right over the whole film: if the words do not say so, "
+            "a formula is mirrored for some of them (compute the path for a positive number and turn the picture over)"
+            for kind, ways in groups.items() if (left := sum(w < -15 for w in ways)) and (right := sum(w > 15 for w in ways)) and len(ways) > 2]
+
+
+_CONTACT = re.compile(r"\b(?:holds?|held|catch(?:es)?|caught|push(?:es)?|pulls?|grips?|locks?|rests? on|hangs?|fastened|attached|tied|hits?|strikes?|presses|supports?"
+                      r"|trzyma\w*|łapi\w*|chwyta\w*|pcha\w*|ciągni\w*|zaczepi\w*|przymocowan\w*|przyczepi\w*|wisi|uderza\w*|opiera\w*|naciska\w*|podpiera\w*|blokuj\w*)\b", re.I)
+
+
+def untold_contacts(cls) -> list[str]:
+    """Words of a hold or a push in a box that does not say which of its parts touch: nobody has measured whether they do."""
+    m, p = manifest_of(cls), kit.normalize(manifest_of(cls), manifest_of(cls)["example"])
+    words = [t for text in (m["says"], m.get("always") or {}) for t in text.values()] + [t for _, t in _asks(m, p)]
+    found = next((hit.group() for text in words if (hit := _CONTACT.search(text))), None)
+    if not found:
+        return []
+    return [f'the words say "{found}", but no picture says which parts touch: give both a name_part(...) and add touching("one", "other") to every picture in which they do, so that the gap is measured']
 
 
 def beginning(cls, params, versus=None, view="compact") -> bytes:

@@ -217,13 +217,14 @@ def main() -> int:
                     except Exception as err:
                         raise ValueError(f"{studio.explain(err)} (with parameters {json.dumps(params)[:200]})") from None
                     image = image or drawn
-            with fence.limits(studio.GENERATED_SECONDS["frame"], on_kill):
-                table[0]["warnings"] += studio.example_remarks(cls, request_lang)
             stage = "render"
             for view in ("wide", "compact"):
                 problems = studio.watch(cls, cls.manifest["example"], view, True, on_kill)
                 if problems:
                     raise ValueError(f"during the film in the {view} view: " + "; ".join(problems[:3]))
+            with fence.limits(studio.GENERATED_SECONDS["frame"], on_kill):
+                table[0]["moves"], table[0]["touching"] = studio.moves(cls, cls.manifest["example"])
+                table[0]["warnings"] += studio.example_remarks(cls, request_lang, (table[0]["moves"], table[0]["touching"]))
             with tempfile.TemporaryDirectory(prefix="lh-check-") as folder:
                 made = os.path.join(folder, "check.mp4")
                 seconds, _ = studio.film(cls, cls.manifest["example"], made, "draft", True, on_kill, lang=request_lang)

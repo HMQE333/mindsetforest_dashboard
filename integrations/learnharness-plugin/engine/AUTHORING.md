@@ -122,7 +122,11 @@ between two. Only what is bright or dark by nature (sunlight, a shadow) is `real
 - `dot(at, r, color)`, `dots(points, r, color)` for many, `ring(at, r, color, width)`, `ellipse(at, rx, ry, color, opacity, stroke)`
 - `polygon(points, color, opacity, stroke)`, `polygons([points, ...], color, opacity)`, `band(top, bottom, color, opacity)`
 - `card(area, stroke_color, fill=PANEL, opacity=1, stroke=2.5, radius=0.16)` a rounded box
-- `point_along(points, share)`, `bend_path(a, b, bend)`, `trim(points, start, end)` give points
+- These give points, to be drawn with `line` or `arrow_on`. `first_share(points, share)` the first share (0..1) of a line: a thread, a road or a curve
+  that grows; at 1 it is whole. `point_along(points, share)` the place at a share (0..1) of its length. `trim(points, start, end)` cuts off LENGTHS in units,
+  not shares: `trim(points, 0, 0.3)` takes 0.3 units from the end, `trim(points, 0, 1)` a whole unit. `bend_path(a, b, bend)` an arc; `bend` is its height as a share of the distance.
+- Units of the rest: places, sizes `r`, `size`, `tip`, `buff`, `gap`, `dash` in units of the frame (it is 8 high); every line `width` and `stroke` in hundredths of a unit (4 is thin, 8 thick);
+  `opacity`, `share` in `split` and `mix` from 0 to 1; angles in radians (`math.radians(30)`); seconds in `play`, `wait` and `.to`.
 - `Plot(area, (x0, x1), (y0, y1), x_label, y_label, ticks=True, x_ticks=True, y_ticks=True, grid=True)`: `.mob`, `.at(x, y)` a place,
   `.curve(xs, ys, color, width)`, `.under(xs, ys, color, opacity, base=0)`, `.px(x)`, `.py(y)`, `.area`.
   An axis of days, hours or years keeps its numbers (`y_ticks=False` hides only the others), and the moment you mark is written with its number: without them nobody finds
@@ -134,6 +138,25 @@ between two. Only what is bright or dark by nature (sunlight, a shadow) is `real
   AnimationGroup UpdateFromAlphaFunc ValueTracker` and more, with their usual methods. Rate functions: `linear smooth
   there_and_back rush_into rush_from`.
 - `scene` has `play(*animations, run_time=)`, `wait(seconds)`, `add(...)`, `remove(...)`.
+
+## What touches what
+
+A sentence that one thing holds, catches, pushes, carries or is fastened to another is only true when the picture shows them touching. Compute the place of the one
+from the place of the other, beginning at the point where they meet, and never place both by eye. Then say it, so that it is measured:
+
+- `name_part("anchor", mob, ...)` returns the part (several become one) with a name. Name everything that travels too: the check returns where each named
+  part is at the start, half way and at the end, in % of the picture, and somebody compares that with the words.
+- `touching("anchor", "wheel")` in the list that a picture returns: in this picture the two touch. Give it for exactly the moments at which they do:
+
+```python
+parts += [name_part("wheel", polygon(rim, MUTED, 0.4, 3)), name_part("anchor", line([pivot, elbow, tip], RED, 7))]
+if held:
+    parts.append(touching("anchor", "wheel"))
+```
+
+It draws nothing. A gap of more than 0.06 units in any picture of the film, in either view, or with any slider at its end is refused.
+A line that is fastened at both ends has a `touching` for both. Paths for "from above" and "from below" are one path and its mirror image: compute it for a positive number and
+change the sign of the picture's y, not of the number in the formula; all that look alike must come from the side the words say.
 
 ## Not allowed
 
