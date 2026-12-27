@@ -6,7 +6,7 @@ import { grouped } from "../../src/frontend/byproduct-tab.ts";
 import { layout } from "../../src/frontend/graph-view.ts";
 import { allWords, format, setLang } from "../../src/frontend/i18n.ts";
 import { lessonNow } from "../../src/frontend/lesson.ts";
-import { bridge } from "../../src/frontend/panel.ts";
+import { bridge, FITS, shortened } from "../../src/frontend/panel.ts";
 import { onGrid, readList, showNumber, spanOf } from "../../src/frontend/params.ts";
 import { createPump, createReader } from "../../src/frontend/pump.ts";
 import { keyAndAddress, rights } from "../../src/frontend/settings-page.ts";
@@ -100,6 +100,17 @@ test("an analogy fits the parameters of the box made for it", () => {
 test("an analogy's own names for its links go into the picture", () => {
 	const step = bridge({ anchorId: "a1", anchorName: "Stop loss", text: "", breaks: "once only", maps: [{ known: "price", fresh: "sugar", link: "is watched" }, { known: "order", fresh: "insulin" }] }, "Insulin");
 	assert.equal((step.params.links as string[])[0], "is watched"); assert.ok((step.params.links as string[])[1]);
+});
+test("what the picture of an analogy cannot hold ends after a whole word, and an analogy of any length can be drawn", () => {
+	assert.equal(shortened("ustawione 21 stopni", 40), "ustawione 21 stopni");
+	assert.equal(shortened("Jak roślina pije wodę z suchej ziemi i w jaki sposób robi z niej cukier", 60), "Jak roślina pije wodę z suchej ziemi i w jaki sposób robi…");
+	assert.equal(shortened("ciepło, które wraca do pokoju przez nieszczelne okno", 32), "ciepło, które wraca do pokoju…", "no word that only leads to the next");
+	assert.equal(shortened("Donaudampfschifffahrtsgesellschaft", 20), "Donaudampfschifffah…");
+	const long = "To zdanie ma dokładnie tyle treści, ile zwykle pisze model. ".repeat(8);
+	const step = bridge({ anchorId: "a", anchorName: "Piec w starym domu", text: long, breaks: "x ".repeat(200), maps: [{ known: "a".repeat(8), fresh: `${"słowo ".repeat(12)}koniec`, link: "trzyma ciepło naprawdę bardzo długo" }, { known: "b b b", fresh: "c c c", link: "trzyma" }] }, "Temat");
+	assert.ok(step.caption.length <= FITS.caption && step.caption.endsWith("model."), "board.show refuses a longer line");
+	assert.ok((step.params.new_parts as string[])[0]!.length <= FITS.part); assert.ok(step.params.breaks.length <= FITS.breaks);
+	const links = step.params.links as string[]; assert.equal(links[1], "trzyma"); assert.ok(links[0] && links[0]!.length <= FITS.link && !"trzyma ciepło naprawdę bardzo długo".startsWith(links[0]!));
 });
 test("a film counts only for its own view, numbers and comparison", () => {
 	const manifest = { id: "x", params: {} } as unknown as Manifest;

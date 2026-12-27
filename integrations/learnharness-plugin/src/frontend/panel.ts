@@ -13,9 +13,27 @@ import type { Shell } from "./ui.ts";
 export type PanelTab = "board" | "context" | "byproduct";
 export interface Panel { open(tab: PanelTab, focus?: boolean): void; board?: BoardView; pageKey: string }
 
-/** The built-in box made for analogies. Its parameters are known, so drawing one needs no model. */
-export const bridge = (a: Analogy, lesson: string) => ({ box: "analogy_bridge", caption: a.text, params: {
-	title: "", known: a.anchorName, new: lesson, known_parts: a.maps.map((m) => m.known), new_parts: a.maps.map((m) => m.fresh), links: a.maps.map((m) => m.link || t("likeness")), break_at: 0, breaks: a.breaks,
+/** What analogy_bridge draws without cutting: its `max` for these texts (tests/bridge.test.ts asks the engine). */
+export const FITS = { head: 60, part: 40, link: 28, breaks: 240, /** What a line under a picture may have (board.show). */ caption: 300 };
+/** Too long for the picture: it ends after a whole word, and not on one that only leads to the next. The card beside it has the full text. */
+export function shortened(text: string, max: number): string {
+	const all = text.replace(/\s+/g, " ").trim();
+	if (all.length <= max) return all;
+	const words = all.slice(0, max).split(" ").slice(0, -1);
+	while (words.length > 1 && /^(?:\p{L}{1,2}|dla|nad|pod|bez|przez|przed|oraz|albo|jak|czy|the|and|for|with|from|into|that)$/iu.test(words.at(-1)!)) words.pop();
+	return `${words.length ? words.join(" ").replace(/[\s,.;:–—(-]+$/u, "") : all.slice(0, max - 1)}…`;
+}
+/** As many whole sentences as there is room for. */
+function sentences(text: string, max: number): string {
+	let out = "";
+	for (const s of text.replace(/\s+/g, " ").trim().split(/(?<=[.!?…]["”)]?) /)) { if (out.length + s.length + 1 > max) break; out += `${out && " "}${s}`; }
+	return out || shortened(text, max);
+}
+/** The built-in box made for analogies. Its parameters are known, so drawing one needs no model, and nobody but this function
+ * sees that a text does not fit. A link that is too long says less than the plain word for it. */
+export const bridge = (a: Analogy, lesson: string) => ({ box: "analogy_bridge", caption: sentences(a.text, FITS.caption), params: {
+	title: "", known: shortened(a.anchorName, FITS.head), new: shortened(lesson, FITS.head), known_parts: a.maps.map((m) => shortened(m.known, FITS.part)), new_parts: a.maps.map((m) => shortened(m.fresh, FITS.part)),
+	links: a.maps.map((m) => (m.link && m.link.length <= FITS.link ? m.link : t("likeness"))), break_at: 0, breaks: shortened(a.breaks, FITS.breaks),
 } });
 
 const remembered = new Map<string, PanelTab>(); // per page, for this window only
