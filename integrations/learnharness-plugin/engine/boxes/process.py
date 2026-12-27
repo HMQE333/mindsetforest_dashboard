@@ -439,15 +439,15 @@ class ProcessSteps(Box):
             parts.append(self.names[j])
             if on:
                 parts.append(self.notes[j])
-            if on and not (here and s < 0.65):       # what this stage has made of it stays to be seen
+            if on and not (here and s < 0.8):       # what this stage has made of it stays to be seen
                 parts += self._thing(gate.center, j + 1)
         parts.append(self.ends[0])
         parts += self._thing(tuple(stops[0]), 0, min(self.r, 0.42), 0.6) if np.hypot(*(at - stops[0])) > 0.05 else []
         if passed == n and s <= 1e-9:
             parts.append(self.ends[1])
-        inside = s > 1e-9 and 0.3 < s < 0.7
-        # On the road it is small enough to fit between two gates.
-        size = self.r if inside else min(self.r, 0.42 if t <= 0 else 0.27)
+        # On the road it is small enough to fit between two gates; inside one it grows, to be looked at.
+        small = min(self.r, 0.42 if t <= 0 else 0.27)
+        size = small + (self.r - small) * ease(min(s - 0.15, 0.85 - s) / 0.2)
         if t < n - 1e-9 or n == 0:
             moving = self._thing(tuple(at), passed, size)
         else:

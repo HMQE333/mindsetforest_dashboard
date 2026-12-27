@@ -75,3 +75,11 @@ def test_a_light_film(tmp_path):
     subprocess.run([headless.ffmpeg_path(), "-y", "-loglevel", "error", "-i", out, "-frames:v", "1", png], check=True)
     assert np.asarray(Image.open(png).convert("L"))[:20, :20].mean() > 235
     assert kit._theme == "dark"
+
+
+def test_an_author_reaches_the_colors_of_the_guide():
+    import fence
+    from conftest import source
+    cls = fence.load(source("return [dot((0, 0), 1, real('#FFF3C4')), dot((3, 0), 1, mix(BLUE, PANEL, 0.5)), line([(0, 2), (1, 2)], GHOST)]"))
+    image, _ = studio.picture(cls, {}, 426, True, theme="light")
+    assert image.getpixel((213, 120)) == pytest.approx((0xFF, 0xF3, 0xC4), abs=4)

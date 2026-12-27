@@ -60,7 +60,8 @@ picture for any moment, `Live(draw, start)` and `.to(end, seconds, rate_func)`.
 Rules for a good box: one idea; motion that carries the meaning; correct mathematics; every word a
 `text` or `list` parameter; numbers with ranges in which the picture stays readable, because each one
 becomes a slider. All numbers at their minimum and at their maximum must draw without overlap, in both views.
-Start the film before the event it explains. Never write a number that is true only at the end while something still grows.
+In compact give the picture the top two thirds and at most one small plot, at least 1.2 high. No solid disc may hide another.
+The whole film is checked, not only its end: words must not run over words on the way. Start the film before the event it explains. Never write a number that is true only at the end while something still grows.
 
 ## Manifest
 
@@ -76,7 +77,7 @@ Start the film before the event it explains. Never write a number that is true o
 - `main`: 1 to 3 parameters worth moving first (numbers, choices, switches). `ghost`: `[]`, unless the box draws `self.versus`.
 - A number's label may name a text parameter: `"{load_name}, kg"` becomes "pressure, kg".
 - `params` (at most 16): `number` and `int` (min, max, step, default), `choice` (options, default),
-  `text` (max, default), `list` (item "text" or "number", minItems, maxItems, default), `bool` (default).
+  `text` (max, default), `list` (item "text" or "number", minItems, maxItems, default, for texts also max), `bool` (default).
 - `example`: a different skin of the same box, using only its own parameters.
 - It must be a plain literal: no names, no calls.
 
@@ -96,8 +97,8 @@ code draws both, so take every place from `body(p)` or `BODY` and never write an
 ## Text
 
 - `label(text, size=0.34, color=INK, at=(0, 0), width=None, lines=1, align="center", weight="Regular", smallest=0.28)`
-  Always give `width`: the text then wraps to `lines`, shrinks to `smallest` (nothing gets smaller than can be read), and is
-  cut at the end; a cut word in the example is refused. One line takes about 1.3 x size. `align="left"`
+  Always give `width`: the text then wraps to `lines`, or to as many lines as stand in `height`, shrinks to `smallest` (nothing gets
+  smaller than can be read), and is cut at the end; a cut word in the example is refused. Give every text parameter the `max` that fits. One line takes about 1.3 x size. `align="left"`
   puts the left edge at `at`. `weight="SemiBold"` for headings.
 - `reading(name, value, size, color, at, width)` "name: value" that never cuts the value. `title(p.title)`.
 - `formula(r"\frac{a}{b}", size, color, at, width)` everyday TeX without environments.
@@ -105,7 +106,8 @@ code draws both, so take every place from `body(p)` or `BODY` and never write an
 
 ## Shapes
 
-Colors: `INK MUTED FAINT PANEL BG BLUE YELLOW GREEN RED PURPLE TEAL ORANGE PINK`, and the list `SERIES`.
+Colors are roles, never write a hex: on a light page the same names mean dark versions. `INK MUTED FAINT PANEL BG BLUE YELLOW GREEN RED PURPLE TEAL ORANGE PINK`, and the list `SERIES`. `mix(a, b, share)`
+between two. Only what is bright or dark by nature (sunlight, a shadow) is `real("#FFF3C4")`, the same in both. `GHOST` is only for `self.versus`.
 
 - `line(points, color, width=4, opacity=1)`, `segments([points, points], ...)`, `dashed(a, b, color, width)`
 - `arrow(a, b, color, width, bend=0, buff=0, tip=0.2)`, `arrow_on(points, color, width)`, `brace(a, b)`
@@ -126,8 +128,8 @@ Colors: `INK MUTED FAINT PANEL BG BLUE YELLOW GREEN RED PURPLE TEAL ORANGE PINK`
 
 Imports (everything above is already there), names or attributes with a leading underscore, `try`, `with`, `raise`, `global`, `del`, decorators, `match`,
 `yield`, `*=` and `**=`, `**kwargs` in a call, `"...".format()` (use f-strings), setting attributes on anything but `self`,
-`self` or `p` as anything but a method's own. A method is reached as `self.name`, and its name may not be the
-name of a helper above. Helpers may be plain functions next to the class. 20,000 characters, 10 s for a frame, 12 s of film.
+`self` or `p` as anything but a method's own. A method is reached as `self.name`; neither it nor a parameter of another method may have the
+name of a helper above or of a method. Helpers may be plain functions next to the class. 20,000 characters, 10 s for a frame, 12 s of film.
 
 `np` has these names and no others, plus `np.random` (`rand randn randint uniform normal choice permutation`, always the same draws) and
 `np.linalg` (`norm det inv solve eig eigh eigvals matrix_power`):
