@@ -16,6 +16,19 @@ import { chromePath } from "./platform.mjs";
 const { id } = JSON.parse(fs.readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Press what `selector` finds. While a page loads, the app may rebuild a button between finding and pressing it. Then nothing was
+ * pressed, so it is looked for again, as a person would. A button that never holds still, and every other error, is a failure. */
+export async function press(page, selector, limit = 5000) {
+	for (const end = Date.now() + limit; ; await wait(100)) {
+		try {
+			await page.$eval(selector, (n) => n.scrollIntoView({ block: "center" }));
+			return await page.click(selector);
+		} catch (error) {
+			if (Date.now() > end || !/not clickable or not an Element|detached|failed to find element|No element found/i.test(error.message)) throw error;
+		}
+	}
+}
+
 export function connect(profile) {
 	const run = JSON.parse(fs.readFileSync(path.join(profile, "run.json"), "utf8"));
 	// One connection per call: the server closes an idle one after a few seconds, and a call that is just then on its way is lost.

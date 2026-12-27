@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { allWords } from "../src/frontend/i18n.ts";
-import { connect } from "./app-client.mjs";
+import { connect, press } from "./app-client.mjs";
 import { ASKS, BECOMING, CORRECTED, DNA_CONCEPT, FACTS, FINDS, GOAL, READING, rules, SECRET_LINE, SIDES_SAY, VAULT } from "./e2e/model.mjs";
 import { DEMO_NOTES } from "./fixtures/forest-notes.ts";
 import { startMockForest } from "./mock-forest.ts";
@@ -106,7 +106,7 @@ async function shot(name, lang = "pl") {
 	if (raw) check("O16", `${name}: no unfilled text`, false, raw[0]);
 }
 const visible = (selector) => page.waitForFunction((s) => { const n = document.querySelector(s); return !!n && n.getClientRects().length > 0; }, { timeout: 15_000 }, selector);
-async function click(selector) { await visible(selector); await page.$eval(selector, (n) => n.scrollIntoView({ block: "center" })); await page.click(selector); }
+async function click(selector) { await visible(selector); await press(page, selector); }
 /** The host's own buttons have no ids of ours. */
 async function clickText(text, scope = "body") {
 	const found = await until(`a button "${text}"`, async () => {
