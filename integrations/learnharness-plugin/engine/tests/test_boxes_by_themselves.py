@@ -8,6 +8,7 @@ from conftest import SHELF, source
 import box as kit
 import fence
 import studio
+from boxes import process
 from boxes.process import color_named
 from boxes.routes import Route
 
@@ -224,3 +225,32 @@ def test_a_new_box_is_told_when_its_choice_shows_too_late():
     for film, told in ((late, True), (soon, False)):
         cls = fence.load(source(code, animate=film, params=kind, spec=spec, **more).replace('"main": []', '"main": ["kind"]'))
         assert any("whatever kind is" in r for r in studio.example_remarks(cls)) == told
+
+
+# --- The color of the thing: right, or none at all -----------------------------------------------------
+
+@pytest.mark.parametrize("stage, change, seen", [
+    ("sun", "skórka", None), ("suszenie", "liście żółkną", "żółty"), ("oven", "turns brown", "brown"), ("smażenie", "chrupiący i brązowy", "brązowy"), ("farbowanie", "na czerwono", "czerwony"),
+    ("czerwone farbowanie", "schnie", "czerwony"), ("piec", "czernieje", "czarny"), ("mycie", "bieleje", "biały"), ("ripening", "goes red", "red"),
+    ("wosk", "wosk na żółte", "?"), ("bath", "the rest turns red", "?"), ("farbowanie", "reszta czerwienieje", "?"), ("dyeing", "takes the dye", "?"), ("heart", "red cells arrive", "?"),
+    ("czerwone farbowanie", "żółknie", "?"), ("green light", "drives on", "?"), ("sun", "the color fades", "?"), ("wosk", "wax on yellow", "?"), ("fire", "only the edges go black", "?")])
+def test_what_a_stage_does_to_the_color(stage, change, seen):
+    assert process.color_after(stage, change) == (process.UNSURE if seen == "?" else seen and color_named(seen))
+
+
+@pytest.mark.parametrize("params", [
+    # A verb of color for one part; a wax that names a color; several colors at the end: each alone leaves it open.
+    dict(stages=["first dye", "wax", "second dye"], changes=["turns blue", "stays under it", "the rest turns green"]),
+    dict(stages=["kąpiel", "wosk", "kąpiel"], changes=["różowieje", "wosk na różowe", "fioletowieje"]),
+    dict(stages=["bath", "dry", "bath"], changes=["turns blue", "dry", "deeper"], end_name="a pattern in three colours")])
+@VIEWS
+def test_a_color_that_the_words_leave_open_is_drawn_nowhere(params, view):
+    b, _, mobs = ready("process_steps", view, start_name="white cloth", **params)
+    assert b.tints == [None] * 4 and b.end_tint is None
+    named = {hex_.lower() for *_, hex_ in process._COLORS}
+    assert not named & {str(m.get_fill_color()).lower() for m in mobs if hasattr(m, "disc")}
+
+
+def test_a_color_that_the_words_do_tell_is_followed_to_the_end():
+    b, _, _ = ready("process_steps", stages=["pick", "dry", "roast"], changes=["fresh", "żółknie", "turns brown"], start_name="green leaf")
+    assert b.tints == [color_named(c) for c in ("green", "green", "yellow", "brown")] and b.end_tint == color_named("brown")

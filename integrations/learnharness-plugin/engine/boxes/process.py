@@ -283,18 +283,69 @@ class TemplateCopy(Box):
 
 
 # What a thing is called says its color, where it says one. Whole words only: "białko" and "szarpie" name no color.
-_COLORS = [(re.compile(rf"\b(?:{words_})\b", re.I), hex_) for words_, hex_ in (
-    (r"zielon\w*|zieleń|green", "#4CA64C"), (r"czerwon\w*|czerwień|red", "#D94A44"), (r"niebiesk\w*|blue", "#4A8FE0"), (r"żółt\w*|yellow", "#F0CB3C"),
-    (r"pomarańczow\w*|orange", "#EE8A32"), (r"fiolet\w*|purple|violet", "#9660C8"), (r"różow\w*|pink", "#EE8FB4"), (r"brązow\w*|brown", "#8C5E3A"),
-    (r"czarn(?:y|a|e|ego|ej|ą|ym|ych|o)|czerń|black", "#0B0B0D"), (r"biał(?:y|a|e|ego|ej|ą|ym|ych)|biel|biało|white", "#F6F6F2"), (r"szar(?:y|a|e|ego|ej|ą|ym|ych|ość|o)|grey|gray", "#8E9299"))]
+_COLORS = [(re.compile(rf"\b(?:{words_})\b", re.I), re.compile(rf"\b(?:{verbs})\b", re.I), hex_) for words_, verbs, hex_ in (
+    (r"zielon\w*|zieleń|green", r"(?:z|za|po)?ziele(?:ni|nie)\w*", "#4CA64C"),
+    (r"czerwon\w*|czerwień|red", r"(?:s|za|po)?czerwien\w*|reddens", "#D94A44"),
+    (r"niebiesk\w*|blue", r"(?:z|po)?niebieszcz\w*", "#4A8FE0"),
+    (r"żółt\w*|yellow", r"(?:z|po|za)?żółk\w*|yellows", "#F0CB3C"),
+    (r"pomarańczow\w*|orange", r"(?:s)?pomarańczowi\w*", "#EE8A32"),
+    (r"fiolet\w*|purple|violet", r"(?:s|z)?fiolet?owi\w*", "#9660C8"),
+    (r"różow\w*|pink", r"(?:z|po|za)?różowi\w*", "#EE8FB4"),
+    (r"brązow\w*|brown", r"(?:z|po|za)?brązowi\w*|(?:z)?brunatni\w*|browns", "#8C5E3A"),
+    (r"czarn(?:y|a|e|ego|ej|ą|ym|ych|o)|czerń|black", r"(?:s|po|za)?czerni\w*|blackens", "#0B0B0D"),
+    (r"biał(?:y|a|e|ego|ej|ą|ym|ych)|biel|biało|white", r"(?:z|po)?biel(?:e|a)\w*|whitens", "#F6F6F2"),
+    (r"szar(?:y|a|e|ego|ej|ą|ym|ych|ość|o)|grey|gray", r"(?:po|z)?szarz\w*", "#8E9299"))]
 _NEUTRAL = "#8391A5"
+UNSURE = "unsure"
+_DENIED = re.compile(r"\b(?:nie|bez|już|traci|z|od|ze|not|no|never|without|loses|from|than)\b", re.I)
+# Something happens to its color, or to the color of one part of it.
+_COLORING = re.compile(r"\b(?:kolor\w*|barw\w*|\w{0,3}farb\w*|\w{0,3}mal(?:ow|uj)\w*|\w{0,3}blak\w*|\w{0,3}ciemni\w*|\w{0,4}jaśni\w*|\w{0,3}rumieni\w*|wybiel\w*|"
+                       r"colou?r\w*|dye\w*|paint\w*|darken\w*|lighter in|fades?|bleach\w*)\b", re.I)
+_BATH = re.compile(r"\b(?:\w{0,3}farb\w*|\w{0,3}mal(?:ow|uj)\w*|kąpiel\w*|lakier\w*|dye\w*|paint\w*|bath|varnish\w*)\b", re.I)
+_PART = re.compile(r"\b(?:reszt\w*|częś\w+|tylko|brzeg\w*|środek|środku|skórk\w*|wierzch\w*|miejsc\w*|rest|parts?|only|edges?|middle|crust|places|spots?|plam\w*)\b", re.I)
 
 
 def color_named(text):
     """The one color that these words give a thing, or None: none is named, several are, or one is denied or lost."""
-    found = [hex_ for pattern, hex_ in _COLORS if pattern.search(clean(text))]
-    denied = re.search(r"\b(?:nie|bez|już|traci|z|od|ze|not|no|never|without|loses|from|than)\b", clean(text).lower())
-    return found[0] if len(found) == 1 and not denied else None
+    said = clean(text)
+    found = [hex_ for noun, verb, hex_ in _COLORS if noun.search(said) or verb.search(said)]
+    return found[0] if len(found) == 1 and not _DENIED.search(said) else None
+
+
+def color_after(stage, change):
+    """What a stage does to the color of the thing: a color, None when it does nothing to it, UNSURE when it does something that these words
+    leave open. "wax on yellow" and "red cells arrive" speak of a color that is not the thing's own."""
+    stage, change = clean(stage), clean(change)
+    found = [(noun, verb, hex_) for noun, verb, hex_ in _COLORS if noun.search(change) or verb.search(change)]
+    bath = [hex_ for noun, verb, hex_ in _COLORS if noun.search(stage) or verb.search(stage)]
+    if not found:
+        if _PART.search(change) and (bath or _COLORING.search(stage)):
+            return UNSURE
+        if bath:
+            return bath[0] if len(bath) == 1 and _BATH.search(stage) and not _DENIED.search(stage) else UNSURE
+        return UNSURE if _COLORING.search(change) or _COLORING.search(stage) else None
+    if len(found) > 1 or _DENIED.search(change) or _PART.search(change) or bath and bath != [found[0][2]]:
+        return UNSURE
+    noun, verb, hex_ = found[0]
+    # It turns yellow, it is dyed "na czerwono", or the words end in the color: "crisp and brown". Before another noun the color is that one's.
+    own = verb.search(change) or re.search(rf"\b(?:turns?|goes|becomes?|robi się|staje się|jest)\s+(?:\w+\s+)?(?:{noun.pattern})", change, re.I)
+    last = re.search(rf"(?:{noun.pattern})\W*$", change, re.I) and not re.search(r"\b(?:na|on|over|w|in|pod|under)\s+\w+\W*$", change, re.I)
+    dyed = re.search(r"\bna (?:zielono|czerwono|niebiesko|żółto|pomarańczowo|fioletowo|różowo|brązowo|czarno|biało|szaro)\b", change, re.I)
+    return hex_ if own or last or dyed else UNSURE
+
+
+def colors_through(start, stages, changes, end, amount=False):
+    """The color of the thing at the start, after every stage and at the end; None where none is known. Right or none at all: a color that is carried on
+    after a stage that did something else to it says something untrue, and so does one that is suddenly gone. `amount`: what is
+    left of light or water does not have the color of what it is in."""
+    names = [UNSURE if color_named(name) is None and (any(noun.search(clean(name)) for noun, *_ in _COLORS) or _COLORING.search(clean(name))) else color_named(name) for name in (start, end)]
+    after = [color_after(*pair) for pair in zip(stages, changes)]
+    if UNSURE in [*names, *after]:
+        return [None] * (len(after) + 1), None
+    tints = [names[0]]
+    for k, one in enumerate(after):
+        tints.append(one or (None if amount and k == 0 else tints[-1]))
+    return tints, names[1] or tints[-1]
 
 
 class ProcessSteps(Box):
@@ -375,10 +426,7 @@ class ProcessSteps(Box):
         n, self.now = self._count(p)
         self.n, self.left, self.measured = n, self._left(p), bool(p.left)
         self.known = len(p.left) > n                 # is it said how much there is before the first stage?
-        self.tints = [color_named(p.start_name)]     # of the thing, at the start and after every stage; it keeps one until another is named
-        for k, text in enumerate(p.changes[:n]):    # an amount (light, water) does not inherit the color of what it is in
-            self.tints.append(color_named(text) or (None if self.measured and k == 0 else self.tints[-1]))
-        self.end_tint = color_named(p.end_name) or self.tints[-1]
+        self.tints, self.end_tint = colors_through(p.start_name, p.stages[:n], p.changes[:n], p.end_name, self.measured)
         self.base = [title(p.title)]
         self.gates, self.names, self.notes = [], [], []
         colors = [SERIES[k % len(SERIES)] for k in range(n)]
