@@ -746,7 +746,9 @@ async function walk() {
 
 	await chapter("What was left behind", ["O1", "O13"], async () => {
 		const log = fs.readFileSync(path.join(profile, "app.log"), "utf8"), ours = log.split("\n").filter((l) => l.includes(id));
-		check("O13", "the key is in one file only", !log.includes(forest.key) && files(app.run.data).filter((f) => fs.readFileSync(f).includes(forest.key)).every((f) => f.endsWith("credentials.json")));
+		// The board tidies old films away meanwhile: a file that is gone holds nothing.
+		const holds = (file, text) => { try { return fs.readFileSync(file).includes(text); } catch (error) { if (error.code === "ENOENT") return false; throw error; } };
+		check("O13", "the key is in one file only", !log.includes(forest.key) && files(app.run.data).filter((f) => holds(f, forest.key)).every((f) => f.endsWith("credentials.json")));
 		check("O1", "nothing written into the installed package", !files(path.join(app.run.data, "plugins", id, "dist")).some((f) => f.endsWith(".pyc")));
 		console.log(ours.length ? `  our lines in the app's log:\n${ours.map((l) => `    ${l.slice(0, 200)}`).join("\n")}` : "  no lines of ours in the app's log");
 	});
