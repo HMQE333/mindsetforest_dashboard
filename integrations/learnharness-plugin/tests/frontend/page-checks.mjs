@@ -106,6 +106,15 @@ const tests = {
 			check('"cofnij" goes back and asks no model', calls.includes("board.back") && calls.filter((c) => c === "board.ask").length === 1);
 			await page.keyboard.type("wolniej"); await page.keyboard.press("Enter"); await wait(300);
 			check('"wolniej" slows the film, not the subject', await page.$eval(".mfc-film", (n) => n.playbackRate) === 0.5 && (await page.evaluate(() => window.__mfc.calls.filter((c) => c.op === "board.ask").length)) === 1);
+			const say = async (text) => { await page.click(".mfc-composer-shell [contenteditable], .mfc-composer-shell textarea"); await page.keyboard.type(text); await page.keyboard.press("Enter"); await wait(500); };
+			await say("normalnie"); check('"normalnie" brings the speed back', await page.$eval(".mfc-film", (n) => n.playbackRate) === 1);
+			await say("dobry obraz"); check('"dobry obraz" is the button', await page.$eval('[data-id="keep"]', (n) => n.getAttribute("aria-pressed")) === "true");
+			const width = () => page.$eval(".mfc-panel", (n) => Math.round(n.getBoundingClientRect().width)), narrow = await width();
+			await say("powiększ"); const large = await width(); await say("zmniejsz");
+			check('"powiększ" and "zmniejsz" change the panel', large > narrow && await width() === narrow, `${narrow} ${large} ${await width()}`);
+			await say("pełny ekran"); const full = await page.evaluate(() => !!document.fullscreenElement); await say("zmniejsz");
+			check('"pełny ekran" fills the screen and "zmniejsz" ends it', full && await page.evaluate(() => !document.fullscreenElement));
+			check("none of them asks a model", (await page.evaluate(() => window.__mfc.calls.filter((c) => c.op === "board.ask").length)) === 1);
 		});
 	},
 	async large() {

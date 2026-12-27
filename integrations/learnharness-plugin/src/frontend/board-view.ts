@@ -64,6 +64,7 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 			spoken = false; setDraft("");
 			// "wolniej", "cofnij": a button said aloud. "inaczej" goes on, the backend plans afresh.
 			const command = commandIn(text);
+			if (command === "keep" && store.board?.steps.length) { if (store.board.verdict !== "kept") await judge("kept"); if (!problem) say1(t("goodSaid")); return; }
 			if (command && command !== "another") { say1(await player.command(command)); return; }
 			await ask(text, source);
 			// Refused, not sent: the words must not be lost.

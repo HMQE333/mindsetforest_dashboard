@@ -143,12 +143,15 @@ export function mountPlayer(root: HTMLElement, deps: {
 				case "back": if (!board?.back) return t("nothingBefore"); await change(() => api.call("board.back", { boardId: board.id, view: store.view })); return "";
 				case "forward": if (!board?.forward) return t("nothingAfter"); await change(() => api.call("board.forward", { boardId: board.id, view: store.view })); return "";
 				case "compare": if (stage.step?.compare) return ""; if (!stage.step?.comparable) return t("nothingToCompare"); await toggleCompare(); return "";
+				case "uncompare": if (stage.step?.compare) await toggleCompare(); return "";
+				case "smaller": if (document.fullscreenElement) await document.exitFullscreen(); else if (wide?.on) await wide.toggle(); return "";
+				case "fullscreen": if (!document.fullscreenElement) await fullScreen().catch(() => {}); return "";
 				case "bigger": if (wide && !wide.on) await resize(); else if (!document.fullscreenElement) await fullScreen().catch(() => {}); return "";
-				case "another": return "";
+				case "another": case "keep": return ""; // the board does these
 				case "stop": if (board?.phase === "thinking" || board?.phase === "drawing") { await change(() => api.call("board.cancel", { scope: store.scope })); return ""; }
 			}
 			const did = stage.command(what);
-			return did ? what === "slower" || what === "faster" ? t("speedIs", { x: speedText(stage.speed) }) : "" : t("filmNotYet");
+			return did ? what === "slower" || what === "faster" || what === "normal" ? t("speedIs", { x: speedText(stage.speed) }) : "" : t("filmNotYet");
 		},
 	};
 }

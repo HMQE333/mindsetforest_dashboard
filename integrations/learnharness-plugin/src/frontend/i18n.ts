@@ -83,6 +83,7 @@ const words = {
 	choose: { en: "Choose", pl: "Wybierz" },
 	playFilm: { en: "Play the film", pl: "Odtwórz film" },
 	playCalm: { en: "Animations are switched off on this computer, so it waits for you.", pl: "Animacje są wyłączone na tym komputerze, więc film czeka na ciebie." },
+	goodSaid: { en: "Marked as a good picture.", pl: "Oznaczono jako dobry obraz." },
 	speedIs: { en: "Film speed: {x}", pl: "Tempo filmu: {x}" },
 	seconds: { en: "{n} s", pl: "{n} s" },
 	thinkingChange: { en: "Thinking...", pl: "Myślę..." },

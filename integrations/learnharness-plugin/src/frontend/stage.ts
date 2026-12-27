@@ -178,8 +178,8 @@ export function mountStage(root: HTMLElement, store: BoardStore, life: Life, opt
 		get step() { return step(); },
 		choose, look,
 		/** The film ones of commands.ts. False: there is no film to do it to. */
-		command(what: "slower" | "faster" | "replay" | "play" | "stop"): boolean {
-			if (what === "slower" || what === "faster") { setSpeed(nextSpeed(speed, what)); if (video.src && (video.paused || video.ended)) { video.currentTime = 0; void toggle(); } return true; }
+		command(what: "slower" | "faster" | "normal" | "replay" | "play" | "stop"): boolean {
+			if (what === "slower" || what === "faster" || what === "normal") { setSpeed(what === "normal" ? 1 : nextSpeed(speed, what)); if (video.src && (video.paused || video.ended)) { video.currentTime = 0; void toggle(); } return true; }
 			if (!video.src) return false;
 			if (what === "stop") { video.pause(); return true; }
 			if (what === "replay") { video.pause(); video.currentTime = 0; }
