@@ -105,7 +105,7 @@ def test_the_op(worker):
     assert not worker.ask(op="facts", box="orbit", params=[{}] * 201)["ok"]
     reply = worker.ask(op="facts", box="orbit", params=[{"eccentricity": 7}, {}])
     assert reply["ok"] and len(reply["rows"]) == 2 and reply["rows"][0]["params"]["eccentricity"] == 0.85
-    assert set(reply["rows"][0]) == {"params", "facts", "warnings"}
+    assert set(reply["rows"][0]) == {"params", "facts", "warnings", "says"}
 
 
 @pytest.mark.parametrize("change", [

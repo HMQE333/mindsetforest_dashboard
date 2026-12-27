@@ -65,7 +65,7 @@ _ONCE = re.compile(rf"(?:^|[,(;:]\s*|\s)((?:dawniej|kiedyś|niegdyś|wcześniej|
 
 def reference_words():
     """The parameter for `named_amount`."""
-    return words("", "Amount to compare with, drawn as a line, as 'formerly 100'", "Wielkość do porównania, rysowana linią, np. „dawniej 100”", max=24)
+    return words("", "Line to compare with: 'formerly 100'", "Wielkość do porównania, rysowana linią, np. „dawniej 100”", max=24)
 
 
 def named_amount(p, axis_name=""):

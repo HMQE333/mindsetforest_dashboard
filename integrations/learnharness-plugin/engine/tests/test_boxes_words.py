@@ -380,7 +380,8 @@ NO_CLAIM = {"area_under_curve", "balance_point", "cycle", "exchange", "flow_fiel
             "places_on_map", "sun_height", "tangent_slope", "thrown_body", "timeline", "tree", "values_mean_median",
             # test_boxes_shelf.py reads these a second time from their own laws and from the drawing
             "bent_sight", "cut_open", "floating_body", "lens_focus", "lever_balance", "meshing_rows", "rising_parcel", "scaled_solid", "shifted_rows", "sieve_by_size", "spreading_out",
-            "taking_over", "time_view", "turning_wheels"}
+            "taking_over", "time_view", "turning_wheels",
+            "true_size", "stream_past", "pushed_divider", "wheel_and_catch"}      # read off the drawing in test_boxes_drawn.py
 
 
 def test_no_box_is_forgotten():

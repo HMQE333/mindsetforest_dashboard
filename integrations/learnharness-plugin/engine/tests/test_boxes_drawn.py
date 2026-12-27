@@ -1,0 +1,157 @@
+"""The boxes that draw things as they are: sizes on one scale, paths that come from the side they should, parts that touch."""
+
+import math
+
+import box as kit
+import numpy as np
+import pytest
+import studio
+from conftest import SHELF
+
+SIZE, STREAM, DIVIDER, CATCH = (SHELF.builtin[i] for i in ("true_size", "stream_past", "pushed_divider", "wheel_and_catch"))
+
+
+def facts(cls, **params):
+    return studio.fact_rows(cls, [params])[0]["facts"]
+
+
+def drawn(cls, view, **params):
+    p = kit.normalize(cls.manifest, params)
+    with studio.speaking("pl"), studio.seen_in(cls, view):
+        box = studio._box(cls)
+        parts = kit.layers(box.build(p))
+    return box, p, parts
+
+
+# --- true_size ---------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("view", ["wide", "compact"])
+@pytest.mark.parametrize("form", ["disc", "square", "post"])
+@pytest.mark.parametrize("sizes", [[31.4, 31], [3474, 12742], [0.1, 2], [9, 82, 24], [5, 5]])
+def test_all_stand_on_one_scale_and_the_enlarged_detail_too(view, form, sizes):
+    box, p, _ = drawn(SIZE, view, names=["a", "b", "c"][:len(sizes)], sizes=sizes, form=form)
+    for high, size in zip(box.high, sizes):
+        assert high / max(box.high) == pytest.approx(size / max(sizes), abs=0.02)
+    got = facts(SIZE, names=["a", "b", "c"][:len(sizes)], sizes=sizes, form=form)
+    assert got["times"] == pytest.approx(max(sizes) / min(sizes), rel=1e-3)
+    assert (got["enlarged"] is not None) == (1 < max(sizes) / min(sizes) < 1.12 or max(sizes) / min(sizes) >= 10)
+
+
+def test_sizes_that_cannot_stand_together_are_said():
+    assert "scale_ladder" in studio.fact_rows(SIZE, [{"names": ["atom", "man"], "sizes": [1e-10, 1.8]}])[0]["warnings"][0]
+    assert any("2 things and sizes 3" in w for w in studio.fact_rows(SIZE, [{"names": ["a", "b"], "sizes": [1, 2, 3]}])[0]["warnings"])
+
+
+# --- stream_past -------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("kind", ["repels", "flows_round", "stops", "bounces"])
+def test_everything_comes_from_the_left_above_and_below_alike(kind):
+    p = kit.normalize(STREAM.manifest, {"kind": kind, "size": 12, "count": 31})
+    box = STREAM()
+    for side, seconds, points, _ in box._paths(p):
+        assert points[0][0] == pytest.approx(-2.2, abs=0.02) and points[5 if len(points) > 5 else 1][0] > points[0][0] and seconds[0] == 0 and (np.diff(seconds) > 0).all()
+    travel, _ = studio.moves(STREAM, {"kind": kind, "size": 12, "count": 12})
+    assert not any("mirrored" in w for w in studio.against_the_stream(travel))
+    heights = np.array(box._heights(kit.normalize(STREAM.manifest, {"count": 30})))
+    assert (heights < 0).sum() == 15 and heights == pytest.approx(-heights[::-1])
+
+
+@pytest.mark.parametrize("aim", [0.1, 0.5, 1, 4])
+def test_the_turn_is_the_one_of_two_charges(aim):
+    """cot(turn / 2) = 2 x aim / nearest approach, and head-on it comes as near as `size`."""
+    _, points, turn = STREAM.path("repels", aim * 0.1, 0.1, 50)
+    assert math.radians(turn) == pytest.approx(2 * math.atan(1 / (2 * aim)), rel=1e-6)
+    way = points[-1] - points[-40]
+    assert math.degrees(math.atan2(way[1], way[0])) == pytest.approx(turn, abs=1.5)
+    assert np.hypot(*points.T).min() == pytest.approx(0.05 + math.hypot(0.05, aim * 0.1), rel=1e-3)
+
+
+def test_what_flows_round_never_touches_and_what_is_stopped_ends_on_it():
+    for height in (0.01, 0.1, 0.3, 0.9):
+        assert np.hypot(*STREAM.path("flows_round", height, 0.4, 3)[1].T).min() >= 0.2 - 1e-6
+    assert np.hypot(*STREAM.path("stops", 0.1, 0.4, 3)[1][-1]) == pytest.approx(0.2)
+    _, points, turn = STREAM.path("bounces", 0.2 * math.sin(math.radians(45)), 0.4, 3)
+    out = points[2] - points[1]
+    assert turn == pytest.approx(90) and out[0] == pytest.approx(0, abs=1e-6) and out[1] > 0
+
+
+def test_a_small_target_turns_back_one_and_lets_nearly_all_go_straight():
+    got = facts(STREAM, kind="repels", size=1, count=31)
+    assert got["back"] == 1 and got["straight"] >= 26 and got["straight"] + got["bent"] + got["back"] == 31
+    assert facts(STREAM, kind="stops", size=25, count=20)["stopped"] in (4, 5, 6)
+
+
+# --- pushed_divider ----------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("view", ["wide", "compact"])
+@pytest.mark.parametrize("kind", ["membrane", "piston", "valve"])
+@pytest.mark.parametrize("left, right", [(100, 40), (40, 100), (70, 70), (0, 80), (80, 0), (0, 0)])
+def test_it_goes_to_the_lower_pressure_and_holds_on_to_its_wall(view, kind, left, right):
+    box, p, parts = drawn(DIVIDER, view, kind=kind, left=left, right=right)
+    assert kit.contacts(parts) and kit.contact_problems(parts) == [] or kind == "valve"
+    _, _, middle = box._edge(p, 1)
+    got = facts(DIVIDER, kind=kind, left=left, right=right)
+    way = 0 if left == right else 1 if left > right else -1
+    moved = middle[0] - box.inner.cx
+    assert got["goes"] == {0: "nowhere", 1: "right", -1: "left"}[way]
+    assert (moved > 0.05) == (way > 0) and (moved < -0.05) == (way < 0 and kind != "valve")
+    assert got["open"] == (kind == "valve" and left > right)
+    with studio.seen_in(DIVIDER, view):
+        for color, cloud in zip((0, 1), box.spots):
+            assert len(cloud) == round(90 * (left, right)[color] / max(left, right, 1e-9))
+
+
+def test_behind_a_piston_both_pressures_become_one():
+    assert facts(DIVIDER, kind="piston", left=100, right=40)["after"] == 70 and facts(DIVIDER, kind="membrane", left=100, right=40)["after"] is None
+
+
+# --- wheel_and_catch ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("view", ["wide", "compact"])
+@pytest.mark.parametrize("kind", ["ratchet", "escapement", "rail"])
+@pytest.mark.parametrize("steps", [1, 2, 4, 5, 8])
+def test_what_is_held_touches_and_what_is_not_falls(view, kind, steps):
+    box, p, parts = drawn(CATCH, view, kind=kind, steps=steps)
+    assert [c[:2] for c in kit.contacts(parts)] == [("catch", "wheel")] and kit.contact_problems(parts) == []
+    assert any(isinstance(m, kit.Label) and m.text == "held" for part in parts for m in part.get_family())
+    assert studio.watch(CATCH, {"kind": kind, "steps": steps}, view) == []
+    _, _, parts = drawn(CATCH, view, kind=kind, steps=steps, catch=False)
+    assert kit.contacts(parts) == []
+    assert any(isinstance(m, kit.Label) and m.text == "falls" for part in parts for m in part.get_family())
+
+
+def test_the_cabin_never_stands_below_the_ground():
+    for view in ("wide", "compact"):
+        box, p, _ = drawn(CATCH, view, kind="rail", steps=8)
+        with studio.seen_in(CATCH, view):
+            for t in np.linspace(0, box.end, 40):
+                cabin = next(m for m in box._rail(p, t)[0] if getattr(m, "part", "") == "cabin")
+                assert cabin.get_bottom()[1] >= box.place.y0 + 0.05 and cabin.get_top()[1] < box.place.y1 - 0.5
+
+
+def test_a_clock_lets_half_a_tooth_by_at_each_tick_and_never_runs_backwards_between():
+    box, p, _ = drawn(CATCH, "wide", kind="escapement", steps=6)
+    loads = []
+    with studio.seen_in(CATCH, "wide"):
+        for t in np.linspace(0, box.end, 200):
+            parts, _, still, _ = box._escapement(p, t)
+            load = next(m for m in parts if getattr(m, "part", "") == "load")
+            loads.append((load.get_top()[1], still))
+    falls = -np.diff([y for y, _ in loads])
+    whole = box.pitch / 2 * box.drum
+    assert loads[0][0] - loads[-1][0] == pytest.approx(6 * whole, rel=0.02)
+    assert falls.min() > -0.2 * whole           # the pallet pushes it back a little, as in a real one
+    assert sum(still for _, still in loads) > 150
+
+
+def test_the_pawl_slides_over_the_teeth_and_falls_behind_each():
+    box, p, _ = drawn(CATCH, "wide", kind="ratchet", steps=3)
+    with studio.seen_in(CATCH, "wide"):
+        depth = []
+        for t in np.linspace(0, 3 * 0.62, 150):
+            parts, *_ = box._ratchet(p, t)
+            named = {m.part: m for m in parts if hasattr(m, "part")}
+            assert kit.gap_between(named["catch"], named["wheel"]) < 0.06
+            depth.append(named["catch"].data["point"][-1][1])
+    falling = np.diff(depth) < -0.05
+    assert len(kit.stretches(falling)) == 3 and max(depth) - min(depth) > 0.15 * box.r

@@ -80,6 +80,7 @@ export const EXAMPLES_PL: Record<string, Params> = {
 const GENERAL: Record<string, string> = {
 	"": "", // a text that the program fills by itself, such as `given`
 	sketch: "szkic", "ends, magnified": "końce w powiększeniu", before: "przed", after: "po", target: "cel", steps: "kroki", seconds: "sekundy", stills: "zdjęcia", amount: "ilość", "real motion": "prawdziwy ruch", "drives it": "napędza", "others hold": "inni mają", mark: "znak", blocked: "odpadli", "new ones": "nowi",
+	enlarged: "powiększenie", "almost straight": "prawie prosto", "turned aside": "odchylone", "sent back": "zawracają", stopped: "zatrzymane", "go past": "mijają ją", held: "trzyma", falls: "spada", "settles here": "tu się ustala",
 	time: "czas", mean: "średnia", median: "mediana", waiting: "czeka", returns: "oddaje", fast: "szybko", slow: "wolno", pull: "przyciąganie", period: "okres",
 	threshold: "próg", "area ×": "pole ×", comparisons: "porównania", height: "wysokość", speed: "prędkość", value: "wartość", slope: "nachylenie", strips: "suma pasków", exact: "dokładnie", gap: "różnica", then: "wtedy", now: "teraz", recipe: "przepis", "the same": "takie same", different: "różne", "light at noon": "światło w południe", day: "dzień", line: "linia", share: "część", again: "ponownie", "distance, m": "odległość, m", "height, m": "wysokość, m",
 };

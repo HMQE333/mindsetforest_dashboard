@@ -32,7 +32,7 @@ def test_a_fifth_of_what_there_was_fills_a_fifth_of_the_tank(view, said):
 
 def test_without_one_the_picture_is_as_it_was():
     box, _, words = drawn("stock_and_flow", "wide", **FEW)
-    assert box.top < 40 and box.mark == [] and "tu się ustala" in words
+    assert box.top < 40 and box.mark == [] and "settles here" in words
 
 
 @pytest.mark.parametrize("view", ["wide", "compact"])
