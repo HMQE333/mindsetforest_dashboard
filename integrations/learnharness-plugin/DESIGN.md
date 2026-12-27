@@ -177,7 +177,10 @@ level = normal + x, x(0) = push; it always settles for strength > 0 and swings p
 `regime` says these in one line each.
 
 Changes to existing boxes: `bars` + `marks: choice none|mean|median|both=none`, `mean_name`, `median_name`, `against` (a line at one named bar, the others as multiples of it; fact `times`);
-`bars` and `compare_curves` + `sketch` (made-up sizes: no numbers, a visible word); `compare_curves` + `floor_zero: bool=false` (light, amounts, debt: both curves, the axis and the facts stop at 0; a percentage of change may be negative, so nothing forces it);
+`bars`, `compare_curves`, `stock_and_flow`, `flow_path`, `parts_of_whole`, `bottleneck`, `disturbance_response`, `compound_growth`, `tangent_slope` and `area_under_curve` + `sketch`, `sketch_name` (made-up sizes: no amounts, a visible word; the numbers of a time axis stay);
+`compare_curves` fact `next_crossing` (x of the nearest meeting beyond either end of the axis, up to 20 lengths of it away, else null; `crossings` and `first_crossing` mean inside; an equal stretch is one meeting). Where two curves are one line the upper is dashed, and both names stand at it;
+every box writes a unit in the form its number asks for (`engine/units.py`: 1 łyżeczka, 3 łyżeczki), and `stock_and_flow` and `flow_path` count people and things in whole numbers from 5 up; an equal title over two halves is not drawn twice;
+`compare_curves` + `floor_zero: bool=false` (light, amounts, debt: both curves, the axis and the facts stop at 0; a percentage of change may be negative, so nothing forces it);
 `bars` + `zoom_name`, fact `apart` (2 to 4 bars within 5 % get their ends drawn once more, magnified, with the gap);
 `wave_sum` draws its outline and gives `beats` only when the two rhythms are within 30 % of each other; `exchange` takes "A > B" without words;
 `process_steps` `start_name` and `end_name` are empty by default, and an end that already stood behind an earlier stage is not drawn; `process_steps` has no pies: numbers of the order, or discs as large as what is left;
@@ -212,7 +215,7 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
 4. `fit` not "exact" and `missing` set -> author a new box in the background; when it passes, offer it in place, or put it there when what stands there is only words (see New boxes).
 5. Record concept -> box -> params with uses / kept / rejected in `graph.json`.
 
-**The prompt.** One system prompt of at most 29,500 characters with 55 boxes (29,469 now, 10,250 at most without the shelf; tests hold both, so another box fits only if other lines get shorter; what makes it long is `always` and
+**The prompt.** One system prompt of at most 29,500 characters with 55 boxes (29,466 now, 10,250 at most without the shelf; tests hold both, so another box fits only if other lines get shorter; what makes it long is `always` and
 `regime`, which keep the pictures true; it is the same every time, so providers can cache it), byte-stable, built-in boxes first, user
 boxes by date after them; everything about the moment is in the user message. One box is two lines: `id - says. ALWAYS always. (regime) | param min..max=default "label"; ...`. Facts do not stand there: the reading computes and shows them. User boxes past
 the 20 most used are id and says only; the correction round sends the full line of one that was picked. A hint line of
@@ -287,7 +290,7 @@ shows each case they named, does every sentence hold? "OK" with the setting to o
 checked again and counts as one of the three repairs. A text of the last frame that stands with a fact's words but gives another number is named
 to the author; a caption with a wrong number is left out. The film starts before the event it explains.
 The program also lists what stands at the end of its range in the example (0, 100 %, never), to be held against the learner's own words, and numbers in the picture that nobody gave: if they come from a rule of the author's own
-(`"sketch": true`), the caption loses them and says that it is a sketch. A caption is cut only between sentences.
+(`"sketch": true`), the caption loses them and says that it is a sketch. An axis named with days, hours or years but without tick numbers is refused by `check`. A caption is cut only between sentences.
 
 **Engine that does not start.** One failed start is tried again after 2 s, then by the next request after 20 s, 60 s and 5
 min; the marker stays, the tutor's tool is withdrawn only after the second failure. The films worker failing marks films, not the board.
