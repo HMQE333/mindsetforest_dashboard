@@ -112,6 +112,9 @@ code draws both, so take every place from `body(p)` or `BODY` and never write an
 - `fmt(number)` a short number and `amount(number, unit)` with its unit, written as the language of the picture does (109 200 and 3,5 in Polish). Never build "k" or "M" yourself. Polish units
   get their right form by themselves (1 łyżeczka, 3 łyżeczki, 6 łyżeczek), so write any form. Once something has happened, its time stays as it is in the last frame.
 
+- A sum in the picture must hold with the numbers as they are written: `written_sum("{} × {}", (4, 36524.25), lambda a, b: a * b, "days")` gives "4 × 36,524.25 = 146,097 days", with as many
+  digits as that takes, or "≈". Never write more digits than are known: a value read off a rough curve has two, "about 7 %", not "7.18 %".
+
 ## Shapes
 
 Colors are roles, never write a hex: on a light page the same names mean dark versions. `INK MUTED FAINT PANEL BG BLUE YELLOW GREEN RED PURPLE TEAL ORANGE PINK`, and the list `SERIES`. `mix(a, b, share)`

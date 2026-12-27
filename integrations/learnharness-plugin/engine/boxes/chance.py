@@ -99,7 +99,7 @@ class BellCurve(Box):
                 parts.append(line([(at, a.y0), (at, plot.at(x, bell(x, p.mean, spread))[1])], YELLOW, 4))
         if shade >= 0.999:  # not while the part is still being filled: a number in between would mean nothing
             parts += self.names.own()
-            text = "<0.1" if 0 < share < 0.001 else fmt(100 * share)
+            text = "<0.1" if 0 < share < 0.001 else ">99.9" if 0.9995 < share else fmt(100 * share)        # a bell never ends
             parts.append(reading(p.share_name, f"{text}%", 0.4, YELLOW, at=self.top.center, width=self.top.w))
         return parts
 

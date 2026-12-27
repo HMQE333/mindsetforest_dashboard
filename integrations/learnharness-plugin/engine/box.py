@@ -15,7 +15,7 @@ from typing import Any, Callable, Iterable
 import numpy as np
 
 import headless  # noqa: F401  (must import manimlib first)
-from expr import compile_expression, curve as curve_function, to_tex  # noqa: F401
+from expr import compile_expression, curve as curve_function, known_digits, to_tex  # noqa: F401
 from formula import formula
 from manimlib.animation.animation import Animation
 from manimlib.animation.composition import AnimationGroup, LaggedStart
@@ -836,6 +836,34 @@ def amount(value: float, unit: str = "", within: "float | None" = None, size: fl
         return fmt(value, None, within, size)
     written = fmt(value, None, None if within is None else max(within - text_width(f" {unit}", size), 0.1), size)
     return f"{written} {after_number(written, unit, language())}"
+
+
+def _exactly(value: float, digits: int) -> tuple[str, float]:
+    """A number to so many digits, however large it is, and what it then says."""
+    size = float(f"{abs(float(value)):.{digits}g}")
+    if not 1e-6 <= size < 1e9 and size:
+        text = fmt(value)
+        return text, math.nan
+    text = f"{size:.{max(0, digits)}f}".rstrip("0").rstrip(".") if size else "0"
+    return ("−" if value < 0 and size else "") + _grouped(text), math.copysign(size, value)
+
+
+def written_sum(form: str, values, work: Callable, unit: str = "", most: int = 8) -> str:
+    """A sum with its result, `written_sum("{} × {}", (4, 36524.25), lambda a, b: a * b)`: "4 × 36,524.25 = 146,097". It holds with
+    the numbers as they are written: they get as many digits as that takes, and where no number of them is enough, "≈" says so."""
+    result = float(work(*values))
+    for digits in range(3, most + 1):
+        terms = [_exactly(v, digits) for v in values]
+        if any(math.isnan(v) for _, v in terms):
+            break
+        if any(abs(v - given) > 1e-9 * abs(given) for (_, v), given in zip(terms, values)):
+            continue
+        for more in range(3, most + 1):
+            end, says = _exactly(result, more)
+            if abs(says - work(*(v for _, v in terms))) <= 1e-9 * max(abs(says), 1e-12):
+                return f"{form.format(*(t for t, _ in terms))} = {end}" + (f" {after_number(end, clean(unit), language())}" if clean(unit) else "")
+    end = _exactly(result, 5)[0]
+    return f"{form.format(*(_exactly(v, 6)[0] for v in values))} ≈ {end}" + (f" {after_number(end, clean(unit), language())}" if clean(unit) else "")
 
 
 def whole_things(value: float, unit: str) -> float:

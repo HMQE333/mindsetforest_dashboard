@@ -654,6 +654,50 @@ def texts_of(cls, params, lang=None) -> list[str]:
     return list(dict.fromkeys(t[:200] for t in found))[:60]
 
 
+_N = r"(\d{1,3}(?:[\u2009\u202f\u00a0 ]\d{3})+(?!\d)(?:[.,]\d+)?|\d{1,3}(?:,\d{3})+(?!\d)(?:\.\d+)?|\d+(?:[.,]\d+)?)(?:\s?(tys\.|mln|mld|k|M)(?![^\W\d_]))?([⁰¹²³⁴⁵⁶⁷⁸⁹]*)"
+_SUM = re.compile(rf"(?<![\d.,^]){_N}(?:\s*(?:%|[^\W\d_][^\W\d_/²³.]{{0,9}})?\s*[×·*+−/÷]\s*[−-]?{_N})+\s*(?:%|[^\W\d_][^\W\d_/²³.]{{0,9}})?\s*([=≈])\s*(?:około |about )?[−-]?{_N}(?:×10([⁰¹²³⁴⁵⁶⁷⁸⁹]+))?(?![.,]?\d|\s*[×·*+/÷^⁰¹²³⁴⁵⁶⁷⁸⁹])")
+_PLAIN = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
+
+
+def _count(text, times, power, english) -> tuple:
+    """(the number, half of what its last digit is worth)"""
+    text = re.sub(r"[\u2009\u202f\u00a0 ]", "", text)
+    text = text.replace(",", "") if english and re.fullmatch(r"\d{1,3}(,\d{3})+(\.\d+)?", text) else text.replace(",", ".")
+    size = {"tys.": 1e3, "k": 1e3, "mln": 1e6, "M": 1e6, "mld": 1e9}.get(times, 1)
+    value, last = float(text) * size, size * 10.0 ** -len(text.partition(".")[2]) / 2
+    return (value ** int(power.translate(_PLAIN)), 0.0) if power else (value, last)
+
+
+def false_sums(texts, english=True, exact=False) -> list[str]:
+    """Sums in the words of a picture that do not hold with the numbers as they stand there: "4 × 36,524 = 146,097". With `exact` a result
+    that is only rounded needs "≈" too."""
+    out = []
+    for text in texts:
+        for found in _SUM.finditer(text):
+            whole = found.group()
+            if "%" in whole and re.search(r"[+−]", whole):
+                continue
+            left, sign, right = re.split(r"\s*([=≈])\s*", whole, maxsplit=1)
+            parts = [(m.start(), _count(m[1], m[2], m[3], english)[0] / (100 if left[m.end():m.end() + 2].strip().startswith("%") else 1)) for m in re.finditer(_N, left)]
+            signs = [next((c for c in left[a:b] if c in "×·*+−/÷"), "×") for (a, _), (b, _) in zip(parts, parts[1:])]
+            sums = [parts[0][1]]
+            for sign_, (_, value) in zip(signs, parts[1:]):
+                if sign_ in "×·*":
+                    sums[-1] *= value
+                elif sign_ in "/÷":
+                    sums[-1] = sums[-1] / value if value else math.nan
+                else:
+                    sums.append(value if sign_ == "+" else -value)
+            m = re.search(_N, right)
+            says, half = _count(m[1], m[2], m[3], english)
+            if tail := re.search(r"×10([⁰¹²³⁴⁵⁶⁷⁸⁹]+)$", right):
+                says, half = (v * 10.0 ** int(tail[1].translate(_PLAIN)) for v in (says, half))
+            off = abs(abs(sum(sums)) - says)
+            if off > (max(1.01 * half, 0.02 * says) if sign == "≈" else 1e-9 * max(says, 1e-9) if exact else 1.01 * half):
+                out.append(f'"{whole.strip()}" does not hold with the numbers as they are written: give them more digits (written_sum does that) or write "≈"')
+    return out
+
+
 _HUES = ((15, "red"), (42, "orange"), (68, "yellow"), (165, "green"), (190, "teal"), (250, "blue"), (290, "purple"), (345, "pink"), (361, "red"))
 
 
@@ -696,7 +740,9 @@ def example_remarks(cls, lang=None, moving=None) -> list[str]:
             for text in kit.drawing_remarks(_parts(cls, p)):
                 out.setdefault(re.sub(r"[\d.]+", "#", text)[-60:], f"in the {view} view: {text}")
     travel, said = moving or moves(cls, manifest_of(cls)["example"])
-    return [*out.values(), *same_beginnings(cls), *against_the_stream(travel), *([] if said else untold_contacts(cls))]
+    with speaking(lang, p):
+        sums = false_sums(texts_of(cls, p, lang), kit._type.language() == "en")
+    return [*out.values(), *sums, *same_beginnings(cls), *against_the_stream(travel), *([] if said else untold_contacts(cls))]
 
 
 def against_the_stream(travel) -> list[str]:

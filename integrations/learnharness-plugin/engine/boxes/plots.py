@@ -296,7 +296,8 @@ class CompareCurves(Box):
         marked = self._marked(p) or (None, np.nan, np.nan)
         there = np.isfinite(first) & np.isfinite(second)
         same = there.any() and not (np.abs(first - second)[there] > 1e-9 * (1 + np.abs(first[there]))).any()
-        return {"first_crossing": "equal everywhere" if same else _known(cross[0][0], 3) if cross else None, "crossings": "equal everywhere" if same else len(cross),
+        marked = marked[0], self._worth(p, marked[1], p.first), self._worth(p, marked[2], p.second)
+        return {"first_crossing": "equal everywhere" if same else _known(self._worth(p, cross[0][0]), 3) if cross else None, "crossings": "equal everywhere" if same else len(cross),
                 "next_crossing": None if same else self._beyond(p),
                 "first_end": _known(first[-1]), "second_end": _known(second[-1]), "first_marked": _known(marked[1]), "second_marked": _known(marked[2])}
 
@@ -308,6 +309,12 @@ class CompareCurves(Box):
             side = f"x_max = {_nice_over(p.mark_x[0]):g}" if p.mark_x[0] > hi else f"x_min = {p.mark_x[0]:g} or less"
             out.append(f"mark_x {p.mark_x[0]:g} lies outside the axis from {lo:g} to {hi:g}, so nothing is marked: set {side}")
         return out
+
+    @staticmethod
+    def _worth(p, value, *sources):
+        """A value read off a curve that somebody fitted, with no more digits than are known of it."""
+        digits = min((n for source in sources or (p.first, p.second) if (n := known_digits(source))), default=None)
+        return float(f"{value:.{digits}g}") if digits and np.isfinite(value) else value
 
     def _marked(self, p):
         """(x, first, second) at the marked place, or None: nothing marked, or a place outside the picture."""
@@ -331,7 +338,8 @@ class CompareCurves(Box):
             return []
         parts.append(dashed((here[0][0][0], a.y0), max((at for at, _, _ in here), key=lambda at: at[1]), INK, 2.5, opacity=0.8))
         parts += [dot(at, 0.13, color) for at, _, color in here]
-        said = [(at, fmt(value, within=2.6, size=0.36), color) for at, value, color in here]
+        source = {BLUE: p.first, YELLOW: p.second}
+        said = [(at, fmt(self._worth(p, value, source[color]), within=2.6, size=0.36), color) for at, value, color in here]
         if p.sketch:        # there only the numbers they gave themselves, each with its unit: the axis has no numbers
             spread = float(np.nanmax(self.seen) - np.nanmin(self.seen))
             said = [(at, on_axis(p.y_label, n)[-2 if len(on_axis(p.y_label, n)) > 2 else -1], color) for at, value, color in here if (n := given_near(p, value, spread)) is not None]
@@ -377,7 +385,7 @@ class CompareCurves(Box):
         a = self.plot.area
         for x, y in [] if p.sketch else [c for c in cross[:2] if c[0] > self.xs[0]]:        # that both begin alike needs no number
             at = self.plot.at(x, y)
-            for text in on_axis(p.x_label, x):
+            for text in on_axis(p.x_label, self._worth(p, x)):
                 word = label(text, 0.34, INK, width=a.w, weight="SemiBold")
                 half = np.array([word.get_width() / 2, word.get_height() / 2])
                 spot = None if word.cut or at[1] <= a.y0 + 0.75 else self._foot(at, half, [self.plot.px(c) for c, _ in cross])

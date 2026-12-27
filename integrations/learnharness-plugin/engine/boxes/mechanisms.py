@@ -223,11 +223,13 @@ class TwoWays(Box):
                 "further": None if meet else p.first_name if a > b else p.second_name, "meet": meet}
 
     def _sum(self, p, step, count):
-        """How one way is counted: "8 × 354.37" or "2⁷"."""
-        begin = "" if p.start == 0 or p.times and p.start == 1 else fmt(p.start)
+        """How one way is counted, with its end: "8 × 354.37 = 2834.96" or "2⁷ = 128"."""
+        start = max(p.start, 0.001) if p.times and p.start > 0 else 1.0 if p.times else p.start
+        begins = start != (1 if p.times else 0)
         if p.times:
-            return (f"{begin} × " if begin else "") + f"{fmt(step, 6)}{str(count).translate(_RAISED)}"
-        return (f"{begin} + " if begin else "") + f"{count} × {fmt(step, 6)}"
+            many = str(count).translate(_RAISED)
+            return written_sum(("{} × " if begins else "") + "{}" + many, ((start,) if begins else ()) + (step,), lambda *v: (v[0] if begins else 1) * v[-1] ** count, p.unit)
+        return written_sum(("{} + " if begins else "") + f"{count} × " + "{}", ((start,) if begins else ()) + (step,), lambda *v: (v[0] if begins else 0) + count * v[-1], p.unit)
 
     def _setup(self, p):
         area = body(p)
@@ -249,7 +251,7 @@ class TwoWays(Box):
         self.base = [title(p.title), segments([[(track.x0, self.y), (track.x1, self.y)]], MUTED, 5), dot((float(self.points[0][0]), self.y), 0.14, GREEN)]
         self.words = []
         for name, step, count, end, color, spot in zip((p.first_name, p.second_name), (p.first_step, p.second_step), (p.first_count, p.second_count), self.ends, self.colors, (above, below)):
-            text = f"{self._sum(p, step, count)} = {amount(end, p.unit)}"
+            text = self._sum(p, step, count)
             if text_width(f"{clean(name)}: {text}", 0.36) > spot.w * 1.1:
                 text = amount(end, p.unit)
             self.words.append(reading(name, text, 0.36, color, at=spot.center, width=spot.w))

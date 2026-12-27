@@ -206,7 +206,7 @@ class LeverBalance(Box):
             high = sheets.h * weight / self.most
             if weight * arm > 0:
                 parts.append(polygon([(x0, sheets.y1), (x1, sheets.y1), (x1, sheets.y1 - high), (x0, sheets.y1 - high)], color, 0.45, 3, color))
-            text = f"{fmt(weight)} × {fmt(arm)} = {fmt(weight * arm)}"
+            text = written_sum("{} × {}", (weight, arm), lambda a, b: a * b)
             parts.append(label(text, 0.4, color, at=(a.cx + s * a.w / 4, words_.cy), width=a.w / 2 - 0.2, weight="SemiBold"))
         return parts
 

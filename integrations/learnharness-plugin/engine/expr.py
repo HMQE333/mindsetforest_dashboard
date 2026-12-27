@@ -117,6 +117,22 @@ def curve(source: str, name="x"):
                                           np.shape(values)).astype(float)
 
 
+def known_digits(source: str, name="x") -> "int | None":
+    """How many digits a value of this curve is worth, or None where the formula is exact. A bent curve with a coefficient such as
+    0.0135 was fitted or measured, so its values are known to two or three digits; a straight line (a tariff), a growth rate and
+    simple fractions (0.5 x²) are given and exact."""
+    try:
+        tree = ast.parse(_tidy(source, (name,)), mode="eval").body
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    has = lambda node: any(isinstance(n, ast.Name) and n.id == name for n in ast.walk(node))      # noqa: E731
+    bent = any(isinstance(n, ast.BinOp) and (isinstance(n.op, ast.Pow) and has(n.left) and not has(n.right) or isinstance(n.op, ast.Mult) and has(n.left) and has(n.right)
+                                            or isinstance(n.op, ast.Div) and has(n.right)) for n in ast.walk(tree))
+    digits = [len(repr(float(n.value)).split("e")[0].replace(".", "").strip("0")) for n in ast.walk(tree)
+              if isinstance(n, ast.Constant) and type(n.value) is float and not float(n.value * 4).is_integer()]
+    return min(max(min(digits), 2), 3) if bent and digits else None
+
+
 _TEX_NAMES = {"pi": r"\pi", "tau": r"\tau", "phi": r"\varphi", "e": "e"}
 _TEX_FUNCTIONS = {"sin", "cos", "tan", "sinh", "cosh", "tanh", "exp", "ln", "log", "min", "max"}
 
