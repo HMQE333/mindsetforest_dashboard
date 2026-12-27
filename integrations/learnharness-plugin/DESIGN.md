@@ -61,7 +61,7 @@ Anything manim prints goes to stderr, never stdout.
 - `{id, op:"catalog"}` -> `{id, ok:true, boxes:[Manifest]}`
 - `{id, op:"frame", box, params, width, view?, compare?}` -> `{id, ok:true, jpeg:<base64>, params:<normalized>, width, height, ms}` final state of the box
 - `{id, op:"render", box, params, quality:"draft"|"good", out:<abs mp4 path>, view?, compare?}` -> `{id, ok:true, path, seconds, width, height, ms}`
-- `{id, op:"facts", box, params:[Params]}` -> `{id, ok:true, rows:[{params, facts, warnings}]}`, no drawing, at most 200 rows
+- `{id, op:"facts", box, params:[Params]}` -> `{id, ok:true, rows:[{params, facts, warnings}]}`, no drawing, at most 200 rows. `words:true` adds `row.cuts` (texts that a view would cut, with the length that fits), `course:true` adds `row.course` (what each curve does)
 - `{id, op:"check", source}` -> fence, load, facts, frames in both views, a draft render: `{id, ok:true, manifest, jpeg, table}` or `{id, ok:false, error, stage:"fence"|"load"|"facts"|"frame"|"render"}`
 - `{id, op:"reload"}` re-reads user boxes
 - `{op:"cancel", target:<id>}` has no id and no reply; the target answers `{id, ok:false, cancelled:true, error:"cancelled"}`
@@ -76,7 +76,7 @@ for matching and never go into the prompt.
 
 Every box is **re-skinnable**: all wording inside it is a `text`/`list` param, so one feedback loop can be
 insulin, thermostats or a trading habit. A box is `class X(Box)` with `manifest`, `build(p) -> Mobject`
-(the final state, used by `frame`), `animate(scene, p)` and `facts(p)`. Colors come from one dark palette in `box.py`.
+(the final state, used by `frame`), `animate(scene, p)` and `facts(p)`. Colors are roles (`INK`, `BLUE`) of a dark palette in `box.py`; for a light page every role has a second value (`LIGHT`), `theme` on `frame` and `render` chooses, and `real(color)` marks what is bright or dark by nature and never changes.
 Formulas go through `formula.py` (matplotlib mathtext -> SVG), never LaTeX.
 
 ### Views
@@ -99,13 +99,17 @@ The page picks with `viewFor(css width of the stage, halves)`: compact under 520
 It sends `view` with every board op that draws, and calls `board.get` again when the answer changes. Until the
 picture is there the stage keeps `aspectOf(view, halves)` free.
 
+**Words.** Every text and every list of texts has a `max`: within it nothing is cut in either view, with every list full
+(`tests/test_check.py`, ordinary Polish words; `tools/room.py` measures it). `label(..., height=)` takes as many lines as stand in a place; long
+words break between syllables. A box whose layout changes gets new limits, never a cut.
+
 ### Comparison
 
 `compare = {params, name, other}`: the step's own params are "this" (`name`), `params` laid over them are "that"
 (`other`). `compareMode(manifest, compare)` decides, in TypeScript and with the same rule in Python:
 
 - **ghost** when every compared param is in `manifest.ghost`: the engine sets `box.versus = Versus(p, name, other)`.
-  The box draws the other curve faint and still, from the first frame, with both names; axes must fit both.
+  The box draws the other curve still, from the first frame, as strong as its own and in a color nothing else has (`GHOST`), and writes each name at its curve (`CurveNames`); axes must fit both. What the box itself measures against (the lines before a shift) stays.
 - **halves** otherwise: two whole compact pictures, each under a 0.8-unit strip with its name; side by side
   (19.2 x 8.8) when wide, one under the other (9.6 x 17.6) when compact. "This" is second (right / below). Both films
   run together; the shorter one holds its last picture. Axes: a box whose range depends on the numbers sees
@@ -121,7 +125,7 @@ names in `manifest.facts`, computed from the same functions that draw it. `FactS
 why?}`: outside `min`/`max`/`is` the picture misleads whatever it is about, and the row gets a warning
 `"<fact> is <value>: <why>"`. Example: `time_at_limit: {max: 0.05, why: "the curve is cut flat at its limit; lower gain or delay"}`.
 Facts do not depend on the view or the words. `check` refuses a box whose `facts` raises, returns other names, or is
-if every fact is the same in every row. The table: the example, then each number param alone at its min and at its max.
+if every fact is the same in every row. The table: the example, then each number param alone at its min and at its max, a main one also in the middle, and a row for each value of a word or yes-no fact that some place of a main slider gives; at most 16.
 No shipped example, English or Polish, may give a warning.
 
 ### Cancel
@@ -146,6 +150,11 @@ Params as `name: kind range = default`; `title` is in all. Percentages are 0..10
 | `selection_pressure` | nobody changes; those who bear the pressure better are left over in larger share | `tough_start: number 0..50=2` (%), `pressure: number 0..1=0.7` (dies per round), `resist: number 0..1=0.6` (share of the pressure the tough are spared), `growth: number 0..1=0.2` (regrowth per round), `rounds: int 0..30=12` (with pressure), `after: int 0..30=0` (without), `ordinary_name=ordinary`, `tough_name=tough`, `pressure_name=pressure`, `x_label=rounds` | `ordinary_left`, `tough_left`, `total_left` (of 100 at the start), `tough_share`, `both_shrink` (bool) |
 | `disturbance_response` | one push from outside, up or down, then an answer that grows with the distance from normal | `push: number -100..100=60` (below 0 = down), `strength: number 0..1=0.5`, `delay: number 0.2..10=1`, `normal: number 0..200=100`, `span: int 5..60=20`, `event_name=event`, `level_name=level`, `answer_name=response`, `normal_name=normal`, `x_label=time` | `peak`, `lowest_after`, `back_at` (time from which it stays within 5% of the push, None = not within the span), `dips_below` (bool: it swings past normal to the other side, whichever that is), `starts_up` (bool), `overshoots_to` (furthest level on that other side, None if it never gets there) |
 | `process_steps` | one thing passes the stages in this order; it comes back only where a way back is drawn | `stages: list text 2..6`, `changes: list text 2..6` (what each stage does to it), `left: list number 0..6=[]` (how much is left after each stage, % of the start; the thing shrinks), `left_name=left`, `start_name=before`, `end_name=after`, `back_from: int 0..6=0` (stage it may leave backwards, 0 = none), `back_to: int 1..6=1`, `back_name=again`, `moment: int 0..6=6` (stages passed) | `stages`, `passed`, `finished` (bool), `left_now` (%), `largest_loss_at` (stage), `goes_back_to` (stage or None) |
+| `light_and_view` | a far source, a round body that goes round an observer; half of the body is lit, sizes are not to scale | `place: number 0..360=60` (degrees, 0 = between source and observer), `passes_above: number 0..5=2` (own widths; under 1 the shadows meet), `source_name=Sun`, `body_name=Moon`, `observer_name=Earth`, `seen_name` | `lit_part_seen`, `lit_side`, `growing`, `body_in_shadow`, `source_covered` |
+| `ray_at_border` | one straight ray meets a flat border between two materials; each has one steady speed | `angle: number 0..88=45`, `first_slow: number 1..2.6=1`, `second_slow: number 1..2.6=1.33`, `first_name=air`, `second_name=water` | `goes_on_at`, `turns_by`, `thrown_back`, `nothing_gets_out`, `last_angle` |
+| `thrown_body` | one thing thrown once, then only gravity and air act on it; the scale is the same up and across | `speed: number 1..100=15`, `angle: number 0..90=50`, `height: number 0..100=0`, `gravity: number 1..25=9.81`, `air: number 0..1=0`, `body_name=ball`, `x_label`, `y_label` | `lands_at`, `highest`, `time`, `speed_at_landing`, `falls_at` |
+| `route` | one thing goes from start to goal over drawn links only, always by the shortest way that is still open | `places: list text 2..9`, `links: list text 1..14` ("A - B: 5"), `start=""` (first place), `goal=""` (last place), `broken: int 0..14=0` (number of the link), `closed=""` (place), `thing_name=way`, `unit=""` | `way`, `length`, `usual_length`, `longer_by`, `arrives`, `lost_links` (`max: 0`) |
+| `exchange` | time runs down; each arrow is one message from one side to another, sent only after the one above it | `sides: list text 2..4`, `messages: list text 1..8` ("A > B: what"), `moment: int 0..8=8`, `lost: int 0..8=0` | `sent`, `arrived`, `waits`, `last_to`, `without_side` (`max: 0`) |
 
 Rules behind them. `selection_pressure`, one round: ordinary x (1 - pressure), tough x (1 - pressure x (1 - resist)), then
 both x (1 + growth), together at most 100; it starts full. `disturbance_response`: `x' = -strength * y`, `y' = (x - y) / delay`,

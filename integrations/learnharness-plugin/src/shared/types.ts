@@ -71,7 +71,7 @@ export type Theme = "dark" | "light";
 /** A label may name text parameters: "{in_name} per step" reads "coffee per step". See labelOf in picture.ts. */
 interface ParamBase { label: Bilingual; /** Drawn only when these parameters have one of these values: `{marks: ["mean", "both"]}`. */ used_when?: Record<string, ParamValue[]> }
 export type Param =
-	| (ParamBase & { type: "number" | "int"; min: number; max: number; step: number; default: number })
+	| (ParamBase & { type: "number" | "int"; min: number; max: number; step: number; default: number; /** The range is there for true values in any unit: a slider spans a few times the value it starts from, not min to max. */ wide?: boolean })
 	| (ParamBase & { type: "choice"; options: string[]; default: string })
 	| (ParamBase & { type: "text"; max: number; default: string })
 	| (ParamBase & { type: "list"; item: "text" | "number"; minItems: number; maxItems: number; /** Characters each text may have without being cut. Absent = 80. */ max?: number; default: string[] | number[] })
