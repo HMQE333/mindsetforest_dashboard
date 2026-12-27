@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { tableText, verdictIn, writeBox } from "../src/backend/board/author.ts";
+import { otherNumbers, tableText, verdictIn, writeBox } from "../src/backend/board/author.ts";
 import { authorSystem } from "../src/backend/board/author-brief.ts";
 import type { Engine } from "../src/backend/board/engine.ts";
 import type { Services } from "../src/backend/services/index.ts";
@@ -16,12 +16,12 @@ const row = (taken: number, left: number, tough: number, warnings: string[] = []
 const wrongTable = [row(16, 160, 159), row(0, 160, 3), row(4, 160, 72)], rightTable = [row(16, 0, 0), row(0, 160, 3), row(4, 90, 72)];
 const source = (rule: string) => `\`\`\`python\nclass Survivors(Box):\n    rule = "${rule}"\n\`\`\``;
 
-async function write(answers: string[], more: { nearest?: Manifest; rows?: (params: Record<string, unknown>[]) => FactRow[] } = {}) {
+async function write(answers: string[], more: { nearest?: Manifest; texts?: string[]; rows?: (params: Record<string, unknown>[]) => FactRow[] } = {}) {
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-author-")), prompts: string[] = [], states: string[] = [], checked: string[] = [], opens: Partial<AuthorJob> = {};
 	fs.writeFileSync(path.join(folder, "AUTHORING.md"), "the kit");
 	const s = { engineDirectory: folder, log: { info() {}, warn() {} }, say: (t: { en: string }, v: Record<string, string>) => t.en.replace(/\{(\w+)\}/g, (_, k) => v[k]!), models: { resolve: async () => ({ spec: { id: "strong" } }), ask: async ({ prompt }: { prompt: string }) => { prompts.push(prompt); return answers.shift() ?? "OK"; } } };
 	const boxes = path.join(folder, "boxes");
-	const engine = { catalog: async () => [...(more.nearest ? [more.nearest] : []), ...(fs.existsSync(boxes) && fs.readdirSync(boxes).length ? [manifest] : [])], facts: async (_box: string, params: Record<string, unknown>[]) => more.rows?.(params) ?? params.map((p) => ({ params: p, facts: { left: Number(p.taken) }, warnings: [] })), reload: async () => {}, check: async (code: string) => { checked.push(code); return { manifest, jpeg: "", table: code.includes("right") ? rightTable : wrongTable }; } };
+	const engine = { catalog: async () => [...(more.nearest ? [more.nearest] : []), ...(fs.existsSync(boxes) && fs.readdirSync(boxes).length ? [manifest] : [])], facts: async (_box: string, params: Record<string, unknown>[]) => more.rows?.(params) ?? params.map((p) => ({ params: p, facts: { left: Number(p.taken) }, warnings: [] })), reload: async () => {}, check: async (code: string) => { checked.push(code); return { manifest, jpeg: "", table: code.includes("right") ? rightTable : wrongTable, ...(more.texts ? { texts: more.texts } : {}) }; } };
 	const work = writeBox(s as unknown as Services, engine as unknown as Engine, boxes, { missing: "If the course is completed, the field is empty.", asked: "czemu nie wolno przerwać antybiotyku", concept: "selection", nearest: more.nearest?.id ?? "", lang: "pl" }, new AbortController().signal, (change) => { if (change.state) states.push(change.state); const { state: _s, attempt: _a, error: _e, ...rest } = change; Object.assign(opens, rest); });
 	const result = await work.then((box) => ({ box, error: undefined }), (error: Error) => ({ box: undefined, error }));
 	const saved = fs.existsSync(boxes) ? fs.readdirSync(boxes).map((f) => fs.readFileSync(path.join(boxes, f), "utf8")) : [];
@@ -85,4 +85,21 @@ test("the table tells every case that was reached", () => {
 	const orbit: Manifest = { ...manifest, facts: { ends: { label: both("ends") }, closed: { label: both("closed") }, far: { label: both("far") } } };
 	const at = (taken: number, ends: string, closed: boolean): FactRow => ({ params: { taken }, facts: { ends, closed, far: taken }, warnings: [] });
 	assert.match(tableText([at(1, "falls", false), at(5, "orbits", true), at(9, "escapes", false)], orbit), /All that happened in these rows: ends: "falls", "orbits", "escapes"; closed: false, true$/);
+});
+
+test("a clock in the last picture that says another time than the fact is shown to the author", async () => {
+	const timed: Manifest = { ...manifest, facts: { stopped: { label: { en: "leak stopped after", pl: "wyciek ustał po" }, unit: "min" }, pressure: { label: { en: "pressure at the end", pl: "ciśnienie na końcu" }, unit: "bar" } } };
+	const row: FactRow = { params: {}, facts: { stopped: 2.5, pressure: 6 }, warnings: [] };
+	assert.deepEqual(otherNumbers(["wyciek ustał: 4,6 min", "ciśnienie: 6 bar", "zawór 3", "10 min"], row, timed), ['"wyciek ustał: 4,6 min" in the last picture, but stopped (leak stopped after) = 2.5 min']);
+	assert.deepEqual(otherNumbers(["wyciek ustał: 2,5 min", "leak stopped"], row, timed), []);
+	const r = await write([source("right"), "OK"], { texts: ["left: 7", "tough: 0"] });
+	assert.match(r.prompts[1]!, /EVERY TEXT IN ITS LAST PICTURE:\n"left: 7", "tough: 0"/);
+	assert.match(r.prompts[1]!, /THE PROGRAM FOUND a text and a fact that do not agree\. .*\n- "left: 7" in the last picture, but left \(left\) = 0/);
+	assert.ok(!(await write([source("right"), "OK"])).prompts[1]!.includes("THE PROGRAM FOUND")); // an engine that tells no texts
+	assert.match(authorSystem("the kit"), /Once an event has happened, its time and its count stay/);
+});
+test("a caption with another number than the picture is left out", async () => {
+	const open = (caption: string) => `OK {"params": {"taken": 12}, "caption": "${caption}"}`;
+	assert.equal((await write([source("right"), open("Zostaje 11 bakterii")])).opens.caption, undefined);
+	assert.equal((await write([source("right"), open("Zostaje 12 bakterii")])).opens.caption, "Zostaje 12 bakterii");
 });

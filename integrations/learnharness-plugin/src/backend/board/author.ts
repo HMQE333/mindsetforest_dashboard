@@ -6,10 +6,12 @@ import { isObject } from "../input.ts";
 import type { Services } from "../services/index.ts";
 import { jsonIn } from "../services/models.ts";
 import { authorSystem } from "./author-brief.ts";
-import { misleading, quoted } from "./check.ts";
+import { misleading, numbersIn, quoted, strangeNumbers } from "./check.ts";
 import type { Engine } from "./engine.ts";
 import { boxLine, checkPlan } from "./planner.ts";
 import { EngineGone, EngineRefusal } from "./worker-process.ts";
+import { subject } from "./words.ts";
+import { alike } from "./wording.ts";
 
 /** Writes a box that did not exist: a stronger model writes it, the engine fences, loads, draws and
  * renders it, and the request is read against the numbers the box computes. Each failure goes back to the
@@ -45,6 +47,21 @@ export function tableText(rows: readonly FactRow[], manifest: Manifest): string 
 	const cases = facts.filter((name) => rows.some((row) => typeof row.facts[name] === "string" || typeof row.facts[name] === "boolean")).map((name) => `${name}: ${[...new Set(rows.map((row) => JSON.stringify(row.facts[name])))].join(", ")}`);
 	return `Numbers of the example: ${numbers.map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join(", ")}\n${rows.map(line).join("\n")}${cases.length ? `\nAll that happened in these rows: ${cases.join("; ")}` : ""}`;
 }
+/** Texts in the last frame of the example that stand with the words of a fact and give another number: a clock that
+ * went on after the event it was to time. Not certain (two things may share a word), so the author decides. */
+export function otherNumbers(texts: readonly string[], row: FactRow | undefined, manifest: Manifest): string[] {
+	const out: string[] = [];
+	for (const [name, value] of Object.entries(row?.facts ?? {})) {
+		const spec = manifest.facts?.[name];
+		if (typeof value !== "number" || !spec) continue;
+		const labels = [spec.label.en, spec.label.pl].map(subject);
+		const about = texts.filter((text) => { const words = subject(text.replace(/[\d.,]+/g, " ")).filter((word) => /\p{L}{3}/u.test(word)); return words.length > 0 && labels.some((label) => words.filter((word) => label.some((one) => alike(one, word))).length * 2 >= words.length); })
+			.map((text) => ({ text, numbers: numbersIn(text) })).filter(({ numbers }) => numbers.length);
+		const wrong = about.filter(({ numbers }) => !numbers.some(({ n, off }) => Math.abs(n - Math.abs(value)) <= Math.max(off, Math.abs(value) * 0.02) + 1e-9));
+		if (wrong.length) out.push(`${wrong.map(({ text }) => JSON.stringify(text)).join(" and ")} in the last picture, but ${name} (${spec.label.en}) = ${value}${spec.unit ? ` ${spec.unit}` : ""}`);
+	}
+	return out;
+}
 /** What the truth round said: undefined = every sentence holds; else a corrected source, or what is wrong. */
 export function verdictIn(answer: string): { source?: string; wrong?: string } | undefined {
 	const source = /class\s+\w+\s*\(\s*Box\s*\)/.test(answer) ? codeIn(answer) : undefined;
@@ -61,7 +78,10 @@ async function opening(engine: Engine, box: Manifest, said: unknown, lang: Lang,
 	if (!step || problems.length) return { wrong: problems.join(" ") };
 	const rows = await engine.facts(box.id, [step.params, ...(step.compare ? [{ ...step.params, ...step.compare.params }] : [])], signal);
 	const bad = misleading([step], rows).flat();
-	return bad.length ? { wrong: bad.join(" ") } : { step };
+	if (bad.length) return { wrong: bad.join(" ") };
+	// A caption with another number than the picture is worse than none.
+	const off = strangeNumbers({ text: "", about: "", lang, plan: { ...plan!, title: "", say: "" }, manifests: [box], rows, line: boxLine, contrast: false, remarks: [], doubts: [] }).some((note) => note.includes("the picture has"));
+	return { step: off ? { ...step, caption: "" } : step };
 }
 const howToOpen = (step: PlanStep): Partial<AuthorJob> => ({ params: step.params, ...(step.compare ? { compare: step.compare } : {}), ...(step.caption ? { caption: step.caption } : {}) });
 
@@ -74,12 +94,12 @@ export async function writeBox(s: Services, engine: Engine, folder: string, want
 	const { spec } = await s.models.resolve("author");
 	const ask = (prompt: string) => s.models.ask({ use: "author", purpose: "background", system, prompt, signal, limits: { silent: 120_000, total: 420_000 }, options: { maxRetries: 1, cacheRetention: "short" } });
 	const claims = `${wanted.missing}${wanted.see ? `\n${wanted.see}` : ""}`;
-	const truth = (source: string, table: string) => `THEY ASKED:\n${quoted(wanted.asked)}\n\nWHAT THE BOX MUST SHOW:\n${quoted(claims)}\n\nYOUR BOX:\n\`\`\`python\n${source}\n\`\`\`\n\nIt can be drawn. These are its own numbers, computed by the program from facts():\n${table}\n\nRead against these numbers, in this order:
+	const truth = (source: string, table: string, shown: readonly string[], odd: readonly string[]) => `THEY ASKED:\n${quoted(wanted.asked)}\n\nWHAT THE BOX MUST SHOW:\n${quoted(claims)}\n\nYOUR BOX:\n\`\`\`python\n${source}\n\`\`\`\n\nIt can be drawn. These are its own numbers, computed by the program from facts():\n${table}${shown.length ? `\n\nEVERY TEXT IN ITS LAST PICTURE:\n${shown.slice(0, 40).map((text) => JSON.stringify(text)).join(", ")}` : ""}${odd.length ? `\n\nTHE PROGRAM FOUND a text and a fact that do not agree. One of them is wrong, unless they are about different things:\n${odd.map((line) => `- ${line}`).join("\n")}` : ""}\n\nRead against these numbers, in this order:
 1. The question. Does the picture of THE EXAMPLE answer it, so that its last moment shows the very thing they asked about? Each case they name must be reached by a slider or a choice: find the row that shows it. What no row shows, the box does not do.
 2. Every sentence of the request, and the box's own "says" and "always": what goes up, what ends empty, what happens at each end and in the middle of a slider. Does any sentence say something else than the numbers?
-3. Does facts() compute what the picture shows, or does it only repeat the parameters?
+3. Does facts() compute what the picture shows, or does it only repeat the parameters? Is every number and state in the last picture the one that facts() gives, and does what has happened stay so: a time that was reached does not run on?
 If something is wrong, say in one or two sentences what the numbers contradict, find the cause in the rule or in the example, not in facts(), and write the whole corrected source in one Python code block. Matters of taste are no reason to change it.
-If everything holds, answer OK and then how the board opens the box for this question: {"params": {what differs from the example}, "compare": {"params": {what differs in the second case}, "name": "this case", "other": "the second case"}, "caption": "what to watch for"}. Leave "compare" out when they ask about one case.`;
+If everything holds, answer OK and then how the board opens the box for this question: {"params": {what differs from the example}, "compare": {"params": {what differs in the second case}, "name": "this case", "other": "the second case"}, "caption": "what to watch for, true of these very numbers"}. Leave "compare" out when they ask about one case.`;
 	let source = "", trouble = "", corrected: string | undefined;
 	for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
 		signal.throwIfAborted();
@@ -101,9 +121,9 @@ If everything holds, answer OK and then how the board opens the box for this que
 		onState({ state: "checking", attempt });
 		try {
 			let open: unknown;
-			const { manifest, table } = await engine.check(source, signal);
+			const { manifest, table, texts = [] } = await engine.check(source, signal);
 			if (table?.length) {
-				const said = await ask(truth(source, tableText(table, manifest))), verdict = verdictIn(said);
+				const said = await ask(truth(source, tableText(table, manifest), texts, otherNumbers(texts, table[0], manifest))), verdict = verdictIn(said);
 				if (!verdict) open = jsonIn(said, "params");
 				signal.throwIfAborted();
 				if (verdict) {
