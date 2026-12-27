@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from "node:crypto";
 import { commandIn } from "../../shared/commands.ts";
-import { compareMode } from "../../shared/picture.ts";
-import { MAX_JPEG_BYTES, tutorScope, type AskSource, type Board, type BoardScope, type BoardStep, type BoardSummary, type FactRow, type Manifest, type Params, type Plan, type PlanStep, type Quality, type Theme, type View } from "../../shared/types.ts";
+import { compareMode, wordsOnly } from "../../shared/picture.ts";
+import { MAX_JPEG_BYTES, tutorScope, type AskSource, type Board, type BoardScope, type BoardStep, type BoardSummary, type AuthorJob, type FactRow, type Manifest, type Params, type Plan, type PlanStep, type Quality, type Theme, type View } from "../../shared/types.ts";
 import { ProblemError } from "../../shared/problem.ts";
 import type { Services } from "../services/index.ts";
 import type { Engine, FrameResult } from "./engine.ts";
@@ -16,6 +16,7 @@ import { readyPlan } from "./ready-plans.ts";
 import type { Setup } from "./setup.ts";
 import { beginVersion, capture, childOf, compareWith, dropVersion, emptyPast, load, pack, parentOf, thin, unpack, versionNow, type Past, type Saved, type Step } from "./versions.ts";
 import { EngineGone, EngineRefusal } from "./worker-process.ts";
+import { answerIn } from "./wording.ts";
 import { keyOf, pointsElsewhere } from "./words.ts";
 
 /** The living boards: one per scope (a session, the tutor's place beside it, or our own page), and the ones
@@ -197,7 +198,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		s.log.warn("the board failed", error);
 		return s.problem("internal", { en: "Something went wrong on the board.", pl: "Coś poszło nie tak na tablicy." });
 	};
-	const newBoxes = await openNewBoxes(s, engine, boxFolder, memory, { shown: isShown, changed: (board) => { touch(board); save(); }, why: (error) => asProblem(error).problem.message });
+	const newBoxes = await openNewBoxes(s, engine, boxFolder, memory, { shown: isShown, changed: (board) => { touch(board); save(); }, why: (error) => asProblem(error).problem.message, finished: (board) => void swap(board) });
 
 	// ---------------------------------------------------------------- pictures
 	const drawing = new Map<string, Promise<string>>();
@@ -543,6 +544,31 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	const judged = (board: Board) => ({ concept: board.concept, steps: board.steps.map(planStep), title: board.title, say: board.say, fit: board.fit });
 	/** Our own picture for one of our own examples, unless the learner did not want it. */
 	const ready = (text: string) => { const plan = readyPlan(text); return plan && memory.near(text, 50).some((past) => past.concept === plan.label && past.rejected > past.kept) ? undefined : plan; };
+	const stepFor = (job: AuthorJob, box: Manifest) => stepOf({ box: box.id, params: job.params ?? {}, caption: job.caption ?? "", ...(job.compare ? { compare: job.compare } : {}) }, box);
+	/** The new box comes on the board as a version of its own, so one Undo leads back. */
+	function take(board: Board, box: Manifest, step: Step, author?: AuthorJob) {
+		const version = beginVersion(board, pastOf(board), "box", board.asked, board.source);
+		// The answer to the question stays. What was said about the old picture goes with it.
+		Object.assign(board, { steps: [step], say: answerIn(board.say) || box.says[s.lang()], fit: "exact", timing: {} });
+		if (author) board.author = author; else delete board.author;
+		delete board.problem;
+		started.set(board.id, Date.now());
+		acted.set(board.id, Date.now());
+		redraw(board, undoVersion(board, version.n));
+		// Only now, because it is what they look at: this idea is shown with its own box from here on, unless they kept another picture.
+		if (board.concept) void memory.record({ plan: { concept: board.concept, title: board.title, say: board.say, fit: "exact", steps: [planStep(step)] }, wordings: [] }).catch(() => {});
+	}
+	/** A stopgap of words that the learner has only read makes room by itself. With a slider moved, a verdict given, a comparison
+	 * open, something being asked or another board on the screen it is their place, and the new box is only offered. */
+	const untouched = (board: Board) => isShown(board) && board.phase === "ready" && !runs.has(board.scope) && !board.verdict && !board.moved && wordsOnly(board.steps) && board.steps.every((step) => step.comparedBy !== "learner");
+	async function swap(board: Board) {
+		const job = board.author, version = pastOf(board).now, mine = () => untouched(board) && board.author === job && pastOf(board).now === version && !s.signal.aborted;
+		if (job?.state !== "ready" || !job.box || !mine()) return;
+		const step = stepFor(job, job.box);
+		// Drawn first, so that the place is never empty. What cannot be drawn is still offered, and says why when it is taken.
+		try { await picture(board.id, step, views(board.scope)[0]!, s.signal); } catch { return; }
+		if (mine()) take(board, job.box, step, { missing: job.missing, state: "ready", attempt: job.attempt, shown: true });
+	}
 	/** Pictures for a board that needs no plan. */
 	function redraw(board: Board, undo?: Run["undo"]) {
 		board.phase = "drawing";
@@ -786,16 +812,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			const job = board.author;
 			if (job?.state !== "ready" || !job.box) throw s.problem("not-found", { en: "There is no new box to use yet.", pl: "Nowa wizualizacja nie jest jeszcze gotowa." });
 			halt(board.scope);
-			const step = stepOf({ box: job.box.id, params: job.params ?? {}, caption: job.caption ?? "", ...(job.compare ? { compare: job.compare } : {}) }, job.box);
-			const version = beginVersion(board, pastOf(board), "box", board.asked, board.source);
-			Object.assign(board, { steps: [step], say: job.box.says[s.lang()], fit: "exact", timing: {} }); // the old words apologised for the old picture
-			delete board.author;
-			delete board.problem;
-			started.set(board.id, Date.now());
-			acted.set(board.id, Date.now());
-			redraw(board, undoVersion(board, version.n));
-			// Only now, because the learner took it: this idea is shown with its own box from here on.
-			if (board.concept) void memory.record({ plan: { concept: board.concept, title: board.title, say: board.say, fit: "exact", steps: [planStep(step)] }, wordings: [] }).catch(() => {});
+			take(board, job.box, stepFor(job, job.box));
 			return mark(board);
 		},
 		authored: newBoxes.authored,

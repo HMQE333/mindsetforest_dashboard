@@ -1,5 +1,6 @@
 import type { PluginUi } from "learnharness-plugin-api";
 import { commandIn } from "../shared/commands.ts";
+import { wordsOnly } from "../shared/picture.ts";
 import { tutorScope, type AskSource, type Board, type Params, type Problem } from "../shared/types.ts";
 import type { Api } from "./api.ts";
 import { asProblem, filmOf, openBoardStore, videoIsOld } from "./board-store.ts";
@@ -143,8 +144,10 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 		const offer = (label: WordKey, action: AuthorAction, kind: "primary" | "quiet") => button({ label: t(label), kind, id: `author-${action}`, run: () => act(action) });
 		if (job.state === "ready" && job.box) fill(author, h("div", { class: "mfc-notice mfc-notice-ready" }, h("p", {}, h("strong", {}, t("boxReady", { box: pick(job.box.title) })), ` ${pick(job.box.says)}`), h("div", { class: "mfc-row" }, offer("showBox", "accept", "primary"), offer("notNow", "cancel", "quiet"))));
 		else if (job.state === "failed") fill(author, h("div", { class: "mfc-notice" }, h("p", {}, t("boxFailed")), job.error && h("p", { class: "mfc-hint" }, job.error), h("div", { class: "mfc-row" }, offer("tryAgain", "start", "quiet"))));
+		// Said for as long as they like: nobody may wonder where the other picture went.
+		else if (job.shown) fill(author, h("div", { class: "mfc-notice mfc-notice-ready", role: "status" }, h("p", {}, t("stopgapGone")), h("div", { class: "mfc-row" }, button({ label: t("showStopgap"), kind: "quiet", id: "show-stopgap", run: () => change(() => api.call("board.back", { boardId: board.id, view: store.view })) }), offer("understood", "cancel", "quiet"))));
 		else if (job.state === "ready") fill(author);
-		else fill(author, h("div", { class: "mfc-notice mfc-working", role: "status" }, h("p", {}, t("boxMaking")), h("p", { class: "mfc-hint" }, t(`box-${job.state}`, { n: job.attempt })), spec(job.missing), h("div", { class: "mfc-row" }, offer("cancel", "cancel", "quiet"))));
+		else fill(author, h("div", { class: "mfc-notice mfc-working", role: "status" }, h("p", {}, t(wordsOnly(board.steps) && !board.moved && !board.verdict ? "stopgap" : "boxMaking")), h("p", { class: "mfc-hint" }, t(`box-${job.state}`, { n: job.attempt })), spec(job.missing), h("div", { class: "mfc-row" }, offer("cancel", "cancel", "quiet"))));
 	}
 	function act(action: AuthorAction) { const board = store.board; if (board) return change(() => api.call("board.author", { boardId: board.id, action })); }
 
@@ -218,7 +221,7 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 			nearShape = nearNow;
 			fill(nearby, near.length > 0 && h("div", { class: "mfc-notice" }, h("p", {}, t("slowPlan")), h("div", { class: "mfc-row" }, ...near.map((n) => button({ label: pick(n.title), kind: "plain", icon: "board", run: () => show([{ box: n.box }], pick(n.title)) })))));
 		}
-		const jobShape = JSON.stringify([board?.id, board?.author, board?.fit, board?.phase]);
+		const jobShape = JSON.stringify([board?.id, board?.author, board?.fit, board?.phase, board?.moved, board?.verdict, board?.version]);
 		if (jobShape !== authorShape && !working) { authorShape = jobShape; paintAuthor(board); }
 		for (const listener of [...listeners]) listener();
 	}

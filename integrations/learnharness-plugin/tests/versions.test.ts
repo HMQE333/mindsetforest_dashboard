@@ -6,6 +6,7 @@ import path from "node:path";
 import test, { mock } from "node:test";
 import { isProblem } from "../src/shared/problem.ts";
 import { Engine } from "../src/backend/board/engine.ts";
+import { wordsOnly } from "../src/shared/picture.ts";
 import { patience } from "../src/backend/board/new-boxes.ts";
 import { tutorScope, type Board } from "../src/shared/types.ts";
 import { boardHost, plan, type BoardHost } from "./board-kit.ts";
@@ -533,4 +534,66 @@ test("light pages get light pictures, dark ones stay for later, and two pages th
 	assert.match(Buffer.from((await next.call("board.video", at(await next.board("home"))))!.mp4, "base64").toString(), /"theme":"light"/, "remembered over a restart");
 	await next.close();
 	fs.rmSync(dataDirectory, { recursive: true, force: true });
+});
+
+// ---------------------------------------------------------------- a stopgap that is only words
+const WRITES = "You write one new box";
+/** A planner that has only words in frames for it, and an author who takes a moment. */
+const stopgap = (written: { n: number }, ms = 0, more: Record<string, unknown> = {}) => boardHost({ ask: async (r) => {
+	if (!r.context.systemPrompt!.includes(WRITES)) return plan({ fit: "stretch", missing: "pins lifted to a line", concept: "pin lock", steps: [{ box: "tree", params: { paths: ["zamek > szpilka"] }, caption: "Patrz na szpilki" }], say: "Klucz podnosi szpilki do jednej linii. Na rysunku widać je pod zamkiem.", ...more });
+	if (JSON.stringify(r.context.messages).includes("It can be drawn")) return 'OK {"params": {"speed": 6}, "caption": "Szpilki stają równo.", "sketch": false}';
+	written.n++; await wait(ms);
+	return '```python\nclass A(Box):\n    manifest = {"id": "pin_lock"}\n```';
+} });
+test("a stopgap of words: the author starts at once, and its box takes the place by itself, one Undo from the old one", async () => {
+	const written = { n: 0 }, host = await stopgap(written, 80), before = patience.ms; patience.ms = 1e6;
+	try {
+		const words = await ask(host, "jak zamek poznaje klucz");
+		assert.deepEqual([words.steps[0]!.box, words.fit], ["tree", "stretch"]);
+		const now = await host.until(async () => { const b = await host.board("home"); return b.steps[0]!.box === "pin_lock" && b.phase === "ready" && b; });
+		assert.deepEqual([now.id, now.fit, now.steps[0]!.params.speed, now.steps[0]!.caption, now.author!.shown, now.author!.box], [words.id, "exact", 6, "Szpilki stają równo.", true, undefined]);
+		assert.equal(now.say, "Klucz podnosi szpilki do jednej linii."); // the answer stays, what was said about the old picture does not
+		await host.until(async () => (await host.call("board.graph")).edges.some((e) => e.to.includes("pin_lock")));
+		// Back is back: the words again with the box on offer, and it does not jump in a second time.
+		const back = await host.call("board.back", { boardId: now.id });
+		assert.deepEqual([back.steps[0]!.box, back.author!.state, !!back.author!.box], ["tree", "ready", true]);
+		await wait(100);
+		assert.equal((await host.board("home")).steps[0]!.box, "tree");
+		assert.equal(written.n, 1);
+	} finally { patience.ms = before; await host.close(); }
+});
+test("nobody's place is taken: moved, rated, comparing, asking or elsewhere, the new box is only offered", async () => {
+	const touches: Record<string, (host: Awaited<ReturnType<typeof stopgap>>, board: Board) => Promise<unknown>> = {
+		moved: (host, b) => host.call("board.set", { boardId: b.id, stepId: b.steps[0]!.id, params: { depth: 3 } }),
+		rated: (host, b) => host.call("board.judge", { boardId: b.id, verdict: "kept" }),
+		elsewhere: (host) => host.call("board.show", { scope: "home", steps: [{ box: "plain_steps" }] }),
+	};
+	for (const [name, touch] of Object.entries(touches)) {
+		const host = await stopgap({ n: 0 }, 250), words = await ask(host, "jak zamek poznaje klucz");
+		await host.until(async () => (await host.board("home")).author?.state === "writing");
+		await touch(host, words);
+		if (name === "elsewhere") await host.until(async () => (await host.call("board.boxes")).boxes.some((b) => b.id === "pin_lock"));
+		else await host.until(async () => (await host.board("home")).author?.state === "ready");
+		await wait(100);
+		assert.equal((await host.board("home")).steps[0]!.box, name === "elsewhere" ? "plain_steps" : "tree", name);
+		await host.close();
+	}
+});
+test("what is drawn is only offered; with new boxes switched off nothing is written for words either", async () => {
+	const written = { n: 0 }, drawn = await stopgap(written, 0, { fit: "none", steps: [{ box: "feedback_loop", params: { parts: ["a1", "b1", "c1"] }, caption: "" }] });
+	await ask(drawn, "jak zamek poznaje klucz");
+	await drawn.until(async () => (await drawn.board("home")).author?.state === "ready");
+	await wait(100);
+	assert.equal((await drawn.board("home")).steps[0]!.box, "feedback_loop");
+	await drawn.close();
+	const off = await stopgap(written);
+	await off.call("settings.save", { patch: { board: { growLibrary: false } } });
+	const board = await ask(off, "jak zamek poznaje klucz");
+	await wait(150);
+	assert.deepEqual([written.n, (await off.board("home")).author!.state, board.steps[0]!.box], [1, "cancelled", "tree"]);
+	await off.close();
+});
+test("which pictures hold only words", () => {
+	const all = (...boxes: [string, object?][]) => wordsOnly(boxes.map(([box, params]) => ({ box, params: (params ?? {}) as never })));
+	assert.deepEqual([all(["tree"]), all(["timeline"], ["analogy_bridge"]), all(["process_steps", { left: [] }]), all(["process_steps", { left: [80, 40] }]), all(["tree"], ["bars"]), all()], [true, true, true, false, false, false]);
 });

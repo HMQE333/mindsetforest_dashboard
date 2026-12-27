@@ -1,3 +1,4 @@
+import type { Lang } from "../../shared/types.ts";
 import { subject } from "./words.ts";
 
 /** What can be seen in a sentence without a model: slips of Polish that have one right form, words that claim a
@@ -13,6 +14,53 @@ const HARD_W = new RegExp(`(^|[\\s(„"])([wW]) (?=[wWfF]${CONSONANT})`, "gu");
 const COUNTED: Record<string, string> = { lat: "latach", dni: "dniach", minut: "minutach", sekund: "sekundach", godzin: "godzinach", tygodni: "tygodniach", "miesięcy": "miesiącach", "kroków": "krokach", rund: "rundach", sztuk: "sztukach" };
 const AFTER = new RegExp(`(?<![\\p{L}])((?:po|przy)(?: (?:około|ok\\.|mniej więcej|prawie|niemal|niespełna|ponad))? (?:dwóch|trzech|czterech|pięciu|sześciu|siedmiu|ośmiu|dziewięciu|dziesięciu|\\p{L}+nastu|\\p{L}+dziesięciu|\\p{L}+dziestu|kilku|paru)) (${Object.keys(COUNTED).join("|")})(?![\\p{L}])`, "giu");
 export const mendPolish = (text: string): string => text.replace(HARD_Z, "$1$2e ").replace(HARD_W, "$1$2e ").replace(AFTER, (_, head: string, counted: string) => `${head} ${COUNTED[counted.toLowerCase()] ?? counted}`);
+
+// ---------------------------------------------------------------- sentences
+/** A dot after these ends no sentence. */
+const SHORTENED = /(?:^|[\s(„"])(?:ok|np|tzn|tj|tzw|m\.in|prof|św|ul|godz|ang|łac|por|dr|st|e\.g|i\.e|approx|ca|vs|no|\p{Lu})\.$/iu;
+export function sentences(text: string): string[] {
+	const out: string[] = [];
+	for (const part of text.trim().split(/(?<=[.!?…]["”')]?)\s+/).filter(Boolean)) {
+		const last = out.at(-1);
+		if (last?.endsWith(".") && (/^[\p{Ll}\d]/u.test(part) || SHORTENED.test(last))) out[out.length - 1] = `${last} ${part}`; else out.push(part);
+	}
+	return out;
+}
+/** As many whole sentences as fit; the first may be half as long again. "" when not even that one fits: half a sentence says something else. */
+export function wholeSentences(text: string, max: number): string {
+	let out = "";
+	for (const part of sentences(text)) {
+		const next = out ? `${out} ${part}` : part;
+		if (next.length > (out ? max : max * 1.5)) break;
+		out = next;
+	}
+	return out;
+}
+/** "This is not shown here" in place of an answer. Only about the picture: "for long nothing is seen" is about the thing. */
+const DISCLAIMER = [
+	/\bnie (?:jest|sa|zostal\w*) (?:(?:tu|tutaj|na (?:tym )?(?:obrazie|rysunku|wykresie)) )?(?:pokazan|narysowan|widoczn|przedstawion)/, /\b(?:obraz|obrazek|rysunek|wykres|animacja) (?:tego )?nie (?:pokazuje|mowi|tlumaczy|wyjasnia)\b/,
+	/^nie (?:pokazuje|widac)\b.*\b(?:tu|tutaj|na (?:tym )?(?:obrazie|rysunku|wykresie)|dlaczego|czemu|skad)\b/, /\bpokazuje (?:tu |tutaj )?(?:tylko|jedynie)\b/, /\b(?:ktor\w+|tego|go|jej|ich) (?:tu|tutaj) nie (?:ma|widac)\b/, /\b(?:tu|tutaj) tego nie (?:ma|widac)\b/, /\bnie (?:ma|widac) (?:\w+ )?na (?:tym )?(?:obrazie|rysunku|wykresie)\b/,
+	/\b(?:is|are) not (?:shown|drawn|pictured)\b/, /\b(?:isn't|aren't) (?:shown|drawn|pictured)\b/, /\b(?:picture|drawing|chart|graph|animation) (?:does not|doesn't|cannot|can't) (?:show|draw|say|tell|explain)\b/, /\b(?:only shows|shows only)\b/, /\bnot (?:in|on) (?:this|the) (?:picture|chart|graph)\b/,
+];
+export const disclaims = (text: string): boolean => DISCLAIMER.some((said) => said.test(flat(text)));
+/** Sends the eye to the picture: a word for looking, a colour, a place, a part of a drawing. */
+const POINTS = /\b(?:patrz\w*|popatrz\w*|spojrz\w*|zobacz\w*|zauwaz\w*|widac|widzisz|widzimy|porownaj\w*|sledz\w*|obraz(?:ek|ku|ie|u)?|rysun\w+|wykres\w*|animacj\w+|slup(?:ek|k\w+)|krzyw(?:a|ej|e|ych)|strzalk\w+|po (?:lewej|prawej)|na (?:gorze|dole)|(?:czerwon|zielon|niebiesk|zolt|szar)\w+|look|watch|see|notice|follow|compare|picture|drawing|chart|graph|animation|bars?|curves?|arrows?|on the (?:left|right)|at the (?:top|bottom)|red|green|blue|yellow|gr[ae]y)\b/;
+export const pointsAtPicture = (text: string): boolean => POINTS.test(flat(text));
+/** What stays true of the thing whatever picture stands beside it. */
+export const answerIn = (say: string): string => sentences(say).filter((part) => !pointsAtPicture(part) && !disclaims(part)).join(" ");
+
+// ---------------------------------------------------------------- names of the two sides
+const SIDES: readonly { en: string[]; pl: string[] }[] = [
+	{ en: ["before", "earlier", "previously"], pl: ["przed", "przedtem", "wcześniej"] }, { en: ["now"], pl: ["teraz"] }, { en: ["after", "later"], pl: ["po", "potem", "później"] },
+	{ en: ["today"], pl: ["dziś", "dzisiaj"] }, { en: ["old", "the old one"], pl: ["stare"] }, { en: ["new", "the new one"], pl: ["nowe"] },
+	{ en: ["other", "the other", "the other side"], pl: ["drugie", "druga strona"] }, { en: ["normal", "usual"], pl: ["zwykle", "normalnie"] },
+	{ en: ["with"], pl: ["z"] }, { en: ["without"], pl: ["bez"] }, { en: ["half"], pl: ["połowa"] }, { en: ["double", "twice"], pl: ["dwa razy więcej"] },
+];
+/** "before" over a Polish picture: such names fit every subject, so the program says them in its language. */
+export function sideName(name: string, lang: Lang | undefined): string {
+	const from = lang === "pl" ? "en" : "pl", plain = name.trim().toLowerCase();
+	return (lang && plain.length > 2 && SIDES.find((side) => side[from].includes(plain) && !side[lang].includes(plain))?.[lang][0]) || name;
+}
 
 /** The same word in another case: "kawę" and "kawa" are too short for the stem to say so, and "pączek" drops its "e" in "pączka". */
 export function alike(a: string, b: string): boolean {

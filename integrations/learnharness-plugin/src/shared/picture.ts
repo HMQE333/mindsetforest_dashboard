@@ -1,4 +1,4 @@
-import type { Compare, Control, Lang, Manifest, Params, View } from "./types.ts";
+import type { Compare, Control, Lang, Manifest, Params, PlanStep, View } from "./types.ts";
 
 /** Rules about a picture that the page, the backend and the tests must agree on. Pure functions.
  * The engine has the same numbers in engine/box.py (FRAMES); tests compare them. */
@@ -25,6 +25,13 @@ export function aspectOf(view: View, halves = false): number {
 	if (!halves) return w / h;
 	return view === "wide" ? 2 * w / (h + NAME_STRIP) : w / (2 * (h + NAME_STRIP));
 }
+
+/** Boxes that put words into frames and draw nothing of the thing itself. */
+const WORD_BOXES = new Set(["analogy_bridge", "cycle", "tree", "timeline", "process_steps", "exchange", "sets_overlap", "quadrants", "layers", "memory_palace"]);
+/** All that is to be seen are words in frames. Where the picture only comes close, that is a stopgap: a box made for the question
+ * is begun at once and takes its place. Something that shrinks from stage to stage is drawn. */
+export const wordsOnly = (steps: readonly Pick<PlanStep, "box" | "params">[]): boolean =>
+	steps.length > 0 && steps.every(({ box, params }) => WORD_BOXES.has(box) && !(Array.isArray(params.left) && typeof params.left[0] === "number"));
 
 const plain = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 /** The name of a control: the plan's own words, else the box's label with {text_param} filled in. */

@@ -1,3 +1,4 @@
+import { wordsOnly } from "../../shared/picture.ts";
 import type { AuthorJob, Board } from "../../shared/types.ts";
 import { isObject } from "../input.ts";
 import type { Services } from "../services/index.ts";
@@ -22,6 +23,8 @@ export async function openNewBoxes(s: Services, engine: Engine, boxFolder: strin
 	/** Tell the page and save. */
 	changed(board: Board): void;
 	why(error: unknown): string;
+	/** Its box is ready. */
+	finished(board: Board): void;
 }) {
 	const today = () => new Date().toLocaleDateString("sv");
 	const store = s.store<{ day: string; count: number }>({ file: "board/new-boxes.json", version: 1, empty: () => ({ day: "", count: 0 }), migrate: (d) => (isObject(d) && typeof d.day === "string" && Number.isFinite(d.count) ? { day: d.day, count: Number(d.count) } : { day: "", count: 0 }) });
@@ -79,8 +82,8 @@ export async function openNewBoxes(s: Services, engine: Engine, boxFolder: strin
 				tell(job, { state: "writing", attempt: 1 });
 				const box = await writeBox(s, engine, boxFolder, { missing: job.state.missing, asked: job.asked, concept: job.concept, nearest: job.nearest, lang: s.lang() }, signal, (change) => tell(job, change));
 				delete job.state.error;
-				// Offered, not swapped in. It becomes the picture of this idea when the learner takes it.
 				tell(job, { state: "ready", box, params: job.state.params ?? complete(box, box.example) });
+				for (const board of job.boards) host.finished(board);
 				if (box.origin === "user") s.emit("board.library", { reason: "box-added" });
 			} catch (error) {
 				if (s.signal.aborted) return;
@@ -101,7 +104,8 @@ export async function openNewBoxes(s: Services, engine: Engine, boxFolder: strin
 		missing(board: Board, missing: string) {
 			offer(board, missing);
 			if (!s.settings.get().board.growLibrary || !memory.mayAuthor(board.concept) || count() >= MAX_A_DAY) return host.changed(board);
-			if (board.fit === "none") add(board, false);
+			// Words in frames are no picture to look at for a while.
+			if (board.fit === "none" || wordsOnly(board.steps)) add(board, false);
 			else {
 				host.changed(board);
 				const version = board.version;

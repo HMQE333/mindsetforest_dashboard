@@ -25,7 +25,7 @@ A community plugin (`apiVersion: 1`, id `mindsetforest-companion`) for
 | O7 | Talk to picture in 15 s | Everything we control (not the model call): plan accepted to first real frame <= 1 s, to playable animation <= 6 s for a single box, on 4 CPU cores with software GL. A concept seen before needs no model call at all |
 | O8 | Live sliders | Drag to new manim frame p50 <= 150 ms; latest wins, never queues |
 | O9 | Thinks in boxes | The planner sees the boxes and past concept->box evidence, prefers reuse, may chain up to 3 boxes, may patch only parameters of what is on the board. >= 20 built-in boxes |
-| O10 | The library grows | When nothing fits: the nearest box is shown now, a new box is authored in the background, validated, test-rendered, repaired up to 3 times, saved, and reused next time |
+| O10 | The library grows | When nothing fits: the nearest box is shown now, a new box is authored in the background, validated, test-rendered, repaired up to 3 times, saved, and reused next time. Words in frames are marked as temporary and make room for it by themselves |
 | O11 | Generated code is fenced | AST allow-list (no imports, dunders, file/process/network access, attribute escapes), separate process, timeouts, memory limit where the OS has one. Documented as a fence, not a sandbox |
 | O12 | Graph of understanding | Concepts, boxes and the parameters that worked persist as a graph, are used for routing, and can be seen and pruned |
 | O13 | Archive questions | "Based on my archive, ..." works in teaching and free sessions through tools; multi-word questions find notes although the server matches one literal phrase; credentials never reach a model |
@@ -198,7 +198,7 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
    A change request ("what if friction is zero") returns the same boxes with patched params.
 3. Frames first (every step), then renders. Two warm workers: one for live frames, one for renders. **Beside** the drawing one short
    model call reads the words against the numbers (see Truth); nothing waits for it.
-4. `fit` not "exact" and `missing` set -> author a new box in the background; when it passes, offer it in place.
+4. `fit` not "exact" and `missing` set -> author a new box in the background; when it passes, offer it in place, or put it there when what stands there is only words (see New boxes).
 5. Record concept -> box -> params with uses / kept / rejected in `graph.json`.
 
 **The prompt.** One system prompt of at most 29,500 characters with 50 boxes (29,400 now, 10,250 at most without the shelf; tests hold both, so another box fits only if other lines get shorter; what makes it long is `always` and
@@ -218,9 +218,10 @@ Instead every plan of a model is read once more (`check.ts`, `Draft.check`), bes
 - Then one model call: the request, the words, the numbers set, the facts with their labels, what each curve does from beginning to end, both
   sides of a comparison, and what the program found. It answers that all is well, or names what is wrong and of what kind (`opposite`, `denies them`, `not there`, `question`, `lost`, `language`, `no answer`, `found`, `wording`) and gives new words, new numbers for the box, or "another picture".
   12 s silent, 20 s in all. New numbers are read once more. Under `told` it lists what the learner saw or felt; when it notes one as left out or denied and still calls all
-  well, or drops "usually" from a picture of chance, it is asked once more about just that. What still contradicts them is replaced by the box's own `says`, and "exact" becomes "stretch".
+  well, or drops "usually" from a picture of chance, it is asked one narrow question (`question`, `LOOK_SYSTEM`) and answers with one sentence or NO; about a thing that stands in the picture or beside it nobody asks. What still contradicts them is replaced by the box's own `says`, and "exact" becomes "stretch".
 - Only a contradiction is wrong. An explanation that goes beyond the picture stays, and the first sentence of "say" answers the question even when no box draws the answer. In code (`guarded`, `worse`): words
-  are not taken away for being "not shown", an answer is never replaced by "this is not shown here", and a thing the learner named does not leave the picture.
+  are not taken away for being "not shown" (a caption only when it sends the eye to the picture or gives another number than it), an answer is never replaced by "this is not shown here", and a thing the learner named does not leave the picture.
+- An analogy between two parts of one mechanism goes back before drawing (`oneMechanism`); the greyed pair is the one the sentence of the break speaks of (`brokenPair`), and when the words do not tell, the reader is asked. Side names that fit every subject ("before") are written in the language of the picture (`sideName`).
 - A formula that the planner wrote is pointed out to the reader: numbers prove only that it was drawn.
 - Until it is back the board stays in phase "drawing", with the picture, sliders and film already there. A correction keeps the version, so one Undo leads to what was
   before the ask, and a slider moved meanwhile stays put. Only then is the picture remembered.
@@ -263,11 +264,15 @@ A refused picture that the learner has moved meanwhile is theirs: the plan made 
 touched last. History of a session includes both scopes.
 
 **New boxes.** None for a wish that only names bars or curves, which already stand there. One is written at a time, three wait at most, joined by concept. By itself only for "none", or for "stretch"
-after 20 s on screen, at most 5 a day (`SettingsView.authored`). The shelf is offered once more: the author may answer that a box of it does the job,
+after 20 s on screen, at most 5 a day (`SettingsView.authored`). A stopgap of words in frames (`wordsOnly` in `src/shared/picture.ts` has the list) starts it at once. The page calls it
+temporary, and the new box takes its place by itself, drawn before it is shown, as a version of its own: one Undo leads back. It is only offered when the learner moved a slider, gave a verdict, compares, is asking, or
+looks at another board (`untouched` in `boards.ts`). The sentences of `say` that answer the question stay, those about the old picture go. With `growLibrary` off nothing is written by itself. The shelf is offered once more: the author may answer that a box of it does the job,
 with words and numbers. After `check` one truth round: the question first, then the table (all values that occur along the main sliders): does the example answer the question, which row
 shows each case they named, does every sentence hold? "OK" with the setting to open with and a second case, or the corrected source; a correction is
 checked again and counts as one of the three repairs. A text of the last frame that stands with a fact's words but gives another number is named
 to the author; a caption with a wrong number is left out. The film starts before the event it explains.
+The program also lists what stands at the end of its range in the example (0, 100 %, never), to be held against the learner's own words, and numbers in the picture that nobody gave: if they come from a rule of the author's own
+(`"sketch": true`), the caption loses them and says that it is a sketch. A caption is cut only between sentences.
 
 **Engine that does not start.** One failed start is tried again after 2 s, then by the next request after 20 s, 60 s and 5
 min; the marker stays, the tutor's tool is withdrawn only after the second failure. The films worker failing marks films, not the board.

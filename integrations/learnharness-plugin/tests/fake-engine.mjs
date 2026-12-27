@@ -26,6 +26,7 @@ const boxes = [
 		{ regime: "gain over 4.9 hits the limit", main: ["gain"], ghost: ["gain"], facts: { peak: { label: both("Peak"), max: 49, why: "the curve is cut flat; lower gain" }, settles: { label: both("Settles") } } }),
 	box("growth_curve", ["growth", "exponential"], { rate: number(0, 1, 0.1), name: { type: "text", max: 20, default: "money", label: both("Name") } }, { rate: 0.2, name: "money" },
 		{ main: ["rate"], facts: { doubles_after: { label: both("Doubles after"), unit: "years" } } }),
+	box("tree", ["parts"], { paths: { type: "list", item: "text", minItems: 1, maxItems: 9, default: ["a > b"], label: both("Paths") }, depth: number(0, 9, 9) }, { paths: ["a > b"] }),
 	box("plain_steps", ["sequence"], { items: { type: "list", item: "text", minItems: 2, maxItems: 6, default: ["one", "two"], label: both("Steps") } }, { items: ["x", "y"] }),
 ];
 const FACTS = { feedback_loop: (p) => ({ peak: (p.gain ?? 1) * 10, settles: p.sign !== "positive" }), growth_curve: (p) => ({ doubles_after: p.rate ? Math.round(70 / (p.rate * 100)) : null }) };

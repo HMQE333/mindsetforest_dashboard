@@ -228,7 +228,9 @@ export interface AuthorJob {
 	state: "waiting" /* others are written first */ | "writing" | "checking" | "repairing" | "ready" | "failed" | "cancelled";
 	/** 1..4: the first try and up to three repairs. */
 	attempt: number;
-	/** Set when ready: offer it, do not swap the picture by itself. */
+	/** "ready", and it stands on the board already: it took the place of a stopgap that held only words. The stopgap is one step back. */
+	shown?: true;
+	/** Set when ready: offer it. The backend swaps by itself only a stopgap of words that nobody has touched. */
 	box?: Manifest;
 	/** The setting that answers the learner's question, its second case, and what to watch. */
 	params?: Params;
