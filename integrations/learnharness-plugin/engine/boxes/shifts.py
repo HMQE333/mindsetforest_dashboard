@@ -13,8 +13,8 @@ class ShiftedRows(Box):
     manifest = {
         "id": "shifted_rows",
         "title": {"en": "The same row, entering later", "pl": "Ten sam rząd, wchodzący później"},
-        "says": {"en": "Everyone does the same parts in the same order, each starting a little later; the line shows what meets at one moment.",
-                 "pl": "Każdy robi te same części w tej samej kolejności, tylko zaczyna trochę później; linia pokazuje, co spotyka się w jednej chwili."},
+        "says": {"en": "Everyone does the same parts in the same order, together or each a little later; the line shows what meets at one moment.",
+                 "pl": "Każdy robi te same części w tej samej kolejności, razem albo każdy trochę później; linia pokazuje, co spotyka się w jednej chwili."},
         "always": {"en": "every row has the same parts, order and lengths; each enters equally later",
                    "pl": "każdy rząd ma te same części, w tej samej kolejności i tak samo długie; każdy wchodzi o tyle samo później"},
         "regime": "shift 0 = all together; not for one queue at one desk",
@@ -167,8 +167,8 @@ class TakingOver(Box):
     manifest = {
         "id": "taking_over",
         "title": {"en": "One drops out, the others carry on", "pl": "Jeden wypada, reszta przejmuje"},
-        "says": {"en": "One of those who carry a load drops out for good: the level sinks little by little until the others have taken over its share, and they keep it.",
-                 "pl": "Gdy wypada jeden z tych, którzy niosą ciężar, poziom spada stopniowo, aż pozostali przejmą jego część, i już ją niosą."},
+        "says": {"en": "One of those who carry a load drops out for good: the level sinks little by little for as long as the others have not taken over its share.",
+                 "pl": "Gdy na dobre wypada jeden z tych, którzy niosą ciężar, poziom spada stopniowo tak długo, aż pozostali przejmą jego część."},
         "always": {"en": "the load stays the same; the level falls gradually, never at once; the others keep the extra",
                    "pl": "strata na stałe, a obciążenie zostaje to samo; poziom opada stopniowo, nigdy skokiem; reszta niesie dodatek dalej"},
         "regime": "falls on and on when the others' spare is too small; not for a push that passes: disturbance_response",

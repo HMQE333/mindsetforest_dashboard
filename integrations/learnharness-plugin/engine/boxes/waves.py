@@ -31,8 +31,8 @@ class MovingSource(Box):
     manifest = {
         "id": "moving_source",
         "title": {"en": "Waves from a moving source", "pl": "Fale z poruszającego się źródła"},
-        "says": {"en": "The source chases its own waves: they crowd together ahead of it and stretch out behind it.",
-                 "pl": "Źródło goni własne fale: przed nim się zagęszczają, a za nim rozciągają."},
+        "says": {"en": "The faster a source moves, the more its waves crowd together ahead of it and stretch out behind it.",
+                 "pl": "Im szybciej porusza się źródło, tym bardziej jego fale zagęszczają się przed nim, a rozciągają za nim."},
         "always": {"en": "one source at a steady speed; its waves spread equally fast from where they left",
                    "pl": "jedno źródło porusza się stałą prędkością; wszystkie fale rozchodzą się jednakowo szybko z miejsca, w którym powstały"},
         "regime": "under 1 pitch is higher ahead, lower behind; from 1 a shock front, nothing heard ahead",

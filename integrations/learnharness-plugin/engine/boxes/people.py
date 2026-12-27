@@ -72,8 +72,8 @@ class PopulationGrid(Box):
     manifest = {
         "id": "population_grid",
         "title": {"en": "A test on a whole population", "pl": "Test na całej grupie ludzi"},
-        "says": {"en": "When a trait is rare, even a good test marks mostly people who do not have it.",
-                 "pl": "Gdy cecha jest rzadka, nawet dobry test zaznacza głównie tych, którzy jej nie mają."},
+        "says": {"en": "How many of a group have a trait, and how many of those marked really have it.",
+                 "pl": "Ilu z całej grupy ma daną cechę i ilu z zaznaczonych naprawdę ją ma."},
         "always": {"en": "every figure is one of the same group",
                    "pl": "każda figurka to jedna osoba z tej samej grupy; zaznaczone są potem zebrane razem"},
         "regime": "most ringed are wrong when share x hit_rate < (100 - share) x false_alarm",
@@ -204,8 +204,8 @@ class ValuesMeanMedian(Box):
     manifest = {
         "id": "values_mean_median",
         "title": {"en": "Mean and median of a few values", "pl": "Średnia i mediana kilku wartości"},
-        "says": {"en": "One extreme value drags the mean away, the median hardly moves.",
-                 "pl": "Jedna skrajna wartość ciągnie średnią daleko, a mediana prawie się nie rusza."},
+        "says": {"en": "The mean is where the values balance, the median is the middle one: a value far out moves the mean, hardly the median.",
+                 "pl": "Średnia to punkt równowagi wartości, a mediana to wartość środkowa: ktoś bardzo daleko przesuwa średnią, a mediany prawie nie."},
         "always": {"en": "one mark per value; they balance at the mean; the median has as many below as above",
                    "pl": "każda wartość to jeden znak na tej samej skali; średnia to punkt równowagi, mediana ma tyle samo wartości po obu stronach"},
         "regime": "extra_times from 10: the mean is above almost everybody",
@@ -343,8 +343,8 @@ class SelectionPressure(Box):
     manifest = {
         "id": "selection_pressure",
         "title": {"en": "Selection: who is left over", "pl": "Selekcja: kto zostaje"},
-        "says": {"en": "Nobody adapts: the ones who bear it better survive more often, so round by round they are a larger share.",
-                 "pl": "Nikt się nie dostosowuje: odporniejsi częściej przeżywają, więc z rundy na rundę jest ich większa część."},
+        "says": {"en": "Nobody adapts: who bears it better survives more often, and so their share changes round by round.",
+                 "pl": "Nikt się nie dostosowuje: kto jest odporniejszy, częściej przeżywa, i tak z rundy na rundę zmienia się udział obu grup."},
         "always": {"en": "it starts full; those who bear it better are left over in larger share",
                    "pl": "nikt się nie zmienia; na początku jest pełno; ci, którzy lepiej znoszą nacisk, stanowią coraz większą część"},
         "regime": "a group shrinks when (1 - deaths) x (1 + growth) < 1; the tough die by pressure x (1 - resist)",

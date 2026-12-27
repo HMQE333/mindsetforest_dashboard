@@ -578,8 +578,8 @@ class Diffusion(Box):
     manifest = {
         "id": "diffusion",
         "title": {"en": "Particles spread out", "pl": "Cząstki się rozchodzą"},
-        "says": {"en": "Nobody steers, yet random motion evens things out.",
-                 "pl": "Nikt nie steruje, a jednak losowy ruch wyrównuje obie strony przez otwór."},
+        "says": {"en": "Nobody steers, yet random motion alone carries things through the opening until both sides are even.",
+                 "pl": "Nikt nie steruje, a jednak sam losowy ruch przenosi cząstki przez otwór, aż obie strony się wyrównają."},
         "always": {"en": "all start on the left; each moves at random, nobody is pushed",
                    "pl": "wszyscy zaczynają po lewej; każdy porusza się losowo i nikt nie jest popychany w prawo"},
         "regime": "opening 0 keeps all left; from 0.1 it ends even, a smaller one or less heat takes longer; not for what is pumped or held on one side",
@@ -600,6 +600,9 @@ class Diffusion(Box):
         "main": ["opening", "heat"], "ghost": [],
         "example": {"left_name": "inside the cell", "right_name": "outside", "opening": 0.2},
     }
+
+    def sentence(self, p):
+        return {"en": "Without an opening everything stays on its side, however much it moves.", "pl": "Bez otworu wszystko zostaje po swojej stronie, choćby najbardziej się ruszało."} if p.opening <= 0 else super().sentence(p)
     STEPS = 140               # steps in one mark of the time axis, at heat 1
 
     def _walk(self, p, longer=0):

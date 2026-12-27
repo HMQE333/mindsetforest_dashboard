@@ -214,8 +214,8 @@ class CompareCurves(Box):
     manifest = {
         "id": "compare_curves",
         "title": {"en": "Two curves compared", "pl": "Porównanie dwóch krzywych"},
-        "says": {"en": "Which of two is larger, where they cross, how the gap grows.",
-                 "pl": "Która z dwóch zależności jest większa, gdzie się przecinają i jak rośnie różnica."},
+        "says": {"en": "Which of two is larger, whether and where they cross, how far apart they are.",
+                 "pl": "Która z dwóch zależności jest większa, czy i gdzie się przecinają i jak bardzo się różnią."},
         "always": {"en": "two formulas of one x on the same axes; a ring means equal there",
                    "pl": "dwa wzory tego samego x na tych samych osiach; kółko znaczy, że w tym miejscu są równe"},
         "good_for": ["comparison", "linear against exponential", "crossover point", "break-even", "gap between two trends",

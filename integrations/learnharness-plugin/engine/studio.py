@@ -554,7 +554,8 @@ def fact_rows(cls, many, generated=False, on_kill=None, strict=False, words=Fals
             facts = {name: _value(name, got[name], strict) for name in m["facts"]}
             rows.append({"params": dict(p), "facts": facts,
                          "warnings": [w for name, spec in m["facts"].items() if (w := _warning(name, spec, facts[name]))]
-                         + _only_numbers(p) + _out_of_reach(m, params, p) + ([] if generated else list(cls().remarks(p)))})
+                         + _only_numbers(p) + _out_of_reach(m, params, p) + ([] if generated else list(cls().remarks(p))),
+                         "says": dict(m["says"]) if generated else cls().sentence(p)})
             with speaking(lang, p):
                 if words:
                     rows[-1]["cuts"] = cuts(cls, p)

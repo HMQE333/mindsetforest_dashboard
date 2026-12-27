@@ -177,8 +177,8 @@ class TwoWays(Box):
     manifest = {
         "id": "two_ways",
         "title": {"en": "Two ways to nearly the same end", "pl": "Dwie drogi do prawie tego samego końca"},
-        "says": {"en": "Small steps or large ones: do they land on the same spot, and if not, how far apart?",
-                 "pl": "Wiele małych kroków albo mniej dużych od jednego początku: czy trafiają w to samo miejsce, a jeśli nie, o ile się mijają?"},
+        "says": {"en": "Two ways of equal steps from one start: where each of them ends, and how far apart the ends are.",
+                 "pl": "Dwie drogi równych kroków od jednego początku: gdzie kończy każda z nich i o ile ich końce się mijają."},
         "always": {"en": "one start; all steps of a way are equal",
                    "pl": "obie drogi zaczynają się w jednym miejscu; wszystkie kroki jednej drogi są równe"},
         "regime": "ends under a magnifier",

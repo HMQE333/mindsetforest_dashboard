@@ -113,8 +113,8 @@ class AnalogyBridge(Box):
     manifest = {
         "id": "analogy_bridge",
         "title": {"en": "Analogy: the known carries the new", "pl": "Analogia: znane niesie nowe"},
-        "says": {"en": "Part by part, something you know matches something new, until it breaks.",
-                 "pl": "Część po części coś znanego pasuje do nowego, aż do miejsca, w którym podobieństwo się kończy."},
+        "says": {"en": "Part by part, something you know matches something new.",
+                 "pl": "Część po części coś znanego pasuje do czegoś nowego."},
         "always": {"en": "each part on the left truly matches the one on its right; no process",
                    "pl": "każda część po lewej naprawdę odpowiada części po prawej; to porównanie, a nie przebieg"},
         "good_for": ["analogy", "metaphor", "transfer of knowledge", "explaining the new by the known", "limits of a comparison",
@@ -136,6 +136,12 @@ class AnalogyBridge(Box):
                     "new_parts": ["hard sentences", "sleep", "feeling lost"], "links": ["stimulus", "growth happens here", "sign of work"],
                     "break_at": 3, "breaks": "being lost for weeks is not progress, soreness passes in days"},
     }
+
+    def sentence(self, p):
+        said = super().sentence(p)
+        if 0 < p.break_at <= len(p.known_parts) or p.breaks:
+            said = {"en": said["en"][:-1] + ", up to the point where the likeness ends.", "pl": said["pl"][:-1] + ", aż do miejsca, w którym podobieństwo się kończy."}
+        return said
 
     def _count(self, p):
         return min(len(p.known_parts), len(p.new_parts))

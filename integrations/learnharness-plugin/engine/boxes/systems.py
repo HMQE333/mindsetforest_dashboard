@@ -12,8 +12,8 @@ class FeedbackLoop(Box):
     manifest = {
         "id": "feedback_loop",
         "title": {"en": "Feedback loop", "pl": "Pętla sprzężenia zwrotnego"},
-        "says": {"en": "The result returns to the cause: a reinforcing loop runs away, a balancing one seeks its target, and delay makes it overshoot.",
-                 "pl": "Skutek wraca do przyczyny: pętla wzmacniająca ucieka, równoważąca szuka celu, a opóźnienie powoduje przestrzeliwanie."},
+        "says": {"en": "The result returns to the cause: a reinforcing loop runs away, a balancing one seeks its target, and a long delay makes it overshoot.",
+                 "pl": "Skutek wraca do przyczyny: pętla wzmacniająca ucieka, równoważąca szuka celu, a duże opóźnienie sprawia, że go przestrzeliwuje."},
         "always": {"en": "the last step acts back on the first; a balancing loop starts far from its target and seeks it",
                    "pl": "ostatni krok działa z powrotem na pierwszy; pętla równoważąca zaczyna daleko od celu i do niego dąży"},
         "regime": "balancing, gain x delay: under 0.4 calm, 0.6 to 1 overshoots, 1.2 to 1.7 fades slowly, from 2 swings on; reinforcing only grows",
@@ -44,6 +44,11 @@ class FeedbackLoop(Box):
         "example": {"steps": ["blood sugar", "pancreas", "insulin"], "kind": "balancing", "gain": 0.6, "delay": 1.5,
                     "level_name": "blood sugar", "target_name": "normal"},
     }
+
+    def sentence(self, p):
+        if p.kind == "reinforcing":
+            return {"en": "The result returns to the cause and strengthens it, so it runs away.", "pl": "Skutek wraca do przyczyny i ją wzmacnia, więc wszystko ucieka coraz szybciej."}
+        return {"en": "The result returns to the cause and corrects it: it seeks its target, and a long delay makes it overshoot.", "pl": "Skutek wraca do przyczyny i ją koryguje: układ szuka celu, a duże opóźnienie sprawia, że go przestrzeliwuje."}
     TIME, TARGET, START, POWER = 20.0, 5.0, 9.0, 1.2
 
     def _start(self, p):
@@ -156,8 +161,8 @@ class Bottleneck(Box):
     manifest = {
         "id": "bottleneck",
         "title": {"en": "Pipeline with a bottleneck", "pl": "Proces z wąskim gardłem"},
-        "says": {"en": "The slowest step sets the pace of the whole line; work piles up right in front of it.",
-                 "pl": "Najwolniejszy krok narzuca tempo całości; praca piętrzy się tuż przed nim."},
+        "says": {"en": "The slowest step sets the pace of the whole line; what comes faster than a step can pass piles up in front of it.",
+                 "pl": "Najwolniejszy krok narzuca tempo całości; co przychodzi szybciej, niż dany krok przepuszcza, piętrzy się przed nim."},
         "always": {"en": "all pass the steps in order; every step has its own steady pace",
                    "pl": "każda rzecz przechodzi wszystkie kroki po kolei; każdy krok ma swoje stałe tempo"},
         "regime": "a step holds up only what reaches it faster than its speed; it starts empty",
@@ -300,8 +305,8 @@ class StockAndFlow(Box):
     manifest = {
         "id": "stock_and_flow",
         "title": {"en": "Tank: inflow, outflow, level", "pl": "Zbiornik: dopływ, odpływ, poziom"},
-        "says": {"en": "A level settles where outflow has caught up with inflow.",
-                 "pl": "Poziom zmienia się tylko przez przepływy i ustala się tam, gdzie odpływ dogoni dopływ."},
+        "says": {"en": "A level changes only by what flows in and out; it settles where both are equal.",
+                 "pl": "Poziom zmienia się tylko przez dopływ i odpływ i ustala się tam, gdzie są równe."},
         "always": {"en": "a steady inflow, and each step the same share of the level leaves",
                    "pl": "stały dopływ, a w każdym kroku ubywa ta sama część poziomu; nic innego poziomu nie zmienia"},
         "regime": "settles at 100 x inflow / drain. Half-life: one step, drain 50, inflow 0. not for a fixed amount leaving each time (alcohol, rent)",
@@ -446,10 +451,10 @@ class DisturbanceResponse(Box):
     manifest = {
         "id": "disturbance_response",
         "title": {"en": "A push, then the answer to it", "pl": "Zaburzenie i odpowiedź na nie"},
-        "says": {"en": "Something pushes a level away once; the answer builds up with a delay and brings it back, sometimes a bit too far.",
-                 "pl": "Coś raz wytrąca poziom z równowagi; odpowiedź narasta z opóźnieniem i sprowadza go z powrotem, czasem trochę za daleko."},
-        "always": {"en": "one push: the level jumps at once, then goes back to normal; the answer rises and fades to zero",
-                   "pl": "jedno pchnięcie: poziom skacze od razu, potem wraca do normy; odpowiedź narasta i wygasa do zera"},
+        "says": {"en": "Something pushes a level away once; how strong and how late the answer is decides how it comes back.",
+                 "pl": "Coś raz wytrąca poziom z równowagi; od tego, jak silna i jak późna jest odpowiedź, zależy, jak wróci."},
+        "always": {"en": "one push: the level jumps at once; only the answer brings it back, then fades to zero",
+                   "pl": "jedno pchnięcie: poziom skacze od razu; z powrotem sprowadza go tylko odpowiedź, która potem wygasa do zera"},
         "regime": "strength 0: it never returns; swings past normal when strength x delay > 0.25. Not for a lasting loss that others must go on covering, nor a gradual fall",
         "good_for": ["blood sugar after a meal", "insulin", "fever", "shock and recovery", "stress response", "homeostasis", "central bank", "immune response", "training and recovery", "blood loss", "supply shock", "sudden drop",
                      "cukier po posiłku", "insulina", "gorączka", "reakcja na stres", "powrót do normy", "zaburzenie", "homeostaza", "odporność", "trening i regeneracja", "nagły spadek", "szok"],
@@ -478,6 +483,9 @@ class DisturbanceResponse(Box):
         "example": {"push": 60, "strength": 0.6, "delay": 1.2, "normal": 90, "span": 12, "event_name": "meal", "level_name": "blood sugar, mg/dl",
                     "answer_name": "insulin", "normal_name": "normal", "x_label": "half hours"},
     }
+
+    def sentence(self, p):
+        return {"en": "Something pushes a level away once; without an answer it does not come back.", "pl": "Coś raz wytrąca poziom z równowagi; bez odpowiedzi już nie wraca."} if p.strength <= 0 else super().sentence(p)
 
     def _course(self, p, longer=1):
         """x' = -strength y, y' = (x - y) / delay, from x = push and y = 0. Exact, from the eigenvalues.
@@ -801,8 +809,8 @@ class CompoundGrowth(Box):
     manifest = {
         "id": "compound_growth",
         "title": {"en": "Compounding against steady growth", "pl": "Procent składany kontra stały przyrost"},
-        "says": {"en": "Growth on growth: nothing at first, then far ahead of the straight line.",
-                 "pl": "Wzrost od wzrostu z początku wygląda na nic, a potem zostawia prostą daleko w tyle."},
+        "says": {"en": "Growth on growth: little more than a straight line at first, then further and further ahead of it.",
+                 "pl": "Wzrost od wzrostu: z początku niewiele więcej niż prosta, potem coraz dalej przed nią."},
         "always": {"en": "both start equal, at the same rate; only the curved one grows on its gains",
                    "pl": "obie zaczynają równo i rosną w tym samym tempie; tylko krzywa rośnie też od tego, co już zyskała"},
         "regime": "doubles about every 70 / rate periods; not for a loss or growth with a ceiling",

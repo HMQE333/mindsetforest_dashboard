@@ -96,8 +96,8 @@ class Timeline(Box):
     manifest = {
         "id": "timeline",
         "title": {"en": "Timeline", "pl": "Oś czasu"},
-        "says": {"en": "What came after what, and how far apart.",
-                 "pl": "Co było po czym i jak daleko od siebie leżą wydarzenia."},
+        "says": {"en": "What came after what.",
+                 "pl": "Co było po czym."},
         "always": {"en": "events in order of time; with numbers as dates the gaps are true",
                    "pl": "wydarzenia stoją w kolejności; gdy daty to liczby, odstępy są prawdziwe"},
         "good_for": ["history", "order of events", "plan", "stages of a project", "biography", "evolution",
@@ -115,6 +115,9 @@ class Timeline(Box):
         "example": {"dates": ["1687", "1865", "1905", "1915"],
                     "events": ["Newton: gravity", "Maxwell: light is a wave", "Einstein: special relativity", "general relativity"]},
     }
+
+    def sentence(self, p):
+        return {"en": "What came after what, and how far apart.", "pl": "Co było po czym i jak daleko od siebie."} if p.to_scale else super().sentence(p)
 
     def _when(self, p):
         """(how many events, their dates as numbers or None when the gaps cannot be true)."""
@@ -335,8 +338,8 @@ class Bars(Box):
     manifest = {
         "id": "bars",
         "title": {"en": "Amounts compared", "pl": "Porównanie wielkości"},
-        "says": {"en": "How much of each, side by side; where the mean and the median lie.",
-                 "pl": "Ile czego, obok siebie od tej samej linii, i gdzie leżą średnia i mediana."},
+        "says": {"en": "How much of each, side by side.",
+                 "pl": "Ile czego, obok siebie od tej samej linii."},
         "always": {"en": "amounts in one unit, from zero; portions may differ if the names say so",
                    "pl": "wszystkie wielkości są w jednej jednostce i zaczynają się od zera; porcje mogą być różne, jeśli mówią o tym nazwy"},
         "good_for": ["comparison of amounts", "ranking", "budget", "survey results", "before and after", "average of a few amounts",
@@ -365,6 +368,13 @@ class Bars(Box):
         "main": ["highlight", "sort", "marks"], "ghost": [],
         "example": {"names": ["car", "train", "plane"], "values": [170, 35, 245], "unit": "g CO2/km", "highlight": 2},
     }
+
+    def sentence(self, p):
+        en, pl = "How much of each, side by side.", "Ile czego, obok siebie od tej samej linii."
+        lines = {"mean": ("the mean", "średnią"), "median": ("the median", "medianę"), "both": ("the mean and the median", "średnią i medianę")}.get(p.marks)
+        if lines and not p.sketch:
+            en, pl = f"{en} The line{'s show' if p.marks == 'both' else ' shows'} {lines[0]}.", f"{pl} {'Linie pokazują' if p.marks == 'both' else 'Linia pokazuje'} {lines[1]}."
+        return {"en": en, "pl": pl}
 
     def _rows(self, p):
         """(name, value, stressed) of every bar, from the top."""
@@ -844,6 +854,9 @@ class StackOrQueue(Box):
         "main": ["taken", "kind"], "ghost": [],
         "example": {"kind": "queue", "items": ["Ann", "Bob", "Eve", "Tom"], "taken": 1, "in_name": "in line", "out_name": "served"},
     }
+
+    def sentence(self, p):
+        return {"en": "What came last leaves first.", "pl": "To, co przyszło ostatnie, wychodzi pierwsze."} if p.kind == "stack" else {"en": "What came first leaves first.", "pl": "Kto przyszedł pierwszy, ten pierwszy wychodzi."}
 
     def facts(self, p):
         n = len(p["items"])

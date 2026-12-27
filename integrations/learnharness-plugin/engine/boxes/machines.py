@@ -139,8 +139,8 @@ class LeverBalance(Box):
     manifest = {
         "id": "lever_balance",
         "title": {"en": "A lever: weight times distance", "pl": "Dźwignia: ciężar razy odległość"},
-        "says": {"en": "What counts is weight times distance from the pivot: a small weight far out balances a large one close in.",
-                 "pl": "Liczy się ciężar razy odległość od podpory: mały daleko równoważy duży blisko."},
+        "says": {"en": "What counts is weight times distance from the pivot: the side with more of it goes down, equal sides stay level.",
+                 "pl": "Liczy się ciężar razy odległość od podpory: strona, która ma tego więcej, opada, a równe trzymają poziom."},
         "always": {"en": "a stiff beam on one pivot, one weight or push on each side; the beam weighs nothing",
                    "pl": "sztywna belka na jednej podporze, po jednym ciężarze z każdej strony; sama belka nic nie waży"},
         "regime": "level when weight x arm is equal, else it tips; not for both on one side",

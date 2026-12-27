@@ -1301,6 +1301,10 @@ class Box:
         among the warnings of `facts`, so that a plan is put right before anybody sees it."""
         return []
 
+    def sentence(self, p) -> dict:
+        """{"en": ..., "pl": ...}: what this picture shows, built from the parts that these parameters switch on. For a caption that nobody wrote."""
+        return dict(self.manifest["says"])
+
     def build(self, p):
         """The final state: a mobject, or a list of them from back to front."""
         raise NotImplementedError

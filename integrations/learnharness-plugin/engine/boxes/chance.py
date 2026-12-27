@@ -20,8 +20,8 @@ class BellCurve(Box):
     manifest = {
         "id": "bell_curve",
         "title": {"en": "Bell curve: average and spread", "pl": "Krzywa dzwonowa: średnia i rozrzut"},
-        "says": {"en": "How far cases stray from the middle, and what share is beyond a limit.",
-                 "pl": "Gdzie jest środek, jak daleko odbiegają przypadki i jaka część leży za granicą."},
+        "says": {"en": "How far cases stray from the middle, and what share lies in the shaded part.",
+                 "pl": "Jak daleko przypadki odbiegają od środka i jaka ich część leży w zacieniowanym polu."},
         "always": {"en": "an even bell: as many below the average as above, extremes very rare",
                    "pl": "idealnie równy dzwon: tyle samo przypadków poniżej średniej co powyżej, skrajne bardzo rzadkie"},
         "regime": "68, 95, 99.7% lie within 1, 2, 3 spreads; not for lopsided things (incomes, waiting times)",
@@ -120,8 +120,8 @@ class SamplingBell(Box):
     manifest = {
         "id": "sampling_bell",
         "title": {"en": "Averages make a bell", "pl": "Średnie układają się w dzwon"},
-        "says": {"en": "Average a few random draws, repeat many times: the averages gather in a bell, whatever the source looks like.",
-                 "pl": "Uśrednij kilka losowań i powtórz wiele razy: średnie zbiorą się w dzwon, niezależnie od źródła."},
+        "says": {"en": "Average some random draws, repeat many times: the more draws in each average, the closer the averages come to a bell.",
+                 "pl": "Uśrednij kilka losowań i powtórz wiele razy: im więcej losowań w średniej, tym bliżej dzwonu układają się średnie, niezależnie od źródła."},
         "always": {"en": "every draw is independent, from the same fixed source",
                    "pl": "każde losowanie jest niezależne i pochodzi z tego samego, stałego źródła"},
         "regime": "averages of n draws spread sqrt(n) times less: 4 halve it",

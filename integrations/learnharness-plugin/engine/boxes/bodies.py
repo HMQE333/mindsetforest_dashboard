@@ -18,8 +18,8 @@ class ScaledSolid(Box):
     manifest = {
         "id": "scaled_solid",
         "title": {"en": "A body scaled up", "pl": "Ciało powiększone"},
-        "says": {"en": "Make a body so many times longer: its surface grows with the square, its inside with the cube, so each bit inside has less surface.",
-                 "pl": "Gdy ciało jest kilka razy dłuższe, jego powierzchnia rośnie z kwadratem, a wnętrze z sześcianem, więc na każdą cząstkę wnętrza przypada mniej powierzchni."},
+        "says": {"en": "Make a body so many times longer: its surface grows with the square, its inside with the cube.",
+                 "pl": "Gdy ciało jest kilka razy dłuższe, jego powierzchnia rośnie z kwadratem, a wnętrze z sześcianem."},
         "always": {"en": "two cubes to scale; the same holds for any shape scaled up evenly",
                    "pl": "dwa sześciany narysowane w skali; to samo zachodzi dla każdego kształtu powiększonego równo we wszystkie strony"},
         "regime": "surface x times², inside x times³, cut: also surface x times³; not for flat things",
@@ -43,6 +43,12 @@ class ScaledSolid(Box):
         "main": ["times", "cut"], "ghost": [],
         "example": {"small": 2, "times": 4, "small_name": "mouse", "big_name": "rabbit", "edge_name": "length", "surface_name": "skin", "inside_name": "warm inside", "each_name": "skin per bit"},
     }
+
+    def sentence(self, p):
+        said = super().sentence(p)
+        if p.cut:
+            return {"en": said["en"][:-1] + "; cut up into small ones it has as much surface as they have.", "pl": said["pl"][:-1] + "; pocięte na małe ma tyle powierzchni co one razem."}
+        return said
 
     @staticmethod
     def _times(p):
@@ -159,8 +165,8 @@ class CutOpen(Box):
     manifest = {
         "id": "cut_open",
         "title": {"en": "Cut open: what lies inside", "pl": "Przekrój: co jest w środku"},
-        "says": {"en": "A body cut through: its layers from the outside in, each as thick as it is, and how deep something reaches.",
-                 "pl": "Przecięte ciało: warstwy od zewnątrz do środka, każda tak gruba, jak jest, i widać, jak głęboko coś sięga."},
+        "says": {"en": "A body cut through: its layers from the outside in, each as thick as it is.",
+                 "pl": "Przecięte ciało: warstwy od zewnątrz do środka, każda tak gruba, jak jest."},
         "always": {"en": "layers without gaps, each equally thick all round, true to scale",
                    "pl": "warstwy leżą jedna pod drugą bez przerw, każda wszędzie jednakowo gruba; grubości w skali"},
         "regime": "ball: ball or stem; else flat layers from the top; not for parts side by side",
@@ -185,6 +191,12 @@ class CutOpen(Box):
         "main": ["reaches", "highlight"], "ghost": [],
         "example": {"ball": False, "layers": ["outer skin", "skin with nerves", "fat", "muscle"], "thick": [0.1, 2, 10, 15], "unit": "mm", "reaches": 25, "reach_name": "vaccine needle", "highlight": 0},
     }
+
+    def sentence(self, p):
+        said = super().sentence(p)
+        if p.reaches > 0 and p.reach_name:
+            return {"en": said["en"][:-1] + ", and how deep something reaches.", "pl": said["pl"][:-1] + ", i jak głęboko coś sięga."}
+        return said
 
     @staticmethod
     def _sizes(p):
