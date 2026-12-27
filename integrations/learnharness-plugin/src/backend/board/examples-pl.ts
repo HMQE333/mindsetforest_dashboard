@@ -38,20 +38,20 @@ export const EXAMPLES_PL: Record<string, Params> = {
 	selection_pressure: { ordinary_name: "zwykłe bakterie", tough_name: "odporne bakterie", pressure_name: "antybiotyk", x_label: "dni" },
 	call_stack: { calls: ["silnia(4) = 4 · ?", "silnia(3) = 3 · ?", "silnia(2) = 2 · ?", "silnia(1) = 1"], waiting_name: "czeka", returns_name: "zwraca" },
 	template_copy: { old_name: "stara nić", new_name: "nowa nić" },
-	process_steps: { stages: ["usta", "żołądek", "jelito cienkie", "jelito grube"], changes: ["rozdrobniony i zwilżony", "kwas go rozkłada", "składniki idą do krwi", "woda wraca do ciała"], start_name: "kęs chleba", end_name: "to, co zostało", back_name: "jeszcze raz" },
+	process_steps: { stages: ["usta", "żołądek", "jelito cienkie", "jelito grube"], changes: ["rozdrobniony i zwilżony", "kwas go rozkłada", "składniki idą do krwi", "woda wraca do ciała"], start_name: "kęs chleba", end_name: "to, co zostało", back_name: "ponownie" },
 	disturbance_response: { event_name: "posiłek", level_name: "cukier we krwi, mg/dl", answer_name: "insulina", normal_name: "norma", x_label: "półgodziny" },
 	moving_source: { source_name: "karetka", front_name: "z przodu wyższy ton", behind_name: "z tyłu niższy ton" },
 	network_spread: { reached_name: "słyszeli plotkę" },
-	route: { places: ["Lizbona", "Madryt", "Paryż", "Monachium", "Mediolan", "Wiedeń"], links: ["Lizbona - Madryt: 6", "Madryt - Paryż: 10", "Madryt - Mediolan: 16", "Paryż - Monachium: 8", "Mediolan - Wiedeń: 9", "Monachium - Wiedeń: 4", "Mediolan - Monachium: 5"], thing_name: "paczka jedzie" },
-	exchange: { sides: ["telefon", "terminal", "bank"], messages: ["terminal > telefon: ile i komu", "telefon > terminal: kod na jeden raz", "terminal > bank: czy mogę to pobrać?", "bank > terminal: tak, wystarczy środków", "terminal > telefon: zapłacone"] },
+	route: { places: ["Lizbona", "Madryt", "Paryż", "Monachium", "Mediolan", "Wiedeń"], links: ["Lizbona - Madryt: 6", "Madryt - Paryż: 10", "Madryt - Mediolan: 16", "Paryż - Monachium: 8", "Mediolan - Wiedeń: 9", "Monachium - Wiedeń: 4", "Mediolan - Monachium: 5"], thing_name: "paczka jedzie", unit: "h" },
+	exchange: { sides: ["telefon", "terminal", "bank"], messages: ["terminal > telefon: ile i dla kogo", "telefon > terminal: jednorazowy kod", "terminal > bank: czy mogę pobrać?", "bank > terminal: tak, są środki", "terminal > telefon: zapłacone"] },
 	light_and_view: { source_name: "Słońce", body_name: "Księżyc", observer_name: "Ziemia", seen_name: "Księżyc na wieczornym niebie" },
 	ray_at_border: { first_name: "woda", second_name: "powietrze" },
-	thrown_body: { body_name: "piłka do kosza", x_label: "odległość, m", y_label: "wysokość, m" },
+	thrown_body: { body_name: "piłka", x_label: "odległość, m", y_label: "wysokość, m" },
 };
 /** General words that boxes come with. They fit any subject, so nobody is asked to write them. */
 const GENERAL: Record<string, string> = {
 	time: "czas", mean: "średnia", median: "mediana", waiting: "czeka", returns: "oddaje", fast: "szybko", slow: "wolno", pull: "przyciąganie", period: "okres",
-	threshold: "próg", "area ×": "pole ×", comparisons: "porównania", height: "wysokość", speed: "prędkość", value: "wartość", slope: "nachylenie", strips: "suma pasków", exact: "dokładnie", share: "część", again: "jeszcze raz", "distance, m": "odległość, m", "height, m": "wysokość, m",
+	threshold: "próg", "area ×": "pole ×", comparisons: "porównania", height: "wysokość", speed: "prędkość", value: "wartość", slope: "nachylenie", strips: "suma pasków", exact: "dokładnie", share: "część", again: "ponownie", "distance, m": "odległość, m", "height, m": "wysokość, m",
 };
 /** The box's own word in the language of the picture, when it is a general one. */
 export const generalWord = (word: string, lang: Lang): string | undefined => (Object.hasOwn(GENERAL, word) ? lang === "en" ? word : GENERAL[word] : undefined);
