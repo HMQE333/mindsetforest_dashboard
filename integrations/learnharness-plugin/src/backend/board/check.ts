@@ -388,6 +388,8 @@ export function spoilsUnit(was: unknown, now: unknown): boolean {
 	const extra = (text: string) => (text.match(/[\d/]/g) ?? []).length, words = (text: string) => flat(text).match(/\p{L}{2,}/gu) ?? [];
 	return extra(now) > extra(was) || words(was).length > words(now).length;
 }
+/** It only tells them to look: that answers nothing, so it cannot take the place of an answer. */
+export const onlyPoints = (text: string): boolean => sentences(text).length > 0 && sentences(text).every((part) => /^\W*(?:popatrz|patrz|spojrz|zobacz|porownaj|zwroc uwage|look|watch|see|notice|compare)\b/.test(flat(part)));
 /** The correction as far as it can be made, each part judged by itself, and why the rest is not. */
 export function parts(r: Reading, fix: Record<string, unknown>, narrow: readonly ReadonlySet<string>[] = cutWhenNarrow(r)): { fix: { title: string; say: string; steps: Record<string, unknown>[] }; refused: string[]; /** The picture itself becomes another one. */ picture: boolean } {
 	const { plan, lang, text: asked } = r, refused: string[] = [];
@@ -403,7 +405,9 @@ export function parts(r: Reading, fix: Record<string, unknown>, narrow: readonly
 		if (!rest) refused.push(`${what}: it only tells what is not shown`);
 		return rest;
 	};
-	const title = words(fix.title, plan.title, "title"), say = words(fix.say, plan.say, "say");
+	const title = words(fix.title, plan.title, "title");
+	let say = words(fix.say, plan.say, "say");
+	if (say && plan.say.trim() && onlyPoints(say) && !onlyPoints(plan.say)) { refused.push("say: it only tells where to look, and the answer would be gone"); say = ""; }
 	let picture = false;
 	const steps = changes.map((change, i): Record<string, unknown> => {
 		const old = plan.steps[i]!, at = `steps[${i}]`, caption = words(change.caption, old.caption, `${at}.caption`), only = caption ? { caption } : {};

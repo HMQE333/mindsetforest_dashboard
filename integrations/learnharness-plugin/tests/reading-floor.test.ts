@@ -127,6 +127,9 @@ test("each part of a correction is judged alone: a refused label takes no good t
 	// An excuse, or another language, takes only itself away.
 	const excuse = made({}, { say: "Tego obraz nie pokazuje." });
 	assert.deepEqual([excuse.fix.title, excuse.fix.say], ["Wcześniejszy start wygrywa", ""]);
+	// A call to look is no answer, so it takes the place of none; behind an answer it is welcome.
+	for (const pointing of ["Popatrz na dwie strony.", "Spójrz na linie. Porównaj ich końce.", "Look at both lines."]) assert.equal(made({}, { say: pointing }).fix.say, "", pointing);
+	assert.equal(made({}, { say: "Wcześniejszy start daje więcej lat zysku. Popatrz na końce linii." }).fix.say, "Wcześniejszy start daje więcej lat zysku. Popatrz na końce linii.");
 	// A unit takes no note with it, and a shorter one may not name another thing.
 	for (const unit of ["min/60 km", "kąta", "minut", "kąta na 60 km"]) assert.deepEqual([made({ params: { unit } }).fix.steps, made({ params: { unit } }).refused.length], [[{}], 1], unit);
 	assert.ok(spoilsUnit("min", "min/60 km") && spoilsUnit("arc min", "min") && !spoilsUnit("%", "% klientów") && !spoilsUnit("tysięcy", "tys. zł") && !spoilsUnit("", "zł/m2"));
