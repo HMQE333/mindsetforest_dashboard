@@ -32,7 +32,7 @@ export const forest: BackendModule<"forest", ForestApi> = {
 		const address = () => {
 			const key = hasKey ? s.secrets.get(KEY) : undefined;
 			if (!key) throw s.problem("no-key", { en: "MindsetForest is not connected.", pl: "MindsetForest nie jest podłączony." },
-				{ fix: { en: "Create an agent key in MindsetForest: Settings > Agents, and paste it in this plugin's settings.", pl: "Utwórz klucz agenta w MindsetForest: Ustawienia > Agenci i wklej go w ustawieniach tej wtyczki." }, goTo: "forest" });
+				{ fix: { en: "Create an agent key in MindsetForest: Settings > Agents (MCP), and paste it in this plugin's settings.", pl: "Utwórz klucz agenta w MindsetForest: Ustawienia > Agents (MCP) i wklej go w ustawieniach tej wtyczki." }, goTo: "forest" });
 			return { endpoint: saved.endpoint, key };
 		};
 		const status = (): ForestStatus => ({ ...saved, hasKey, ...(saved.scopes ? { canSave: saved.scopes.includes("notes") } : {}), ...(problem ? { problem } : {}) });
@@ -115,9 +115,9 @@ export const forest: BackendModule<"forest", ForestApi> = {
 					const where = optionalText(endpoint, "endpoint", 500);
 					const target = where ? readEndpoint(where) : saved.endpoint;
 					if (!target) throw s.problem("bad-input", { en: "This is not an address of MindsetForest.", pl: "To nie jest adres MindsetForest." },
-						{ fix: { en: "Copy the MCP address from MindsetForest: Settings > Agents. It starts with https:// and ends with /functions/v1/mcp.", pl: "Skopiuj adres MCP z MindsetForest: Ustawienia > Agenci. Zaczyna się od https:// i kończy na /functions/v1/mcp." }, goTo: "forest" });
+						{ fix: { en: "Copy the MCP address from MindsetForest: Settings > Agents (MCP). It starts with https:// and ends with /functions/v1/mcp.", pl: "Skopiuj adres MCP z MindsetForest: Ustawienia > Agents (MCP). Zaczyna się od https:// i kończy na /functions/v1/mcp." }, goTo: "forest" });
 					if (!KEY_SHAPE.test(secret)) throw s.problem("bad-input", { en: "This is not an agent key.", pl: "To nie jest klucz agenta." },
-						{ fix: { en: "The key starts with mfa_ and has 52 characters. MindsetForest shows it once, when you create it in Settings > Agents.", pl: "Klucz zaczyna się od mfa_ i ma 52 znaki. MindsetForest pokazuje go raz, przy tworzeniu w Ustawienia > Agenci." }, goTo: "forest" });
+						{ fix: { en: "The key starts with mfa_ and has 52 characters. MindsetForest shows it once, when you create it in Settings > Agents (MCP).", pl: "Klucz zaczyna się od mfa_ i ma 52 znaki. MindsetForest pokazuje go raz, przy tworzeniu w Ustawienia > Agents (MCP)." }, goTo: "forest" });
 					let next: Saved = { endpoint: target }, trouble: ForestStatus["problem"];
 					try { next = await check({ endpoint: target, key: secret }); }
 					catch (error) {

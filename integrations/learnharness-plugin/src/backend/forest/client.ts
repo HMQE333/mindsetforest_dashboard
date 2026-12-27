@@ -26,7 +26,7 @@ export function createClient(s: Pick<Services, "problem" | "signal">) {
 	let nextId = 1;
 	const unreachable = (why: string) => s.problem("forest-unreachable",
 		{ en: "MindsetForest did not answer: {why}", pl: "MindsetForest nie odpowiada: {why}" },
-		{ fix: { en: "Check the internet connection and the address in Settings > Agents of MindsetForest.", pl: "Sprawdź internet i adres w MindsetForest: Ustawienia > Agenci." }, goTo: "forest", values: { why: redact(why).slice(0, 200) } });
+		{ fix: { en: "Check the internet connection and the address in Settings > Agents (MCP) of MindsetForest.", pl: "Sprawdź internet i adres w MindsetForest: Ustawienia > Agents (MCP)." }, goTo: "forest", values: { why: redact(why).slice(0, 200) } });
 
 	async function once(to: Address, method: string, params: unknown, options: CallOptions): Promise<unknown> {
 		const ms = options.timeoutMs ?? TIMEOUT_MS;
@@ -48,7 +48,7 @@ export function createClient(s: Pick<Services, "problem" | "signal">) {
 		}
 		if (status === 401 || status === 403) throw s.problem("key-refused",
 			{ en: "MindsetForest refused the key.", pl: "MindsetForest odrzucił klucz." },
-			{ fix: { en: "It may have been revoked. Create a new one in MindsetForest: Settings > Agents, and paste it here.", pl: "Mógł zostać unieważniony. Utwórz nowy w MindsetForest: Ustawienia > Agenci i wklej go tutaj." }, goTo: "forest" });
+			{ fix: { en: "It may have been revoked. Create a new one in MindsetForest: Settings > Agents (MCP), and paste it here.", pl: "Mógł zostać unieważniony. Utwórz nowy w MindsetForest: Ustawienia > Agents (MCP) i wklej go tutaj." }, goTo: "forest" });
 		if (status >= 500 || status === 429) throw Object.assign(unreachable(`HTTP ${status}`), { transient: true });
 		let body: unknown;
 		try { body = JSON.parse(text); } catch { /* below */ }
@@ -75,7 +75,7 @@ export function createClient(s: Pick<Services, "problem" | "signal">) {
 				const scope = /no "([a-z]+)" permission/.exec(said)?.[1];
 				if (scope) throw s.problem("missing-scope",
 					{ en: 'This key has no "{scope}" permission.', pl: 'Ten klucz nie ma uprawnienia "{scope}".' },
-					{ fix: { en: 'Turn on "{scope}" for this agent in MindsetForest: Settings > Agents.', pl: 'Włącz "{scope}" dla tego agenta w MindsetForest: Ustawienia > Agenci.' }, goTo: "forest", values: { scope } });
+					{ fix: { en: 'Turn on "{scope}" for this agent in MindsetForest: Settings > Agents (MCP).', pl: 'Włącz "{scope}" dla tego agenta w MindsetForest: Ustawienia > Agents (MCP).' }, goTo: "forest", values: { scope } });
 				if (/not found/i.test(said)) throw s.problem("not-found", { en: "There is no such note in the Archive.", pl: "Nie ma takiej notatki w Archiwum." });
 				throw s.problem("bad-input", { en: "MindsetForest refused: {why}", pl: "MindsetForest odmówił: {why}" }, { values: { why: redact(said).slice(0, 300) } });
 			}

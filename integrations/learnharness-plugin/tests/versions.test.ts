@@ -382,7 +382,12 @@ test("undo while a change is drawn takes back that change and nothing more", asy
 	for (const slides of [0, 1]) {
 		const answers = [plan(), change({ gain: 3, title: "slow" })], host = await boardHost({ ask: () => answers.shift()! });
 		const first = await ask(host, "insulin");
-		if (slides) { await host.call("board.set", { ...at(first), params: { gain: 0.5 } }); await host.settled("home"); }
+		if (slides) {
+			// A slider leaves the board "ready", so its film can be there before its picture; a step back to that would rightly draw it.
+			await host.call("board.set", { ...at(first), params: { gain: 0.5 } });
+			await host.until(async () => (await host.board("home")).steps[0]!.still > first.steps[0]!.still);
+			await host.settled("home");
+		}
 		await host.call("board.ask", { scope: "home", text: "what if it is stronger", source: "typed" });
 		await host.until(async () => (await host.board("home")).phase === "drawing");
 		const back = await host.call("board.back", { boardId: first.id });

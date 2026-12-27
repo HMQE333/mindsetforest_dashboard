@@ -138,7 +138,7 @@ test("honest failures: revoked key, missing scope, offline, timeout, not MCP; on
 	const save = host.tools("teacher").find((t) => t.name === "archive_save")!;
 	const refused = await save.execute("1", { title: "a", text: "b" });
 	assert.equal((refused.details as any).problem.code, "missing-scope");
-	assert.match((refused.content[0] as { text: string }).text, /uprawnienia "notes".*Ustawienia > Agenci/);
+	assert.match((refused.content[0] as { text: string }).text, /uprawnienia "notes".*Ustawienia > Agents \(MCP\)/);
 	assert.equal((await host.call("forest.test")).canSave, false);
 
 	forest.revoke();

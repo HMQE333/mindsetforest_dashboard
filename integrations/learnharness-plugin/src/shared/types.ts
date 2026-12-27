@@ -120,8 +120,6 @@ export interface FactSpec {
 export interface FactRow { params: Params; facts: Record<string, FactValue>; /** English, for the model. Empty = fine. */ warnings: string[]; /** Only when asked with `words`: texts that a drawing cuts in either view, English, naming the parameter and what is seen. */ cuts?: string[]; /** Only when asked with `course`, for pictures with curves: at most 4. */ course?: Course[] }
 /** What one curve of the final picture does from its first point to its last. */
 export interface Course { name: string; /** Name of the axis it runs along. */ x?: string; first: number; middle: number; last: number; highest: number; highest_at: number; lowest: number; lowest_at: number }
-/** What a planner says the picture must show: a value, or a range [from, to] with null for an open end. */
-export type Expect = Record<string, FactValue | [number | null, number | null]>;
 
 /** The same box again, one or two parameters different. The step's own params are "this", `params` is
  * laid over them for "that". Names stand in the picture, at most 24 characters each. */

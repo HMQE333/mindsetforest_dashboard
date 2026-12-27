@@ -149,7 +149,7 @@ Wtyczka do LearnHarness. Cztery rzeczy:
 Rozpakuj ZIP do `mindsetforest-companion/dist/`, naciśnij Refresh plugins i włącz wtyczkę. Potem otwórz Tablicę i
 naciśnij **Przygotuj tablicę**: manim zainstaluje się sam, bez terminala (od 500 do 800 MB). Gdy karta graficzna w Windowsie
 jest za stara, pojawi się drugi przycisk, **Rysuj bez karty graficznej**. Klucz do Archiwum robisz w
-MindsetForest, w Settings > Agents, i wklejasz razem z adresem w ustawieniach wtyczki.
+MindsetForest, w Settings > Agents (MCP), i wklejasz razem z adresem w ustawieniach wtyczki.
 
 **Mówienie.** Mowę na tekst zamienia sam LearnHarness. Naciśnij **Mów** na tablicy: jeśli dyktowanie nie jest włączone,
 przycisk otworzy właściwe miejsce w ustawieniach. Wybierz Parakeet (on-device) i naciśnij Download. Jest za darmo, działa

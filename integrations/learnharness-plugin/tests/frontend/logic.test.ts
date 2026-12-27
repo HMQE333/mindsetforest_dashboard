@@ -7,7 +7,7 @@ import { layout } from "../../src/frontend/graph-view.ts";
 import { allWords, format, setLang } from "../../src/frontend/i18n.ts";
 import { lessonNow } from "../../src/frontend/lesson.ts";
 import { bridge } from "../../src/frontend/panel.ts";
-import { onGrid, readList, showNumber } from "../../src/frontend/params.ts";
+import { onGrid, readList, showNumber, spanOf } from "../../src/frontend/params.ts";
 import { createPump, createReader } from "../../src/frontend/pump.ts";
 import { keyAndAddress, rights } from "../../src/frontend/settings-page.ts";
 import { viewIn, waited } from "../../src/frontend/stage.ts";
@@ -50,6 +50,17 @@ test("any planned number lands on the slider's grid", () => {
 		}
 	}
 	assert.equal(showNumber(-0.5, 0.05), "\u22120.50"); assert.equal(showNumber(4, 1), "4");
+});
+test("a range made for true values in any unit gives a slider that can be moved by hand", () => {
+	const wide = { type: "number", min: 0, max: 100_000, step: 0.1, default: 4, wide: true, label: { en: "", pl: "" } } as const;
+	for (const at of [0.4, 4, 7.35, 60, 1250, 23_000]) {
+		const { min, max, step } = spanOf(wide, at);
+		assert.ok(min === 0 && max >= at * 4 && max <= at * 10 && (max - min) / step >= 100 && (max - min) / step <= 20_000, `${at}: ${min}..${max}/${step}`);
+		assert.equal(onGrid(at, { min, max, step }), at, "the picture's own number stands on the slider");
+	}
+	assert.equal(spanOf(wide, 90_000).max, 100_000); assert.equal(spanOf(wide, 0).max, 20);
+	assert.deepEqual(spanOf({ ...wide, wide: false }, 4), { min: 0, max: 100_000, step: 0.1 });
+	assert.equal(spanOf({ ...wide, type: "int", step: 1 }, 3).step, 1);
 });
 test("list fields accept what people type and refuse what the box cannot take", () => {
 	const words = { type: "list", item: "text", minItems: 2, maxItems: 3, default: [], label: { en: "", pl: "" } } as const;
