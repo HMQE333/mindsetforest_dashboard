@@ -40,17 +40,24 @@ class Cycle(Box):
         n = len(p.stages)
         w, h = (1.12 if n > 6 else 1.5) if narrow() else (1.28 if n > 6 else 1.6), 0.62 if max(map(len, p.stages)) > 14 else 0.48 if narrow() else 0.42
         c, rx, ry = area.center, min(4.9 if n > 4 else 4.0, area.w / 2 - w - 0.05), area.h / 2 - 0.5
-        self.angles = [np.pi / 2 - 2 * np.pi * k / n for k in range(n)]
-        self.at = lambda a: np.array([c[0] + rx * np.cos(a), c[1] + ry * np.sin(a)])
+        turn = lambda a: np.array([c[0] + rx * np.cos(a), c[1] + ry * np.sin(a)])        # noqa: E731
+        if narrow() and n > 6:      # seven or eight do not stand on so narrow a ring: three above, three below, one at each side
+            ry = area.h / 2 - h - 0.05
+            below = [(rx, -ry), (0, -ry), (-rx, -ry)] if n == 8 else [(0.55 * rx, -ry), (-0.55 * rx, -ry)]
+            spots = [np.array(c) + at for at in [(-rx, ry), (0, ry), (rx, ry), (rx, 0), *below, (-rx, 0)]]
+            self.paths = [np.linspace(a, b, 121) for a, b in zip(spots, [*spots[1:], spots[0]])]
+        else:
+            angles = [np.pi / 2 - 2 * np.pi * k / n for k in range(n)]
+            self.paths = [np.array([turn(a) for a in np.linspace(at, at - 2 * np.pi / n, 121)]) for at in angles]
         self.arrows, self.cards = [], []
         for k in range(n):
             color = SERIES[k % len(SERIES)]
-            arc = np.array([self.at(a) for a in np.linspace(self.angles[k], self.angles[k] - 2 * np.pi / n, 121)])
+            arc = self.paths[k]
             free = np.ones(len(arc), bool)
-            for spot in (self.at(self.angles[k]), self.at(self.angles[(k + 1) % n])):
+            for spot in (arc[0], arc[-1]):
                 free &= (np.abs(arc[:, 0] - spot[0]) > w + 0.08) | (np.abs(arc[:, 1] - spot[1]) > h + 0.08)
             self.arrows.append(arc[free] if free.sum() > 3 else None)
-            x, y = self.at(self.angles[k])
+            x, y = arc[0]
             strong = p.highlight == k + 1
             box = Area(x - w, y - h, x + w, y + h)
             self.cards.append(VGroup(card(box, color, color if strong else PANEL, 0.35 if strong else 1, 4 if strong else 2.5),
@@ -76,8 +83,8 @@ class Cycle(Box):
             shown = min(int(t) + 1, n)
             parts += self.cards[:shown]
             if t > n and t < 2 * n:
-                turn = self.angles[0] - 2 * np.pi * (t - n) / n
-                parts.insert(0, dot(self.at(turn), 0.16, YELLOW))
+                k = min(int(t - n), n - 1)
+                parts.insert(0, dot(self.paths[k][int(round(120 * min(t - n - k, 1)))], 0.16, YELLOW))
             return parts
 
         live = Live(draw, 0)
@@ -420,7 +427,7 @@ class Bars(Box):
         scale = (field.w - room * (2 if low < 0 else 1)) / max(high - low, 1e-12)
         self.zero = zero = field.x0 + (room if low < 0 else 0) - low * scale
         self.scale, self.unit, self.field = scale, p.unit, field
-        self.rows, words_ = [], []
+        self.rows, self.names = [], (words_ := [])
         for k, (name, value, strong) in enumerate(rows):
             color = YELLOW if strong else BLUE if not p.highlight else "#3F7F92"
             ink = YELLOW if strong else INK
@@ -472,8 +479,8 @@ class Bars(Box):
                 if not on:
                     continue
                 x = self.zero + value * self.scale * s
-                # The line stops at every number it would run through.
-                blocks = sorted((w.get_center()[1] - w.get_height() / 2 - 0.06, w.get_center()[1] + w.get_height() / 2 + 0.06) for *_, w in self.rows
+                # The line stops at every number and name it would run through.
+                blocks = sorted((w.get_center()[1] - w.get_height() / 2 - 0.06, w.get_center()[1] + w.get_height() / 2 + 0.06) for w in [*(r[-1] for r in self.rows), *self.names]
                                 if len(w.submobjects) and w.get_center()[0] - w.get_width() / 2 - 0.08 < x < w.get_center()[0] + w.get_width() / 2 + 0.08)
                 low = y0
                 for under, over in [*blocks, (y1, y1)]:

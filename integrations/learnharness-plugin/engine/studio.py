@@ -526,6 +526,16 @@ def texts_of(cls, params, lang=None) -> list[str]:
     return list(dict.fromkeys(t[:200] for t in found))[:60]
 
 
+def example_remarks(cls, lang=None) -> list[str]:
+    """What the drawing of the example should be looked at for, in either view, each once."""
+    p, out = kit.normalize(manifest_of(cls), manifest_of(cls)["example"]), {}
+    for view in ("compact", "wide"):
+        with speaking(lang, p), seen_in(cls, view):
+            for text in kit.drawing_remarks(_parts(cls, p)):
+                out.setdefault(re.sub(r"[\d.]+", "#", text)[-60:], f"in the {view} view: {text}")
+    return list(out.values())
+
+
 def cuts(cls, p) -> list[str]:
     """Which texts of these parameters are cut in the picture, in which view, and how much of them would fit."""
     out, seen = [], set()

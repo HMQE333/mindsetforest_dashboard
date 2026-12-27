@@ -211,6 +211,8 @@ def main() -> int:
                     except Exception as err:
                         raise ValueError(f"{studio.explain(err)} (with parameters {json.dumps(params)[:200]})") from None
                     image = image or drawn
+            with fence.limits(studio.GENERATED_SECONDS["frame"], on_kill):
+                table[0]["warnings"] += studio.example_remarks(cls, request_lang)
             stage = "render"
             for view in ("wide", "compact"):
                 problems = studio.watch(cls, cls.manifest["example"], view, True, on_kill)

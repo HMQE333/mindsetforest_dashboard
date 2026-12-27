@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import SKETCH, CurveNames, frame_of, ghost_curve, on_axis, other_side, plate, same_scale, sketch_word
+from boxes.common import GIVEN, SKETCH, CurveNames, corner_words, frame_of, ghost_curve, given_near, on_axis, other_side, plate, same_scale, sketch_word
 
 
 def _span(p):
@@ -132,7 +132,8 @@ class FunctionPlot(Box):
 
     def _range(self, sides):
         """Lowest and highest place of the picture, with room for the sway of a."""
-        return steady_range(np.concatenate([v for q in sides for v in (self.values(q.a, q), self.values(1.6 * q.a, q))]), zero=True)
+        seen = np.concatenate([v for q in sides for v in (self.values(q.a, q), self.values(1.6 * q.a, q))])
+        return steady_range(seen, zero=not far_from_zero(seen))
 
     def _setup(self, p):
         ys = self._formula(p)
@@ -141,7 +142,7 @@ class FunctionPlot(Box):
             raise ValueError("the formula has no value anywhere between these x")
         y = self._range(same_scale(self, p))
         top, rest = body(p).cut("top", 1.2 if narrow() else 0.65, 0.05)
-        self.plot = Plot(rest, (lo, hi), y, p.x_label, p.y_label)
+        self.plot = Plot(rest, (lo, hi), y, p.x_label, p.y_label, corner=corner_words(p, y))
         used = [n for n in "abc" if any(ch == n for ch in _names(p.expression))]
         self.used = used
         if narrow():
@@ -215,8 +216,8 @@ class CompareCurves(Box):
         "title": {"en": "Two curves compared", "pl": "Porównanie dwóch krzywych"},
         "says": {"en": "Which of two is larger, where they cross, how the gap grows.",
                  "pl": "Która z dwóch zależności jest większa, gdzie się przecinają i jak rośnie różnica."},
-        "always": {"en": "two formulas of one x on the same axes; a ring where they are equal",
-                   "pl": "dwa wzory tego samego x na tych samych osiach; każde kółko to miejsce, gdzie są równe"},
+        "always": {"en": "two formulas of one x on the same axes; a ring means equal there",
+                   "pl": "dwa wzory tego samego x na tych samych osiach; kółko znaczy, że w tym miejscu są równe"},
         "good_for": ["comparison", "linear against exponential", "crossover point", "break-even", "gap between two trends",
                      "porównanie", "próg opłacalności", "przecięcie", "różnica", "co się bardziej opłaca", "dwie krzywe"],
         "shape": ["two curves", "crossing", "gap"],
@@ -229,7 +230,7 @@ class CompareCurves(Box):
             "x_min": _x_from(0), "x_max": _x_to(5),
             "x_label": words("x", "Horizontal axis", "Oś pozioma"), "y_label": words("", "Vertical axis", "Oś pionowa"),
             "show_gap": switch(True, "Show the gap", "Zacieniuj różnicę"),
-            **SKETCH,
+            **SKETCH, **GIVEN,
             "floor_zero": switch(False, "Cut at 0: light, amounts, debt", "Utnij na zerze: światło, ilości, dług"),
             "mark_x": items([], "x where both values are written", "x, przy którym zapisać obie wartości", 0, 1, item="number"),
         },
@@ -330,12 +331,16 @@ class CompareCurves(Box):
             return []
         parts.append(dashed((here[0][0][0], a.y0), max((at for at, _, _ in here), key=lambda at: at[1]), INK, 2.5, opacity=0.8))
         parts += [dot(at, 0.13, color) for at, _, color in here]
-        words_ = [] if p.sketch else [label(fmt(value, within=2.6, size=0.36), 0.36, color, weight="SemiBold") for _, value, color in here]
+        said = [(at, fmt(value, within=2.6, size=0.36), color) for at, value, color in here]
+        if p.sketch:        # there only the numbers they gave themselves, each with its unit: the axis has no numbers
+            spread = float(np.nanmax(self.seen) - np.nanmin(self.seen))
+            said = [(at, on_axis(p.y_label, n)[-2 if len(on_axis(p.y_label, n)) > 2 else -1], color) for at, value, color in here if (n := given_near(p, value, spread)) is not None]
+        words_ = [label(text, 0.36, color, weight="SemiBold") for _, text, color in said]
         # Each number goes where the fewest lines run: around its dot, clear of the other one.
         lines = np.concatenate([np.stack([self.plot.px(self.xs), np.nan_to_num(self.plot.py(ys), nan=1e6)], 1) for ys in (self.a, self.b)]
                                + [[(here[0][0][0], y) for y in np.linspace(a.y0, max(at[1] for at, _, _ in here), 30)]])
         taken = list(self.taken)
-        for (at, _, _), word in zip(here, words_):
+        for (at, _, _), word in zip(said, words_):
             half = np.array([word.get_width() / 2, word.get_height() / 2])
             best = None
             for across in (1, -1):
@@ -356,9 +361,13 @@ class CompareCurves(Box):
         self.xs, self.a, self.b, cross = self._both(p)
         top, rest = body(p).cut("top", 1.1 if narrow() else 0.6, 0.05)
         everything = np.concatenate([v for q in same_scale(self, p) for v in self._both(q)[1:3]])
-        self.plot = Plot(rest, _span(p), steady_range(everything, zero=True), p.x_label, p.y_label, y_ticks=not p.sketch, corner=sketch_word(p))
+        self.seen = everything[np.isfinite(everything)] if np.isfinite(everything).any() else np.zeros(1)
+        # What stops at zero (light, debt) is an amount: its axis begins there. For the rest a thin band would hide the point.
+        y = steady_range(everything, zero=p.floor_zero or not far_from_zero(everything))
+        self.plot = Plot(rest, _span(p), y, p.x_label, p.y_label, y_ticks=not p.sketch, corner=corner_words(p, y))
         self.base = [title(p.title), legend([(p.first_name, BLUE), (p.second_name, YELLOW)], top, 0.32), self.plot.mob]
         self.cross_names, self.taken = [], []
+        cross = self._ringed(cross)
         # What the ring means, at the foot of the dashed line: the x of the first places where they meet, as the axis calls it.
         a = self.plot.area
         for x, y in [] if p.sketch else [c for c in cross[:2] if c[0] > self.xs[0]]:        # that both begin alike needs no number
@@ -371,8 +380,16 @@ class CompareCurves(Box):
                     self.taken.append((spot, half))
                     self.cross_names.append((x, plate(word.shift(np.array([*spot, 0.0])))))
                     break
-        self.cross, self.mark, self.mark_from = cross[:24], self._mark(p), (self._marked(p) or (np.inf,))[0]
+        self.cross, self.mark, self.mark_from = cross, self._mark(p), (self._marked(p) or (np.inf,))[0]
         self.both_from, self.both_names = self._as_one(p)
+
+    def _ringed(self, cross):
+        """The meetings worth a ring. Where both begin alike nobody overtakes anybody, there or right behind it; and more than
+        four rings are a pattern that hides the curves."""
+        lo, hi = self.plot.x
+        if cross and cross[0][0] <= lo + 1e-9 * (hi - lo):
+            cross = [c for c in cross if c[0] > lo + 0.06 * (hi - lo)]
+        return cross if len(cross) <= 4 else []
 
     def _foot(self, at, half, feet):
         """Beside the foot of a dashed line, where no other line ends and no word stands; to the right if there is room."""
@@ -398,6 +415,8 @@ class CompareCurves(Box):
             return np.inf, []
         i, j = max(runs, key=lambda r: r[1] - r[0])
         sign = "=" if np.mean(_equal(self.a, self.b)[i:j + 1] == 0) > 0.8 else "≈"
+        if sign == "≈" and (p.show_gap or p.mark_x):        # the picture is about how far they are apart
+            return np.inf, []
         said = ((p.first_name, BLUE), (sign, MUTED), (p.second_name, YELLOW))
         row = sum(text_width(clean(t), 0.32, "SemiBold") + 0.15 for t, _ in said) <= a.w * 0.6
         names = [label(text, 0.32, color, width=a.w * 0.6, lines=1 if row else 2, weight="SemiBold") for text, color in said]
@@ -509,7 +528,8 @@ class TangentSlope(Box):
         upper, lower = body(p).rows(2, 0.12)
         margin = 0.0
         for _ in range(2):  # the second time both have the wider margin, so their x axes line up
-            self.top = Plot(upper, (lo, hi), steady_range(self.ys), "", p.value_name, x_ticks=False, y_ticks=not p.sketch, margin=margin, corner=sketch_word(p))
+            level = steady_range(self.ys)
+            self.top = Plot(upper, (lo, hi), level, "", p.value_name, x_ticks=False, y_ticks=not p.sketch, margin=margin, corner=corner_words(p, level))
             self.low = Plot(lower, (lo, hi), steady_range(self.ds, zero=True), p.x_label, " ", y_ticks=not p.sketch, margin=margin)
             margin = max(self.top.margin, self.low.margin)
         self.name_at = (self.low.area.x0, lower.y1 - 0.22)

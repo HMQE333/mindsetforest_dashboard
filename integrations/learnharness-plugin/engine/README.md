@@ -23,6 +23,9 @@ draws; `label` then makes words 15% larger and never smaller than 11 px where th
 this on every box: example, extremes and long Polish words, in both views. A generated box from before the compact view is drawn
 in it when it fits, otherwise its wide picture is shown whole inside the compact frame.
 
+A new box is measured too (`box.py`): a dozen lines in a spot of half a unit are refused (`pile_problems`), a small drawing and names far
+from the thing in their color stand among the warnings of the first row of its table (`drawing_remarks`), for its author to look at.
+
 Drawing happens in the main thread, requests are read in another one, so `{"op": "cancel", "target": id}` stops a film at its
 next frame (about 20 ms, 70 at worst) and the worker lives on. Closing its input ends it after what is running.
 

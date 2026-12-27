@@ -60,6 +60,7 @@ export const EXAMPLES_PL: Record<string, Params> = {
 };
 /** General words that boxes come with. They fit any subject, so nobody is asked to write them. */
 const GENERAL: Record<string, string> = {
+	"": "", // a text that the program fills by itself, such as `given`
 	sketch: "szkic", "ends, magnified": "końce w powiększeniu", before: "przed", after: "po", target: "cel", steps: "kroki", seconds: "sekundy", stills: "zdjęcia", amount: "ilość", "real motion": "prawdziwy ruch", "drives it": "napędza", "others hold": "inni mają", mark: "znak", blocked: "odpadli", "new ones": "nowi",
 	time: "czas", mean: "średnia", median: "mediana", waiting: "czeka", returns: "oddaje", fast: "szybko", slow: "wolno", pull: "przyciąganie", period: "okres",
 	threshold: "próg", "area ×": "pole ×", comparisons: "porównania", height: "wysokość", speed: "prędkość", value: "wartość", slope: "nachylenie", strips: "suma pasków", exact: "dokładnie", gap: "różnica", then: "wtedy", now: "teraz", recipe: "przepis", "the same": "takie same", different: "różne", "light at noon": "światło w południe", day: "dzień", line: "linia", share: "część", again: "ponownie", "distance, m": "odległość, m", "height, m": "wysokość, m",
@@ -67,4 +68,4 @@ const GENERAL: Record<string, string> = {
 /** The box's own word in the language of the picture, when it is a general one. */
 export const generalWord = (word: string, lang: Lang): string | undefined => (Object.hasOwn(GENERAL, word) ? lang === "en" ? word : GENERAL[word] : undefined);
 export const exampleOf = (box: Manifest, lang: Lang): Params =>
-	lang === "pl" && box.origin === "builtin" ? { ...Object.fromEntries(Object.entries(box.params).flatMap(([name, spec]) => { const word = spec.type === "text" ? generalWord(spec.default, lang) : undefined; return word === undefined ? [] : [[name, word]]; })), ...box.example, ...EXAMPLES_PL[box.id] } : box.example;
+	lang === "pl" && box.origin === "builtin" ? { ...Object.fromEntries(Object.entries(box.params).flatMap(([name, spec]) => { const word = spec.type === "text" ? generalWord(spec.default, lang) : undefined; return !word ? [] : [[name, word]]; })), ...box.example, ...EXAMPLES_PL[box.id] } : box.example;

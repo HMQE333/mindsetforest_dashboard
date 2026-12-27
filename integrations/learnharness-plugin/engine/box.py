@@ -25,7 +25,7 @@ from manimlib.mobject import mobject as _mobjects
 from manimlib.mobject import numbers as _numbers
 from manimlib.mobject.mobject import Group, Mobject
 from manimlib.mobject.types.vectorized_mobject import VGroup, VMobject
-from manimlib.utils.color import rgb_to_hex
+from manimlib.utils.color import hex_to_rgb, rgb_to_hex
 from manimlib.utils.rate_functions import linear, smooth
 import text as _type
 from text import THIN, Label, clean, label, language, reading, sized, text_width  # noqa: F401
@@ -896,6 +896,16 @@ def value_range(values, zero=False, pad=0.08) -> tuple[float, float]:
     return lo - (0 if zero and lo == 0 else extra), hi + (0 if zero and hi == 0 else extra)
 
 
+def far_from_zero(values) -> bool:
+    """Whether what happens to these values would be a thin band on an axis from zero: body temperatures, years, pH."""
+    v = np.asarray(values, dtype=float).ravel()
+    v = v[np.isfinite(v)]
+    if not len(v) or v.min() <= 0 <= v.max():
+        return False
+    size, spread = float(np.abs(v).max()), float(np.ptp(v))
+    return 1e-6 * size < spread < 0.25 * size
+
+
 def steady_range(values, zero=False) -> tuple[float, float]:
     """Like value_range, but it moves in coarse steps, so a slider changes the curve and not the axis."""
     lo, hi = value_range(values, zero, pad=0.02)
@@ -925,13 +935,15 @@ class Plot:
     noted = None      # a list while somebody wants to know which curves a picture has: studio.course
 
     def __init__(self, area: Area, x, y, x_label="", y_label="", ticks=True, grid=True, x_ticks=True, y_ticks=True, margin=0.0, corner=""):
-        """`corner`: a word at the right end of the line of `y_label`, such as "sketch"."""
+        """`corner`: a word at the right end of the line of `y_label`, such as "sketch"; or several, of which the first is taken that
+        leaves the name of the axis whole."""
         self.x, self.y = (float(x[0]), float(x[1])), (float(y[0]), float(y[1]))
         x_ticks, y_ticks = ticks and x_ticks, ticks and y_ticks
         small, named = sized(0.25), sized(0.3)      # heights of a tick number and of an axis name
         across, up = (1.5, 0.95) if narrow() else (1.1, 0.7)    # room for one tick number
         self.names = (clean(x_label), clean(y_label))
-        corner = clean(corner)
+        corners = [clean(c) for c in (corner if isinstance(corner, (tuple, list)) else [corner])]
+        corner = corners[0]
         x_label, room_for_y = clean(x_label), bool(y_label or corner)     # " " keeps the place free for a label the box draws itself
         y_label = clean(y_label)
         bottom = (small + 0.21 if x_ticks else 0.12) + (named + 0.1 if x_label else 0)
@@ -956,6 +968,13 @@ class Plot:
         self.zero = (zero_x, zero_y)
         self.mob.add(segments([[(inner.x0, zero_y), (inner.x1, zero_y)], [(zero_x, inner.y0), (zero_x, inner.y1)]],
                               MUTED, 2.5))
+        self.from_zero = self.y[0] <= 0 <= self.y[1]
+        if not self.from_zero:      # broken at the end where zero would be: this axis does not begin there
+            end, way = (inner.y0, 1) if self.y[0] > 0 else (inner.y1, -1)
+            tooth = [(inner.x0 + x, end + way * y) for x, y in ((0, 0.2), (-0.1, 0.27), (0.1, 0.37), (-0.1, 0.47), (0.1, 0.57), (0, 0.64))]
+            if zero_x != inner.x0:
+                self.mob.add(line([(inner.x0, inner.y0), (inner.x0, inner.y1)], MUTED, 2.5))
+            self.mob.add(line([(inner.x0, end + way * 0.2), (inner.x0, end + way * 0.64)], BG, 6), line(tooth, INK, 3))
         gap = float(self.px(xs[1]) - self.px(xs[0])) if len(xs) > 1 else inner.w
         for v, word in zip(xs, tick_words(xs)):
             # A long number at the very end of the axis stands a little beside its place, not outside the picture.
@@ -966,7 +985,9 @@ class Plot:
             self.mob.add(label(word, 0.25, MUTED, at=(inner.x0 - 0.14, self.py(v)), width=left - 0.16, align="right"))
         if x_label:
             self.mob.add(label(x_label, 0.3, MUTED, at=(inner.x1, area.y0 + named * 0.57), width=inner.w, align="right"))
-        aside = min(text_width(corner, 0.32) + 0.05, 0.4 * inner.w) if corner else 0.0
+        fits = lambda c: text_width(c, 0.32) + (text_width(y_label, 0.3) + 0.6 if y_label else 0.1) <= inner.w        # noqa: E731
+        corner = next(filter(fits, corners), corners[-1])
+        aside = (text_width(corner, 0.32) + 0.05 if fits(corner) else min(text_width(corner, 0.32) + 0.05, 0.4 * inner.w)) if corner else 0.0
         if corner:
             self.mob.add(label(corner, 0.32, MUTED, at=(inner.x1, area.y1 - named * 0.67), width=aside, align="right"))
         if y_label:
@@ -1208,6 +1229,7 @@ def picture_problems(mobjects, strict: bool = False, whole: bool = False, room: 
 
     for mob in mobjects:
         walk(mob)
+    out += pile_problems(mobjects) if room else []
     for i, (text, lo, hi) in enumerate(found):
         if lo[0] < -FRAME_X or hi[0] > FRAME_X or lo[1] < -FRAME_Y or hi[1] > FRAME_Y:
             out.append(f'the text "{text[:40]}" leaves the frame {reach}')
@@ -1222,6 +1244,64 @@ def picture_problems(mobjects, strict: bool = False, whole: bool = False, room: 
             if color != other and small > 0.1 and apart > 0.35 * big and _covered(apart, small, big) > 0.5:
                 out.append(f"two discs hide each other at ({at[0]:.1f}, {at[1]:.1f}): move them apart or make them smaller")
     return out[:8]
+
+
+def _drawn(mobjects) -> list:
+    """(low corner, high corner, color as three numbers, how many lines it is made of, whether it is only lines) of everything that is
+    seen and is no word, except what has the color of the background."""
+    out, ground = [], np.array(hex_to_rgb(shown(BG)))
+
+    def walk(mob):
+        if isinstance(mob, Label) or getattr(mob, "text", None) and mob.submobjects:
+            return
+        if len(mob.data) and isinstance(mob, VMobject):
+            filled = mob.data["fill_rgba"][:, 3].max() > 0.05
+            drawn = mob.data["stroke_rgba"][:, 3].max() > 0.05 and mob.data["stroke_width"].max() > 0
+            color = mob.data["fill_rgba" if filled else "stroke_rgba"][0, :3]
+            if (filled or drawn) and np.abs(color - ground).max() > 0.02:
+                at = mob.data["point"][:, :2]
+                out.append((at.min(0), at.max(0), color, len(mob.get_subpaths()), not filled))
+        for sub in mob.submobjects:
+            walk(sub)
+
+    for mob in mobjects:
+        walk(mob)
+    return out
+
+
+def pile_problems(mobjects) -> list[str]:
+    """Many lines in a spot where nobody can tell one from another: mostly the very place that the question is about."""
+    return [f"{lines} lines lie within {hi[0] - lo[0]:.2f} x {hi[1] - lo[1]:.2f} units at ({(lo[0] + hi[0]) / 2:.1f}, {(lo[1] + hi[1]) / 2:.1f}), so nobody sees what happens there: "
+            "draw this place larger, with a scale chosen for these numbers"
+            for lo, hi, _, lines, only_lines in _drawn(mobjects) if only_lines and lines >= 12 and float((hi - lo).max()) < 0.6]
+
+
+def drawing_remarks(mobjects) -> list[str]:
+    """What is often a fault in a new box and not always, for the model that wrote it to look at: a small drawing, and names that
+    stand away from the thing in their color."""
+    parts, out = _drawn(mobjects), []
+    if not parts:
+        return out
+    size = np.max([hi for _, hi, *_ in parts], 0) - np.min([lo for lo, *_ in parts], 0)
+    share = float(size[0] * size[1]) / (4 * FRAME_X * FRAME_Y)
+    if share < 0.2:
+        out.append(f"without its words the drawing takes only {100 * share:.0f}% of the picture: the place that answers the question should fill at least a third; "
+                   "draw it larger, with fewer and shorter words")
+    neutral = [np.array(hex_to_rgb(shown(c))) for c in (INK, MUTED, FAINT, PANEL, BG, GHOST)]
+    far = []
+    for mob in (m for part in mobjects for m in part.get_family() if isinstance(m, Label) and len(m.submobjects)):
+        color = np.array(hex_to_rgb(shown(mob.tint)))
+        if re.search(r"\d|:", mob.text) or len(mob.text) < 3 or any(np.abs(color - n).max() < 0.02 for n in neutral):
+            continue
+        x0, y0, x1, y1 = (*mob.get_corner((-1, -1, 0))[:2], *mob.get_corner((1, 1, 0))[:2])
+        away = [(float(np.hypot(max(lo[0] - x1, x0 - hi[0], 0), max(lo[1] - y1, y0 - hi[1], 0))), np.abs(c - color).max() < 0.02) for lo, hi, c, *_ in parts]
+        own = min((d for d, same in away if same), default=0.0)
+        if own > 1.5 and min(d for d, _ in away) > 0.5:
+            far.append(f'"{mob.text[:30]}" ({own:.1f} units)')
+    if far:
+        out.append("words that stand away from what is drawn in their color: " + ", ".join(far[:4]) + ": "
+                   "write each name at its place, or join them with a thin line; the same goes for every other name in a list beside the drawing")
+    return out
 
 
 def axis_problems(mobjects) -> list[str]:
@@ -1241,4 +1321,4 @@ def _covered(apart, small, big) -> float:
     return (small ** 2 * (a - math.sin(2 * a) / 2) + big ** 2 * (b - math.sin(2 * b) / 2)) / (math.pi * small ** 2)
 
 
-__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "lru_cache", "rgb_to_hex", "Any", "Callable", "Iterable", "after_number", "is_counted", "axis_problems")]
+__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "lru_cache", "rgb_to_hex", "hex_to_rgb", "Any", "Callable", "Iterable", "after_number", "is_counted", "axis_problems", "pile_problems", "drawing_remarks")]

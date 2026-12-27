@@ -108,6 +108,8 @@ def test_errors_do_not_kill_it(worker):
 def test_check(worker):
     good = worker.ask(op="check", source=GOOD_BOX.replace("good_box", "fresh_box"))
     assert good["ok"] and good["manifest"]["id"] == "fresh_box" and good["jpeg"]
+    small = worker.ask(op="check", source=source("return ring((0, 0), 1)", facts='return {"size": 1}', name="small_box"))
+    assert small["ok"] and "at least a third" in small["table"][0]["warnings"][0]
     for text, stage in ((BAD_BOX, "fence"), ("class (", "fence"), (GOOD_BOX.replace("good_box", "orbit"), "load"),
                         (GOOD_BOX.replace('"max": 4', '"max": -9'), "load"),
                         (source("return dot((undefined_later, 0))\nundefined_later = 1"), "frame"),

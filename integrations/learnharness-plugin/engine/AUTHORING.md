@@ -61,6 +61,8 @@ Rules for a good box: one idea; motion that carries the meaning; correct mathema
 `text` or `list` parameter; numbers with ranges in which the picture stays readable, because each one
 becomes a slider. All numbers at their minimum and at their maximum must draw without overlap, in both views.
 In compact give the picture the top two thirds and at most one small plot, at least 1.2 high. No solid disc may hide another.
+The place that answers the question fills at least a third of the picture, in a comparison of each half: choose the scale for these numbers,
+not for the largest ones. Many lines within half a unit are refused. A part has its name right at it, not in a list beside the drawing, and every number that the rule uses is written.
 The whole film is checked, not only its end: words must not run over words on the way. Start the film before the event it explains. Never write a number that is true only at the end while something still grows.
 
 ## Manifest
@@ -120,7 +122,8 @@ between two. Only what is bright or dark by nature (sunlight, a shadow) is `real
   `.curve(xs, ys, color, width)`, `.under(xs, ys, color, opacity, base=0)`, `.px(x)`, `.py(y)`, `.area`.
   An axis of days, hours or years keeps its numbers (`y_ticks=False` hides only the others), and the moment you mark is written with its number: without them nobody finds
   "tomorrow" on it, and the check refuses it. A curve that may lie on another one: give the lower one to `plot.beneath` as (xs, ys), and the upper one is dashed there.
-  `steady_range(values, zero=True)` picks a y range that does not jump when a slider moves.
+  `steady_range(values, zero=True)` picks a y range that does not jump when a slider moves. Amounts begin at zero; where `far_from_zero(values)` says that the change would be
+  a thin band there (body temperature, years, pH) give `zero=False`: the axis is then drawn with a break, and `corner="..."` can say it in words.
 - `np`: only the names listed at the end. Also there: `math`, `random` (seeded), and manimgl's `Circle Square Rectangle Polygon Line Arrow Axes
   VGroup ParametricCurve ShowCreation FadeIn FadeOut Transform ReplacementTransform GrowArrow Indicate LaggedStart
   AnimationGroup UpdateFromAlphaFunc ValueTracker` and more, with their usual methods. Rate functions: `linear smooth

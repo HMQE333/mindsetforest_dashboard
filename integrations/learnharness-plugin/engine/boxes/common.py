@@ -33,6 +33,7 @@ def ghost_curve(plot, xs, ys):
 def on_axis(plot_label, value) -> list:
     """What a place on the axis means, the longest way first: "temperature: 9.1 °C", "9.1 °C", "9.1". An axis is named "what, unit" or "what (unit)"."""
     text = clean(plot_label)
+    text = re.sub(r"\s*[:,(]\s*\d[\d\s.,]*=.*$", "", text)        # "distance: 1 = the edge" explains a number of the axis
     cut = re.match(r"(.+?)(?:,\s*([^,()]+)|\s*\(([^()]+)\))$", text)
     unit = (cut.group(2) or cut.group(3)).strip() if cut else ""
     if cut and (len(unit) > 14 or re.search(r"\d", unit.replace("CO2", "").replace("m2", "").replace("m3", ""))):
@@ -45,6 +46,25 @@ def on_axis(plot_label, value) -> list:
 
 SKETCH = {"sketch": switch(False, "Sketch", "Szkic, bez liczb"),
           "sketch_name": words("sketch", "Word for a sketch", "Słowo: szkic", max=16, used_when={"sketch": [True]})}
+# The program fills it with the numbers of the request, "39 2.5"; nobody is asked for it. A sketch writes no amounts, but these are not made up.
+GIVEN = {"given": words("", "Numbers from the question, written even in a sketch", "Liczby z pytania, zapisane także w szkicu", max=120, used_when={"sketch": [True]})}
+
+
+def given_near(p, value, spread):
+    """The number they gave that this place of a curve stands for, or None. `spread`: how far the values of the picture reach."""
+    said = [float(n) for n in re.findall(r"(?<![\w.])-?\d+(?:\.\d+)?", p.given.replace("−", "-"))]
+    best = min(said, key=lambda n: abs(n - value), default=None)
+    return best if best is not None and abs(best - value) <= 0.01 * spread else None
+
+
+def corner_words(p, y) -> tuple:
+    """For Plot(corner=...): that this is a sketch, and that the axis does not begin at zero. Where there is no room for the
+    second one, the break in the axis says it alone."""
+    first = sketch_word(p) if "sketch" in p else ""
+    if y[0] <= 0 <= y[1]:
+        return (first,)
+    cut = "oś nie od zera" if language() == "pl" else "axis not from 0"
+    return (f"{first}, {cut}" if first else cut, first)
 
 
 def sketch_word(p) -> str:
