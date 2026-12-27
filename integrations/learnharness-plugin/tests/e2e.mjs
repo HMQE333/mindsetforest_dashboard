@@ -8,7 +8,7 @@
  * --python      use this engine for most of the walk. The private one is still installed once, by the button.
  * --no-install  skip that installation (needs --python, and O15 then counts as not checked).
  * --quick       time 6 boxes instead of all.
- * Needs: Chrome (CHROME_PATH), network for the installation. Three to five minutes; more on Windows.
+ * Needs: Chrome (CHROME_PATH), network for the installation. Six to nine minutes; five with --quick.
  * MFC_TEST_OPENGL=<folder of DLLs>  this machine has no OpenGL 3.3: check what the learner is told, then lend one. */
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";

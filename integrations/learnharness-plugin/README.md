@@ -134,7 +134,7 @@ npm run pack                        # dist/ and release/<id>-<version>.zip, chec
 
 ```
 node scripts/dev-app.mjs start --profile /tmp/try      # the real app, a throw-away profile, a scripted model
-node tests/e2e.mjs                                     # the whole walk, 4 to 6 minutes, one line per objective
+node tests/e2e.mjs                                     # the whole walk, 6 to 9 minutes, one line per objective
 ```
 
 `tests/e2e.mjs` installs the packed ZIP, drives the real interface in Chrome with the real engine, and prints
