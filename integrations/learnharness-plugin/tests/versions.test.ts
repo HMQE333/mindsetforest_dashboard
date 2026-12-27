@@ -566,9 +566,10 @@ test("a stopgap of words: the author starts at once, and its box takes the place
 test("the words that the author wrote for the new box come with it", async () => {
 	const say = "Klucz poznaje się po ząbkach. Każdy podnosi jedną szpilkę.", host = await stopgap({ n: 0 }, 0, {}, say);
 	await host.call("board.ask", { scope: "home", text: "jak zamek poznaje klucz", source: "typed" });
-	const now = await host.until(async () => { const b = await host.board("home"); return b?.steps[0]?.box === "pin_lock" && b.phase === "ready" && b; });
-	assert.equal(now.say, say);
-	await host.close();
+	try {
+		const now = await host.until(async () => { const b = await host.board("home"); return b?.steps[0]?.box === "pin_lock" && b.phase === "ready" && b; });
+		assert.equal(now.say, say); // in the language of the question, whatever the page speaks
+	} finally { await host.close(); }
 });
 test("nobody's place is taken: moved, rated, comparing, asking or elsewhere, the new box is only offered", async () => {
 	const touches: Record<string, (host: Awaited<ReturnType<typeof stopgap>>, board: Board) => Promise<unknown>> = {

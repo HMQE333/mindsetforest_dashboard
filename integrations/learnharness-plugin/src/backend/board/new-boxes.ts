@@ -6,7 +6,7 @@ import { MAX_ATTEMPTS, writeBox } from "./author.ts";
 import type { Engine } from "./engine.ts";
 import type { Memory } from "./graph.ts";
 import { complete } from "./params.ts";
-import { keyOf } from "./words.ts";
+import { keyOf, languageOf } from "./words.ts";
 
 /** Which new boxes are written, and when. Each costs calls of the strong model, so: one at a time, a short
  * line, the same idea only once, and by itself only a few a day. */
@@ -80,7 +80,7 @@ export async function openNewBoxes(s: Services, engine: Engine, boxFolder: strin
 			try {
 				if (!job.byLearner) { const day = today(); spent = await store.update((d) => (d.day === day ? { day, count: d.count + 1 } : { day, count: 1 })); }
 				tell(job, { state: "writing", attempt: 1 });
-				const box = await writeBox(s, engine, boxFolder, { missing: job.state.missing, asked: job.asked, concept: job.concept, nearest: job.nearest, lang: s.lang() }, signal, (change) => tell(job, change));
+				const box = await writeBox(s, engine, boxFolder, { missing: job.state.missing, asked: job.asked, concept: job.concept, nearest: job.nearest, lang: languageOf(job.asked) ?? s.lang() }, signal, (change) => tell(job, change));
 				delete job.state.error;
 				tell(job, { state: "ready", box, params: job.state.params ?? complete(box, box.example) });
 				for (const board of job.boards) host.finished(board);
