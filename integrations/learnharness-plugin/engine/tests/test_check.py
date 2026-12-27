@@ -1,0 +1,111 @@
+"""What the engine tells a planner and an author about a picture: cut words, empty names, courses of curves, a readable table,
+and layouts that only break while the film runs."""
+
+import numpy as np
+import pytest
+from conftest import SHELF, source
+
+import box as kit
+import fence
+import studio
+from tools.room import cuts as cut_words, full
+
+
+def row(box_id, **params):
+    options = {k: params.pop(k) for k in ("words", "course") if k in params}
+    return studio.fact_rows(SHELF.builtin[box_id], [params], **options)[0]
+
+
+@pytest.mark.parametrize("view", ["wide", "compact"])
+@pytest.mark.parametrize("box_id", sorted(SHELF.builtin))
+def test_what_the_manifest_promises_fits(box_id, view):
+    """Every text as long as its `max` says, in ordinary Polish words, every list full, all at once: nothing is cut and nothing collides."""
+    cls = SHELF.builtin[box_id]
+    for name, spec in cls.manifest["params"].items():
+        assert spec.get("item") != "text" or "max" in spec, f"{name} does not say how long its texts may be"
+    for seed in range(3):
+        texts = full(cls.manifest, seed=seed)
+        for numbers in ({}, *studio.extremes(cls.manifest)):
+            params = {**texts, **{n: v for n, v in numbers.items() if cls.manifest["params"][n]["type"] in ("number", "int")}}
+            assert cut_words(cls, params, view) == [], params
+            with studio.seen_in(cls, view):
+                assert kit.picture_problems(studio._parts(cls, kit.normalize(cls.manifest, params)), strict=True) == [], params
+
+
+def test_long_words_break_between_syllables():
+    import text
+    parts = {w: [w[:k] + "-" + w[k:] for k in text.syllable_ends(w)] for w in ("wschodniosłowiański", "przyciąganie", "sprzężenie", "cat")}
+    assert "wschodnio-słowiański" in parts["wschodniosłowiański"] or "wschodnios-łowiański" in parts["wschodniosłowiański"]
+    assert "przy-ciąganie" in parts["przyciąganie"] and "przycią-ganie" in parts["przyciąganie"]
+    assert not {"wschodn-iosłowiański"} & set(parts["wschodniosłowiański"]) and not {"pr-zyciąganie", "przyc-iąganie"} & set(parts["przyciąganie"])
+    assert parts["cat"] == []
+    mob = kit.label("wschodniosłowiańskie", 0.34, width=2.0, lines=3)
+    assert not mob.cut and "-" in mob.text
+
+
+def test_a_plan_learns_which_words_are_cut():
+    long = "poziom cukru na czczo rano u zdrowego człowieka przed śniadaniem"
+    cls = type("Tight", (SHELF.builtin["tipping_point"],), {})
+    cls.manifest = {**cls.manifest, "params": {**cls.manifest["params"], "after_name": kit.words("x", "a", "a", max=80)}}
+    found = studio.fact_rows(cls, [{"after_name": long}], words=True)[0]["cuts"]
+    assert len(found) == 1 and found[0].startswith("cut in the picture (compact view): after_name") and "characters there" in found[0]
+    fits = int(found[0].split("at most ")[1].split()[0])
+    assert 10 < fits < len(long)
+    assert row("tipping_point", after_name="wypalenie", words=True)["cuts"] == [] and "cuts" not in row("tipping_point")
+
+
+def test_names_that_only_repeat_the_values_are_noticed():
+    """A ruler that says "10 mln km" beside 10 000 000 names nothing (finding board4)."""
+    empty = row("scale_ladder", names=["1 mln km", "10 mln km", "10 bilionów km"], values=[1e6, 1e7, 1e13], unit="km")
+    assert any("only numbers" in w for w in empty["warnings"])
+    assert any("only numbers" in w for w in row("scale_ladder", names=["pH 6", "pH 4", "mleko"], values=[6, 4, 6.7])["warnings"])
+    for good in (dict(names=["Księżyc", "Słońce"], values=[3.8e5, 1.5e8]), dict(names=["sala 12", "sala 14"], values=[30, 25])):
+        assert row("scale_ladder", **good)["warnings"] == []
+    assert row("bars", names=["2019", "2020", "2021"], values=[4, 7, 9])["warnings"] == []
+
+
+def test_the_course_of_a_curve():
+    got = row("disturbance_response", push=-50, normal=90, span=20, strength=0.6, delay=2, level_name="glukoza", answer_name="wątroba", x_label="godziny", course=True)["course"]
+    level = next(c for c in got if c["name"] == "glukoza")
+    assert level["first"] == 90 and level["lowest"] == 40 and level["highest"] > 90 and level["lowest_at"] < level["highest_at"]
+    assert any(c["name"] == "wątroba" for c in got) and len(got) <= 4
+    assert "course" not in row("cycle", course=True) and "course" not in row("disturbance_response")
+    assert kit.Plot.noted is None
+
+
+BUILD = "return [title('ok'), dot((p.x, 0), 0.5, BLUE)]"
+X = '"x": {"type": "number", "min": -4, "max": 4, "step": 0.1, "default": 0, "label": {"en": "x", "pl": "x"}}'
+
+
+def test_the_table_shows_every_value_once():
+    """An author reads the table to see whether the box is true: the middle of a main slider and every word must be in it."""
+    cls = fence.load(source(BUILD, params=X, facts="return {'side': 'left' if p.x < -1 else 'right' if p.x > 2.5 else 'middle', 'place': p.x}",
+                            spec='"side": {"label": {"en": "s", "pl": "s"}}, "place": {"label": {"en": "p", "pl": "p"}}').replace('"main": []', '"main": ["x"]'))
+    table = studio.fact_table(cls)
+    assert [r["params"]["x"] for r in table[:4]] == [0, -4, 0, 4]
+    assert {r["facts"]["side"] for r in table} == {"left", "middle", "right"} and len(table) <= studio.MAX_TABLE
+
+
+def test_a_film_is_watched_not_only_its_end():
+    clear = "return [label('a', 0.4, at=(-3, 0)), label('b', 0.4, at=(3, 0))]"
+    crash = "scene.add(label('first words', 0.4, at=(0, 0)), label('other words', 0.4, at=(0.3, 0)))\nscene.wait(1)\nscene.play(FadeIn(dot((0, 2), 0.3)), run_time=2)"
+    assert "overlap" in studio.watch(fence.load(source(clear, animate=crash)), {}, "compact", True)[0]
+    # Passing each other for a moment is what films are for.
+    passing = "a, b = label('ab', 0.4, at=(-3, 0)), label('cd', 0.4, at=(3, 0))\nscene.add(b)\nscene.play(Live(lambda x: label('ab', 0.4, at=(x, 0)), -3).to(5, 3))"
+    assert studio.watch(fence.load(source(clear, animate=passing)), {}, "wide", True) == []
+
+
+@pytest.mark.parametrize("box_id", sorted(SHELF.builtin))
+def test_no_film_of_ours_breaks_on_the_way(box_id):
+    cls = SHELF.builtin[box_id]
+    for view in ("wide", "compact"):
+        assert studio.watch(cls, cls.manifest["example"], view) == []
+
+
+def test_things_that_hide_each_other_and_flat_plots():
+    sun, moon = kit.dot((0, 0), 0.8, kit.YELLOW), kit.dot((0.5, 0), 0.4, kit.BLUE)
+    assert "hide each other" in kit.picture_problems([sun, moon], room=True)[0] and kit.picture_problems([sun, moon], strict=True) == []
+    assert kit.picture_problems([sun, kit.dot((0, 0), 0.3, kit.BLUE)], room=True) == []       # an eye
+    assert kit.picture_problems([sun, kit.dot((1.1, 0), 0.4, kit.BLUE)], room=True) == []
+    flat = kit.Plot(kit.Area(-3, 0, 3, 1.3), (0, 1), (0, 1), "x", "y")
+    assert "too flat" in kit.picture_problems([flat.mob], room=True)[0]

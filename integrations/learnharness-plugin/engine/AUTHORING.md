@@ -95,7 +95,7 @@ code draws both, so take every place from `body(p)` or `BODY` and never write an
 
 ## Text
 
-- `label(text, size=0.34, color=INK, at=(0, 0), width=None, lines=1, align="center", weight="Regular", smallest=0.3)`
+- `label(text, size=0.34, color=INK, at=(0, 0), width=None, lines=1, align="center", weight="Regular", smallest=0.28)`
   Always give `width`: the text then wraps to `lines`, shrinks to `smallest` (nothing gets smaller than can be read), and is
   cut at the end; a cut word in the example is refused. One line takes about 1.3 x size. `align="left"`
   puts the left edge at `at`. `weight="SemiBold"` for headings.

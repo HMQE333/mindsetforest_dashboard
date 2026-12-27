@@ -3,7 +3,7 @@
 import numpy as np
 
 from box import *
-from boxes.common import ghost_curve, names_row, other_side, same_scale
+from boxes.common import CurveNames, ghost_curve, other_side, same_scale
 
 
 def _span(p):
@@ -79,8 +79,7 @@ class FunctionPlot(Box):
         if not np.isfinite(ys).any():
             raise ValueError("the formula has no value anywhere between these x")
         y = steady_range(np.concatenate([v for q in same_scale(self, p) for v in (self.values(q.a, q), self.values(1.6 * q.a, q))]), zero=True)
-        names, area = names_row(self, body(p), BLUE)
-        top, rest = area.cut("top", 1.2 if narrow() else 0.65, 0.05)
+        top, rest = body(p).cut("top", 1.2 if narrow() else 0.65, 0.05)
         self.plot = Plot(rest, (lo, hi), y, p.x_label, p.y_label)
         used = [n for n in "abc" if any(ch == n for ch in _names(p.expression))]
         self.used = used
@@ -88,11 +87,14 @@ class FunctionPlot(Box):
             left, right = top.rows(2) if used else (top, top)
         else:
             left, right = top.cut("left", top.w * (0.6 if used else 1.0), 0.3)
-        self.base = [title(p.title), self.plot.mob, *names,
+        self.base = [title(p.title), self.plot.mob,
                      formula("y = " + to_tex(p.expression, ("x", "a", "b", "c")), 0.42, BLUE, at=(self.plot.area.x0, left.cy),
                              width=left.w - 1, height=0.62, align="left")]
-        if other_side(self):
-            self.base.append(ghost_curve(self.plot, self.xs, self.values(other_side(self).a, other_side(self))))
+        q = other_side(self)
+        other = (self.xs, self.values(q.a, q)) if q else None
+        self.names = CurveNames(self, self.plot, (self.xs, ys), other, BLUE)
+        if q:
+            self.base += [ghost_curve(self.plot, *other), *self.names.still]
         self.spot = ((self.plot.area.x0, right.cy) if narrow() else (self.plot.area.x1, right.cy)), right.w - (1 if narrow() else 0)
 
     def _readout(self, p, a):
@@ -105,7 +107,7 @@ class FunctionPlot(Box):
 
     def build(self, p):
         self._setup(p)
-        return [*self.base, *self._readout(p, p.a), self.plot.curve(self.xs, self.values(p.a, p))]
+        return [*self.base, *self._readout(p, p.a), self.plot.curve(self.xs, self.values(p.a, p)), *self.names.own()]
 
     def animate(self, scene, p):
         self._setup(p)
@@ -117,7 +119,7 @@ class FunctionPlot(Box):
             n = max(2, int(u * 400) + 1)
             y = ys[n - 1]
             tip = [dot(self.plot.at(self.xs[n - 1], y), 0.11, YELLOW)] if np.isfinite(y) and u < 1 else []
-            return [self.plot.curve(self.xs[:n], ys[:n]), *tip]
+            return [self.plot.curve(self.xs[:n], ys[:n]), *self.names.own(self.xs[n - 1]), *tip]
 
         live = Live(trace, 0)
         scene.play(live.to(1, 2.4))
@@ -245,7 +247,7 @@ class TangentSlope(Box):
             "x_min": number(-100, 100, 0, "From x", "Od x", 0.5), "x_max": number(-100, 100, 8, "To x", "Do x", 0.5),
             "x_label": words("x", "Horizontal axis", "Oś pozioma"),
             "value_name": words("value", "Name of the curve", "Nazwa krzywej"),
-            "slope_name": words("slope", "Name of the slope", "Nazwa nachylenia"),
+            "slope_name": words("slope", "Name of the slope", "Nazwa nachylenia", max=30),
         },
         "facts": {
             "value_there": fact("value where it stops", "wartość tam, gdzie się zatrzymuje"), "slope_there": fact("slope where it stops", "nachylenie tam, gdzie się zatrzymuje"),
@@ -338,8 +340,8 @@ class AreaUnderCurve(Box):
             "end": number(-100, 100, 4, "End of the area", "Koniec pola", 0.1),
             "strips": integer(1, 60, 12, "Number of strips", "Liczba pasków"),
             "x_label": words("x", "Horizontal axis", "Oś pozioma"), "y_label": words("", "Vertical axis", "Oś pionowa"),
-            "sum_name": words("strips", "Name of the sum", "Nazwa sumy"),
-            "area_name": words("exact", "Name of the area", "Nazwa pola"),
+            "sum_name": words("strips", "Name of the sum", "Nazwa sumy", max=26),
+            "area_name": words("exact", "Name of the area", "Nazwa pola", max=30),
         },
         "facts": {
             "strips_sum": fact("sum of the strips", "suma pasków"), "exact": fact("exact area", "dokładne pole"),

@@ -10,10 +10,13 @@ import io
 import json
 import math
 import os
+import re
 import sys
 import tempfile
 import time
 import weakref
+
+import numpy as np
 
 import box as kit
 import fence
@@ -22,6 +25,7 @@ import headless
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOLD = 0.8                # the final picture stays this long at the end of a film
 GENERATED_SECONDS = {"load": 5.0, "facts": 10.0, "frame": 10.0, "render": 45.0}
+MAX_TABLE = 16            # rows that a model reads to see whether a new box is true
 MAX_FILM = 12.0           # seconds of film; boxes aim for 3 to 6
 
 
@@ -256,7 +260,7 @@ def _still(cls, p, versus, view, width, height, generated, strict=False, whole=F
     with seen_in(cls, framing):
         parts = _parts(cls, p, versus)
         if strict:
-            problems = kit.picture_problems(parts, strict=True, whole=whole)
+            problems = kit.picture_problems(parts, strict=True, whole=whole, room=whole)
             if problems:
                 raise ValueError(f"in the {view} view: " + "; ".join(problems))
         return _draw(parts, width, height, SHAPES[framing])
@@ -308,6 +312,44 @@ def _play(cls, p, versus, view, out, size, encode, generated) -> float:
             raise
 
 
+def watch(cls, params, view, generated=False, on_kill=None) -> list[str]:
+    """Runs the animation without drawing it and says what is wrong in its first picture, or stays wrong for more than a
+    moment: words over words, or anything outside the frame. Things may pass each other."""
+    found: dict = {}
+
+    class Watched(headless.BoardScene):
+        def update_frame(self, dt=0, force_draw=False):
+            headless.check_wanted()
+            self.increment_time(dt)
+            if self.time > MAX_FILM:
+                raise RuntimeError(f"the animation is longer than {MAX_FILM:.0f} s")
+            self.update_mobjects(dt)
+            if self.time >= self.next_look:
+                self.next_look = self.time + 0.4
+                self.looks += 1
+                for problem in kit.picture_problems(self.mobjects):
+                    # The moving words change ("3 of 5"), the place where they stand does not.
+                    found.setdefault(re.sub(r"[\d.]+", "#", problem), [problem, []])[1].append(self.looks)
+
+        next_look, looks = 0.0, 0
+
+        def emit_frame(self):
+            pass
+
+        def wait(self, duration=None, *_, **__):
+            self.update_frame(0)
+            self.increment_time(self.default_wait_time if duration is None else float(duration))
+
+    p = kit.normalize(manifest_of(cls), params)
+    with _Guarded(generated, GENERATED_SECONDS["render"], on_kill), seen_in(cls, view):
+        scene = Watched(160, 90, 12, kit.BG, None, SHAPES[view])
+        try:
+            _box(cls).animate(fence.Stage(scene), p)
+        finally:
+            scene.camera.release()
+    return [problem for problem, looks in found.values() if looks[0] == 1 or any(b - a == 1 and c - b == 1 for a, b, c in zip(looks, looks[1:], looks[2:]))]
+
+
 def film_size(manifest, quality="draft", view="wide", compare=None) -> tuple:
     if kit.compare_mode(manifest, compare) != "halves":
         return headless.SIZES[quality][_view(view)]
@@ -343,8 +385,9 @@ def film(cls, params, out, quality="draft", generated=False, on_kill=None, view=
 
 # --- Facts ---------------------------------------------------------------------------------------
 
-def fact_rows(cls, many, generated=False, on_kill=None, strict=False) -> list[dict]:
-    """What the box computes for each set of parameters, with a warning where its own bounds are left."""
+def fact_rows(cls, many, generated=False, on_kill=None, strict=False, words=False, course=False) -> list[dict]:
+    """What the box computes for each set of parameters, with a warning where its own bounds are left. With `words` also
+    which texts a view cuts, with `course` also what each curve does."""
     m = kit.complete_manifest(manifest_of(cls))
     rows = []
     with _Guarded(generated, GENERATED_SECONDS["facts"], on_kill):
@@ -357,7 +400,11 @@ def fact_rows(cls, many, generated=False, on_kill=None, strict=False) -> list[di
                 raise ValueError(f"facts must return exactly {sorted(m['facts'])}, it returned {names}")
             facts = {name: _value(name, got[name], strict) for name in m["facts"]}
             rows.append({"params": dict(p), "facts": facts,
-                         "warnings": [w for name, spec in m["facts"].items() if (w := _warning(name, spec, facts[name]))]})
+                         "warnings": [w for name, spec in m["facts"].items() if (w := _warning(name, spec, facts[name]))] + _only_numbers(p)})
+            if words:
+                rows[-1]["cuts"] = cuts(cls, p)
+            if course and (seen := curves(cls, p)):
+                rows[-1]["course"] = seen
     return rows
 
 
@@ -377,6 +424,99 @@ def _value(name, value, strict):
     raise ValueError(f"the fact {name} must be a number, True, False, a short text or None, not {type(value).__name__}")
 
 
+_COUNT = re.compile(r"[-−+~]?\d[\d\s.,]*(?:[·x×*]\s*10\s*[\^]?\s*[-−⁻]?[\d⁰¹²³⁴⁵⁶⁷⁸⁹]+)?")
+_TIMES = {"tys": 1e3, "k": 1e3, "thousand": 1e3, "mln": 1e6, "milion": 1e6, "million": 1e6, "m": 1e6, "mld": 1e9, "miliard": 1e9, "bn": 1e9}
+
+
+def _only_numbers(p) -> list[str]:
+    """Names that only repeat the value they stand beside ("10 mln km" at 1e7 km): the picture then names nothing."""
+    names, values = p.get("names"), p.get("values")
+    if not (isinstance(names, list) and isinstance(values, list) and names and isinstance(names[0], str)):
+        return []
+    empty = []
+    for name, value in zip(names, values):
+        found = _COUNT.search(name)
+        if not found or len(re.findall(r"[^\W\d_]{2,}", name)) > 2:
+            continue
+        rest = name[found.end():].strip().lower()
+        try:
+            count = float(re.match(r"[-+]?[\d.]+", found.group().replace(" ", "").replace(",", ".").replace("−", "-").lstrip("~")).group().rstrip("."))
+        except (AttributeError, ValueError):
+            continue
+        # "1 mln km" says itself that it is a count; "pH 6" and "5 km" only repeat the value.
+        times = next((v for k, v in _TIMES.items() if len(k) > 1 and rest.startswith(k)), 1)
+        if times > 1 or "10" in found.group()[2:] or (value and abs(count - value) <= 1e-6 * abs(value)):
+            empty.append(name)
+    if 2 * len(empty) < min(len(names), len(values)) or len(empty) < 2:
+        return []
+    return [f"names says only numbers ({', '.join(empty[:3])}): put there the things that have these values, each by its own name"]
+
+
+def _asks(manifest, p):
+    """Every text the learner sees: (parameter, or parameter[place], its words)."""
+    for name, spec in manifest["params"].items():
+        if spec["type"] == "text" and p[name]:
+            yield name, kit.clean(p[name])
+        elif spec["type"] == "list" and spec["item"] == "text":
+            for k, text in enumerate(p[name]):
+                yield f"{name}[{k + 1}]", kit.clean(text)
+
+
+def cuts(cls, p) -> list[str]:
+    """Which texts of these parameters are cut in the picture, in which view, and how much of them would fit."""
+    out, seen = [], set()
+    for view in ("compact", "wide"):
+        with seen_in(cls, view):
+            try:
+                labels = [m for part in _parts(cls, p) for m in part.get_family() if isinstance(m, kit.Label) and m.cut and len(m.submobjects)]
+            except Exception:       # the picture itself will say what is wrong
+                continue
+        for mob in labels:
+            asked = [(len(text), name, text) for name, text in _asks(manifest_of(cls), p) if len(text) > 2 and text in mob.asked]
+            if not asked or max(asked)[1] in seen:
+                continue
+            _, name, text = max(asked)
+            seen.add(name)
+            kept = mob.text.split("…")[0].replace("- ", "")
+            fits = max(len(kept) - mob.asked.find(text), 3)
+            out.append(f'cut in the picture ({view} view): {name} "{text}" shows "{mob.text}"; at most {fits} characters there')
+    return out[:8]
+
+
+def curves(cls, p) -> list[dict]:
+    """What each curve of the final picture does, at most four, read off the numbers that are drawn."""
+    kit.Plot.noted = []
+    try:
+        labels = [m for part in _parts(cls, p) for m in part.get_family() if isinstance(m, kit.Label) and len(m.submobjects)]
+        noted = kit.Plot.noted
+    except Exception:
+        return []
+    finally:
+        kit.Plot.noted = None
+    out, seen = [], set()
+
+    def short(v):
+        return float(f"{v:.4g}")
+
+    for plot, xs, ys, color in noted:
+        ys = np.broadcast_to(ys, xs.shape) if ys.shape != xs.shape and ys.size == 1 else ys
+        good = np.isfinite(xs) & np.isfinite(ys) if ys.shape == xs.shape and xs.ndim == 1 else np.zeros(0, bool)
+        if good.sum() < 5:
+            continue
+        x, y = xs[good], ys[good]
+        key = (short(x[0]), short(x[-1]), short(y[0]), short(y[-1]), short(y[len(y) // 2]))
+        if key in seen:
+            continue
+        seen.add(key)
+        # The curve goes by the words in its own color, else by the name of the axis.
+        name = next((m.asked for m in labels if m.tint == color and len(re.findall(r"[^\W\d_]", m.asked)) > 1), "") or plot.names[1] or "curve"
+        top, low, middle = int(np.argmax(y)), int(np.argmin(y)), int(np.argmin(np.abs(x - (x[0] + x[-1]) / 2)))
+        out.append({"name": re.sub(r":\s*[-−\d].*$", "", name)[:40], **({"x": plot.names[0]} if plot.names[0] else {}),
+                    "first": short(y[0]), "middle": short(y[middle]), "last": short(y[-1]),
+                    "highest": short(y[top]), "highest_at": short(x[top]), "lowest": short(y[low]), "lowest_at": short(x[low])})
+    return out[:4]
+
+
 def _warning(name, spec, value):
     if "is" in spec:
         wrong = value is not spec["is"]
@@ -389,14 +529,29 @@ def _warning(name, spec, value):
 
 
 def fact_table(cls, generated=False, on_kill=None) -> list[dict]:
-    """The example, then each number alone at its lowest and at its highest. Raises where the box cannot be trusted."""
+    """The example, then each number alone at its lowest and at its highest, a main one also in the middle. Then, for facts that are
+    words or true and false, one row for every value that some place of a main slider gives and no row had yet. Raises where
+    the box cannot be trusted."""
     m = manifest_of(cls)
-    example = m["example"]
-    cases = [example] + [{**example, n: s[end]} for n, s in m["params"].items() if s["type"] in ("number", "int")
-                         for end in ("min", "max")]
+    example, main = m["example"], m.get("main") or []
+
+    def places(s, shares):
+        return [round(v) if s["type"] == "int" else round(v, 6) for v in (s["min"] + (s["max"] - s["min"]) * share for share in shares)]
+
+    numbers = {n: s for n, s in m["params"].items() if s["type"] in ("number", "int")}
+    first = [{**example, n: v} for n in [*[n for n in main if n in numbers], *[n for n in numbers if n not in main]]
+             for v in places(numbers[n], (0, 0.5, 1) if n in main else (0, 1))]
+    cases = [example] + first[:MAX_TABLE - 4]
     rows = fact_rows(cls, cases, generated, on_kill, strict=True)
     if len(rows) > 1 and all(row["facts"] == rows[0]["facts"] for row in rows):
         raise ValueError("facts are the same whatever the numbers are: compute them from p, with the functions that draw the picture")
+    said = {(k, v) for row in rows for k, v in row["facts"].items() if isinstance(v, (bool, str))}
+    more = [{**example, n: v} for n in main if n in numbers for v in places(numbers[n], np.linspace(0.05, 0.95, 13))]
+    for row in fact_rows(cls, more, generated, on_kill, strict=True):
+        new = {(k, v) for k, v in row["facts"].items() if isinstance(v, (bool, str))} - said
+        if new and len(rows) < MAX_TABLE:
+            rows.append(row)
+            said |= new
     if rows[0]["warnings"]:
         raise ValueError("the example itself misleads: " + "; ".join(rows[0]["warnings"]))
     return rows

@@ -45,7 +45,7 @@ def test_a_switch_that_must_be_on():
 def test_the_table_takes_each_number_to_its_ends():
     cls = fence.load(box("return {'double': p.x + 100 * p.y}", '"double": {"label": {"en": "f", "pl": "f"}}', NUMBER.format("x") + ", " + NUMBER.format("y")))
     assert [r["params"] for r in studio.fact_table(cls, True)] == [
-        {"x": 5, "y": 5}, {"x": 0, "y": 5}, {"x": 10, "y": 5}, {"x": 5, "y": 0}, {"x": 5, "y": 10}]
+        {"x": 5, "y": 5}, {"x": 0, "y": 5}, {"x": 5, "y": 5}, {"x": 10, "y": 5}, {"x": 5, "y": 0}, {"x": 5, "y": 10}]       # x is the main one: its middle too
 
 
 @pytest.fixture(scope="module")
@@ -73,7 +73,7 @@ def test_check_refuses_facts_that_cannot_be_trusted(worker, change, words):
 def test_check_returns_the_table(worker):
     reply = worker.ask(op="check", source=box())
     assert reply["ok"], reply
-    assert [row["facts"]["double"] for row in reply["table"]] == [10, 0, 20] and reply["table"][2]["warnings"]
+    assert [row["facts"]["double"] for row in reply["table"]] == [10, 0, 10, 20] and reply["table"][3]["warnings"]
     assert reply["manifest"]["main"] == ["x"] and reply["manifest"]["ghost"] == []
 
 

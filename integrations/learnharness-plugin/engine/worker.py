@@ -183,7 +183,7 @@ def main() -> int:
             many = request.get("params")
             if not isinstance(many, list) or len(many) > 200:
                 raise ValueError("params must be a list of at most 200 sets of parameters")
-            return {"rows": studio.fact_rows(cls, many, generated, on_kill)}
+            return {"rows": studio.fact_rows(cls, many, generated, on_kill, words=bool(request.get("words")), course=bool(request.get("course")))}
         if op == "check":
             return check(request.get("source"), on_kill)
         raise ValueError(f"unknown op {op!r}")
@@ -212,6 +212,10 @@ def main() -> int:
                         raise ValueError(f"{studio.explain(err)} (with parameters {json.dumps(params)[:200]})") from None
                     image = image or drawn
             stage = "render"
+            for view in ("wide", "compact"):
+                problems = studio.watch(cls, cls.manifest["example"], view, True, on_kill)
+                if problems:
+                    raise ValueError(f"during the film in the {view} view: " + "; ".join(problems[:3]))
             with tempfile.TemporaryDirectory(prefix="lh-check-") as folder:
                 seconds, _ = studio.film(cls, cls.manifest["example"], os.path.join(folder, "check.mp4"),
                                          "draft", True, on_kill)

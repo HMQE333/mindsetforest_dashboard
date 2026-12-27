@@ -200,7 +200,7 @@ def test_results_leave_the_stack():
 
 def test_true_values_fit_the_ranges():
     f = facts("stock_and_flow", start=200, inflow=0, drain=13, steps=5)
-    assert f["end"] == pytest.approx(200 * math.exp(-0.65), abs=0.01) and f["settles_at"] == 0
+    assert f["end"] == pytest.approx(200 * 0.87 ** 5, abs=0.01) and f["settles_at"] == 0
     steep = facts("balance_point", falling_shift=2, falling_slope=0.8, rising_slope=8)   # supply that hardly moves
     assert steep["x_after"] - steep["x_before"] < 0.3 and steep["y_after"] - steep["y_before"] > 1.7
 
@@ -332,6 +332,111 @@ def test_a_process_passes_every_stage_once():
     assert [f["passed"] for f in seen] == [0, 1, 2, 3, 3] and seen[3]["finished"] and not seen[2]["finished"]
     words = texts("process_steps", moment=1)
     assert "smaller" in words and "soft" not in words and "after" not in words
+
+
+def test_the_thing_in_a_process_visibly_changes():
+    """Words beside the same ball were all there was to see (finding board5)."""
+    def discs(moment, **more):
+        b, p = ready("process_steps", stages=["a", "b", "c"], changes=["x", "y", "z"], moment=moment, **more)
+        return [round(float(m.get_width()), 2) for part in b._draw(p, b.now) for m in [part] if getattr(m, "disc", "") == "#5B6675"]
+
+    full, less = discs(3), discs(3, left=[100, 50, 10])
+    assert len(set(full[:3])) == 1 and less[0] > less[1] > less[2]                      # what stands in each gate
+    assert less[1] / less[0] == pytest.approx(0.5 ** 0.5, abs=0.02)                     # the area says how much
+    f = facts("process_steps", left=[100, 50, 10], stages=["a", "b", "c"], changes=["x", "y", "z"], back_from=3, back_to=1)
+    assert (f["left_now"], f["largest_loss_at"], f["goes_back_to"]) == (10, "b", "a")
+    assert "left: 10%" in texts("process_steps", left=[100, 50, 10]) and "again" in texts("process_steps", back_from=2) and "again" not in texts("process_steps")
+
+
+def test_a_push_may_go_down():
+    """The shelf had no picture for a drop: training, blood loss, a shock (finding board1)."""
+    up, down = (facts("disturbance_response", push=v, normal=100, strength=1, delay=1) for v in (50, -50))
+    assert up["peak"] - 100 == pytest.approx(100 - down["lowest_after"]) and up["starts_up"] and not down["starts_up"]
+    assert down["dips_below"] and down["overshoots_to"] > 100 > up["overshoots_to"]
+    assert facts("disturbance_response", push=-50, strength=0.1, delay=1)["overshoots_to"] is None
+    b, p = ready("disturbance_response", push=-50)
+    assert b._course(p)[1][0] == -50 and b._course(p)[2][100] > 0           # the answer still grows upwards
+
+
+@pytest.mark.parametrize("view", ["wide", "compact"])
+def test_every_result_goes_back_to_one_caller(view):
+    """All results in one lane read as "1 is handed to everybody" (finding ux5)."""
+    cls = SHELF.builtin["call_stack"]
+    with studio.seen_in(cls, view):
+        b, p = ready("call_stack", calls=["a", "b", "c", "d"], results=["1", "2", "3", "4"])
+        hooks = [b._hook(k) for k in range(1, 4)]
+    for k, path in enumerate(hooks, 1):
+        assert path[0][1] < path[-1][1] and b.cards[k].y0 < path[0][1] < b.cards[k].y1 and b.cards[k - 1].y0 < path[-1][1] < b.cards[k - 1].y1
+    for one, other in zip(hooks, hooks[1:]):        # no two of them share a stretch
+        assert abs(one[1][0] - other[1][0]) > 0.1 or max(one[0][1], one[1][1]) > max(other[:, 1]) + 0.05
+
+
+@pytest.mark.parametrize("view", ["wide", "compact"])
+@pytest.mark.parametrize("box_id", sorted(GHOSTS))
+def test_both_curves_carry_their_names(box_id, view):
+    """The old curve was a grey line beside a grey norm, named somewhere else (finding ux4)."""
+    cls, ghost = SHELF.builtin[box_id], np.array([int(kit.GHOST[i:i + 2], 16) / 255 for i in (1, 3, 5)])
+    this = kit.normalize(cls.manifest, cls.manifest["example"])
+    name = cls.manifest["ghost"][0]
+    spec = cls.manifest["params"][name]
+    that = kit.normalize(cls.manifest, {**this, name: spec["max"] if this[name] < (spec["min"] + spec["max"]) / 2 else spec["min"]})
+    versus = kit.Versus(that, "z tarciem", "bez tarcia")
+    with studio.seen_in(cls, view):
+        parts = [m for part in studio._parts(cls, this, versus) for m in part.get_family() if len(m.data)]
+        labels = {m.text: m for part in studio._parts(cls, this, versus) for m in part.get_family() if isinstance(m, kit.Label)}
+    lines = [m for m in parts if m.data["stroke_width"].max() >= 4 and np.allclose(m.data["stroke_rgba"][0, :3], ghost, atol=0.01) and m.data["stroke_rgba"][0, 3] > 0.9]
+    assert lines, "the other side is not drawn in its own color and full strength"
+    word = labels["bez tarcia"]
+    assert word.tint == kit.GHOST and labels["z tarciem"].tint != kit.GHOST
+    lo, hi = word.get_corner((-1, -1, 0))[:2], word.get_corner((1, 1, 0))[:2]
+    near = min(float(np.hypot(*np.maximum(np.maximum(lo - m.data["point"][:, :2], m.data["point"][:, :2] - hi), 0).T).min()) for m in lines)
+    assert near < 0.5, "the name does not stand at its curve"
+
+
+def test_a_comparison_of_shifts_keeps_the_start():
+    """With `compare` the lines before the shift were gone, and with them the change that was asked about (finding board7)."""
+    cls = SHELF.builtin["balance_point"]
+    this = kit.normalize(cls.manifest, {"falling_shift": 1.5, "rising_slope": 0.5})
+    b = cls()
+    b.versus = kit.Versus(kit.normalize(cls.manifest, {"falling_shift": 1.5, "rising_slope": 6}), "budują", "nie budują")
+    parts = kit.layers(b.build(this))
+    assert b.old == b._lines(this, 0)
+    start, here, there = (np.array(b.plot.at(*b._meet(v))) for v in (b.old, b._lines(this), b._lines(b.versus.p)))
+    middles = [np.array(m.get_center()[:2]) for m in parts if len(m.data)]
+    for spot in (start, here, there):
+        assert min(np.hypot(*(m - spot)) for m in middles) < 0.05
+
+
+def test_two_speeds_of_mixing_look_different():
+    """Both halves ended alike, so a still picture showed no difference (finding board16)."""
+    cls, drawn = SHELF.builtin["diffusion"], []
+    fast, slow = (kit.normalize(cls.manifest, {"heat": h}) for h in (2, 0.5))
+    for p, q in ((slow, fast), (fast, slow)):
+        b = cls()
+        b.versus = kit.Versus(q, "a", "b", True)
+        b._setup(p)
+        early = np.array([b.left[b._still_even(int(b.steps * s))] for s in (0.05, 0.1, 0.15)])
+        drawn.append((b.time, early.mean()))
+    assert drawn[0][0] == drawn[1][0] and drawn[0][1] > drawn[1][1] + 0.1       # one clock; the slow one is behind on it
+    for opening in (0.1, 0.35, 0.7, 1):
+        for heat in (0.2, 1):
+            assert abs(facts("diffusion", opening=opening, heat=heat)["left_percent"] - 50) <= 3
+
+
+def test_a_bottleneck_takes_real_numbers():
+    f = facts("bottleneck", speeds=[1000, 600, 40, 300], arriving=100)
+    assert f["output"] == 40 and f["piles_up"] == 60
+    counts = {a: len(ready("bottleneck", speeds=[1000, 600, 40, 300], arriving=a)[0].reach[0]) for a in (50, 100)}
+    assert 6 <= counts[50] < counts[100] <= 60
+    # The opening for one speed is as high in both halves of a comparison.
+    cls, halves = SHELF.builtin["bottleneck"], []
+    a, b = (kit.normalize(cls.manifest, {"speeds": v}) for v in ([5, 2, 4], [5, 9, 2]))
+    for p, q in ((a, b), (b, a)):
+        box = cls()
+        box.versus = kit.Versus(q, "a", "b", True)
+        box._setup(p)
+        halves.append(box.gates)
+    assert halves[0][1][2] == pytest.approx(halves[1][2][2]) and halves[0][0][2] == pytest.approx(halves[1][0][2])
 
 
 # --- Facts of the boxes that were there ------------------------------------------------------------

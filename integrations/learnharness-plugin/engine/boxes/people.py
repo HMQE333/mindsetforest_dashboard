@@ -5,6 +5,7 @@ import math
 import numpy as np
 
 from box import *
+from boxes.common import two_words
 from text import Glyphs, outline_points
 
 
@@ -115,7 +116,8 @@ class PopulationGrid(Box):
         n, flagged = p.total, right + wrong
         tall = 0.56 if narrow() else 0.5
         crowd, side = body(p).split(0.55 if narrow() else 0.6, 0.3 if narrow() else 0.5)
-        head, field = crowd.cut("top", tall, 0.08)
+        size = 0.34
+        two, field = two_words(crowd, f"{p.trait_name}: {have}", f"{p.other_name}: {n - have}", size)
         if not narrow():
             field = field.cut("bottom", tall, 0.08)[1]
         self.crowd, self.moving = _Crowd(), _Crowd()
@@ -126,24 +128,23 @@ class PopulationGrid(Box):
         self.kind[order[:have]] = 1
         self.ringed = np.concatenate([order[:right], order[n - wrong:]]).astype(int)
         side_head, rest = side.cut("top", tall, 0.08)
-        foot, pen = rest.cut("bottom", tall, 0.08)
+        share = f" ({fmt(100 * right / flagged, 2)}%)" if flagged else ""
+        answer = f"{right} / {flagged}{share}"
+        foot, pen = rest.cut("bottom", tall if text_width(f"{p.trait_name}: {answer}", 0.34) < side.w else 1.7 * tall, 0.08)
         self.pen = pen
         goals, self.big = _place(pen.inset(0.12), flagged, 0.6)
         self.goals = goals
         # Those who have it stand first in the gathered group.
         self.order = np.zeros(n, int)
         self.order[self.ringed] = np.arange(flagged)
-        two = head.columns(2, 0.2)
-        size = 0.34
         self.base = [title(p.title), card(pen, YELLOW, PANEL, 0.6, 2, 0.1),
-                     reading(p.trait_name, str(have), size, ORANGE, at=(two[0].x0, head.cy), width=two[0].w, align="left"),
-                     reading(p.other_name, str(n - have), size, BLUE, at=(two[1].x1, head.cy), width=two[1].w, align="right")]
-        share = f" ({fmt(100 * right / flagged, 2)}%)" if flagged else ""
+                     reading(p.trait_name, str(have), size, ORANGE, **two[0]),
+                     reading(p.other_name, str(n - have), size, BLUE, **two[1])]
         self.ring_word = lambda k: self._word(k, lambda: reading(p.flag_name, str(k), 0.4, YELLOW, at=side_head.center, width=side_head.w))
         self.shown = {}
         if not narrow():
             self.base.append(reading(p.people_name, str(n), size, MUTED, at=(crowd.x0, foot.cy), width=crowd.w, align="left"))
-        self.answer = [reading(p.trait_name, f"{right} / {flagged}{share}", 0.4, ORANGE, at=foot.center, width=foot.w)]
+        self.answer = [reading(p.trait_name, answer, 0.4, ORANGE, at=foot.center, width=foot.w, height=foot.h)]
 
     def _word(self, k, make):
         if k not in self.shown:
@@ -215,10 +216,10 @@ class ValuesMeanMedian(Box):
             "title": TITLE,
             "values": items([4, 5, 5, 6, 7], "Values", "Wartości", 3, 20, item="number"),
             "extra_times": number(0, 50, 10, "{extra_name}: how many times the median (0 = none)", "{extra_name}: ile razy mediana (0 = brak)", 0.5),
-            "extra_name": words("new one", "Name of the added value", "Nazwa dodanej wartości", max=24),
+            "extra_name": words("new one", "Name of the added value", "Nazwa dodanej wartości", max=20),
             "mean_name": words("mean", "Word for the mean", "Słowo: średnia", max=24),
             "median_name": words("median", "Word for the median", "Słowo: mediana", max=24),
-            "unit": words("", "Unit", "Jednostka", max=12),
+            "unit": words("", "Unit", "Jednostka", max=8),
         },
         "facts": {
             "mean_before": fact("mean without the added value", "średnia bez dodanej"), "median_before": fact("median without the added value", "mediana bez dodanej"),
@@ -303,9 +304,9 @@ class ValuesMeanMedian(Box):
             home = lift(self.x[-1]) + r * 1.1 + self.level[-1] * 2.1 * r
             drop = (1 - float(_ease(t))) if t < 1 else 0
             at = (float(self.x[-1]), home + (self.field.y1 - 0.2 - home) * drop)
-            wide = 4.0
+            wide = 6.5
             word_x = min(max(at[0], BODY.x0 + wide / 2), BODY.x1 - wide / 2)
-            align, wx = ("right", BODY.x1) if at[0] > BODY.x1 - 1.4 else ("left", BODY.x0) if at[0] < BODY.x0 + 1.4 else ("center", word_x)
+            align, wx = ("right", BODY.x1) if at[0] > BODY.x1 - wide / 2 else ("left", BODY.x0) if at[0] < BODY.x0 + wide / 2 else ("center", word_x)
             if t > 0:
                 parts.append(dot(at, r, ORANGE))
             if t >= 1:
@@ -320,7 +321,7 @@ class ValuesMeanMedian(Box):
         return parts
 
     def _word(self, name, value, unit, color, x, y):
-        text, wide = f"{fmt(value)} {unit}".strip(), min(BODY.w, 6.0)
+        text, wide = f"{fmt(value)} {unit}".strip(), min(BODY.w, 8.5)
         half = min(text_width(f"{clean(name)}: {text}", 0.46) / 2, wide / 2)
         return reading(name, text, 0.4, color, at=(min(max(x, BODY.x0 + half), BODY.x1 - half), y), width=2 * half)
 
@@ -399,8 +400,7 @@ class SelectionPressure(Box):
     def _setup(self, p):
         self.course = self._course(p)
         dish, right = body(p).split(0.5 if narrow() else 0.42, 0.25 if narrow() else 0.4)
-        names, dish = dish.cut("bottom", 1.0 if not narrow() else 0.55, 0.1)
-        self.names = names.rows(2) if not narrow() else names.columns(2, 0.2)
+        self.names, dish = two_words(dish, p.ordinary_name + ": 100", p.tough_name + ": 100", 0.34, "bottom", ends=False)
         total = p.rounds + p.after
         self.plot = Plot(right, (0, max(total, 1)), (0, 100), p.x_label, " ")
         # A hundred places on a slightly shaken grid; everybody keeps one place for life.
@@ -448,7 +448,7 @@ class SelectionPressure(Box):
                 spots = who[count:count + dying]
                 parts.append(dots(spots, self.r * (0.35 + 0.65 * alive), color, 0.2 + 0.8 * alive))
         for name, value, color, slot in ((p.ordinary_name, a + gone_a * alive, BLUE, self.names[0]), (p.tough_name, b + gone_b * alive, ORANGE, self.names[1])):
-            parts.append(reading(name, str(int(round(value))) if value >= 1 or value < 0.005 else fmt(value, 1), 0.34, color, at=slot.center, width=slot.w))
+            parts.append(reading(name, str(int(round(value))) if value >= 1 or value < 0.005 else fmt(value, 1), 0.34, color, **slot))
         # The same as two bands over time: ordinary on top of the tough.
         n = int(t)
         xs, low, high = [0.0], [self.course[0][1][1]], [100.0]

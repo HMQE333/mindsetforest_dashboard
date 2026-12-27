@@ -139,9 +139,10 @@ def _words(en: str, pl: str) -> dict:
     return {"en": en, "pl": pl}
 
 
-def number(lo, hi, default, en, pl, step=None) -> dict:
+def number(lo, hi, default, en, pl, step=None, wide=False) -> dict:
+    """`wide`: the range is there for true values in any unit, so a slider should span a few times the value it starts from."""
     return {"type": "number", "min": lo, "max": hi, "step": step or round((hi - lo) / 100, 6),
-            "default": default, "label": _words(en, pl)}
+            "default": default, "label": _words(en, pl), **({"wide": True} if wide else {})}
 
 
 def integer(lo, hi, default, en, pl) -> dict:
@@ -152,8 +153,9 @@ def choice(options, default, en, pl) -> dict:
     return {"type": "choice", "options": list(options), "default": default, "label": _words(en, pl)}
 
 
-def words(default, en, pl, max=40) -> dict:
-    return {"type": "text", "max": max, "default": default, "label": _words(en, pl)}
+def words(default, en, pl, max=40, used_when=None) -> dict:
+    """`used_when`: {"marks": ["mean", "both"]} for a word that is drawn only then."""
+    return {"type": "text", "max": max, "default": default, "label": _words(en, pl), **({"used_when": used_when} if used_when else {})}
 
 
 def items(default, en, pl, lo=1, hi=6, item="text", max=None) -> dict:
@@ -272,6 +274,9 @@ def check_manifest(m: Any, full: bool = False) -> None:
         need(isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,29}", name), f"bad parameter name {name!r}")
         need(isinstance(s, dict) and s.get("type") in ("number", "int", "choice", "text", "list", "bool"),
              f"params.{name}.type is unknown")
+        when = s.get("used_when", {})
+        need(isinstance(when, dict) and all(k in m["params"] and isinstance(v, list) and v for k, v in when.items()),
+             f"params.{name}.used_when must be {{another parameter: [its values]}}")
         bilingual(s.get("label"), f"params.{name}.label")
         for word in s["label"].values():
             for other in re.findall(r"\{(.*?)\}", word):
@@ -552,6 +557,8 @@ def ellipse(at, rx, ry=None, color=BLUE, opacity=1.0, stroke=0.0, stroke_color=N
     pts[-1] = pts[0]
     mob = VMobject(fill_color=color, fill_opacity=opacity, stroke_color=stroke_color or color, stroke_width=stroke)
     mob.set_points(pts)
+    if opacity > 0.5 and rx > 0.1:
+        mob.disc = str(color)       # for picture_problems: a solid thing that must not hide another one
     return mob
 
 
@@ -816,11 +823,14 @@ def steady_range(values, zero=False) -> tuple[float, float]:
 class Plot:
     """Axes with tick numbers in their own margins. `mob` is the drawing, `at` maps numbers to places."""
 
+    noted = None      # a list while somebody wants to know which curves a picture has: studio.course
+
     def __init__(self, area: Area, x, y, x_label="", y_label="", ticks=True, grid=True, x_ticks=True, y_ticks=True, margin=0.0):
         self.x, self.y = (float(x[0]), float(x[1])), (float(y[0]), float(y[1]))
         x_ticks, y_ticks = ticks and x_ticks, ticks and y_ticks
         small, named = sized(0.25), sized(0.3)      # heights of a tick number and of an axis name
         across, up = (1.5, 0.95) if narrow() else (1.1, 0.7)    # room for one tick number
+        self.names = (clean(x_label), clean(y_label))
         x_label, room_for_y = clean(x_label), bool(y_label)     # " " keeps the place free for a label the box draws itself
         y_label = clean(y_label)
         bottom = (small + 0.21 if x_ticks else 0.12) + (named + 0.1 if x_label else 0)
@@ -832,6 +842,7 @@ class Plot:
         inner = Area(area.x0 + left, area.y0 + bottom, area.x1 - 0.2, area.y1 - top)
         self.area = inner
         self.mob = VGroup()
+        self.mob.plot_height = inner.h
         xs = _ticks(*self.x, inner.w, across, 0.25) if x_ticks else []
         if grid:
             self.mob.add(segments(
@@ -887,6 +898,8 @@ class Plot:
         return runs
 
     def curve(self, xs, ys, color=BLUE, width=5, opacity=1.0) -> VMobject:
+        if Plot.noted is not None and width >= 4 and opacity > 0.6 and color != FAINT:
+            Plot.noted.append((self, np.asarray(xs, dtype=float), np.asarray(ys, dtype=float), color))
         return segments(self.runs(np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)), color, width, opacity)
 
     def under(self, xs, ys, color=BLUE, opacity=0.3, base=0.0) -> VMobject:
@@ -1014,10 +1027,10 @@ _numbers.Text = _numbers.Tex = _digit
 
 # --- Checking a picture ------------------------------------------------------------------------
 
-def picture_problems(mobjects, strict: bool = False, whole: bool = False) -> list[str]:
+def picture_problems(mobjects, strict: bool = False, whole: bool = False, room: bool = False) -> list[str]:
     """Words that touch other words and anything that leaves the frame of the current view. `strict` adds words
-    too small to read where this view is shown, `whole` words that had to be cut."""
-    out, found = [], []
+    too small to read where this view is shown, `whole` words that had to be cut, `room` flat plots and things that hide each other."""
+    out, found, discs = [], [], []
     least = _type.TYPE[_view][1]
     reach = f"(the frame is x {-FRAME_X:.1f}..{FRAME_X:.1f}, y {-FRAME_Y:.0f}..{FRAME_Y:.0f})"
 
@@ -1039,6 +1052,10 @@ def picture_problems(mobjects, strict: bool = False, whole: bool = False) -> lis
             lo, hi = mob.data["point"][:, :2].min(0), mob.data["point"][:, :2].max(0)
             if seen and (lo[0] < -FRAME_X - 0.02 or hi[0] > FRAME_X + 0.02 or lo[1] < -FRAME_Y - 0.02 or hi[1] > FRAME_Y + 0.02):
                 out.append(f"a {type(mob).__name__} leaves the frame: x {lo[0]:.1f}..{hi[0]:.1f}, y {lo[1]:.1f}..{hi[1]:.1f} {reach}")
+            if seen and hasattr(mob, "disc"):
+                discs.append((mob.disc, (lo + hi) / 2, float((hi - lo).max()) / 2))
+        if room and getattr(mob, "plot_height", 9) < 1.2:
+            out.append(f"a plot is only {mob.plot_height:.1f} units high: too flat to see its curve, give it at least 1.2 or leave it out")
         for sub in mob.submobjects:
             walk(sub)
 
@@ -1051,7 +1068,24 @@ def picture_problems(mobjects, strict: bool = False, whole: bool = False) -> lis
             w, h = min(hi[0], hi2[0]) - max(lo[0], lo2[0]), min(hi[1], hi2[1]) - max(lo[1], lo2[1])
             if w > 0.02 and h > 0.02:
                 out.append(f'the texts "{other[:30]}" and "{text[:30]}" overlap')
+    for i, (color, at, r) in enumerate(discs if room and len(discs) <= 40 else []):
+        for other, at2, r2 in discs[:i]:
+            apart, small, big = float(np.hypot(*(at - at2))), min(r, r2), max(r, r2)
+            # One in the middle of the other is a drawing of one thing: an eye, a nucleus, a glow.
+            if color != other and small > 0.1 and apart > 0.35 * big and _covered(apart, small, big) > 0.5:
+                out.append(f"two discs hide each other at ({at[0]:.1f}, {at[1]:.1f}): move them apart or make them smaller")
     return out[:8]
+
+
+def _covered(apart, small, big) -> float:
+    """Which part of the smaller of two discs lies in the other."""
+    if apart >= small + big:
+        return 0.0
+    if apart <= big - small:
+        return 1.0
+    a = math.acos((apart ** 2 + small ** 2 - big ** 2) / (2 * apart * small))
+    b = math.acos((apart ** 2 + big ** 2 - small ** 2) / (2 * apart * big))
+    return (small ** 2 * (a - math.sin(2 * a) / 2) + big ** 2 * (b - math.sin(2 * b) / 2)) / (math.pi * small ** 2)
 
 
 __all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "lru_cache", "rgb_to_hex", "Any", "Callable", "Iterable")]

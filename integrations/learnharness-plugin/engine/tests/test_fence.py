@@ -297,7 +297,33 @@ def test_linalg_works_inside(name):
     cls().build({})
 
 
+DRAWS = {"rand": "(3)", "randn": "(2, 3)", "randint": "(0, 5, 3)", "uniform": "(0, 1, 3)", "normal": "(0, 1, 3)", "choice": "([1, 2, 3], 2)", "permutation": "(4)"}
+
+
+def test_the_guide_lists_the_np_random_names_that_work():
+    text = open(os.path.join(ENGINE, "AUTHORING.md"), encoding="utf-8").read()
+    assert text.split("plus `np.random` (`", 1)[1].split("`", 1)[0].split() == fence.NP_RANDOM == list(DRAWS)
+
+
+@pytest.mark.parametrize("name", fence.NP_RANDOM)
+def test_every_np_random_name_works_inside(name):
+    """rand and normal were in the guide and refused by the fence (finding adversary3)."""
+    cls = fence.load(source(f"x = np.random.{name}{DRAWS[name]}\nreturn dot((0, 0))"))
+    cls().build({})
+
+
+def test_a_variable_may_have_the_name_of_a_method():
+    """`kind = self.kind(p)` cost a whole rewrite of the source (finding board15)."""
+    cls = fence.load(source("kind = self.kind(2)\nrows = [kind + k for k in range(3)]\nreturn dot((kind, rows[0] - 6), 0.5)",
+                            extra="def kind(self, x):\n    x = x + 1\n    return x"))
+    b = cls()
+    assert b.build({}).get_center()[:2] == pytest.approx((3, -3), abs=0.01) and b.kind(1) == 2
+    with pytest.raises(fence.FenceError, match="call it as self.kind"):
+        fence.load(source("return dot((kind(2), 0))", extra="def kind(self, x):\n    return x"))
+
+
 HUGE = {
+    "random": "np.random.rand(10 ** 9)", "random shape": "np.random.normal(0, 1, (10 ** 5, 10 ** 5))", "random size": "np.random.uniform(0, 1, size=10 ** 9)",
     "zeros": "np.zeros((10 ** 5, 10 ** 5))", "arange": "np.arange(2 * 10 ** 9)", "arange step": "np.arange(0, 1, 1e-9)", "arange float": "np.arange(1e300)",
     "linspace": "np.linspace(0, 1, 10 ** 9)", "logspace": "np.logspace(0, 1, 10 ** 9)", "repeat": "np.repeat(1, 10 ** 9)",
     "repeat each": "np.repeat([1, 2], [10 ** 9, 1])", "tile": "np.tile([1, 2], 10 ** 9)", "tile by shape": "np.tile([1], (10 ** 5, 10 ** 5))",

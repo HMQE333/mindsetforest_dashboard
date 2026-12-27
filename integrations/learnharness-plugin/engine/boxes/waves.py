@@ -44,8 +44,8 @@ class MovingSource(Box):
             "speed": number(0, 2, 0.5, "{source_name}: speed (1 = as fast as the waves)", "{source_name}: prędkość (1 = tak szybko jak fale)", 0.05),
             "waves": integer(4, 16, 9, "Waves sent out", "Ile fal wysłano"),
             "source_name": words("ambulance", "Name of the source", "Nazwa źródła", max=24),
-            "front_name": words("ahead: closer together", "Words for the side ahead", "Słowa na stronę z przodu"),
-            "behind_name": words("behind: further apart", "Words for the side behind", "Słowa na stronę z tyłu"),
+            "front_name": words("ahead: closer together", "Words for the side ahead", "Słowa na stronę z przodu", max=30),
+            "behind_name": words("behind: further apart", "Words for the side behind", "Słowa na stronę z tyłu", max=30),
         },
         "facts": {
             "ahead_times": fact("waves per second ahead, against a source at rest", "fal na sekundę z przodu, względem stojącego źródła", unit="×"),
@@ -88,7 +88,7 @@ class MovingSource(Box):
         if lines == 1:
             return reading(text, "×" + times, 0.34, color, at=(x, slot.cy), width=slot.w, align=align)
         lower, upper = slot.cut("bottom", 0.55, 0)
-        return VGroup(label(text, 0.32, color, at=(x, upper.cy), width=slot.w, align=align, lines=2 if slot.h > 1.3 else 1),
+        return VGroup(label(text, 0.32, color, at=(x, upper.cy), width=slot.w, align=align, height=max(upper.h, 0.45)),
                       label("×" + times, 0.4, color, at=(x, lower.cy), width=slot.w, align=align, weight="SemiBold"))
 
     def _draw(self, p, t):
@@ -118,7 +118,7 @@ class MovingSource(Box):
             parts.append(line([(here, self.y - half), (here, self.y + half)], RED, 6))
         if f.x0 <= here <= f.x1:
             parts += [dot((here, self.y), 0.2, YELLOW)]
-            wide = 3.4
+            wide = 4.6
             x = min(max(here, f.x0 + wide / 2 + 0.1), f.x1 - wide / 2 - 0.1)
             align, x = ("center", here) if abs(x - here) < 1e-9 else ("right", f.x1 - 0.12) if x < here else ("left", f.x0 + 0.12)
             name = label(p.source_name, 0.34, YELLOW, at=(x, self.y - 0.52), width=wide, align=align)

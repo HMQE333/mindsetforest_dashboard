@@ -84,9 +84,10 @@ round set slice sorted str sum tuple zip True False None
 MATH = """acos acosh asin asinh atan atan2 atanh ceil copysign cos cosh degrees dist e erf exp fabs floor fmod
 gamma gcd hypot inf isclose isfinite isinf isnan log log10 log2 nan pi radians sin sinh sqrt tan tanh tau""".split()
 
+NP_RANDOM = "rand randn randint uniform normal choice permutation".split()      # the guide lists them too
 RANDOM = "random uniform randint choice shuffle gauss sample choices seed".split()
 
-ATTRIBUTES = frozenset(NUMPY) | frozenset(LINALG) | frozenset(MATH) | frozenset(RANDOM) | frozenset("""
+ATTRIBUTES = frozenset(NUMPY) | frozenset(LINALG) | frozenset(MATH) | frozenset(RANDOM) | frozenset(NP_RANDOM) | frozenset("""
 linalg random build animate manifest
 play wait add remove bring_to_front bring_to_back clear
 x0 y0 x1 y1 w h cx cy center inset cut split columns rows
@@ -210,7 +211,7 @@ class _Guard(ast.NodeTransformer):
         if node.id == "self" and not self.in_method:
             self.stop(node, "self exists only inside methods")
         if node.id in self.methods or node.id == self.class_name:
-            self.stop(node, f"{node.id} can only be reached as self.{node.id}")
+            self.stop(node, f"{node.id} is a method: call it as self.{node.id}(...), or rename the variable")
         if isinstance(node.ctx, ast.Load) and node.id not in self.names and node.id not in self.own:
             self.stop(node, f"unknown name {node.id}")
         return node
@@ -301,6 +302,20 @@ def _stored_names(tree) -> set:
     return names
 
 
+def _free_method_names(method, methods, taken) -> None:
+    """`kind = self.kind(p)` is fine Python and common: the variable gets another name in the tree, here and wherever it is read."""
+    mine = {n.id for n in ast.walk(method) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)} & methods
+    for old in mine:
+        new = old + "_"
+        while new in taken or new in methods:
+            new += "_"
+        for node in ast.walk(method):
+            if isinstance(node, ast.Name) and node.id == old:
+                node.id = new
+            elif isinstance(node, ast.Nonlocal):
+                node.names = [new if n == old else n for n in node.names]
+
+
 def check(source: str, names) -> tuple[ast.Module, str, dict]:
     """The guarded tree, the class name and the manifest. Raises FenceError with a line and a reason."""
     if not isinstance(source, str) or len(source) > MAX_SOURCE:
@@ -346,6 +361,8 @@ def check(source: str, names) -> tuple[ast.Module, str, dict]:
     if "build" not in methods:
         raise FenceError("the class needs a method build(self, p)")
 
+    for method in methods.values():
+        _free_method_names(method, set(methods), _stored_names(tree) | set(names))
     taken = set(names) & set(methods) - {"build", "animate"}
     if taken:
         raise FenceError(f"method {sorted(taken)[0]} has the name of a helper: rename it")
@@ -468,6 +485,14 @@ _SIZES = {
 }
 
 
+_DRAWS = {
+    "rand": lambda *shape: _count(shape), "randn": lambda *shape: _count(shape),
+    "randint": lambda low, high=None, size=1, *_, **__: _count(size or 1), "uniform": lambda low=0, high=1, size=1: _count(size or 1),
+    "normal": lambda loc=0, scale=1, size=1: _count(size or 1), "choice": lambda a, size=1, *_, **__: _count(size or 1),
+    "permutation": lambda x: int(x) if np.ndim(x) == 0 else 0,
+}
+
+
 def _sized(function, count):
     """Refuses arrays of absurd size before numpy tries to allocate them."""
     def call(*args, **kwargs):
@@ -500,7 +525,7 @@ def namespace() -> dict:
     numpy.linalg = _only(np.linalg, LINALG)
     generator = random.Random(7)
     numpy.random = types.SimpleNamespace(**{
-        n: getattr(np.random.RandomState(7), n) for n in ("rand", "randn", "randint", "uniform", "normal", "choice", "permutation")})
+        n: _sized(getattr(np.random.RandomState(7), n), _DRAWS[n]) for n in NP_RANDOM})
     names = {n: getattr(manimlib, n) for n in MANIM if hasattr(manimlib, n)}
     hidden = {"Box", "check_manifest", "normalize", "picture_problems", "Params", "ITEM_CHARS", "np", "math", "re",
               "compile_expression", "number", "integer", "choice", "words", "items", "switch", "TITLE",

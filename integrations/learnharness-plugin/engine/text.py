@@ -203,9 +203,10 @@ class Label(VGroup):
     """Lines of text. `text` keeps the words, so that tests can say which label is wrong; `cut` is True
     when some of them did not fit."""
 
-    def __init__(self, lines, size, color, weight, align, at, cut=False):
+    def __init__(self, lines, size, color, weight, align, at, cut=False, asked=None):
         super().__init__()
-        self.text, self.size, self.cut = " ".join(lines), size, cut
+        self.text, self.size, self.cut, self.tint = " ".join(lines), size, cut, color
+        self.asked = self.text if asked is None else asked      # the whole words, before anything was cut
         widths = [_width(t, size, weight) for t in lines]
         widest = max(widths, default=0)
         x0 = {"left": 0.0, "center": -widest / 2, "right": -widest}[align]
@@ -341,7 +342,7 @@ def fit_text(text, size, width, lines, smallest, weight="Regular", height=None):
 
 
 def label(text, size=0.34, color="#E8ECF2", at=(0, 0), width=None, lines=1, align="center",
-          weight="Regular", smallest=0.3, height=None) -> Label:
+          weight="Regular", smallest=0.28, height=None) -> Label:
     """Text that stays inside `width`: wrapped to at most `lines`, shrunk down to `smallest`, then cut.
     With `height` instead of `lines` it takes as many lines as stand in a place so high.
 
@@ -350,11 +351,11 @@ def label(text, size=0.34, color="#E8ECF2", at=(0, 0), width=None, lines=1, alig
     no view do they go under what can be read there (TYPE).
     """
     got, s = fit_text(text, sized(size), width, int(lines), sized(smallest), weight, height)
-    return Label(got, s, color, weight, align, (float(at[0]), float(at[1])),
-                 "".join(got).count("…") > clean(" ".join(text) if isinstance(text, list) else text).count("…"))
+    asked = clean(" ".join(text) if isinstance(text, list) else text)
+    return Label(got, s, color, weight, align, (float(at[0]), float(at[1])), "".join(got).count("…") > asked.count("…"), asked)
 
 
-def reading(name, value, size=0.34, color="#E8ECF2", at=(0, 0), width=None, align="center", join=": ", smallest=0.3, height=None):
+def reading(name, value, size=0.34, color="#E8ECF2", at=(0, 0), width=None, align="center", join=": ", smallest=0.28, height=None):
     """"name: value" where the value is never cut or broken. A long name is cut, or with `height` it takes more lines."""
     name, value = clean(name), clean(value)
     whole, least = f"{name}{join}{value}" if name else value, sized(smallest)
@@ -369,4 +370,5 @@ def reading(name, value, size=0.34, color="#E8ECF2", at=(0, 0), width=None, alig
         short = _cut(name, least, "Regular", width - _width(tail, least)) + tail
     mob = label(short, size, color, at, width, 1, align, "Regular", smallest)
     mob.cut |= short != whole
+    mob.asked = whole
     return mob

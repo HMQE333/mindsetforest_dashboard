@@ -3,7 +3,7 @@
 import numpy as np
 
 from box import *
-from boxes.common import ease
+from boxes.common import ease, two_words
 
 
 class CallStack(Box):
@@ -20,8 +20,8 @@ class CallStack(Box):
         "shape": ["nesting", "there and back", "waiting"],
         "params": {
             "title": TITLE,
-            "calls": items(["fact(3)", "fact(2)", "fact(1)"], "Calls, outermost first", "Wywołania, od zewnętrznego", 2, 8),
-            "results": items(["6", "2", "1"], "Result of the call at the same place", "Wynik wywołania na tym samym miejscu", 2, 8),
+            "calls": items(["fact(3)", "fact(2)", "fact(1)"], "Calls, outermost first", "Wywołania, od zewnętrznego", 2, 8, max=20),
+            "results": items(["6", "2", "1"], "Result of the call at the same place", "Wynik wywołania na tym samym miejscu", 2, 8, max=10),
             "moment": integer(0, 16, 16, "How many calls and returns have happened", "Ile wywołań i powrotów już było"),
             "waiting_name": words("waiting", "Word for waiting", "Słowo: czeka", max=24),
             "returns_name": words("returns", "Word for returning", "Słowo: oddaje", max=24),
@@ -46,20 +46,21 @@ class CallStack(Box):
     def _setup(self, p):
         self.n, self.now, _, _ = self._state(p)
         n = self.n
-        foot, area = body(p).cut("bottom", 0.55, 0.12)
+        # Places wide enough for the largest count, so that nothing jumps while it is counted.
+        self.slots, area = two_words(body(p), p.waiting_name + ": 8", p.returns_name + ": 8", 0.36, "bottom", ends=False)
         strips = area.rows(n)
         high = min(strips[0].h * (0.72 if n < 7 else 0.8), 1.0)
         # Every call stands one step deeper: down is into the call, up is back out of it.
-        step = min((area.w * (0.24 if narrow() else 0.3)) / max(n - 1, 1), 0.9)
-        lane = 1.5 if narrow() else 2.6
-        wide = min(area.w - lane - step * (n - 1), 5.6 if narrow() else 6.2)
+        step = min((area.w * (0.13 if narrow() else 0.3)) / max(n - 1, 1), 0.9)
+        lane = 1.05 if narrow() else 2.4
+        wide = min(area.w - lane - step * (n - 1), 7.0 if narrow() else 6.4)
         left = area.cx - (wide + step * (n - 1) + lane) / 2
         self.cards = [Area(left + step * k, s.cy - high / 2, left + step * k + wide, s.cy + high / 2) for k, s in enumerate(strips)]
         self.step, self.gap = step, strips[0].h - high
-        self.lane = left + wide + step * (n - 1) + 0.25
-        self.lane_width = lane - 0.25
+        self.right = area.x1
+        results = max((text_width(clean(v), 0.4, ) for v in p.results[:n]), default=0) * 1.08 + 0.1
+        self.badge = min(max(results, 0.9), wide * 0.34)
         self.base = [title(p.title)]
-        self.slots = foot.columns(2, 0.3)
 
     def _draw(self, p, t):
         """t counts calls, then returns; a fraction is the way into or out of a call."""
@@ -78,33 +79,42 @@ class CallStack(Box):
             color = GREEN if done(k) else YELLOW if active else BLUE
             shift = (1 - s) * self.step
             box = Area(box.x0 - shift, box.y0, box.x1 - shift, box.y1)
-            badge = min(1.7 if not narrow() else 1.5, box.w * 0.32)
-            text = Area(box.x0, box.y0, box.x1 - badge - 0.1, box.y1)
+            badge = self.badge
+            text = Area(box.x0, box.y0, box.x1 - badge - 0.2, box.y1)
             parts += [card(box, color, PANEL, max(s, 0.3), 4 if active else 2.5, 0.1),
-                      label(p.calls[k], 0.36, INK, at=(text.x0 + 0.2, text.cy), width=text.w - 0.3, align="left", lines=2 if box.h > 0.9 else 1)]
+                      label(p.calls[k], 0.36, INK, at=(text.x0 + 0.2, text.cy), width=text.w - 0.25, align="left", height=box.h - 0.06)]
             if done(k):
                 parts.append(label(p.results[k], 0.4, GREEN, at=(box.x1 - 0.18, box.cy), width=badge, align="right", weight="SemiBold"))
             elif not active:
                 parts.append(dots([(box.x1 - 0.3 - 0.24 * j, box.cy) for j in range(3)], 0.06, BLUE))
-        # Results travel up the lane on the right, each into the call that waits for it.
+        # Every result goes up by a hook of its own, out of the top half of one card into the bottom half of the card that
+        # waits for it: a single line past all of them would say that one result is handed to everybody.
         for k in range(n - 1, 0, -1):
             order = n - k                                     # this return happens between order and order + 1
             s = ease((up - order) / 0.75) if up >= order else -1
             if s < 0 or order > self.now - n + (1 if t > self.now else 0):
                 continue
-            a, b = self.cards[k], self.cards[k - 1]
-            path = np.array([(a.x1 + 0.08, a.cy), (self.lane, a.cy), (self.lane, b.cy), (b.x1 + 0.08, b.cy)])
+            path = self._hook(k)
             if s > 0.05:
                 cut = path if s >= 1 else trim(path, 0, (1 - s) * float(np.hypot(*np.diff(path, axis=0).T).sum()))
                 parts.append(arrow_on(cut, GREEN, 4, 0.2))
+                value = label(p.results[k], 0.34, GREEN, at=(path[1][0] + 0.14, (path[1][1] + path[2][1]) / 2), width=4, align="left", weight="SemiBold")
                 if s < 1:
-                    value = label(p.results[k], 0.36, BG, at=cut[-1], width=1.2, weight="SemiBold")
+                    value = label(p.results[k], 0.36, BG, at=cut[-1], width=2.4, weight="SemiBold")
                     half = max(value.get_width() / 2, 0.12) + 0.14
                     parts += [card(Area(cut[-1][0] - half, cut[-1][1] - 0.27, cut[-1][0] + half, cut[-1][1] + 0.27), YELLOW, YELLOW, 1, 0, 0.12), value]
+                elif len(value.submobjects) and value.get_width() < self.right + 0.1 - path[1][0] - 0.14:
+                    parts.append(value)
         waiting = max(made - back - 1, 0)
-        parts += [reading(p.waiting_name, str(waiting), 0.36, BLUE, at=self.slots[0].center, width=self.slots[0].w),
-                  reading(p.returns_name, str(back), 0.36, GREEN, at=self.slots[1].center, width=self.slots[1].w)]
+        parts += [reading(p.waiting_name, str(waiting), 0.36, BLUE, **self.slots[0]),
+                  reading(p.returns_name, str(back), 0.36, GREEN, **self.slots[1])]
         return parts
+
+    def _hook(self, k):
+        """The way of a result from call k to the call above it."""
+        a, b = self.cards[k], self.cards[k - 1]
+        x, off = a.x1 + 0.38, a.h * 0.2
+        return np.array([(a.x1 + 0.06, a.cy + off), (x, a.cy + off), (x, b.cy - off), (b.x1 + 0.06, b.cy - off)])
 
     def build(self, p):
         self._setup(p)
@@ -138,10 +148,10 @@ class TemplateCopy(Box):
         "shape": ["copying", "matching pairs", "two from one"],
         "params": {
             "title": TITLE,
-            "template": items(["A", "T", "G", "C", "T", "A"], "Pieces of one old strand", "Kawałki jednej starej nici", 3, 12),
-            "pairs": items(["A-T", "G-C"], "What fits what, as A-T", "Co pasuje do czego, w postaci A-T", 1, 8),
+            "template": items(["A", "T", "G", "C", "T", "A"], "Pieces of one old strand", "Kawałki jednej starej nici", 3, 10, max=3),
+            "pairs": items(["A-T", "G-C"], "What fits what, as A-T", "Co pasuje do czego, w postaci A-T", 1, 8, max=7),
             "progress": number(0, 100, 100, "How much is copied, %", "Ile już skopiowano, %", 1),
-            "wrong": integer(0, 12, 0, "Place of a wrong piece (0 = none)", "Miejsce złego kawałka (0 = brak)"),
+            "wrong": integer(0, 10, 0, "Place of a wrong piece (0 = none)", "Miejsce złego kawałka (0 = brak)"),
             "old_name": words("old strand", "Name of the old strands", "Nazwa starych nici", max=24),
             "new_name": words("new strand", "Name of the new strands", "Nazwa nowych nici", max=24),
         },
@@ -178,11 +188,12 @@ class TemplateCopy(Box):
 
     def _setup(self, p):
         self.top, self.bottom, _, self.bad, self.other = self._strands(p)
-        foot, area = body(p).cut("bottom", 0.55, 0.1)
+        wide = text_width(p.old_name + p.new_name, 0.34) + 1.6 > BODY.w
+        foot, area = body(p).cut("bottom", 1.0 if wide else 0.55, 0.1)
         self.area, n, self.made = area, len(self.top), {}
         self.pitch = min(area.w / n, 1.5)
         self.x0 = area.cx - self.pitch * (n - 1) / 2
-        self.w, self.h = min(self.pitch * 0.8, 1.2) / 2, 0.34
+        self.w, self.h = min(self.pitch * (0.92 if n > 7 else 0.8), 1.2) / 2, 0.34
         self.near = self.h + 0.14                     # half the distance of two partners
         self.far = min(area.h / 4, 1.75)              # how far apart the two copies end
         # The fork is open over about two pieces, and a new piece needs one more to snap on.
@@ -205,7 +216,7 @@ class TemplateCopy(Box):
         """The card of one piece and its letter. Made once and moved: at rest they are the same objects."""
         if key not in self.made:
             box = Area(-self.w, -self.h, self.w, self.h)
-            self.made[key] = (card(box, color, PANEL, 1, 3, 0.1), label(text, 0.38, INK, width=box.w - 0.1, weight="SemiBold"), (0.0, 0.0))
+            self.made[key] = (card(box, color, PANEL, 1, 3, 0.1), label(text, 0.38, INK, width=box.w - 0.06, weight="SemiBold"), (0.0, 0.0))
         back, letter, at = self.made[key]
         if abs(at[0] - x) + abs(at[1] - y) > 1e-6:
             by = np.array([x - at[0], y - at[1], 0.0])
@@ -273,25 +284,34 @@ class ProcessSteps(Box):
     manifest = {
         "id": "process_steps",
         "title": {"en": "One thing through every stage", "pl": "Jedna rzecz przez wszystkie etapy"},
-        "says": {"en": "One thing goes through the stages in order, and each stage leaves its mark on it.",
-                 "pl": "Jedna rzecz przechodzi kolejne etapy, a każdy zostawia na niej swój ślad."},
-        "always": {"en": "one thing passes every stage once, in this order, and nothing comes back",
-                   "pl": "jedna rzecz przechodzi każdy etap raz, w tej kolejności, i nic nie wraca"},
-        "good_for": ["process", "stages", "how it is made", "digestion", "signal path", "recipe", "from raw to finished", "law making",
-                     "proces", "etapy", "jak powstaje", "trawienie", "krok po kroku", "przetwarzanie", "droga ustawy"],
+        "says": {"en": "One thing goes through the stages in order; behind each one it stands as that stage left it.",
+                 "pl": "Jedna rzecz przechodzi kolejne etapy; za każdym widać, co z niej zostało i co się w niej zmieniło."},
+        "always": {"en": "one thing passes the stages in this order; it comes back only where a way back is drawn",
+                   "pl": "jedna rzecz przechodzi etapy w tej kolejności; wraca tylko tam, gdzie narysowano drogę powrotną"},
+        "regime": "shows words, how much is left and a way back: exact for offices, procedures, data; a thing whose shape, place or colour changes is a stretch",
+        "good_for": ["process", "stages", "how it is made", "digestion", "signal path", "recipe", "from raw to finished", "law making", "procedure", "appeal",
+                     "proces", "etapy", "jak powstaje", "trawienie", "krok po kroku", "przetwarzanie", "droga ustawy", "procedura", "odwołanie", "ile zostaje"],
         "shape": ["sequence", "transformation step by step", "one way"],
         "params": {
             "title": TITLE,
-            "stages": items(["cut", "cook", "serve"], "Stages, in order", "Etapy, po kolei", 2, 6),
-            "changes": items(["smaller", "soft", "on the plate"], "What each stage does to it", "Co każdy etap z tym robi", 2, 6),
-            "start_name": words("before", "What goes in", "Co wchodzi"), "end_name": words("after", "What comes out", "Co wychodzi"),
+            "stages": items(["cut", "cook", "serve"], "Stages, in order", "Etapy, po kolei", 2, 6, max=20),
+            "changes": items(["smaller", "soft", "on the plate"], "What each stage does to it", "Co każdy etap z tym robi", 2, 6, max=24),
+            "left": items([], "How much is left after each stage, % of the start (empty = all of it)", "Ile zostaje po każdym etapie, % początku (puste = wszystko)", 0, 6, item="number"),
+            "left_name": words("left", "Word for what is left", "Słowo na to, co zostało", max=24),
+            "start_name": words("before", "What goes in", "Co wchodzi", max=28), "end_name": words("after", "What comes out", "Co wychodzi", max=28),
+            "back_from": integer(0, 6, 0, "Stage from which it may go back (0 = none)", "Etap, z którego może wrócić (0 = żaden)"),
+            "back_to": integer(1, 6, 1, "Stage it goes back to", "Etap, do którego wraca"),
+            "back_name": words("again", "Name of the way back", "Nazwa drogi powrotnej", max=24),
             "moment": integer(0, 6, 6, "Stages passed", "Ile etapów za nim"),
         },
         "facts": {"stages": fact("stages in all", "ile jest etapów"), "passed": fact("stages passed", "ile etapów za nim"),
-                  "finished": fact("it has passed them all", "przeszło wszystkie")},
+                  "finished": fact("it has passed them all", "przeszło wszystkie"),
+                  "left_now": fact("how much of it is left", "ile z tego zostało", unit="%"),
+                  "largest_loss_at": fact("the stage that takes most away", "etap, który zabiera najwięcej"),
+                  "goes_back_to": fact("the stage it may go back to", "etap, do którego może wrócić")},
         "main": ["moment"], "ghost": [],
         "example": {"stages": ["mouth", "stomach", "small intestine", "large intestine"],
-                    "changes": ["ground and wetted", "acid takes it apart", "food goes into the blood", "water is taken back"],
+                    "changes": ["ground and wetted", "acid takes it apart", "food goes into the blood", "water is taken back"], "left": [100, 95, 30, 12],
                     "start_name": "a bite of bread", "end_name": "what is left"},
     }
 
@@ -299,55 +319,101 @@ class ProcessSteps(Box):
         n = min(len(p.stages), len(p.changes))
         return n, min(p.moment, n)
 
+    def _left(self, p):
+        """How much there is at the start and after every stage, in %."""
+        given = [min(max(float(v), 0.0), 100.0) for v in p.left]
+        n = self._count(p)[0]
+        return [100.0, *(given[k] if k < len(given) else given[-1] if given else 100.0 for k in range(n))]
+
+    def _back(self, p):
+        """(stage it may leave, stage it returns to), counted from 0, or None."""
+        n = self._count(p)[0]
+        return (p.back_from - 1, p.back_to - 1) if 0 < p.back_from <= n and p.back_to < p.back_from else None
+
     def facts(self, p):
         n, passed = self._count(p)
-        return {"stages": n, "passed": passed, "finished": passed == n}
+        left, back = self._left(p), self._back(p)
+        lost = [a - b for a, b in zip(left, left[1:])]
+        return {"stages": n, "passed": passed, "finished": passed == n, "left_now": round(left[passed], 2),
+                "largest_loss_at": p.stages[lost.index(max(lost))] if max(lost) > 0 else None, "goes_back_to": p.stages[back[1]] if back else None}
 
     def _setup(self, p):
         area = body(p)
         n, self.now = self._count(p)
-        self.n = n
+        self.n, self.left, self.measured = n, self._left(p), bool(p.left)
         self.base = [title(p.title)]
         self.gates, self.names, self.notes = [], [], []
         colors = [SERIES[k % len(SERIES)] for k in range(n)]
         self.colors = colors
+        back = self._back(p)
+        if self.measured:
+            under, area = area.cut("bottom", 0.55, 0.05)
+            self.measure = lambda v: [reading(p.left_name, f"{fmt(v)}%", 0.38, YELLOW, at=under.center, width=under.w)]
+        else:
+            self.measure = lambda v: []
         if narrow():
             # Downwards: the road on the left, the stage across it, what it does on the right.
+            side = 1.0 if back else 0.0          # for the way back
             head, rest = area.cut("top", 0.7, 0.05)
             foot, rest = rest.cut("bottom", 0.7, 0.05)
-            road = area.x0 + 0.65
+            road = area.x0 + side + 0.7
             strips = rest.rows(n)
-            high = min(strips[0].h - 0.12, 0.95)
+            high = min(strips[0].h - 0.1, 1.15)
+            self.r = min(high * 0.42, 0.44)
             self.stops = [(road, head.cy), *((road, s.cy) for s in strips), (road, foot.cy)]
-            half = (area.x1 - road - 0.6) * 0.46
+            half = (area.x1 - road - 0.75) * 0.48
             for k, s in enumerate(strips):
-                self.gates.append(Area(road - 0.5, s.cy - high / 2, road + 0.5, s.cy + high / 2))
-                self.names.append(label(p.stages[k], 0.36, colors[k], at=(road + 0.7, s.cy), width=half - 0.15, lines=2 if high > 0.8 else 1, align="left", weight="SemiBold"))
-                self.notes.append(label(p.changes[k], 0.34, INK, at=(road + 0.75 + half, s.cy), width=area.x1 - road - 0.75 - half, lines=2 if high > 0.8 else 1, align="left"))
-            self.ends = [label(p.start_name, 0.36, MUTED, at=(road + 0.7, head.cy), width=area.x1 - road - 0.7, align="left"),
-                         label(p.end_name, 0.4, YELLOW, at=(road + 0.7, foot.cy), width=area.x1 - road - 0.7, align="left", weight="SemiBold")]
+                self.gates.append(Area(road - 0.6, s.cy - high / 2, road + 0.6, s.cy + high / 2))
+                self.names.append(label(p.stages[k], 0.36, colors[k], at=(road + 0.75, s.cy), width=half - 0.12, height=strips[0].h, align="left", weight="SemiBold"))
+                self.notes.append(label(p.changes[k], 0.34, INK, at=(road + 0.78 + half, s.cy), width=area.x1 - road - 0.78 - half, height=strips[0].h, align="left"))
+            self.ends = [label(p.start_name, 0.36, MUTED, at=(road + 0.75, head.cy), width=area.x1 - road - 0.75, align="left"),
+                         label(p.end_name, 0.4, YELLOW, at=(road + 0.75, foot.cy), width=area.x1 - road - 0.75, align="left", weight="SemiBold")]
         else:
-            side = 1.75
+            side = 1.8
+            over, area = area.cut("top", 1.0, 0.0) if back else (None, area)
             first, rest = area.cut("left", side, 0.05)
             last, rest = rest.cut("right", side, 0.05)
-            columns, y = rest.columns(n, 0.12), area.cy + 0.35
+            columns = rest.columns(n, 0.12)
+            tall = 0.72 if n > 4 else 1.05
+            words_ = [label(p.stages[k], 0.38, colors[k], width=c.w - 0.06, height=2.0, weight="SemiBold") for k, c in enumerate(columns)]
+            above = max(w.get_height() for w in words_)
+            y = min(area.cy + 0.35, area.y1 - above - 0.25 - tall)
+            self.r = min(columns[0].w * 0.4, tall * 0.8, 0.8)
             self.stops = [(first.cx, y), *((c.cx, y) for c in columns), (last.cx, y)]
             for k, c in enumerate(columns):
-                wide = min(c.w * 0.42, 1.0)
-                self.gates.append(Area(c.cx - wide, y - 1.0, c.cx + wide, y + 1.0))
-                self.names.append(label(p.stages[k], 0.38, colors[k], at=(c.cx, y + 1.65), width=c.w - 0.1, lines=2, weight="SemiBold"))
-                self.notes.append(label(p.changes[k], 0.34, INK, at=(c.cx, y - 1.95), width=c.w - 0.1, lines=4))
-            self.ends = [label(p.start_name, 0.34, MUTED, at=(first.cx, y - 1.1), width=side, lines=3),
-                         label(p.end_name, 0.36, YELLOW, at=(last.cx, y - 1.1), width=side, lines=3, weight="SemiBold")]
+                wide = min(c.w * 0.46, 1.0)
+                self.gates.append(Area(c.cx - wide, y - tall, c.cx + wide, y + tall))
+                self.names.append(words_[k].shift(np.array([c.cx, y + tall + 0.2 + above / 2, 0.0])))
+                note = label(p.changes[k], 0.34, INK, width=c.w - 0.06, height=y - tall - 0.15 - area.y0)
+                self.notes.append(note.shift(np.array([c.cx, y - tall - 0.2 - note.get_height() / 2, 0.0])))
+            self.ends = [label(p.start_name, 0.34, MUTED, at=(first.cx, y - tall - 0.7), width=side, height=1.8),
+                         label(p.end_name, 0.36, YELLOW, at=(last.cx, y - tall - 0.7), width=side, height=1.8, weight="SemiBold")]
+        if back:
+            a, b = (self.gates[k] for k in back)
+            if narrow():
+                x = area.x0 + 0.25
+                path = [(a.x0 - 0.05, a.cy), (x, a.cy), (x, b.cy), (b.x0 - 0.05, b.cy)]
+                name = label(p.back_name, 0.34, ORANGE, width=max(abs(a.cy - b.cy) - 0.1, 1.6), lines=2).rotate(np.pi / 2).shift(np.array([x + 0.42, (a.cy + b.cy) / 2, 0]))
+            else:
+                y0 = max(w.get_corner((0, 1, 0))[1] for w in self.names) + 0.12
+                x0, x1, y1 = a.cx, b.cx, over.cy - 0.15
+                path = [(x0, y0), (x0, y1), (x1, y1), (x1, y0)]
+                name = label(p.back_name, 0.34, ORANGE, at=((x0 + x1) / 2, y1 + 0.3), width=6)
+            self.base += [arrow_on(path, ORANGE, 4, 0.2), name]
 
-    def _thing(self, at, passed):
-        """The thing itself: a plain disc that takes on one colored slice from every stage it has passed."""
-        r, n = 0.36 if narrow() else 0.48, self.n
-        parts = [dot(at, r, "#5B6675")]
+    def _thing(self, at, passed, r=None, opacity=1.0):
+        """The thing itself: a disc as large as what is left of it, with one colored slice from every stage it has passed.
+        A thin ring keeps the size it had at the start."""
+        whole, n = r or self.r, self.n
+        r = whole * max(self.left[passed] / 100, 0.0) ** 0.5
+        parts = [ring(at, whole, MUTED, 1.5, 0.8)] if self.left[passed] < 99.9 else []
+        if r < 0.03:
+            return parts
+        parts.append(dot(at, r, "#5B6675", opacity))
         for k in range(passed):
             angle = np.pi / 2 - 2 * np.pi * np.linspace(k, k + 1, 13) / n
-            parts.append(polygon([at, *((at[0] + r * np.cos(a), at[1] + r * np.sin(a)) for a in angle)], self.colors[k], 1))
-        return [*parts, ring(at, r, INK, 3)]
+            parts.append(polygon([at, *((at[0] + r * np.cos(a), at[1] + r * np.sin(a)) for a in angle)], self.colors[k], opacity))
+        return [*parts, ring(at, r, INK, 3, opacity)]
 
     def _draw(self, p, t):
         """t counts stages: at k + 1 it stands behind stage k. Inside a gate it slows down and changes."""
@@ -373,10 +439,20 @@ class ProcessSteps(Box):
             parts.append(self.names[j])
             if on:
                 parts.append(self.notes[j])
+            if on and not (here and s < 0.65):       # what this stage has made of it stays to be seen
+                parts += self._thing(gate.center, j + 1)
         parts.append(self.ends[0])
+        parts += self._thing(tuple(stops[0]), 0, min(self.r, 0.42), 0.6) if np.hypot(*(at - stops[0])) > 0.05 else []
         if passed == n and s <= 1e-9:
             parts.append(self.ends[1])
-        return [*parts, *self._thing(tuple(at), passed)]
+        inside = s > 1e-9 and 0.3 < s < 0.7
+        # On the road it is small enough to fit between two gates.
+        size = self.r if inside else min(self.r, 0.42 if t <= 0 else 0.27)
+        if t < n - 1e-9 or n == 0:
+            moving = self._thing(tuple(at), passed, size)
+        else:
+            moving = self._thing(tuple(stops[-1]), n, min(self.r, 0.42) if narrow() else self.r)
+        return [*parts, *moving, *self.measure(self.left[passed])]
 
     def build(self, p):
         self._setup(p)

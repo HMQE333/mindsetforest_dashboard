@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import GHOST, ghost_curve, names_row, other_side, same_scale, settled_from
+from boxes.common import CurveNames, ghost_curve, other_side, plate, same_scale, settled_from, two_words
 
 
 class FeedbackLoop(Box):
@@ -22,7 +22,7 @@ class FeedbackLoop(Box):
         "shape": ["loop", "self-reinforcement", "regulation", "behaviour over time"],
         "params": {
             "title": TITLE,
-            "steps": items(["temperature", "sensor", "heater"], "Steps of the loop", "Kroki pętli", 2, 5),
+            "steps": items(["temperature", "sensor", "heater"], "Steps of the loop", "Kroki pętli", 2, 5, max=20),
             "kind": choice(["reinforcing", "balancing"], "balancing", "Kind of loop", "Rodzaj pętli"),
             "gain": number(0.1, 2, 0.6, "Strength of the reaction", "Siła reakcji", 0.05),
             "delay": number(0, 4, 1, "Delay of the reaction", "Opóźnienie reakcji", 0.1),
@@ -73,15 +73,15 @@ class FeedbackLoop(Box):
     def _setup(self, p):
         area = body(p)
         left, right = area.split(0.47) if narrow() else area.cut("left", 6.3, 0.35)
-        names, right = names_row(self, right, GREEN if p.kind == "balancing" else RED)
-        head, chart = right.cut("top", sized(0.3) * 1.3)
+        balancing = p.kind == "balancing"
+        (level_at, target_at), chart = two_words(right, p.level_name, "- - " + p.target_name if balancing else "", 0.3)
         self.plot = Plot(chart, (0, self.TIME), (0, 10), p.x_label, "", x_ticks=False, y_ticks=False, grid=False)
         self.t, self.x = self._behaviour(p)
         grow = p.kind == "reinforcing"
         self.color = RED if grow else GREEN
         steps = p.steps
         n = len(steps)
-        w, hh = (1.3 if narrow() else 1.18 if n < 5 else 1.02), (0.46 if narrow() else 0.44)
+        w, hh = (1.35 if narrow() else 1.18 if n < 5 else 1.02), (0.46 if narrow() else 0.62 if max(map(len, steps)) > 16 else 0.44)
         c, rx, ry = left.center, min(left.w / 2 - w - 0.07, 3.0), min(left.h / 2 - 0.5, 2.4)
         angles = [np.pi / 2 - 2 * np.pi * k / n for k in range(n)]
         if n == 2:
@@ -97,19 +97,20 @@ class FeedbackLoop(Box):
                 arrows.append(arrow_on(arc[out], self.color, 4))
             spot = spots[k]
             cards += [card(Area(spot[0] - w, spot[1] - hh, spot[0] + w, spot[1] + hh), self.color),
-                      label(steps[k], 0.32, INK, at=spot, width=2 * w - 0.16, lines=2)]
+                      label(steps[k], 0.32, INK, at=spot, width=2 * w - 0.14, height=2 * hh - 0.06)]
         self.cover = [(*spot, w, hh) for spot in spots]
         self.base = [title(p.title), *arrows]
         # The sign says what a round does: it adds to itself, or it works against itself.
-        self.over = [*cards, ring(c, 0.36, self.color, 3), label("+" if grow else "−", 0.56, self.color, at=c, weight="SemiBold"), self.plot.mob, *names]
+        self.over = [*cards, ring(c, 0.36, self.color, 3), label("+" if grow else "−", 0.56, self.color, at=c, weight="SemiBold"), self.plot.mob]
         a = self.plot.area
-        self.over.append(label(p.level_name, 0.3, self.color, at=(a.x0, head.cy), width=a.w * (1 if grow else 0.56), align="left"))
+        self.over.append(label(p.level_name, 0.3, self.color, **level_at))
         if not grow:
             y = float(self.plot.py(self.TARGET))
             self.over += [dashed((a.x0, y), (a.x1, y), MUTED),
-                          label("- - " + p.target_name, 0.3, MUTED, at=(a.x1, head.cy), width=a.w * 0.42, align="right")]
+                          label("- - " + p.target_name, 0.3, MUTED, **target_at)]
+        self.names = CurveNames(self, self.plot, (self.t, self.x), self._behaviour(other_side(self)) if other_side(self) else None, self.color)
         if other_side(self):
-            self.over.append(ghost_curve(self.plot, *self._behaviour(other_side(self))))
+            self.over += [ghost_curve(self.plot, *self._behaviour(other_side(self))), *self.names.still]
 
     def _pulse(self, u):
         laps = 4 * u * len(self.paths)
@@ -123,7 +124,7 @@ class FeedbackLoop(Box):
         k = max(2, int(u * 2000) + 1)
         t, x = self.t[:k], self.x[:k]
         tip = [dot(self.plot.at(t[-1], x[-1]), 0.1, YELLOW)] if 0 <= x[-1] <= 10 else []
-        return [self.plot.curve(t, x, self.color), *tip]
+        return [self.plot.curve(t, x, self.color), *self.names.own(t[-1]), *tip]
 
     def build(self, p):
         self._setup(p)
@@ -154,11 +155,11 @@ class Bottleneck(Box):
         "shape": ["pipeline", "constraint", "queue"],
         "params": {
             "title": TITLE,
-            "steps": items(["write", "review", "ship"], "Steps", "Kroki", 2, 6),
+            "steps": items(["write", "review", "ship"], "Steps", "Kroki", 2, 6, max=18),
             "speeds": items([5, 2, 4], "How much each step can pass", "Ile przepuszcza każdy krok", 2, 6, item="number"),
-            "arriving": number(0.5, 10, 4, "How much arrives, {unit}", "Ile napływa, {unit}", 0.1),
-            "result_name": words("comes out", "Word for the result", "Słowo na wynik"),
-            "unit": words("per day", "Unit", "Jednostka", max=24),
+            "arriving": number(0, 100000, 4, "How much arrives, {unit}", "Ile napływa, {unit}", 0.1, wide=True),
+            "result_name": words("comes out", "Word for the result", "Słowo na wynik", max=26),
+            "unit": words("per day", "Unit after a number, true for any number", "Jednostka po liczbie, dobra dla każdej liczby", max=16),
         },
         "facts": {
             "output": fact("what comes out", "ile wychodzi"), "tightest": fact("the step that holds everything up", "krok, który wstrzymuje resztę"),
@@ -173,7 +174,7 @@ class Bottleneck(Box):
     def _flows(self, p):
         """(pace of each step, what reaches each step and then what comes out, the step that holds up or -1)."""
         n = len(p.steps)
-        speeds = [max(abs(float(v)), 0.01) for v in (list(p.speeds) + [p.speeds[-1]] * n)[:n]]
+        speeds = [max(abs(float(v)), 1e-9) for v in (list(p.speeds) + [p.speeds[-1]] * n)[:n]]
         flow = [p.arriving]
         for s in speeds:
             flow.append(min(flow[-1], s))
@@ -183,22 +184,27 @@ class Bottleneck(Box):
 
     def facts(self, p):
         speeds, flow, tight = self._flows(p)
-        return {"output": round(flow[-1], 4), "tightest": p.steps[tight] if tight >= 0 else None,
+        return {"output": float(f"{flow[-1]:.6g}"), "tightest": p.steps[tight] if tight >= 0 else None,
                 "piles_up": round(flow[tight] - speeds[tight], 4) if tight >= 0 else 0.0}
 
     def _setup(self, p):
         n = len(p.steps)
         self.speeds, self.flow, self.tight = speeds, flow, _ = self._flows(p)
         # How fast simulated time runs depends on the steps alone: twice as much arriving must look like more.
-        usual = float(np.mean(np.minimum(speeds, 10)))
-        scale = min(2.8 / usual, 7 / p.arriving)
+        # Whatever the unit, some 20 things pass while we watch.
+        sides = same_scale(self, p)
+        usual = max(float(np.mean(np.minimum(v, 3 * min(v)))) for v in (self._flows(q)[0] for q in sides))
+        scale = min(2.8 / usual, 7 / max(max(q.arriving for q in sides), 1e-9))
         area = body(p)
         foot, rest = area.cut("bottom", 1.0, 0.1)
-        gate = rest.y0 + 1.35
         self.slots = rest.columns(n, 0.0)
-        top = max(max(speeds), p.arriving)
+        # The names first: the walls stand on whatever they need.
+        names = [label(name, 0.34, RED if k == self.tight else INK, width=slot.w * 0.94, height=1.7) for k, (slot, name) in enumerate(zip(self.slots, p.steps))]
+        tall = max([m.get_height() for m in names if len(m.submobjects)], default=0.4)
+        gate = rest.y0 + 0.62 + tall
+        top = max(v for q in sides for v in (*self._flows(q)[0], q.arriving))      # both halves of a comparison have one measure
         parts, self.gates = [], []
-        for k, (slot, name) in enumerate(zip(self.slots, p.steps)):
+        for k, (slot, name) in enumerate(zip(self.slots, names)):
             color = RED if k == self.tight else BLUE
             half = 0.18 + 0.72 * min(speeds[k] / top, 1)
             x = slot.cx + slot.w * (0.04 if narrow() else 0.12)
@@ -209,7 +215,7 @@ class Bottleneck(Box):
             parts += [polygon([(x - w, y + half), (x + w, y + half), (x + w, wall), (x - w, wall)], color, 0.35),
                       polygon([(x - w, y - half), (x + w, y - half), (x + w, gate - 0.1), (x - w, gate - 0.1)], color, 0.35),
                       line([(x - w, y + half), (x + w, y + half)], color, 4), line([(x - w, y - half), (x + w, y - half)], color, 4),
-                      label(name, 0.34, INK if color == BLUE else RED, at=(slot.cx, rest.y0 + 0.9), width=slot.w * 0.92, lines=2),
+                      name.shift(np.array([slot.cx, rest.y0 + 0.5 + tall / 2, 0.0])),
                       label(fmt(speeds[k]), 0.32, color, at=(slot.cx, rest.y0 + 0.2), width=slot.w * 0.74)]
         self.base = [title(p.title), *parts,
                      reading(p.result_name, f"{fmt(flow[-1])} {p.unit}", 0.42, YELLOW, at=foot.center, width=foot.w)]
@@ -218,9 +224,9 @@ class Bottleneck(Box):
 
     def _simulate(self, p, speeds, rate):
         """Things arrive evenly; a step serves one at a time and lets it go to the next queue."""
-        count = int(self.TIME * rate) + 1
+        count = int(self.TIME * rate) + 1 if rate > 0 else 0
         travel = 0.45
-        arrive = np.arange(count) / rate
+        arrive = np.arange(count) / max(rate, 1e-9)
         self.reach, self.leave = [], []
         for s in speeds:
             done, last = np.empty(count), -1e9
@@ -282,22 +288,22 @@ class StockAndFlow(Box):
         "title": {"en": "Tank: inflow, outflow, level", "pl": "Zbiornik: dopływ, odpływ, poziom"},
         "says": {"en": "The level changes only through the flows, and settles where outflow has caught up with inflow.",
                  "pl": "Poziom zmienia się tylko przez przepływy i ustala się tam, gdzie odpływ dogoni dopływ."},
-        "always": {"en": "a steady inflow and an outflow that is a fixed share of the level; nothing else changes the level",
-                   "pl": "stały dopływ i odpływ, który jest stałą częścią poziomu; nic innego poziomu nie zmienia"},
-        "regime": "settles at inflow / (drain / 100); half way there after about 70 / drain steps",
+        "always": {"en": "a steady inflow, and in every step the same share of the level leaves; nothing else changes the level",
+                   "pl": "stały dopływ, a w każdym kroku ubywa ta sama część poziomu; nic innego poziomu nie zmienia"},
+        "regime": "settles at inflow / (drain / 100). A half-life: one step = one half-life, drain 50, inflow 0",
         "good_for": ["stock and flow", "accumulation", "savings", "body weight", "drug concentration", "debt", "inventory", "CO2 in the air", "half-life",
                      "dopływ i odpływ", "stężenie leku", "oszczędności", "waga ciała", "dług", "kofeina", "okres półtrwania", "gromadzenie"],
         "shape": ["reservoir", "accumulation", "steady state"],
         "params": {
             "title": TITLE,
-            "stock_name": words("level", "What accumulates", "Co się gromadzi"),
-            "in_name": words("inflow", "Name of the inflow", "Nazwa dopływu"),
-            "out_name": words("outflow", "Name of the outflow", "Nazwa odpływu"),
-            "inflow": number(0, 200, 8, "{in_name} per step", "{in_name} na krok", 0.5),
-            "drain": number(0, 40, 12, "{out_name}: share per step, %", "{out_name}: jaka część na krok, %", 0.5),
-            "start": number(0, 1000, 10, "{stock_name} at the start", "{stock_name} na starcie", 1),
-            "steps": integer(5, 60, 30, "How many steps", "Ile kroków"),
-            "unit": words("", "Unit", "Jednostka", max=12),
+            "stock_name": words("level", "What accumulates", "Co się gromadzi", max=30),
+            "in_name": words("inflow", "Name of the inflow", "Nazwa dopływu", max=24),
+            "out_name": words("outflow", "Name of the outflow", "Nazwa odpływu", max=24),
+            "inflow": number(0, 200, 8, "{in_name}: how much each time", "{in_name}: ile za każdym razem", 0.5, wide=True),
+            "drain": number(0, 95, 12, "{out_name}: share lost each time, %", "{out_name}: jaka część za każdym razem, %", 0.5),
+            "start": number(0, 1000, 10, "{stock_name} at the start", "{stock_name} na starcie", 1, wide=True),
+            "steps": integer(2, 60, 30, "How many steps", "Ile kroków"),
+            "unit": words("", "Unit", "Jednostka", max=10),
             "x_label": words("time", "Horizontal axis", "Oś pozioma"),
         },
         "facts": {
@@ -311,18 +317,19 @@ class StockAndFlow(Box):
     }
 
     def _level(self, p, t):
-        k = p.drain / 100
-        if k < 1e-9:
-            return p.start + p.inflow * np.asarray(t, dtype=float)
-        settle = p.inflow / k
-        return settle + (p.start - settle) * np.exp(-k * np.asarray(t, dtype=float))
+        """After every whole step exactly (level before) x (1 - drain) + inflow, with a smooth line between the steps."""
+        share, t = p.drain / 100, np.asarray(t, dtype=float)
+        if share < 1e-9:
+            return p.start + p.inflow * t
+        settle = p.inflow / share
+        return settle + (p.start - settle) * (1 - share) ** t
 
     def facts(self, p):
-        k, end = p.drain / 100, float(self._level(p, p.steps))
-        settle = p.inflow / k if k > 1e-9 else None
+        share, end = p.drain / 100, float(self._level(p, p.steps))
+        settle = p.inflow / share if share > 1e-9 else None
         return {"end": round(end, 2), "settles_at": None if settle is None else round(settle, 2),
-                "way_done": None if settle is None else round(100 * (1 - math.exp(-k * p.steps)), 1),
-                "half_way_after": None if settle is None else round(math.log(2) / k, 1), "rises": bool(end > p.start + 1e-9)}
+                "way_done": None if settle is None else round(100 * (1 - (1 - share) ** p.steps), 1),
+                "half_way_after": None if settle is None else round(math.log(0.5) / math.log(1 - share), 1), "rises": bool(end > p.start + 1e-9)}
 
     def _setup(self, p):
         sides = same_scale(self, p)
@@ -340,7 +347,6 @@ class StockAndFlow(Box):
             left, right = area.split(0.5, 0.25)
         else:
             left, right = area.cut("left", 5.4, 0.3)
-        names, right = names_row(self, right, BLUE)
         unit = f", {p.unit}" if p.unit else ""
         self.plot = Plot(right, (0, p.steps), (0, self.top), p.x_label, p.stock_name + unit)
         half = 1.35
@@ -348,9 +354,10 @@ class StockAndFlow(Box):
         cx = left.x0 + (2.0 if narrow() else 1.6)
         self.tank = Area(cx - half, left.y0 + room, cx + half, left.y1 - room)
         self.left = left
-        self.base = [title(p.title), self.plot.mob, *names]
+        self.base = [title(p.title), self.plot.mob]
+        self.names = CurveNames(self, self.plot, (self.t, self.y), (self.t, self._level(other_side(self), self.t)) if other_side(self) else None, BLUE)
         if other_side(self):
-            self.base.append(ghost_curve(self.plot, self.t, self._level(other_side(self), self.t)))
+            self.base += [ghost_curve(self.plot, self.t, self._level(other_side(self), self.t)), *self.names.still]
         if self.settle <= self.top:
             y = float(self.plot.py(self.settle))
             self.base.append(dashed((self.plot.area.x0, y), (self.plot.area.x1, y), GREEN))
@@ -378,12 +385,12 @@ class StockAndFlow(Box):
             parts.append(segments([[(k.cx - half * 0.8, y), (k.cx + half * 0.8, y)] for y in bands if y1 + 0.05 < y < y0 - 0.02], INK, 2, 0.5))
         x = k.cx + 0.6
         wide = self.left.x1 - x
-        parts += [reading(p.in_name, f"+{fmt(p.inflow)}", 0.32, GREEN, at=(x, k.y1 + (0.32 if narrow() else 0.55)), width=wide, align="left"),
-                  reading(p.out_name, f"−{fmt(out)}", 0.32, ORANGE, at=(x, k.y0 - (0.36 if narrow() else 0.45)), width=wide, align="left")]
+        parts += [reading(p.in_name, f"+{fmt(p.inflow)}", 0.32, GREEN, at=(x, k.y1 + (0.32 if narrow() else 0.55)), width=wide, align="left", height=0.72 if narrow() else 1.0),
+                  reading(p.out_name, f"−{fmt(out)}", 0.32, ORANGE, at=(x, k.y0 - (0.36 if narrow() else 0.55)), width=wide, align="left", height=0.72 if narrow() else 1.0)]
         number_ = f"{fmt(float(f'{level:.3g}'))} {p.unit}".strip()
-        parts.append(label(number_, 0.44, INK, at=(k.x1 + 0.25, min(max(height, k.y0 + 0.3), k.y1 - 0.3)), width=self.left.x1 - k.x1 - 0.25, align="left"))
+        parts.append(label(number_, 0.44, INK, at=(k.x1 + 0.25, min(max(height, k.y0 + 0.5), k.y1 - 0.5)), width=self.left.x1 - k.x1 - 0.25, align="left", height=1.0))
         n = max(2, int(u * 400) + 1)
-        parts += [self.plot.curve(self.t[:n], self.y[:n], BLUE), dot(self.plot.at(t, level), 0.1, YELLOW)]
+        parts += [self.plot.curve(self.t[:n], self.y[:n], BLUE), *self.names.own(t), dot(self.plot.at(t, level), 0.1, YELLOW)]
         return parts
 
     def build(self, p):
@@ -402,15 +409,15 @@ class DisturbanceResponse(Box):
         "title": {"en": "A push, then the answer to it", "pl": "Zaburzenie i odpowiedź na nie"},
         "says": {"en": "Something pushes a level away once; the answer builds up with a delay and brings it back, sometimes a bit too far.",
                  "pl": "Coś raz wytrąca poziom z równowagi; odpowiedź narasta z opóźnieniem i sprowadza go z powrotem, czasem trochę za daleko."},
-        "always": {"en": "one push from outside, then an answer that grows with the distance from normal",
-                   "pl": "jedno pchnięcie z zewnątrz, potem odpowiedź, która rośnie z odległością od normy"},
-        "regime": "always settles if strength > 0; dips below normal when strength x delay > 0.25, clearly from about 1",
-        "good_for": ["blood sugar after a meal", "insulin", "fever", "shock and recovery", "stress response", "homeostasis", "central bank", "immune response",
-                     "cukier po posiłku", "insulina", "gorączka", "reakcja na stres", "powrót do normy", "zaburzenie", "homeostaza", "odporność"],
+        "always": {"en": "one push from outside, up or down, then an answer that grows with the distance from normal",
+                   "pl": "jedno pchnięcie z zewnątrz, w górę albo w dół, potem odpowiedź, która rośnie z odległością od normy"},
+        "regime": "push below 0 knocks the level down; settles if strength > 0; swings past normal when strength x delay > 0.25, clearly from 1",
+        "good_for": ["blood sugar after a meal", "insulin", "fever", "shock and recovery", "stress response", "homeostasis", "central bank", "immune response", "training and recovery", "blood loss", "supply shock", "sudden drop",
+                     "cukier po posiłku", "insulina", "gorączka", "reakcja na stres", "powrót do normy", "zaburzenie", "homeostaza", "odporność", "trening i regeneracja", "nagły spadek", "szok"],
         "shape": ["event and response", "return to normal", "behaviour over time", "delay"],
         "params": {
             "title": TITLE,
-            "push": number(5, 100, 60, "{event_name}: how strong", "{event_name}: jak mocno", 1),
+            "push": number(-100, 100, 60, "{event_name}: how strong, below 0 = down", "{event_name}: jak mocno, poniżej 0 = w dół", 1),
             "strength": number(0, 1, 0.5, "{answer_name}: how strong", "{answer_name}: jak silnie", 0.05),
             "delay": number(0.2, 10, 1, "{answer_name}: how late", "{answer_name}: jak późno", 0.1),
             "normal": number(0, 200, 100, "{normal_name}", "{normal_name}", 1),
@@ -424,7 +431,8 @@ class DisturbanceResponse(Box):
         "facts": {
             "peak": fact("highest level", "najwyższy poziom"), "lowest_after": fact("lowest level after the push", "najniższy poziom po zaburzeniu"),
             "back_at": fact("time from which it stays near normal", "od kiedy zostaje blisko normy"),
-            "dips_below": fact("it falls below normal on the way", "po drodze spada poniżej normy"),
+            "dips_below": fact("it swings past normal to the other side", "przelatuje na drugą stronę normy"),
+            "starts_up": fact("the push is upwards", "pchnięcie jest w górę"), "overshoots_to": fact("furthest level on the other side of normal", "najdalszy poziom po drugiej stronie normy"),
         },
         "main": ["push", "strength", "delay"], "ghost": ["push", "strength", "delay"],
         "example": {"push": 60, "strength": 0.6, "delay": 1.2, "normal": 90, "span": 12, "event_name": "meal", "level_name": "blood sugar, mg/dl",
@@ -432,7 +440,8 @@ class DisturbanceResponse(Box):
     }
 
     def _course(self, p):
-        """x' = -strength y, y' = (x - y) / delay, from x = push and y = 0. Exact, from the eigenvalues."""
+        """x' = -strength y, y' = (x - y) / delay, from x = push and y = 0. Exact, from the eigenvalues.
+        The answer is given as it works against the push: above zero while it pulls the level back."""
         t = np.linspace(0, p.span, 1201)
         s, d = p.strength, p.delay
         # x'' + x'/d + (s/d) x = 0 with x(0) = push, x'(0) = 0.
@@ -450,20 +459,22 @@ class DisturbanceResponse(Box):
             x = np.exp(-half * t) * (np.cos(w * t) + half / w * np.sin(w * t))
             v = -np.exp(-half * t) * (half * half / w + w) * np.sin(w * t)
         y = -v / s if s > 1e-9 else 1 - np.exp(-t / d)
-        return t, p.push * x, p.push * y
+        return t, p.push * x, abs(p.push) * y
 
     def facts(self, p):
         t, x, _ = self._course(p)
-        back = settled_from(t, x, 0.05 * p.push)
+        back = settled_from(t, x, 0.05 * abs(p.push) + 1e-12)
+        other = float(x.min() if p.push > 0 else x.max())       # the end on the far side of normal
+        past = abs(other) > 0.01 * abs(p.push) and other * p.push < 0
         return {"peak": round(p.normal + float(x.max()), 2), "lowest_after": round(p.normal + float(x.min()), 2),
-                "back_at": None if back is None else round(back, 2), "dips_below": bool(x.min() < -0.01 * p.push)}
+                "back_at": None if back is None else round(back, 2), "dips_below": past, "starts_up": p.push > 0,
+                "overshoots_to": round(p.normal + other, 2) if past else None}
 
     def _setup(self, p):
         self.before = 0.13 * p.span
         self.t, self.x, self.y = self._course(p)
         sides = [(q, *self._course(q)) for q in same_scale(self, p)]
-        names, area = names_row(self, body(p), BLUE)
-        head, area = area.cut("top", sized(0.32) * 1.3, 0.05)
+        (level_at, normal_at), area = two_words(body(p), p.level_name, "- - " + p.normal_name, 0.32)
         upper, lower = area.cut("bottom", area.h * 0.34, 0.12)[::-1]
         span = (-self.before, p.span)
         seen = [v for q, _, x, _ in sides for v in (q.normal, q.normal + x.min(), q.normal + x.max())]
@@ -476,15 +487,18 @@ class DisturbanceResponse(Box):
             margin = max(self.top.margin, self.low.margin)
         a, normal = self.top.area, float(self.top.py(p.normal))
         zero = float(self.top.px(0))
-        self.base = [title(p.title), self.top.mob, self.low.mob, *names, dashed((a.x0, normal), (a.x1, normal), GREEN, 3),
-                     label(p.level_name, 0.32, BLUE, at=(a.x0, head.cy), width=a.w * 0.58, align="left"),
-                     label("- - " + p.normal_name, 0.32, GREEN, at=(a.x1, head.cy), width=a.w * 0.38, align="right"),
+        self.base = [title(p.title), self.top.mob, self.low.mob, dashed((a.x0, normal), (a.x1, normal), GREEN, 3),
+                     label(p.level_name, 0.32, BLUE, **level_at),
+                     label("- - " + p.normal_name, 0.32, GREEN, **normal_at),
                      label(p.answer_name, 0.32, ORANGE, at=(self.low.area.x0, lower.y1 - sized(0.3) * 0.67), width=self.low.area.w, align="left")]
         if other_side(self):
             q, t, x, y = sides[1]
             self.base += [ghost_curve(self.top, [*self._still(q), *t], [q.normal, q.normal, *(q.normal + x)]), ghost_curve(self.low, t, y)]
+        own = ([-self.before, 0, *self.t], [p.normal, p.normal, *(p.normal + self.x)])
         self.mark = [segments([[(zero, a.y0), (zero, a.y1)]], YELLOW, 3, 0.8),
                      label(p.event_name, 0.34, YELLOW, at=(zero + 0.18, a.y1 - sized(0.34) * 0.75), width=a.x1 - zero - 0.3, align="left", weight="SemiBold")]
+        self.names = CurveNames(self, self.top, own, ([*self._still(q), *t], [q.normal, q.normal, *(q.normal + x)]) if other_side(self) else None, BLUE, avoid=self.mark)
+        self.base += self.names.still
 
     def _still(self, q):
         return (-self.before, -1e-6)
@@ -496,7 +510,7 @@ class DisturbanceResponse(Box):
                     dot(self.top.at(now, p.normal), 0.1, YELLOW)]
         n = max(2, int(np.searchsorted(self.t, now, "right")))
         t, x, y = self.t[:n], self.x[:n], self.y[:n]
-        return [*self.mark, self.top.curve([-self.before, 0, *t], [p.normal, p.normal, *(p.normal + x)], BLUE),
+        return [*self.mark, self.top.curve([-self.before, 0, *t], [p.normal, p.normal, *(p.normal + x)], BLUE), *self.names.own(t[-1]),
                 self.low.under(t, y, ORANGE, 0.35), self.low.curve([-self.before, 0, *t], [0, 0, *y], ORANGE, 4),
                 dot(self.top.at(t[-1], p.normal + x[-1]), 0.1, YELLOW)]
 
@@ -527,8 +541,8 @@ class BalancePoint(Box):
         "shape": ["equilibrium", "crossing lines", "shift"],
         "params": {
             "title": TITLE,
-            "falling_name": words("demand", "Falling line", "Linia opadająca", max=24),
-            "rising_name": words("supply", "Rising line", "Linia rosnąca", max=24),
+            "falling_name": words("demand", "Falling line", "Linia opadająca", max=28),
+            "rising_name": words("supply", "Rising line", "Linia rosnąca", max=28),
             "falling_shift": number(-3, 3, 1.5, "{falling_name}: more or less", "{falling_name}: więcej lub mniej", 0.1),
             "rising_shift": number(-3, 3, 0, "{rising_name}: line up or down", "{rising_name}: linia w górę lub w dół", 0.1),
             "falling_slope": number(0.1, 10, 0.8, "{falling_name}: steepness", "{falling_name}: stromość", 0.1),
@@ -560,16 +574,34 @@ class BalancePoint(Box):
         return {"x_before": round(x0, 2), "y_before": round(y0, 2), "x_after": round(x1, 2), "y_after": round(y1, 2)}
 
     def _setup(self, p):
-        names, area = names_row(self, body(p), GREEN)
+        area = body(p)
         self.side = 0.0 if narrow() else 2.3
         words_ = []
         if narrow():        # no room beside the lines
-            row, area = area.cut("top", 0.55, 0.05)
-            words_ = [legend([(p.falling_name, BLUE), (p.rising_name, YELLOW)], row, 0.34)]
+            (fall_at, rise_at), area = two_words(area, p.falling_name, p.rising_name, 0.34)
+            words_ = [label(p.falling_name, 0.34, BLUE, **fall_at), label(p.rising_name, 0.34, YELLOW, **rise_at)]
         self.plot = Plot(area.cut("right", self.side)[1] if self.side else area, (0, 10), (0, 10), p.x_label, p.y_label, ticks=False, grid=False)
-        self.start = [title(p.title), self.plot.mob, *names, *words_]
-        # What it is measured against: the other side of a comparison, or the lines before the shift.
-        self.old = self._lines(other_side(self)) if other_side(self) else self._lines(p, 0)
+        self.start = [title(p.title), self.plot.mob, *words_]
+        # What it is measured against: the lines before the shift. A comparison comes on top of that and never replaces it.
+        self.old = self._lines(p, 0)
+        self.crossings = self._other_side(p) if other_side(self) else ([], [])
+
+    def _other_side(self, p):
+        """(the other side's lines, its crossing and the way there; the names of both crossings)."""
+        q, plot = other_side(self), self.plot
+        start, here, there = (plot.at(*self._meet(v)) for v in (self.old, self._lines(p), self._lines(q)))
+        still = [self._line(*line_, way, GHOST, 4) for line_, mine, way in zip(self._lines(q), self._lines(p), (-1, 1)) if line_ != mine]
+        if np.hypot(there[0] - start[0], there[1] - start[1]) > 0.6:
+            still.append(arrow(start, there, GHOST, 5, buff=0.2))
+        still.append(dot(there, 0.14, GHOST))
+        # Each name stands on the side of its dot that is turned away from the other dot, and clear of the lines.
+        a, names = plot.area, []
+        right = here[0] > there[0] + 1e-6 or (abs(here[0] - there[0]) <= 1e-6 and here[1] <= there[1])
+        for (x, y), text, color, way in ((here, self.versus.name, GREEN, 1 if right else -1), (there, self.versus.other, GHOST, -1 if right else 1)):
+            room = (a.x1 - x if way > 0 else x - a.x0) - 0.4
+            word = label(text, 0.34, color, at=(x + way * 0.35, y), width=min(max(room, 1.6), 3.4), lines=2, align="left" if way > 0 else "right", weight="SemiBold")
+            names.append(plate(word))
+        return [*still, *names[1]], names[0]
 
     def _line(self, shift, slope, way, color, width=5, opacity=1.0):
         x = np.linspace(0, 10, 401)
@@ -582,9 +614,10 @@ class BalancePoint(Box):
         moved = [abs(n[0] - o[0]) + abs(n[1] - o[1]) > 0.05 for n, o in zip(now, self.old)]
         if any(moved) or other_side(self):
             for (shift, slope), way, color, own in zip(self.old, (-1, 1), (BLUE, YELLOW), moved):
-                if own or other_side(self):
-                    parts.append(self._line(shift, slope, way, color, 3, 0.35))
-            parts.append(ring(plot.at(*self._meet(self.old)), 0.13, GHOST if other_side(self) else MUTED, 3))
+                if own:
+                    parts.append(self._line(shift, slope, way, color, 3, 0.45))
+            parts.append(ring(plot.at(*self._meet(self.old)), 0.15, INK, 3))
+        parts += self.crossings[0]
         parts += [self._line(*line_, way, color) for line_, way, color in zip(now, (-1, 1), (BLUE, YELLOW))]
         mx, my = self._meet(now)
         at = plot.at(mx, my)
@@ -593,6 +626,8 @@ class BalancePoint(Box):
         if np.hypot(at[0] - old[0], at[1] - old[1]) > 0.6:
             parts.append(arrow(old, at, GREEN, 5, buff=0.2))
         parts.append(dot(at, 0.15, GREEN))
+        if s >= 1:
+            parts += self.crossings[1]
         if self.side:
             # Names stand at the right ends of the lines, pushed apart if the ends come close.
             ends = []
@@ -603,7 +638,7 @@ class BalancePoint(Box):
                 ends.append((float(plot.px(xs[inside[-1]])), float(plot.py(ys[inside[-1]]))) if len(inside) else at)
             ys = spread([min(max(e[1], a.y0 + 0.45), a.y1 - 0.3) for e in ends], 0.8, a.y0 + 0.45, a.y1 - 0.3)
             for (ex, _), y, name, color in zip(ends, ys, (p.falling_name, p.rising_name), (BLUE, YELLOW)):
-                parts.append(label(name, 0.34, color, at=(ex + 0.15, y), width=min(BODY.x1 + 0.15 - ex, 3.5), lines=2, align="left"))
+                parts.append(label(name, 0.34, color, at=(ex + 0.15, y), width=min(BODY.x1 + 0.15 - ex, 3.5), lines=3, align="left"))
         return parts
 
     def build(self, p):
@@ -634,9 +669,9 @@ class TippingPoint(Box):
         "params": {
             "title": TITLE,
             "push": number(0, 1, 0.6, "{push_name}", "{push_name}", 0.01),
-            "push_name": words("push", "Name of the push", "Nazwa nacisku"),
-            "before_name": words("old state", "State before", "Stan przed"),
-            "after_name": words("new state", "State after", "Stan po"),
+            "push_name": words("push", "Name of the push", "Nazwa nacisku", max=32),
+            "before_name": words("old state", "State before", "Stan przed", max=32),
+            "after_name": words("new state", "State after", "Stan po", max=32),
             "threshold_name": words("threshold", "Word for the threshold", "Słowo: próg", max=24),
         },
         "facts": {"tipped": fact("it has passed into the second state", "przeszło w drugi stan"),
@@ -676,7 +711,7 @@ class TippingPoint(Box):
     def _height(self, x, f):
         """Screen height of the landscape, for any tilt within the same strip."""
         v = x ** 4 / 4 - x ** 2 / 2 - f * x
-        return self.land.y0 + 0.9 + (v + 1.05) / 2.85 * (self.land.h - 1.4)
+        return self.land.y0 + 1.15 + (v + 1.05) / 2.85 * (self.land.h - 1.65)
 
     def _px(self, x):
         return self.land.cx + np.asarray(x) / 1.75 * self.land.w / 2
@@ -691,11 +726,11 @@ class TippingPoint(Box):
         up = np.array([-slope, 1]) / np.hypot(slope, 1)
         ball = np.array([float(self._px(x)), float(self._height(x, f))]) + up * r
         gone = x > 0
-        foot = a.y0 + 0.25
-        parts = [band(ground, np.stack([ground[:, 0], np.full(len(ground), a.y0 + 0.55)], 1), BLUE, 0.16), line(ground, BLUE, 5),
+        foot = a.y0 + 0.36
+        parts = [band(ground, np.stack([ground[:, 0], np.full(len(ground), a.y0 + 0.85)], 1), BLUE, 0.16), line(ground, BLUE, 5),
                  dot(ball, r, RED if gone else GREEN),
-                 label(p.before_name, 0.38, MUTED if gone else GREEN, at=(float(self._px(-1)), foot), width=a.w / 2 - 0.6),
-                 label(p.after_name, 0.38, RED if gone else MUTED, at=(float(self._px(1)), foot), width=a.w / 2 - 0.6)]
+                 label(p.before_name, 0.38, MUTED if gone else GREEN, at=(float(self._px(-1)), foot), width=a.w / 2 - 0.4, lines=2),
+                 label(p.after_name, 0.38, RED if gone else MUTED, at=(float(self._px(1)), foot), width=a.w / 2 - 0.4, lines=2)]
         # The gauge: how hard we push, and where the threshold is.
         z = self.gauge
         g = Area(z.x0 + 0.3, z.y0 + 0.62, z.x1 - 0.3, z.y0 + 1.0) if narrow() else Area(z.x0 + 3.6, z.y0 + 0.12, z.x1 - 0.3, z.y0 + 0.48)
@@ -705,9 +740,9 @@ class TippingPoint(Box):
             parts.append(polygon([(g.x0, g.y0), (g.x0 + g.w * now, g.y0), (g.x0 + g.w * now, g.y1), (g.x0, g.y1)], RED if now > edge else YELLOW, 0.85))
         ex = g.x0 + g.w * edge
         parts += [line([(ex, g.y0 - 0.08), (ex, g.y1 + 0.12)], INK, 4),
-                  label(p.threshold_name, 0.3, INK, at=(ex, g.y1 + 0.36), width=4),
+                  label(p.threshold_name, 0.3, INK, at=(ex, g.y1 + 0.36), width=5),
                   label(p.push_name, 0.36, YELLOW, at=(g.cx, z.y0 + 0.22), width=g.w) if narrow() else
-                  label(p.push_name, 0.36, YELLOW, at=(g.x0 - 0.25, g.cy), width=3.2, align="right")]
+                  label(p.push_name, 0.36, YELLOW, at=(g.x0 - 0.25, g.cy), width=3.3, align="right", lines=2)]
         return parts
 
     def build(self, p):
@@ -737,8 +772,8 @@ class CompoundGrowth(Box):
             "start": number(1, 1000, 100, "Amount at the start", "Ile na starcie", 1),
             "rate": number(0.5, 30, 8, "Growth per period, %", "Wzrost na okres, %", 0.5),
             "periods": integer(5, 60, 30, "How long: {x_label}", "Jak długo: {x_label}"),
-            "compound_name": words("compounding", "Name of the compounding curve", "Nazwa krzywej składanej"),
-            "linear_name": words("steady", "Name of the straight line", "Nazwa prostej"),
+            "compound_name": words("compounding", "Name of the compounding curve", "Nazwa krzywej składanej", max=32),
+            "linear_name": words("steady", "Name of the straight line", "Nazwa prostej", max=32),
             "x_label": words("years", "Horizontal axis", "Oś pozioma"), "y_label": words("", "Vertical axis", "Oś pionowa"),
         },
         "facts": {
@@ -758,7 +793,7 @@ class CompoundGrowth(Box):
         return {"compound_end": round(a, 3), "linear_end": round(b, 3), "times_ahead": round(a / b, 2), "doubles_every": round(math.log(2) / math.log(1 + p.rate / 100), 1)}
 
     def _setup(self, p):
-        names, area = names_row(self, body(p), YELLOW)
+        area = body(p)
         # One reading beside the other, or under it.
         self.top, rest = area.cut("top", sized(0.34) * (2.7 if narrow() else 1.75), 0.05)
         self.x = np.linspace(0, p.periods, 301)
@@ -767,20 +802,22 @@ class CompoundGrowth(Box):
         highest = max(float(self._grow(q, p.periods)) for q in same_scale(self, p))
         self.plot = Plot(rest, (0, p.periods), steady_range([0, highest], zero=True), p.x_label, p.y_label)
         self.double = np.log(2) / np.log(1 + p.rate / 100)
-        self.base = [title(p.title), self.plot.mob, *names]
+        self.base = [title(p.title), self.plot.mob]
+        self.names = CurveNames(self, self.plot, (self.x, self.grow), (self.x, self._grow(other_side(self), self.x)) if other_side(self) else None, YELLOW,
+                                also=[(self.x, self.line)])
         if other_side(self):
-            self.base.append(ghost_curve(self.plot, self.x, self._grow(other_side(self), self.x)))
+            self.base += [ghost_curve(self.plot, self.x, self._grow(other_side(self), self.x)), *self.names.still]
 
     def _draw(self, p, u):
         plot = self.plot
         n = max(2, int(u * 300) + 1)
         x, g, s = self.x[:n], self.grow[:n], self.line[:n]
         left, right = self.top.rows(2)[::-1] if narrow() else self.top.columns(2, 0.4)
-        parts = [plot.under(x, g, YELLOW, 0.15, base=s), plot.curve(x, s, BLUE), plot.curve(x, g, YELLOW)]
+        parts = [plot.under(x, g, YELLOW, 0.15, base=s), plot.curve(x, s, BLUE), plot.curve(x, g, YELLOW), *self.names.own(x[-1])]
         # A mark each time the amount has doubled, as long as the marks are far enough apart to read.
         apart = self.double / p.periods * plot.area.w
         k = 1
-        while k * self.double <= x[-1] and apart > (0.95 if narrow() else 0.75) and k < 30:
+        while not other_side(self) and k * self.double <= x[-1] and apart > (0.95 if narrow() else 0.75) and k < 30:
             at = plot.at(k * self.double, p.start * 2 ** k)
             parts += [dashed((at[0], plot.area.y0), at, MUTED, 2), dot(at, 0.09, INK)]
             if at[1] < plot.area.y1 - 0.4:

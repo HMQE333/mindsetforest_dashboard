@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import ghost_curve, names_row, other_side, same_scale
+from boxes.common import CurveNames, ghost_curve, other_side, same_scale
 
 
 def bell(x, mean, spread):
@@ -61,18 +61,19 @@ class BellCurve(Box):
 
     def _setup(self, p):
         lo, hi = self._axis(p)
-        names, area = names_row(self, body(p), BLUE)
-        top, rest = area.cut("top", 0.65, 0.05)
+        top, rest = body(p).cut("top", 0.65, 0.05)
         # Height is measured against a spread of an eighth of the axis, so a narrow bell visibly grows.
         own = max(bell(0, 0, q.spread) for q in same_scale(self, p))
         peak = max(own, min(bell(0, 0, (hi - lo) / 8), 4 * own)) * 1.12
         self.plot = Plot(rest, (lo, hi), (0, peak), p.x_label, y_ticks=False)
         self.xs = np.linspace(lo, hi, 401)
         self.top = top
-        self.base = [title(p.title), self.plot.mob, *names]
-        if other_side(self):
-            q = other_side(self)
-            self.base.append(ghost_curve(self.plot, self.xs, bell(self.xs, q.mean, q.spread)))
+        self.base = [title(p.title), self.plot.mob]
+        q = other_side(self)
+        other = (self.xs, bell(self.xs, q.mean, q.spread)) if q else None
+        self.names = CurveNames(self, self.plot, (self.xs, bell(self.xs, p.mean, p.spread)), other, BLUE)
+        if q:
+            self.base += [ghost_curve(self.plot, *other), *self.names.still]
 
     def _draw(self, p, spread, shade):
         plot, xs = self.plot, self.xs
@@ -97,6 +98,7 @@ class BellCurve(Box):
                 at = plot.at(x, 0)[0]
                 parts.append(line([(at, a.y0), (at, plot.at(x, bell(x, p.mean, spread))[1])], YELLOW, 4))
         if shade >= 0.999:  # not while the part is still being filled: a number in between would mean nothing
+            parts += self.names.own()
             text = "<0.1" if 0 < share < 0.001 else fmt(100 * share)
             parts.append(reading(p.share_name, f"{text}%", 0.4, YELLOW, at=self.top.center, width=self.top.w))
         return parts

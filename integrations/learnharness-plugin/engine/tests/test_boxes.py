@@ -203,11 +203,18 @@ def test_bottleneck_sets_the_pace():
     assert ready("bottleneck", speeds=[5, 6, 7], arriving=4)[0].tight == -1
 
 
-def test_tank_settles():
+def test_tank_keeps_the_promise_of_its_labels():
+    """"Share per step" is a share per step: after each one exactly that much of the level is gone, and the inflow is in."""
     b, p = ready("stock_and_flow", inflow=8, drain=10, start=0, steps=60)
     assert b.settle == pytest.approx(80) and b._level(p, 1e3) == pytest.approx(80)
-    slope = (b._level(p, 5.001) - b._level(p, 4.999)) / 0.002
-    assert slope == pytest.approx(8 - 0.1 * b._level(p, 5), rel=1e-3)
+    level = 0.0
+    for step in range(1, 20):
+        level = level * 0.9 + 8
+        assert b._level(p, step) == pytest.approx(level)
+    # A half-life of five steps, as a planner computes it: 200, 100, 50.
+    b, p = ready("stock_and_flow", inflow=0, drain=100 * (1 - 0.5 ** (1 / 5)), start=200)
+    assert [round(float(b._level(p, t)), 2) for t in (5, 10)] == [100, 50]
+    assert b.facts(p)["half_way_after"] == 5
 
 
 def test_balance_point_is_on_both_lines():

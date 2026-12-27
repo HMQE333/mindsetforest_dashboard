@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import ease, same_scale
+from boxes.common import ease, same_scale, two_words
 
 
 class Cycle(Box):
@@ -21,8 +21,8 @@ class Cycle(Box):
         "shape": ["cycle", "sequence that repeats"],
         "params": {
             "title": TITLE,
-            "stages": items(["plan", "do", "check", "adjust"], "Stages", "Etapy", 3, 8),
-            "center": words("", "Word in the middle", "Słowo w środku"),
+            "stages": items(["plan", "do", "check", "adjust"], "Stages", "Etapy", 3, 8, max=18),
+            "center": words("", "Word in the middle", "Słowo w środku", max=32),
             "highlight": integer(0, 8, 0, "Stage to stress (0 = none)", "Wyróżniony etap (0 = żaden)"),
         },
         "facts": {"stages": fact("stages in a round", "etapy w obiegu"), "stressed": fact("the stage that stands out", "wyróżniony etap")},
@@ -37,7 +37,7 @@ class Cycle(Box):
     def _setup(self, p):
         area = body(p)
         n = len(p.stages)
-        w, h = (1.12 if n > 6 else 1.4) if narrow() else (1.28 if n > 6 else 1.45), 0.48 if narrow() else 0.42
+        w, h = (1.12 if n > 6 else 1.5) if narrow() else (1.28 if n > 6 else 1.6), 0.62 if max(map(len, p.stages)) > 14 else 0.48 if narrow() else 0.42
         c, rx, ry = area.center, min(4.9 if n > 4 else 4.0, area.w / 2 - w - 0.05), area.h / 2 - 0.5
         self.angles = [np.pi / 2 - 2 * np.pi * k / n for k in range(n)]
         self.at = lambda a: np.array([c[0] + rx * np.cos(a), c[1] + ry * np.sin(a)])
@@ -53,7 +53,7 @@ class Cycle(Box):
             strong = p.highlight == k + 1
             box = Area(x - w, y - h, x + w, y + h)
             self.cards.append(VGroup(card(box, color, color if strong else PANEL, 0.35 if strong else 1, 4 if strong else 2.5),
-                                     label(p.stages[k], 0.36, INK, at=box.center, width=box.w - 0.18, lines=2)))
+                                     label(p.stages[k], 0.36, INK, at=box.center, width=box.w - 0.12, height=box.h - 0.06)))
         self.base = [title(p.title), label(p.center, 0.55, INK, at=c, width=2 * rx - 2 * w - 0.8, lines=3, weight="SemiBold")]
 
     def build(self, p):
@@ -97,8 +97,8 @@ class Timeline(Box):
         "shape": ["sequence", "time", "distance between events"],
         "params": {
             "title": TITLE,
-            "dates": items(["1", "2", "3"], "Dates (numbers give true distances)", "Daty (liczby dają prawdziwe odległości)", 2, 8),
-            "events": items(["first", "then", "finally"], "Events", "Wydarzenia", 2, 8),
+            "dates": items(["1", "2", "3"], "Dates (numbers give true distances)", "Daty (liczby dają prawdziwe odległości)", 2, 8, max=14),
+            "events": items(["first", "then", "finally"], "Events", "Wydarzenia", 2, 8, max=34),
             "to_scale": switch(True, "Keep true distances", "Zachowaj odległości"),
         },
         "facts": {"events": fact("events", "wydarzenia"), "to_scale": fact("the gaps are true", "odstępy są prawdziwe"),
@@ -133,14 +133,14 @@ class Timeline(Box):
             gap = min((y0 - y1) / max(n - 1, 1), 1.0)
             rows = spread(self.spots, gap, y1, y0)
             size = 0.36 if gap > 0.7 else 0.32
-            dates = min(max(text_width(clean(d), 0.36) for d in p.dates[:n]) + 0.15, 2.3)
+            dates = min(max(text_width(clean(d), 0.36) for d in p.dates[:n]) * 1.07 + 0.1, 3.0)
             self.marks = [None] * n
             for k in range(n):
                 y, row, color = self.spots[k], rows[k], SERIES[self.order.index(k) % len(SERIES)]
                 left = x + 0.75
                 self.marks[k] = [line([(x, y), (x + 0.3, y), (left - 0.25, row), (left - 0.08, row)], color, 2.5, 0.8), dot((x, y), 0.15, color),
                                  label(p.dates[k], 0.36, color, at=(left, row), width=dates, align="left", weight="SemiBold"),
-                                 label(p.events[k], size, INK, at=(left + dates + 0.15, row), width=area.x1 - left - dates - 0.15, lines=2 if gap > 0.95 else 1, align="left")]
+                                 label(p.events[k], size, INK, at=(left + dates + 0.15, row), width=area.x1 - left - dates - 0.15, height=max(gap, 0.4), align="left")]
             return
         x0, x1, y = area.x0 + 0.95, area.x1 - 0.95, area.cy
         self.y, self.spots = y, [float(x0 + (x1 - x0) * s) for s in share]
@@ -163,8 +163,7 @@ class Timeline(Box):
             anchor = y + way * side_gap
             stem = line([(self.spots[k], y), (self.spots[k], y + way * 0.35), (x, anchor - way * 0.15), (x, anchor)], color, 2.5, 0.8)
             date = label(p.dates[k], 0.42, color, at=(x, anchor + way * 0.3), width=wide, weight="SemiBold")
-            lines = max(1, int(tall / 0.42))
-            text = label(p.events[k], 0.34, INK, at=(0, 0), width=wide, lines=min(lines, 4))
+            text = label(p.events[k], 0.34, INK, at=(0, 0), width=wide, height=max(tall + 0.25, 0.42))
             top = text.get_height() if len(text.submobjects) else 0
             text.shift(np.array([x, anchor + way * (0.72 + top / 2), 0]) - np.array([0, text.get_center()[1] if top else 0, 0]))
             self.marks[k] = [stem, dot((self.spots[k], y), 0.15, color), date, text]
@@ -217,7 +216,7 @@ class Tree(Box):
         "params": {
             "title": TITLE,
             "paths": items(["animals > birds > owl", "animals > birds > penguin", "animals > mammals > whale"],
-                           "Paths, written as: whole > part > smaller part", "Ścieżki w postaci: całość > część > mniejsza część", 1, 12),
+                           "Paths, written as: whole > part > smaller part", "Ścieżki w postaci: całość > część > mniejsza część", 1, 8, max=52),
         },
         "facts": {"levels": fact("levels", "poziomy"), "ends": fact("last branches", "końcowe gałęzie"), "items": fact("things in all", "wszystkie pozycje")},
         "main": [], "ghost": [],
@@ -264,8 +263,8 @@ class Tree(Box):
         row = min(area.h / len(leaves), 1.5)
         top = area.cy + row * (len(leaves) - 1) / 2
         column = area.w / deep
-        wide = min(column - (0.4 if narrow() else 0.75), 3.6) if deep > 1 else 6.0
-        high = min(row - 0.12, 1.0 if narrow() else 0.85)
+        wide = min(column - (0.34 if narrow() else 0.6), 3.8) if deep > 1 else 6.0
+        high = min(row - 0.06, 1.15 if narrow() else 0.95)
         self.levels = [[] for _ in range(deep)]
         self.links = [[] for _ in range(deep)]
         span = column if deep > 1 else 0
@@ -276,7 +275,7 @@ class Tree(Box):
             color = SERIES[depth % len(SERIES)]
             box = Area(x - wide / 2, y - high / 2, x + wide / 2, y + high / 2)
             self.levels[depth] += [card(box, color, PANEL, 1, 2.5, 0.12),
-                                   label(path[-1], 0.36, INK, at=box.center, width=wide - 0.16, lines=2 if high > 2.05 * sized(0.34) else 1)]
+                                   label(path[-1], 0.36, INK, at=box.center, width=wide - 0.14, height=high)]
             if depth:
                 px, py = spots[path[:-1]]
                 a, b = (px + wide / 2, py), (x - wide / 2, y)
@@ -310,14 +309,14 @@ class Bars(Box):
         "shape": ["amounts", "comparison", "ranking"],
         "params": {
             "title": TITLE,
-            "names": items(["A", "B", "C"], "Names", "Nazwy", 1, 10),
+            "names": items(["A", "B", "C"], "Names", "Nazwy", 1, 10, max=26),
             "values": items([3, 5, 2], "Values", "Wartości", 1, 10, item="number"),
-            "unit": words("", "Unit", "Jednostka", max=12),
+            "unit": words("", "Unit", "Jednostka", max=10),
             "highlight": integer(0, 10, 0, "Bar to stress (0 = none)", "Wyróżniony słupek (0 = żaden)"),
             "sort": switch(False, "Largest first", "Od największego"),
             "marks": choice(["none", "mean", "median", "both"], "none", "Lines across the bars", "Linie przez słupki"),
-            "mean_name": words("mean", "Word for the mean", "Słowo: średnia", max=24),
-            "median_name": words("median", "Word for the median", "Słowo: mediana", max=24),
+            "mean_name": words("mean", "Word for the mean", "Słowo: średnia", max=24, used_when={"marks": ["mean", "both"]}),
+            "median_name": words("median", "Word for the median", "Słowo: mediana", max=24, used_when={"marks": ["median", "both"]}),
         },
         "facts": {
             "largest": fact("largest", "największe"), "smallest": fact("smallest", "najmniejsze"), "total": fact("all together", "razem"),
@@ -358,8 +357,8 @@ class Bars(Box):
         strip = area.h / n
         # Names stand beside the bars in the wide view, above them in the compact one.
         above = narrow()
-        names, field = (area, area) if above else area.cut("left", 3.5, 0.2)
-        room = 0.0 if above else 2.5  # for the number at the end of a bar
+        names, field = (area, area) if above else area.cut("left", 4.7, 0.2)
+        room = 0.0 if above else 2.8  # for the number at the end of a bar
         scale = (field.w - room * (2 if low < 0 else 1)) / max(high - low, 1e-12)
         self.zero = zero = field.x0 + (room if low < 0 else 0) - low * scale
         self.scale, self.unit, self.field = scale, p.unit, field
@@ -379,7 +378,7 @@ class Bars(Box):
                 word = label(number_, 0.34, ink, at=(area.x1, top - line_ * 0.52), width=wide, align="right")
             else:
                 y, thick = top - strip / 2, min(strip * 0.62, 0.95)
-                words_.append(label(name, 0.36, ink, at=(names.x1, y), width=names.w, lines=2 if strip > 0.85 else 1, align="right"))
+                words_.append(label(name, 0.36, ink, at=(names.x1, y), width=names.w, height=max(strip - 0.06, 0.4), align="right"))
                 way = 1 if value >= 0 else -1
                 word = label(number_, 0.34, INK, at=(zero + value * scale + way * 0.15, y), width=room - 0.2, align="left" if way > 0 else "right")
             self.rows.append((y, value, color, thick, word))
@@ -446,7 +445,7 @@ class Layers(Box):
         "shape": ["layers", "transformation step by step", "many to many"],
         "params": {
             "title": TITLE,
-            "names": items(["pixels", "edges", "shapes", "cat?"], "Layer names", "Nazwy warstw", 2, 6),
+            "names": items(["pixels", "edges", "shapes", "cat?"], "Layer names", "Nazwy warstw", 2, 6, max=18),
             "sizes": items([6, 5, 4, 2], "Nodes in each layer", "Węzły w każdej warstwie", 2, 6, item="number"),
             "strongest": switch(True, "Show the strongest path", "Pokaż najsilniejszą ścieżkę"),
         },
@@ -467,7 +466,7 @@ class Layers(Box):
         area = body(p)
         n = len(p.names)
         sizes = self._sizes(p)
-        foot, field = area.cut("bottom", 0.95, 0.1)
+        foot, field = area.cut("bottom", 1.7 if max(map(len, p.names)) > 9 else 0.95, 0.1)
         columns = field.columns(n)
         rng = np.random.default_rng(4)
         self.r = 0.24
@@ -478,7 +477,7 @@ class Layers(Box):
         for w in self.weights:
             value = 1 / (1 + np.exp(-2.2 * (w @ value)))
             self.values.append(value)
-        self.names = [label(name, 0.34, INK, at=(c.cx, foot.cy), width=c.w - 0.15, lines=2) for name, c in zip(p.names, columns)]
+        self.names = [label(name, 0.34, INK, at=(c.cx, foot.cy), width=c.w - 0.08, height=foot.h) for name, c in zip(p.names, columns)]
         # The strongest path, traced back from the most active node at the end.
         k = int(np.argmax(self.values[-1]))
         path = [k]
@@ -539,10 +538,10 @@ class SetsOverlap(Box):
         "shape": ["overlap", "membership", "comparison"],
         "params": {
             "title": TITLE,
-            "left": words("cats", "Left set", "Lewy zbiór"), "right": words("dogs", "Right set", "Prawy zbiór"),
-            "only_left": items(["purr", "climb"], "Only in the left", "Tylko w lewym", 0, 4),
-            "both": items(["fur", "four legs"], "In both", "Wspólne", 0, 4),
-            "only_right": items(["bark", "fetch"], "Only in the right", "Tylko w prawym", 0, 4),
+            "left": words("cats", "Left set", "Lewy zbiór", max=28), "right": words("dogs", "Right set", "Prawy zbiór", max=28),
+            "only_left": items(["purr", "climb"], "Only in the left", "Tylko w lewym", 0, 4, max=20),
+            "both": items(["fur", "four legs"], "In both", "Wspólne", 0, 4, max=20),
+            "only_right": items(["bark", "fetch"], "Only in the right", "Tylko w prawym", 0, 4, max=20),
             "overlap": number(0, 1, 0.4, "How much they overlap", "Jak bardzo się pokrywają", 0.02),
         },
         "facts": {"shared": fact("things in both", "rzeczy wspólne"), "only_one": fact("things in one group only", "rzeczy tylko w jednej"),
@@ -561,15 +560,17 @@ class SetsOverlap(Box):
         area = body(p)
         # The words live in columns under the circles, so that any overlap leaves room for them.
         most = max(len(p.only_left), len(p.both), len(p.only_right), 1)
-        row = 0.42 if not narrow() else 0.5
-        self.lists, rest = area.cut("bottom", row * most + 0.15, 0.15)
-        self.head, self.field = rest.cut("top", 0.55, 0.1)
+        width = (area.w - (0.3 if narrow() else 0.6)) / 3
+        two = any(text_width(clean(t), 0.32) > width for names in (p.only_left, p.both, p.only_right) for t in names)
+        row = 0.9 if two else 0.42 if not narrow() else 0.5
+        self.lists, rest = area.cut("bottom", row * most + 0.05, 0.12)
+        self.head_at, self.field = two_words(rest, p.left, p.right, 0.44, smallest=0.34, ends=False)
         self.r = min(self.field.h / 2, 2.6, area.w / 4.25)
         self.columns = self.lists.columns(3, 0.15 if narrow() else 0.3)
         self.base = [title(p.title)]
         for names, column, color in ((p.only_left, self.columns[0], BLUE), (p.both, self.columns[1], GREEN), (p.only_right, self.columns[2], YELLOW)):
             for k, name in enumerate(names):
-                self.base.append(label(name, 0.34, color, at=(column.cx, column.y1 - 0.25 - row * k), width=column.w))
+                self.base.append(label(name, 0.34, color, at=(column.cx, column.y1 - row * (k + 0.5)), width=column.w, lines=2 if two else 1))
 
     def _draw(self, p, overlap):
         r, c = self.r, self.field.center
@@ -582,10 +583,8 @@ class SetsOverlap(Box):
             lens = [(a[0] + r * np.cos(v), a[1] + r * np.sin(v)) for v in right] + [(b[0] - r * np.cos(v), b[1] - r * np.sin(v)) for v in right]
             parts.append(polygon(lens, GREEN, 0.55))
         parts += [ring(a, r, BLUE, 4), ring(b, r, YELLOW, 4)]
-        width = self.head.w / 2 - 0.3
-        gap = max(d / 2, 1.0) + 0.3
-        for name, x, color, align in ((p.left, c[0] - gap + 0.8, BLUE, "right"), (p.right, c[0] + gap - 0.8, YELLOW, "left")):
-            parts.append(label(name, 0.44, color, at=(x, self.head.cy), width=min(width, BODY.x1 - abs(x - c[0])), align=align, weight="SemiBold"))
+        for name, where, color in ((p.left, self.head_at[0], BLUE), (p.right, self.head_at[1], YELLOW)):
+            parts.append(label(name, 0.44, color, weight="SemiBold", **where))
         return parts
 
     def build(self, p):
@@ -728,11 +727,11 @@ class StackOrQueue(Box):
         "params": {
             "title": TITLE,
             "kind": choice(["stack", "queue"], "stack", "Kind", "Rodzaj"),
-            "items": items(["first", "second", "third", "fourth"], "Items in order of arrival", "Elementy w kolejności przybycia", 2, 7),
-            "taken": integer(0, 7, 2, "How many were taken out", "Ile już wyjęto"),
-            "in_name": words("waiting", "Word for what is inside", "Słowo na to, co w środku"),
-            "out_name": words("taken out", "Word for what left", "Słowo na to, co wyszło"),
-            "results": items([], "What each one becomes when it leaves", "Czym staje się każdy po wyjściu", 0, 8),
+            "items": items(["first", "second", "third", "fourth"], "Items in order of arrival", "Elementy w kolejności przybycia", 2, 6, max=20),
+            "taken": integer(0, 6, 2, "How many were taken out", "Ile już wyjęto"),
+            "in_name": words("waiting", "Word for what is inside", "Słowo na to, co w środku", max=30),
+            "out_name": words("taken out", "Word for what left", "Słowo na to, co wyszło", max=30),
+            "results": items([], "What each one becomes when it leaves", "Czym staje się każdy po wyjściu", 0, 6, max=14),
         },
         "facts": {"inside": fact("still inside", "nadal w środku"), "out": fact("taken out", "już wyszło"), "next_out": fact("next to leave", "następny do wyjścia")},
         "main": ["taken", "kind"], "ghost": [],
@@ -746,14 +745,14 @@ class StackOrQueue(Box):
 
     def _setup(self, p):
         area = body(p)
-        heads, field = area.cut("top", 0.6, 0.35)
+        heads, field = area.cut("top", 0.95 if narrow() else 0.6, 0.3)
         names = p["items"]
         n = len(names)
-        left, right = field.columns(2, 0.7 if narrow() else 1.4)
+        left, right = field.columns(2, 0.45 if narrow() else 1.4)
         high = min(field.h / n, 0.95)
         self.home = [(left.cx, field.y0 + high * (k + 0.5)) for k in range(n)]
         self.out = [(right.cx, field.y0 + high * (k + 0.5)) for k in range(n)]
-        self.size = (min(left.w - 0.3, 4.6) / 2, high / 2 - 0.05)
+        self.size = (min(left.w - (0.24 if narrow() else 0.3), 4.6 if narrow() else 5.4) / 2, high / 2 - 0.04)
         self.count = min(p.taken, n)
         # A queue is served from the bottom, where the first one stands; a stack from the top.
         self.leaves = list(range(n)) if p.kind == "queue" else list(range(n - 1, -1, -1))
@@ -763,7 +762,7 @@ class StackOrQueue(Box):
         walls = [[(x - wide, y1), (x - wide, y0), (x + wide, y0), (x + wide, y1)]] if p.kind == "stack" else [
             [(x - wide, y1), (x - wide, y0)], [(x + wide, y1), (x + wide, y0 + high + 0.05)]]
         self.base = [title(p.title), segments(walls, MUTED, 5),
-                     label(p.in_name, 0.36, BLUE, at=(left.cx, heads.cy), width=left.w), label(p.out_name, 0.36, GREEN, at=(right.cx, heads.cy), width=right.w)]
+                     label(p.in_name, 0.36, BLUE, at=(left.cx, heads.cy), width=left.w, height=heads.h), label(p.out_name, 0.36, GREEN, at=(right.cx, heads.cy), width=right.w, height=heads.h)]
 
     def _block(self, p, k, at, out):
         w, h = self.size
@@ -771,7 +770,7 @@ class StackOrQueue(Box):
         text = p["items"][k]
         if out and k < len(p.results):      # what came of it is what leaves
             text = f"{text} → {p.results[k]}"
-        return [card(box, GREEN if out else BLUE, PANEL, 1, 3, 0.1), label(text, 0.36, INK, at=box.center, width=box.w - 0.25)]
+        return [card(box, GREEN if out else BLUE, PANEL, 1, 3, 0.1), label(text, 0.36, INK, at=box.center, width=box.w - 0.16, height=box.h)]
 
     def _draw(self, p, t):
         """t from 0 to n puts things in, then one unit for each taken out."""
@@ -834,10 +833,10 @@ class Quadrants(Box):
             "title": TITLE,
             "x_name": words("urgent", "Horizontal question", "Pytanie poziome"), "y_name": words("important", "Vertical question", "Pytanie pionowe"),
             "corners": items(["plan it", "do it now", "drop it", "delegate"], "Corners: top left, top right, bottom left, bottom right",
-                             "Rogi: lewy górny, prawy górny, lewy dolny, prawy dolny", 4, 4),
-            "things": items(["exam", "email"], "Things to place", "Rzeczy do umieszczenia", 0, 8),
-            "x": items([8, 7], "Their horizontal values, 0 to 10", "Ich wartości poziome, 0 do 10", 0, 8, item="number"),
-            "y": items([9, 3], "Their vertical values, 0 to 10", "Ich wartości pionowe, 0 do 10", 0, 8, item="number"),
+                             "Rogi: lewy górny, prawy górny, lewy dolny, prawy dolny", 4, 4, max=22),
+            "things": items(["exam", "email"], "Things to place", "Rzeczy do umieszczenia", 0, 6, max=20),
+            "x": items([8, 7], "Their horizontal values, 0 to 10", "Ich wartości poziome, 0 do 10", 0, 6, item="number"),
+            "y": items([9, 3], "Their vertical values, 0 to 10", "Ich wartości pionowe, 0 do 10", 0, 6, item="number"),
         },
         "facts": {"top_left": fact("in the top left corner", "w lewym górnym rogu"), "top_right": fact("in the top right corner", "w prawym górnym rogu"),
                   "bottom_left": fact("in the bottom left corner", "w lewym dolnym rogu"), "bottom_right": fact("in the bottom right corner", "w prawym dolnym rogu")},
@@ -873,27 +872,27 @@ class Quadrants(Box):
         for right, upper in ((False, False), (False, True), (True, False), (True, True)):
             half = [k for k in range(n) if (self.points[k][0] >= f.cx) == right and (self.points[k][1] >= f.cy) == upper]
             lo, hi = (f.cy + 0.25, inner.y1) if upper else (inner.y0, f.cy - 0.25)
-            heights = spread([self.points[k][1] for k in half], sized(0.32) * 1.25, lo, hi)
-            if len(half) == 1:      # alone in its corner a name may take two lines, clear of the corner's own word
-                heights = [min(max(heights[0], lo + 0.25), hi - 0.25)]
-            for k, y in zip(half, heights):
+            # A name stands beside its point, on the side with room. One that fits on neither goes under it, or over it at the edge.
+            edge = (f.cx + 0.2, f.x1 - 0.1) if right else (f.x0 + 0.1, f.cx - 0.2)
+            plan = []
+            for k in half:
+                (px, py), need = self.points[k], text_width(clean(p.things[k]), 0.32) + 0.02
+                rooms = {1: edge[1] - px - 0.28, -1: px - edge[0] - 0.28}
+                toward = -1 if px > (edge[0] + edge[1]) / 2 else 1
+                side = toward if rooms[toward] >= need else -toward if rooms[-toward] >= need else 0
+                plan.append((k, side, need, py if side else py - 0.42 if py - 0.6 > lo else py + 0.42))
+            for (k, side, need, _), y in zip(plan, spread([v[3] for v in plan], sized(0.32) * 1.25, lo, hi)):
                 px, py = self.points[k]
-                toward = -1 if px > (f.cx + f.x1) / 2 or (not right and px > f.cx - f.w / 4) else 1
-                rooms = {1: (f.x1 - 0.1 if right else f.cx - 0.3) - px - 0.28, -1: px - (f.cx + 0.3 if right else f.x0 + 0.1) - 0.28}
-                need = text_width(p.things[k], 0.32)
-                if rooms[toward] < need and rooms[-toward] > rooms[toward]:
-                    toward = -toward
-                if len(half) == 1 and need > rooms[toward] and " " not in p.things[k].strip():
-                    # One long word fits on neither side: under its point, or over it near the edge.
-                    side = (f.cx + 0.2, f.x1 - 0.1) if right else (f.x0 + 0.1, f.cx - 0.2)
-                    w = min(need, side[1] - side[0])
-                    y = py - 0.42 if py - 0.6 > lo else py + 0.42
-                    self.marks[k] = [dot((px, py), 0.13, YELLOW), label(p.things[k], 0.32, INK, at=(min(max(px, side[0] + w / 2), side[1] - w / 2), y), width=w + 0.02)]
-                    continue
-                text = label(p.things[k], 0.32, INK, at=(px + toward * 0.28, y), width=max(rooms[toward], 0.6), lines=2 if len(half) == 1 else 1,
-                             align="left" if toward > 0 else "right")
-                link = [line([(px, py), (px + toward * 0.24, y)], YELLOW, 2, 0.6)] if abs(y - py) > 0.08 else []
-                self.marks[k] = [*link, dot((px, py), 0.13, YELLOW), text]
+                if side:
+                    at, link = (px + side * 0.28, y), (px + side * 0.24, y)
+                    text = label(p.things[k], 0.32, INK, at=at, width=need, align="left" if side > 0 else "right")
+                else:
+                    wide = min(need, edge[1] - edge[0])
+                    at = (min(max(px, edge[0] + wide / 2), edge[1] - wide / 2), y)
+                    link = (px, y + (0.2 if y < py else -0.2))
+                    text = label(p.things[k], 0.32, INK, at=at, width=wide)
+                lead = [line([(px, py), link], YELLOW, 2, 0.6)] if abs(y - py) > 0.08 else []
+                self.marks[k] = [*lead, dot((px, py), 0.13, YELLOW), text]
 
     def build(self, p):
         self._setup(p)
@@ -919,9 +918,9 @@ class ScaleLadder(Box):
         "shape": ["scale", "logarithm", "distance between amounts"],
         "params": {
             "title": TITLE,
-            "names": items(["ant", "person", "mountain"], "Names", "Nazwy", 2, 8),
+            "names": items(["ant", "person", "mountain"], "Names", "Nazwy", 2, 8, max=28),
             "values": items([0.005, 1.7, 3000], "Sizes (above zero)", "Wielkości (większe od zera)", 2, 8, item="number"),
-            "unit": words("m", "Unit", "Jednostka", max=12),
+            "unit": words("m", "Unit", "Jednostka", max=8),
         },
         "facts": {"times": fact("largest against smallest", "największe względem najmniejszego", unit="×"), "steps_of_ten": fact("steps of ten between them", "kroków po dziesięć między nimi")},
         "main": [], "ghost": [],
@@ -949,7 +948,7 @@ class ScaleLadder(Box):
             hi = lo + 1
         self.span, self.down = (lo, hi), narrow()
         if self.down:                       # the ruler stands up, and every thing has a line of its own
-            x, y0, y1, n = area.x0 + 1.35, area.y0 + 0.3, area.y1 - 0.3, len(pairs)
+            x, y0, y1, n = area.x0 + 1.35, area.y0 + 0.4, area.y1 - 0.45, len(pairs)
             self.at = lambda e: (x, y0 + (e - lo) / (hi - lo) * (y1 - y0))
             step = max(1, math.ceil((hi - lo) / 11))
             self.base = [title(p.title), line([(x, y0), (x, y1)], MUTED, 4), segments([[(x - 0.1, self.at(e)[1]), (x + 0.1, self.at(e)[1])] for e in range(lo, hi + 1)], MUTED, 3)]
@@ -960,8 +959,8 @@ class ScaleLadder(Box):
                 (_, y), color, left = self.at(logs[k]), SERIES[k % len(SERIES)], x + 0.95
                 self.marks.append((logs[k], [
                     line([(x, y), (x + 0.35, y), (left - 0.25, row), (left - 0.08, row)], color, 2.5, 0.8), dot((x, y), 0.14, color),
-                    label(name, 0.38, color, at=(left, row), width=(area.x1 - left) * 0.52, align="left", weight="SemiBold"),
-                    label(f"{_size(value)} {p.unit}", 0.32, INK, at=(area.x1, row), width=(area.x1 - left) * 0.45, align="right")]))
+                    label(name, 0.38, color, at=(left, row), width=(area.x1 - left) * 0.56, align="left", weight="SemiBold", height=min(1.0, (y1 - y0) / max(n - 1, 1))),
+                    label(f"{_size(value)} {p.unit}", 0.32, INK, at=(area.x1, row), width=(area.x1 - left) * 0.42, align="right")]))
             return
         x0, x1, y = area.x0 + 0.5, area.x1 - 0.5, area.cy
         self.x = lambda e: x0 + (e - lo) / (hi - lo) * (x1 - x0)
@@ -987,9 +986,14 @@ class ScaleLadder(Box):
                     segments([[(at, y), (at, y + 0.65), (x, base - 0.1)]] if way > 0 else  # downwards it steps over the tick number
                              [[(at, y), (at, y - 0.18)], [(at, y - 0.54), (at, y - 0.75), (x, base + 0.1)]], color, 2.5, 0.8),
                     dot((at, y), 0.14, color),
-                    label(pairs[k][1], 0.4, color, at=(x, base + way * 0.3), width=wide, lines=1, weight="SemiBold"),
-                    label(f"{_size(pairs[k][0])} {p.unit}", 0.3, INK, at=(x, base + way * 0.8), width=wide)]))
+                    self._under(label(pairs[k][1], 0.4, color, width=wide, lines=3, weight="SemiBold"), x, base + way * 0.56, way),
+                    label(f"{_size(pairs[k][0])} {p.unit}", 0.3, INK, at=(x, base + way * 0.25), width=wide)]))
         self.marks.sort(key=lambda m: m[0])
+
+    @staticmethod
+    def _under(word, x, y, way):
+        """A name of one to three lines that grows away from the ruler."""
+        return word.shift(np.array([x, y + way * word.get_height() / 2, 0.0])) if len(word.submobjects) else word
 
     def build(self, p):
         self._setup(p)
