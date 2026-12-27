@@ -8,8 +8,8 @@ It adds one button to the top bar of a lesson and one page called **Board**. [Po
 **Board.** Say or type what you want to see: "how insulin keeps blood sugar steady". A picture drawn by
 [manim](https://github.com/3b1b/manim), the tool behind 3Blue1Brown, appears first, then its animation, with
 sliders that redraw it while you drag. "What if it reacts twice as late?" changes the same picture;
-**Undo** and **Compare with before** are one click away. **Bigger** opens the same board, sliders included, in a large
-window over the lesson. The board
+**Undo** and **Compare with before** are one click away. **Bigger** widens the panel, so a large picture with
+its sliders stands beside the lesson and covers none of it. The board
 thinks in boxes: 40 ready animations whose words and numbers can be anything. A model picks the box, or a chain of
 up to three, and dresses it as your subject. What it has shown once it remembers, and draws again without a model.
 When nothing fits you get the nearest box now, while a new one is written, checked and offered. The tutor can use
@@ -104,8 +104,8 @@ readable files in `data/board/boxes/` and can be deleted in the gallery.
 - All tests in the app use a scripted model. How well a real one picks boxes, writes them, or finds analogies depends on it.
 - Dictation uses LearnHarness's own control. It was tried with a recorded tone and a stand-in for speech recognition,
   not with a real voice. "Stop when I go quiet" reads the level meter the app draws, so it depends on that drawing.
-- The large window gets its size by pulling the app's own window corners. If a later LearnHarness changes its
-  windows, it opens small and can be resized by hand.
+- **Bigger** pulls the edge of the app's own side panel. If a later LearnHarness changes that panel, or there is no
+  room beside the lesson, the button opens the full screen instead.
 - The MindsetForest part was tested against a stand-in written from the server's source.
 - Remembered requests match by word stems, not by meaning. Another way of saying it costs one call.
 
@@ -135,8 +135,8 @@ is under the OFL.
 Wtyczka do LearnHarness. Cztery rzeczy:
 
 - **Tablica**: mówisz, co chcesz zobaczyć, i po chwili masz obraz, a potem animację z manima z suwakami. Dalej
-  wystarczy mówić, co zmienić; każdą zmianę można cofnąć albo porównać z poprzednim obrazem. „Powiększ” otwiera
-  ten sam obraz z suwakami w dużym oknie. Tablica składa obrazy z gotowych klocków, pamięta to, co już pokazała, a gdy
+  wystarczy mówić, co zmienić; każdą zmianę można cofnąć albo porównać z poprzednim obrazem. „Powiększ”
+  poszerza panel: duży obraz z suwakami stoi obok lekcji i niczego nie zasłania. Tablica składa obrazy z gotowych klocków, pamięta to, co już pokazała, a gdy
   niczego nie ma, pokazuje najbliższy klocek i w tle robi nowy.
 - **Kontekst**: włączane paczki z twoim celem, tym, kim chcesz się stać, i tym, co już umiesz (wpisane, z Obsidiana
   albo z MindsetForest). Nauczyciel celuje w twój cel i tłumaczy nowe przez znane, a przy każdej analogii mówi,

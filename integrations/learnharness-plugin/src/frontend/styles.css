@@ -98,7 +98,7 @@ button.mfc-asked { display: flex; gap: 6px; align-items: baseline; text-align: l
 .mfc-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .mfc-before { color: var(--mfc-quiet); font-family: var(--font-prose); font-size: 13px; }
 .mfc-failed-ask { display: flex; flex-direction: column; gap: 6px; }
-.mfc-actions { gap: 4px 2px; } .mfc-actions .mfc-button:not(.mfc-icon-only) { padding-inline: 7px; white-space: nowrap; } .mfc-actions [data-id="history"] { margin-left: auto; }
+.mfc-actions { gap: 6px; } .mfc-actions .mfc-button:not(.mfc-icon-only) { padding-inline: 7px; white-space: nowrap; } .mfc-actions [data-id="history"] { margin-left: auto; }
 .mfc-problem > .mfc-button { align-self: flex-start; margin: -4px -4px 0 auto; }
 .mfc-tutor { display: flex; align-items: center; gap: 4px; font-family: var(--font-prose); font-size: 14px; }
 .mfc-tutor { padding: 4px 4px 4px 10px; border-radius: 6px; background: var(--mfc-soft); } .mfc-tutor > span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .mfc-tutor .mfc-button { flex: none; }
@@ -165,11 +165,12 @@ button.mfc-asked { display: flex; gap: 6px; align-items: baseline; text-align: l
 .mfc-scrub:is(:hover, :focus-visible, :active):not(:disabled)::-moz-range-thumb { opacity: 1; }
 .mfc-transport-note { flex: 1; padding-left: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mfc-scrub:disabled { opacity: .3; cursor: default; }
-.mfc-dots { display: flex; gap: 4px; }
+.mfc-dots { flex: none; display: flex; gap: 4px; }
 .mfc-step { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border); font-size: 12px; color: var(--mfc-quiet); cursor: pointer; }
 .mfc-step[aria-current="true"] { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
 .mfc-caption { font-family: var(--font-prose); font-size: 14px; color: var(--mfc-quiet); overflow-wrap: anywhere; }
 .mfc-caption:empty { display: none; }
+.mfc-chain { display: flex; gap: 10px; align-items: flex-start; } .mfc-chain .mfc-caption { padding-top: 1px; } .mfc-chain:has(> .mfc-dots[hidden]) { display: none; }
 
 .mfc-controls { display: flex; flex-direction: column; gap: 10px; }
 .mfc-more-words { padding: 14px 0 6px !important; font-weight: 600; }
@@ -262,9 +263,9 @@ label.mfc-param-name { display: flex; flex-direction: column; gap: 4px; }
 .mfc-home :is(.mfc-dock, .mfc-sheet) { border-top: 0; }
 /* Two columns only where the picture stays large: making the place wider never makes the picture smaller. */
 .mfc-main { max-width: 760px; }
-@container mfc-board (min-width: 1066px) {
+@container mfc-board (min-width: 1086px) {
 	.mfc-main { max-width: none; }
-	.mfc-board-body { display: grid; grid-template-columns: minmax(760px, 1fr) 280px; gap: 24px; align-items: start; }
+	.mfc-board-body { display: grid; grid-template-columns: minmax(760px, 1fr) 300px; gap: 24px; align-items: start; }
 }
 .mfc-start { margin-bottom: 20px; padding: 12px 16px 16px; border: 1px solid var(--mfc-line); border-radius: 8px; background: var(--card); }
 .mfc-start .mfc-title { font-size: 16px; }

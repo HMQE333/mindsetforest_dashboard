@@ -53,10 +53,11 @@ export function mountStage(root: HTMLElement, store: BoardStore, life: Life, opt
 	const tempo = button({ label: speedText(speed), kind: "quiet", id: "speed", run() { setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + SPEEDS.length - 1) % SPEEDS.length]!); } });
 	const dots = h("div", { class: "mfc-dots", role: "group", aria: { label: t("steps") } });
 	const full = options.onFullScreen && button({ label: t("fullScreen"), icon: "expand", iconOnly: true, kind: "quiet", id: "full", run: options.onFullScreen });
-	const bar = h("div", { class: "mfc-transport" }, play, line, progress, tempo, dots, options.bigger, full);
+	const bar = h("div", { class: "mfc-transport" }, play, line, progress, tempo, options.bigger, full);
 	const caption = h("p", { class: "mfc-caption" }), captions = rewriter(caption, life);
 	const sayCaption = (text: string, of: string) => captions(text, of, () => { caption.textContent = text; });
-	root.append(screen, bar, caption);
+	// Each picture of a chain has its own sentence, right beside its number.
+	root.append(screen, bar, h("div", { class: "mfc-chain" }, dots, caption));
 
 	const step = () => store.board?.steps.find((s) => s.id === current);
 	const showFilm = (on: boolean) => { video.hidden = !on; image.hidden = on || !image.src; if (on) { waits = false; paintBegin(); } };

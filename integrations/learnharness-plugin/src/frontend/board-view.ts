@@ -218,7 +218,8 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 		if (line !== askedShape) { askedShape = line; fill(asked, !!line && h("button", { type: "button", class: "mfc-asked", title: t("wordsBack"), data: { id: "asked" }, on: { click: () => wordsBack(line) } }, h("span", {}, quoted(line)), icon("edit"))); }
 
 		const done = !!board?.steps.length;
-		actions.hidden = !board; for (const node of [keep, again, menu]) node.hidden = !done; for (const node of [keep, again]) node.set({ disabled: working });
+		actions.hidden = !board; earlier.hidden = place === "page"; // there it is a shelf below
+		 for (const node of [keep, again, menu]) node.hidden = !done; for (const node of [keep, again]) node.set({ disabled: working });
 		keep.set({ pressed: board?.verdict === "kept", label: t(board?.verdict === "kept" ? "kept" : "good") });
 		const seconds = thinking ? waited(board?.since) : 0, near = seconds >= 15 ? board?.nearby ?? [] : [], nearNow = JSON.stringify([near, thinking && !done]);
 		ticking(); if (thinking) ticking = life.after(1000, paint);

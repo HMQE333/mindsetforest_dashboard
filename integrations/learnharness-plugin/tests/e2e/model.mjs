@@ -3,7 +3,7 @@
  * lesson, an anchor from nowhere, a generated box that imports a module. The plugin must catch them. */
 import fs from "node:fs";
 
-const PLANNER = "You run the board beside a lesson", AUTHOR = "You write one new box", DIGEST = "[context digest]", BRIEFING = "[context briefing]", BYPRODUCT = "[byproduct collector]";
+const PLANNER = "You run the board beside a lesson", READER = "You are the last reader", AUTHOR = "You write one new box", DIGEST = "[context digest]", BRIEFING = "[context briefing]", BYPRODUCT = "[byproduct collector]";
 
 export const LESSON = [
 	`Po posiłku ilość cukru we krwi rośnie. Komórki w trzustce zauważają ten wzrost i wypuszczają do krwi insulinę.
@@ -35,6 +35,8 @@ export const ASKS = {
 	another: "pokaż mi to inaczej",
 	teacher: "Pętla z opóźnieniem na przykładzie cukru we krwi: reakcja przychodzi za późno i poziom przestrzeliwuje cel.",
 };
+/** The reader of the finished picture finds a heading that says too little of what the numbers show. */
+export const CORRECTED = "Spóźniona trzustka huśta cukrem";
 export const DNA_CONCEPT = "DNA replication from two templates";
 export const SECRET_LINE = "Hasło do banku: Kotek!4471x";
 export const VAULT = {
@@ -56,7 +58,7 @@ export const FINDS = {
 };
 const first = [
 	item("video-idea", FINDS.video, "Pierwsze ujęcie: pusta miska po płatkach i zegar, godzina później. Widz myśli, że głód po słodkim to brak jedzenia. Zwrot: cukier spadł poniżej normy, bo insulina wypuszczona na szczycie działa dalej, choć trzustka już ucichła. Widz wychodzi z jednym zdaniem: głód po słodkim to spóźniony hamulec, nie pusty żołądek.", "Insulina, która już krąży, działa jeszcze przez chwilę po tym, jak trzustka ucichła"),
-	item("metaphor", FINDS.metaphor, "Termostat wyłącza piec, ale kaloryfer jest pełen gorącej wody i grzeje jeszcze pół godziny, więc w pokoju robi się za ciepło. Termostat to trzustka, woda w kaloryferze to insulina już krążąca we krwi, temperatura to cukier, tyle że w drugą stronę. Podobieństwo kończy się na tym, że kaloryfer tylko grzeje, a organizm ma też drugi hormon, który ciągnie z powrotem.", "Pętla ma opóźnienie.  Insulina, która już krąży, działa jeszcze przez chwilę", "K3"),
+	item("metaphor", FINDS.metaphor, "Gałka zakręca piec, ale kaloryfer jest pełen gorącej wody i grzeje jeszcze pół godziny, więc w pokoju robi się za ciepło. Gałka to trzustka, woda w kaloryferze to insulina już krążąca we krwi, temperatura to cukier, tyle że w drugą stronę. Podobieństwo kończy się na tym, że kaloryfer tylko grzeje, a organizm ma też drugi hormon, który ciągnie z powrotem.", "Pętla ma opóźnienie.  Insulina, która już krąży, działa jeszcze przez chwilę"),
 	item("metaphor", FINDS.invented, "Insulina stoi przy bramie komórki jak strażnik i sprawdza, kto może wejść, a kto musi zaczekać na zewnątrz. Gdy strażnik zaśnie, przed bramą robi się tłok i wszyscy stoją we krwi zamiast być w środku.", "insulina jest strażnikiem, który pilnuje bramy do komórki"),
 ];
 const second = [
@@ -87,6 +89,8 @@ export function rules({ think = 1500 } = {}) {
 		})),
 		planner("teacher", "Pętla z opóźnieniem", plan("delayed insulin loop", [{ box: "feedback_loop", params: { ...feedback, delay: 2 }, caption: "Reakcja przychodzi, gdy poziom już spadł" }], { title: "Reakcja, która się spóźnia" })),
 		{ name: "planner: the model is down", when: { system: PLANNER, user: asked("nie dowiezie") }, reply: { error: { status: 400, message: "model overloaded" } } },
+		{ name: "reader: a wrong heading", when: { system: READER, user: "/dwa razy później/i" }, delayMs: 2500, reply: { json: { asked: "a pancreas that answers twice as late", seen: "the level falls below the normal value, then swings and settles", wrong: "The title does not say that the level swings.", fix: { title: CORRECTED } } } },
+		{ name: "reader", when: { system: READER }, delayMs: 200, reply: { json: { asked: "", seen: "", wrong: "" } } },
 		{ name: "author: is it true", when: { system: AUTHOR, user: "It can be drawn." }, delayMs: 200, reply: { text: "OK" } },
 		{ name: "author", when: { system: AUTHOR }, delayMs: think, replies: [{ text: code(`import numpy as np\nimport os\n\n${box}`) }, { text: code(box) }] },
 
@@ -97,6 +101,7 @@ export function rules({ think = 1500 } = {}) {
 			{ name: "Nurkowanie głębinowe", what: "im głębiej, tym większe ciśnienie i tym wolniej trzeba wracać", source: "S2" },
 		] } } },
 		{ name: "briefing", when: { system: BRIEFING }, delayMs: 500, reply: { json: {
+			because: "Insulina, która już krąży, działa jeszcze przez chwilę po tym, jak trzustka ucichła",
 			why: "Insulina działa dalej, gdy trzustka już ucichła, i to dlatego godzinę po słodkim bywa się głodnym. Ta godzina to twój film: widz zna uczucie, a nie zna przyczyny.",
 			analogies: [
 				{ known: "K3", maps: [{ known: "czujnik temperatury", fresh: "komórki trzustki" }, { known: "piec", fresh: "insulina" }, { known: "ustawione 21 stopni", fresh: "norma cukru" }], text: "Termostat włącza piec, gdy robi się zimno, a ciepło samo go wyłącza. Trzustka robi to samo z cukrem, tylko w dół. Skoro kaloryfer grzeje jeszcze po wyłączeniu, spodziewaj się, że cukier zejdzie trochę za nisko.", breaks: "Termostat umie tylko grzać. Organizm ma dwa hormony, jeden ściąga cukier, drugi go oddaje." },

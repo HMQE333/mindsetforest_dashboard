@@ -17,7 +17,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { allWords } from "../src/frontend/i18n.ts";
 import { connect } from "./app-client.mjs";
-import { ASKS, BECOMING, DNA_CONCEPT, FINDS, GOAL, rules, SECRET_LINE, VAULT } from "./e2e/model.mjs";
+import { ASKS, BECOMING, CORRECTED, DNA_CONCEPT, FINDS, GOAL, rules, SECRET_LINE, VAULT } from "./e2e/model.mjs";
 import { DEMO_NOTES } from "./fixtures/forest-notes.ts";
 import { startMockForest } from "./mock-forest.ts";
 import { engines, envPython, files, lendOpenGL, megabytes } from "./platform.mjs";
@@ -378,6 +378,8 @@ async function walk() {
 		check("O9", "a change moves one parameter and keeps the box and the dragged slider", change.board.id === board.id && change.board.steps[0].params.delay === 2.4 && gain > 1.2, `delay 2.4, gain ${gain}`);
 		check("O9", "the planner is told what is on the board", (await plannerCalls())[0].user.includes("ON THE BOARD NOW"));
 
+		const words = await until("the corrected heading", () => page.evaluate((s) => { const own = document.querySelector(s), title = own.querySelector(".mfc-title-small"), told = own.querySelector(".mfc-corrected"); return getComputedStyle(title).opacity === "1" && { title: title.textContent, told: told.getClientRects().length ? told.innerText : "" }; }, PANEL).then((w) => w && w.title === CORRECTED && w), 10_000);
+		check("O18", "words that say something else than the picture are corrected on the board, and it is said", words.told === T("wordsCorrected") && (await app.op("board.get", { scope: chat })).version === change.board.version, words.title);
 		await click(`${PANEL} [data-id="compare"]`);
 		await until("the comparison", async () => { const b = await app.op("board.get", { scope: chat }); return b.steps[0].compare && b.steps.every(filmed); }); await wait(600); await shot("09b-compare");
 		check("O19", "a change can be compared with what was before, in one picture", (await app.op("board.get", { scope: chat })).steps[0].compare.params.delay !== 2.4);
@@ -387,11 +389,12 @@ async function walk() {
 		await click(`${PANEL} [data-id="forward"]`);
 		await until("forward again", async () => (await app.op("board.get", { scope: chat })).steps[0].params.delay === 2.4);
 		check("O19", "every change can be taken back and forward, by word and by button, without a model", (await plannerCalls()).length === 1);
-		await click(`${PANEL} [data-id="bigger"]`); await until("the wide picture in the window", () => page.evaluate(() => { const n = document.querySelector(".mfc-window .mfc-still"); return n && n.naturalWidth / n.naturalHeight > 1.6; })); await wait(500);
-		await shot("09c-window");
-		const large = await page.$eval(".mfc-window", (n) => ({ width: Math.round(n.getBoundingClientRect().width), sliders: n.querySelectorAll(".mfc-front input[type=range]").length }));
-		check("O17", "the large window shows the wide picture with its sliders beside the lesson", large.width > 600 && large.sliders > 0, JSON.stringify(large));
-		await click("[data-floating-window-close]"); await wait(400);
+		await click(`${PANEL} [data-id="bigger"]`); await until("the wide picture in the wider panel", () => page.evaluate((s) => { const n = document.querySelector(`${s} .mfc-still`); return n && n.naturalWidth / n.naturalHeight > 1.6; }, PANEL)); await wait(500);
+		await shot("09c-wide");
+		const large = await page.$eval(PANEL, (n) => ({ picture: n.querySelector(".mfc-screen").clientWidth, sliders: n.querySelectorAll(".mfc-front input[type=range]").length, covered: [...document.querySelectorAll("main p")].filter((p) => p.getClientRects().length && !p.closest("[data-right-panel]") && p.getBoundingClientRect().right > n.getBoundingClientRect().left).length }));
+		check("O17", "bigger shows the wide picture with its sliders beside the lesson, and covers none of it", large.picture >= 520 && large.sliders > 0 && !large.covered, JSON.stringify(large));
+		await click(`${PANEL} [data-id="bigger"]`);
+		await until("the compact picture again", () => page.$eval(`${PANEL} .mfc-still`, (n) => n.naturalWidth / n.naturalHeight < 1.3));
 		const small = await page.$eval(`${PANEL} .mfc-still`, (n) => n.naturalWidth / n.naturalHeight);
 		check("O17", "the narrow panel gets the compact picture with larger words", small < 1.3, `${small.toFixed(2)}:1`);
 
@@ -432,17 +435,17 @@ async function walk() {
 		await click(`${PANEL} [data-id="speed"]`); check("O19", "the film slows, repeats and speeds up, said or pressed, and the picture stays the same", await speed() !== 1 && (await now()).id === id && !(await plannerCalls()).length);
 		for (let i = 0; i < 3 && await speed() !== 1; i++) await click(`${PANEL} [data-id="speed"]`);
 
-		await say("powiększ"); await until("the wide picture in the window", () => page.evaluate(() => { const n = document.querySelector(".mfc-window .mfc-still"); return n && n.naturalWidth / n.naturalHeight > 1.6; }));
+		await say("powiększ"); await until("the wide picture in the wider panel", () => page.evaluate((s) => { const n = document.querySelector(`${s} .mfc-still`); return n && n.naturalWidth / n.naturalHeight > 1.6; }, PANEL));
 		const first = (await now()).steps[0].params.gain;
-		const { frames, letGo } = await drag(".mfc-window", "gain", 0.8, 0.3, 40);
-		await shot("11c-window-dragging"); await letGo();
-		check("O8", "sliders move the picture in the large window too", frames.length > 5 && quantile(frames, 0.5) <= 150, `p50 ${quantile(frames, 0.5)} ms, ${frames.length} frames in 40 moves`);
+		const { frames, letGo } = await drag(PANEL, "gain", 0.8, 0.3, 40);
+		await shot("11c-wide-dragging"); await letGo();
+		check("O8", "sliders move the picture in the wide panel too", frames.length > 5 && quantile(frames, 0.5) <= 150, `p50 ${quantile(frames, 0.5)} ms, ${frames.length} frames in 40 moves`);
 		await until("the wide film of the new value", async () => { const step = (await now()).steps[0]; return step.params.gain !== first && step.films.wide.state === "ready" && step.films.wide.params.gain === step.params.gain; });
-		await until("the undo button in the window", () => page.$eval('.mfc-window [data-id="back"]', (n) => n.getClientRects().length > 0));
+		await until("the undo button", () => page.$eval(`${PANEL} [data-id="back"]`, (n) => n.getClientRects().length > 0));
 		const moved = (await now()).steps[0].params.gain;
-		await click('.mfc-window [data-id="back"]'); await until("the value before", async () => (await now()).steps[0].params.gain === first);
-		check("O19", "a slider can be taken back in the large window", true, `${moved} > ${(await now()).steps[0].params.gain}`);
-		await click("[data-floating-window-close]"); await visible(`${PANEL} :is(.mfc-still, .mfc-film):not([hidden])`);
+		await click(`${PANEL} [data-id="back"]`); await until("the value before", async () => (await now()).steps[0].params.gain === first);
+		check("O19", "a slider can be taken back in the wide panel", true, `${moved} > ${(await now()).steps[0].params.gain}`);
+		await click(`${PANEL} [data-id="bigger"]`); await visible(`${PANEL} :is(.mfc-still, .mfc-film):not([hidden])`);
 
 		await app.forget();
 		const shown = JSON.stringify((await now()).steps.map((s) => [s.box, s.params]));

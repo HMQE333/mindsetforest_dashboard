@@ -104,9 +104,10 @@ export function mountContext(root: HTMLElement, deps: { api: Api; ui: PluginUi; 
 		const old = b.state === "making" && b.analogies.length > 0;
 		if (b.state === "making" && !old) { fill(briefSlot, sectionTitle(t("forYou")), h("p", { class: "mfc-hint mfc-working", role: "status" }, t("briefingMaking")), h("div", { class: "mfc-skeleton" }), h("div", { class: "mfc-skeleton" })); return; }
 		if (b.state === "failed") { fill(briefSlot, sectionTitle(t("forYou")), problemCard(shell, b.problem ?? { code: "internal", message: t("briefingFailed") }, makeBriefing)); return; }
+		const nothing = !old && !b.why && !b.analogies.length && !b.tips?.length;
 		fill(briefSlot, sectionTitle(t("forYou"), button({ label: t("briefingAgain"), icon: "refresh", iconOnly: true, kind: "quiet", run: makeBriefing })),
 			old && h("p", { class: "mfc-hint mfc-working", role: "status" }, t("briefingMaking")),
-			!old && !b.why && !b.analogies.length && !b.tips?.length && h("p", { class: "mfc-hint", role: "status" }, t("briefingNothing")),
+			nothing && h("p", { class: "mfc-hint", role: "status" }, t("briefingNothing")),
 			b.why && h("p", { class: "mfc-why" }, b.why),
 			...b.analogies.map((a) => h("article", { class: "mfc-analogy" },
 				h("h4", {}, a.anchorName), h("p", {}, a.text),
@@ -114,7 +115,7 @@ export function mountContext(root: HTMLElement, deps: { api: Api; ui: PluginUi; 
 				h("p", { class: "mfc-breaks" }, h("strong", {}, t("breaks")), ` ${a.breaks}`),
 				deps.showAnalogy && a.maps.length > 1 && h("div", { class: "mfc-row" }, button({ label: t("drawIt"), icon: "board", kind: "quiet", run: () => deps.showAnalogy!(a) })))),
 			!!b.tips?.length && h("div", {}, h("h4", {}, t("tips")), h("ul", { class: "mfc-tips" }, ...b.tips.map((tip) => h("li", {}, tip)))),
-			b.packs.length > 0 && h("p", { class: "mfc-hint" }, t("basedOn", { packs: b.packs.map((p) => p.name).join(", ") })));
+			!nothing && b.packs.length > 0 && h("p", { class: "mfc-hint" }, t("basedOn", { packs: b.packs.map((p) => p.name).join(", ") })));
 	}
 
 	// ---------------------------------------------------------------- editor
