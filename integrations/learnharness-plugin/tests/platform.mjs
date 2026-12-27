@@ -16,8 +16,9 @@ export function processes(...texts) {
 /** The engine's Python processes that belong to this folder, whoever their parent is now. */
 export const engines = (folder) => processes(folder, "worker.py").filter((p) => !/powershell/i.test(p.line));
 
+/** Every file once: a folder that is only a link (lib64 in a Python environment) is not entered. */
 export function files(folder) {
-	return fs.readdirSync(folder, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
+	return fs.readdirSync(folder, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(folder, e.name)) : e.isFile() ? [path.join(folder, e.name)] : []));
 }
 export const megabytes = (folder) => files(folder).reduce((sum, f) => sum + fs.statSync(f).size, 0) / 2 ** 20;
 
