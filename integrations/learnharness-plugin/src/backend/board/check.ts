@@ -128,7 +128,7 @@ export function found(r: Reading): { /** Certain. */ found: string[]; /** Needs 
 		for (const [name, spec] of Object.entries(manifest.params)) {
 			const value = step.params[name];
 			if (spec.type !== "list" || !Array.isArray(value) || !value.length) continue;
-			if (spec.item === "text" && THINGS.test(name) && value.every((item) => onlyNumber(String(item)))) look.push(`steps[${i}].params.${name} holds only numbers (${brief(value).slice(0, 120)}): what are they? Things have names, first of all the things they named.`);
+			if (spec.item === "text" && THINGS.test(name) && value.every((item) => onlyNumber(String(item))) && !out.some((note) => note.includes(`${name} says only numbers`))) look.push(`steps[${i}].params.${name} holds only numbers (${brief(value).slice(0, 120)}): what are they? Things have names, first of all the things they named.`);
 			if (spec.item === "number" && Object.entries(step.params).some(([key, unit]) => /unit/.test(key) && typeof unit === "string" && /%|proc|percent/i.test(unit))) {
 				const total = (value as number[]).reduce((a, b) => a + b, 0);
 				if (total > 101) out.push(`steps[${i}].params.${name} are in % and make ${show(total)} together, so they are not parts of one whole: the unit or the caption must say % of what.`);

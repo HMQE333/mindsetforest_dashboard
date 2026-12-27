@@ -184,6 +184,8 @@ interface Checked {
 	problems: string[];
 	/** It can be drawn as it is: said to the reader (check.ts), and when there is another round anyway. */
 	remarks: string[];
+	/** Words of the box's own example would stand in a picture of something else: never drawn. */
+	foreign: boolean;
 	/** For the reader too, but often no fault. */
 	doubts: string[];
 	/** Dropped without a loss in the picture; said only in another round. */
@@ -234,7 +236,8 @@ export interface Asked { text: string; /** Undefined when the request does not s
  * be used in spite of them. */
 export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: PlanRequest["board"], asked: Asked): Checked {
 	const problems: string[] = [], remarks: string[] = [], doubts: string[] = [], asides: string[] = [], named: string[][] = [];
-	if (!isObject(answer)) return { mode: "new", also: [], problems: ["The answer must be one JSON object."], remarks, doubts, asides, named };
+	let foreign = false;
+	if (!isObject(answer)) return { mode: "new", also: [], problems: ["The answer must be one JSON object."], remarks, foreign, doubts, asides, named };
 	const known = new Map(boxes.map((m) => [m.id, m]));
 	const mode: Draft["mode"] = answer.mode === "change" && board?.steps.length ? "change" : "new";
 	const listed = Array.isArray(answer.steps) ? answer.steps : [];
@@ -273,15 +276,16 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 		if (!base) {
 			const bare: string[] = [];
 			for (const [name, spec] of Object.entries(manifest.params)) {
-				if (!carriesWords(spec) || Object.hasOwn(given, name) || (spec.type === "list" && !spec.minItems) || !isUsed(spec, given, manifest)) continue;
+				if (!carriesWords(spec) || (Object.hasOwn(given, name) && "value" in readParam(spec, given[name])) || (spec.type === "list" && !spec.minItems) || !isUsed(spec, given, manifest)) continue;
 				// "time" and "mean" fit every subject: the program translates them. The rest belongs to a subject.
 				const word = spec.type === "text" && asked.lang ? generalWord(spec.default, asked.lang) : undefined;
 				if (word !== undefined) general[name] = word;
 				else bare.push(`${name} (now ${brief(spec.default)})`);
 			}
+			if (bare.length) foreign = true;
 			if (bare.length) problems.push(`${at}: ${manifest.id} would show words of its own example: write ${bare.join(", ")} for this subject.${manifest.origin === "user" && asked.full && !asked.full.has(manifest.id) ? ` Its parameters:\n${boxLine(manifest)}` : ""}`);
 		}
-		const params = complete(manifest, { ...general, ...given }, base);
+		const params = complete(manifest, { ...given, ...general }, base);
 		const controls = readControls(raw.controls, manifest, at, asides) ?? old?.controls;
 		// The comparison the learner made with "before" was about the numbers of before.
 		const kept = (old as { comparedBy?: string } | undefined)?.comparedBy === "learner" ? undefined : old?.compare;
@@ -305,9 +309,9 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 	if (asked.lang) for (const [at, value] of [["title", title], ["say", say], ...steps.flatMap((step, i) => [[`steps[${i}].caption`, step.caption], ...Object.entries(step.params).flatMap(([name, value]) => (typeof value === "string" ? [[`steps[${i}].params.${name}`, value]] : Array.isArray(value) ? [[`steps[${i}].params.${name}`, value.join(" ")]] : []))])] as [string, string][])
 		if (wrongLanguage(value, asked.lang)) remarks.push(`${at} is in ${NAMES[asked.lang === "pl" ? "en" : "pl"]}; write it in ${NAMES[asked.lang]}, like the request.`);
 	const also = (Array.isArray(answer.also) ? answer.also : []).map((item) => text(item, 120)).filter(Boolean).slice(0, 6);
-	if (!steps.length) return { mode, also, problems, remarks, doubts, asides, named };
+	if (!steps.length) return { mode, also, problems, remarks, foreign, doubts, asides, named };
 	const plan: Plan = { title: title || asked.text.slice(0, 80), say, concept: concept || asked.text.slice(0, 80), fit: fit ?? "stretch", steps, ...(missing && fit !== "exact" ? { missing } : {}) };
-	return { plan, mode: mode === "change" && boxesNow !== boxesBefore ? "new" : mode, also, problems, remarks, doubts, asides, named };
+	return { plan, mode: mode === "change" && boxesNow !== boxesBefore ? "new" : mode, also, problems, remarks, foreign, doubts, asides, named };
 }
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -332,7 +336,7 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 
 	function draftOf(answer: string, now: ReturnType<typeof read>, corrected: boolean): Draft {
 		const { plan, mode, also, named, problems } = now;
-		if (!plan) {
+		if (!plan || now.foreign) {
 			s.log.warn(`the planner's answer could not be used: ${problems.join(" ")}`);
 			throw s.problem("bad-plan", { en: "The model did not return a picture that can be drawn.", pl: "Model nie zwrócił obrazu, który da się narysować." }, { goTo: "models", fix: { en: "Say it in other words, or choose a stronger model for the board in settings.", pl: "Powiedz to innymi słowami albo wybierz w ustawieniach mocniejszy model dla tablicy." } });
 		}

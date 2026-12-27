@@ -221,3 +221,14 @@ test("the prompt: one line per box, stable, small, own boxes last and only 20 of
 	assert.ok(!userPrompt(request()).includes("BOXES THAT MATCH"));
 	for (const said of ["wolniej", "slower"]) assert.ok(!systemPrompt(shelf).includes(`"${said}"`)); // the film, not the physics
 });
+
+test("a picture about something else is not drawn, however often the model leaves the words out", async () => {
+	for (const params of [[], { steps: [["a"]], level_name: "cukier" }, { level_name: "cukier" }]) {
+		const bad = answer({}, { params });
+		assert.match(checkPlan(bad, shelf, undefined, { text: "", lang: "pl" }).problems.join(), /words of its own example: write .*steps/);
+		await assert.rejects(planned([bad, bad]), /bad-plan/);
+		assert.equal((await planned([bad, answer()])).draft.plan.title, "Insulina");
+		const { draft } = await planned([answer(), bad], {}, [{ wrong: "something else", other: "the other thing" }]);
+		assert.equal((await draft.check())!.plan.steps[0]!.params.level_name, "cukier"); // the first picture stays, in the box's own sentence
+	}
+});
