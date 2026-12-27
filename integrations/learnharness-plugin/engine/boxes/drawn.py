@@ -542,8 +542,9 @@ class WheelAndCatch(Box):
             self.side, place = place.cut("right", 1.75 if narrow() else 3.0, 0.2)
         self.place = place
         self.end = {"ratchet": p.steps * 0.62 + 1.6, "escapement": p.steps / 2 if p.catch else 2.0, "rail": p.steps * 0.5 + 1.6}[p.kind]
-        self.r = min(place.h * (0.3 if p.kind == "escapement" else 0.34), (place.w - 1.3) / 2.25)
-        self.c = np.array([place.x0 + self.r * 1.1, place.y0 + place.h * 0.55])
+        self.r = min(place.h * 0.3, (place.w - 1.3) / 2.25)
+        # Over the wheel of a ratchet there is room for the pawl when it is taken off.
+        self.c = np.array([place.x0 + self.r * 1.1, place.y0 + place.h * (0.5 if p.kind == "ratchet" else 0.55)])
         self.hook = np.array([place.x1 - 0.65, self.c[1] + 0.42 * self.r])
         self.pitch = 2 * math.pi / self.TEETH
         self.drum = 0.42 * self.r
@@ -608,7 +609,7 @@ class WheelAndCatch(Box):
         parts = [*self._wheel(rest + turned, 1), *load]
         arm, lifted = self._pawl(rest + turned)
         if not p.catch:
-            arm = lifted(math.radians(40))
+            arm = next(up_ for up_ in (lifted(math.radians(a)) for a in range(40, 0, -1)) if up_[:, 1].max() <= self.place.y1 - 0.1)
         parts += [name_part("catch", line(arm, RED, 11)), dot(self.pivot, 0.1, INK)]
         still = t >= up + 0.45 - 1e-9 and p.catch
         if still:

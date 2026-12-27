@@ -120,6 +120,17 @@ def test_what_is_held_touches_and_what_is_not_falls(view, kind, steps):
     assert any(isinstance(m, kit.Label) and m.text == "falls" for part in parts for m in part.get_family())
 
 
+@pytest.mark.parametrize("view", ["wide", "compact"])
+@pytest.mark.parametrize("steps", [1, 4, 8])
+def test_a_pawl_taken_off_is_seen_whole_and_clear_of_the_teeth(view, steps):
+    box, p, _ = drawn(CATCH, view, kind="ratchet", steps=steps, catch=False)
+    with studio.seen_in(CATCH, view):
+        for t in np.linspace(0, box.end, 25):
+            named = {m.part: m for m in box._ratchet(p, t)[0] if hasattr(m, "part")}
+            assert named["catch"].get_top()[1] <= box.place.y1 and kit.gap_between(named["catch"], named["wheel"]) > 0.1
+            assert named["load"].get_top()[1] < box.hook[1] - 0.2          # below its pulley, however far it is lifted
+
+
 def test_the_cabin_never_stands_below_the_ground():
     for view in ("wide", "compact"):
         box, p, _ = drawn(CATCH, view, kind="rail", steps=8)
