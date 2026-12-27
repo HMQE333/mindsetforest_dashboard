@@ -35,10 +35,15 @@ export const ASKS = {
 	another: "pokaż mi to inaczej",
 	sides: "co zrobi szafa, gdy popchnę ją lekko, a co, gdy popchnę ją mocno",
 	pays: "od ilu koszulek zwróci mi się własna prasa do nadruków",
+	blind: "dlaczego kaloryfer grzeje jeszcze po zakręceniu",
+	refused: "co się dzieje w wannie, gdy odpływ jest za mały",
+	refusedAgain: "jak wraca do równowagi potrącona huśtawka",
 	teacher: "Pętla z opóźnieniem na przykładzie cukru we krwi: reakcja przychodzi za późno i poziom przestrzeliwuje cel.",
 };
 /** The answer to it: a true reason that no box draws. */
 export const SIDES_SAY = "Popchnięta lekko szafa wraca na miejsce, a popchnięta mocno się przewraca. Rozstrzyga to, czy środek ciężaru minie jej krawędź.";
+/** What the author of the new box writes beside it. */
+export const BOX_SAY = "Podwójna nić otwiera się z jednego końca, a do każdej starej połowy dobudowuje się nowa. Popatrz, jak z jednej robią się dwie.";
 /** How long the reader takes over a new picture. Nobody may wait for it. */
 export const READING = 3000;
 /** The reader of the finished picture finds a heading that says too little of what the numbers show. */
@@ -105,13 +110,17 @@ export function rules({ think = 1500 } = {}) {
 			fit: "none", missing: "A double chain that opens from one end like a zip; each opened half gets new partners, so that two double chains stand where one was. Parameters: number of pairs, how far it is open, names of the old and the new half.",
 			title: "Z jednej nici dwie", say: "Każda połowa starej nici jest wzorem dla nowej. Ten obraz pokazuje tylko, że z jednej robią się dwie.", also: ["replikacja DNA", "kopiowanie DNA"],
 		})),
+		// Three ideas of their own, so that no known one answers without the model.
+		planner("a radiator", "kaloryfer grzeje", plan("heat left in a radiator", [{ box: "feedback_loop", params: { ...feedback, steps: ["ciepło w pokoju", "termostat", "grzanie"], level_name: "ciepło w pokoju", target_name: "ustawione", delay: 2 }, caption: "Grzanie kończy się po chwili" }], { title: "Kaloryfer stygnie powoli", say: "Woda w kaloryferze jest jeszcze gorąca." })),
+		planner("a bath", "odpływ jest za mały", plan("bath filling faster than it drains", [{ box: "stock_and_flow", params: { title: "", stock_name: "woda w wannie", in_name: "kran", out_name: "odpływ", inflow: 9, drain: 10, start: 5, steps: 40, x_label: "minuty" }, caption: "Kran daje więcej, niż zabiera odpływ" }], { title: "Wanna, która się napełnia", say: "Woda rośnie, dopóki odpływ zabiera mniej, niż daje kran." })),
+		planner("a swing", "potrącona huśtawka", plan("a pushed swing comes to rest", [{ box: "disturbance_response", params: { title: "", push: 40, strength: 0.5, delay: 0.5, normal: 0, event_name: "pchnięcie", level_name: "wychylenie", answer_name: "powrót", normal_name: "środek", x_label: "sekundy" }, caption: "Pchnięcie i powrót" }], { title: "Huśtawka wraca do środka", say: "Po pchnięciu huśtawka wraca do środka." })),
 		planner("teacher", "Pętla z opóźnieniem", plan("delayed insulin loop", [{ box: "feedback_loop", params: { ...feedback, delay: 2 }, caption: "Reakcja przychodzi, gdy poziom już spadł" }], { title: "Reakcja, która się spóźnia" })),
 		{ name: "planner: the model is down", when: { system: PLANNER, user: asked("nie dowiezie") }, reply: { error: { status: 400, message: "model overloaded" } } },
 		{ name: "reader: a wrong heading", when: { system: READER, user: read("dwa razy później") }, delayMs: 2500, reply: { json: { asked: "a pancreas that answers twice as late", seen: "the level falls below the normal value, then swings and settles", wrong: "The title does not say that the level swings.", fix: { title: CORRECTED } } } },
 		{ name: "reader: slow over a first picture", when: { system: READER, user: read("jak insulina trzyma") }, delayMs: READING, reply: { json: { asked: "how insulin keeps sugar steady", seen: "the level comes back to the normal value", wrong: "" } } },
-		{ name: "reader: the reason is not drawn", when: { system: READER, user: read("popchnę ją lekko") }, delayMs: 300, reply: { json: { asked: "what a wardrobe does", seen: "one side comes back, the other goes over", wrong: "The picture does not show the centre of weight.", kind: "not there", fix: { title: "Dwie strony", say: "Popatrz na dwie strony." } } } },
+		{ name: "reader: the reason is not drawn", when: { system: READER, user: read("popchnę ją lekko") }, delayMs: 300, reply: { json: { asked: "what a wardrobe does", seen: "one side comes back, the other goes over", wrong: "The picture does not show the centre of weight.", kind: "not there", denied: [], fix: { say: "Popatrz na dwie strony." } } } },
 		{ name: "reader", when: { system: READER }, delayMs: 200, reply: { json: { asked: "", seen: "", wrong: "" } } },
-		{ name: "author: is it true", when: { system: AUTHOR, user: "It can be drawn." }, delayMs: 200, reply: { text: "OK" } },
+		{ name: "author: is it true", when: { system: AUTHOR, user: "It can be drawn." }, delayMs: 200, reply: { text: `OK ${JSON.stringify({ params: { opened: 0.8 }, caption: "Każda stara nić dostaje nową parę", say: BOX_SAY, sketch: false })}` } },
 		{ name: "author", when: { system: AUTHOR }, delayMs: think, replies: [{ text: code(`import numpy as np\nimport os\n\n${box}`) }, { text: code(box) }] },
 
 		{ name: "digest", when: { system: DIGEST }, delayMs: 300, reply: { json: { goal: GOAL, becoming: BECOMING, season: "", anchors: [

@@ -62,6 +62,8 @@ export function connect(profile) {
 		enable: (enabled) => api("PUT", `/api/plugins/${id}`, { enabled }),
 		requests: async () => (await fetch(`${run.provider}/__requests`)).json(),
 		forget: async () => { await fetch(`${run.provider}/__requests`, { method: "DELETE" }); },
+		/** A picture the model was sent, by `at` of requests()[n].images[m]. */
+		image: async (at) => Buffer.from(await (await fetch(`${run.provider}/__images/${at}`)).arrayBuffer()),
 		/** New rules come before the ones already there. */
 		rules: async (rules) => { await fetch(`${run.provider}/__rules`, { method: "POST", body: JSON.stringify({ rules }) }); },
 		async browser(where = "/", { width = 1400, height = 900, lang = "en-US" } = {}) {

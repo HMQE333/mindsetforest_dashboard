@@ -1,6 +1,6 @@
 /** The whole plugin as one thing, in the real LearnHarness: the packed ZIP is installed into a
  * throw-away profile and driven through the real interface in Chrome, with the real manim engine
- * and a scripted model (tests/e2e/model.mjs). Prints one line per objective of DESIGN.md.
+ * and a scripted model (tests/e2e/model.mjs). What pictures that model was sent is kept beside the screenshots (sent-*.jpg). Prints one line per objective of DESIGN.md.
  *
  *   LEARNHARNESS_DIR=<built checkout> node tests/e2e.mjs [--profile <new folder>] [--port 3141]
  *        [--shots <folder>] [--python <interpreter with manimgl>] [--no-install] [--quick]
@@ -17,7 +17,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { allWords } from "../src/frontend/i18n.ts";
 import { connect, press } from "./app-client.mjs";
-import { ASKS, BECOMING, CORRECTED, DNA_CONCEPT, FACTS, FINDS, GOAL, READING, rules, SECRET_LINE, SIDES_SAY, VAULT } from "./e2e/model.mjs";
+import { ASKS, BECOMING, BOX_SAY, CORRECTED, DNA_CONCEPT, FACTS, FINDS, GOAL, READING, rules, SECRET_LINE, SIDES_SAY, VAULT } from "./e2e/model.mjs";
 import { DEMO_NOTES } from "./fixtures/forest-notes.ts";
 import { startMockForest } from "./mock-forest.ts";
 import { engines, envPython, files, lendOpenGL, megabytes } from "./platform.mjs";
@@ -175,6 +175,16 @@ async function drag(scope, param, from, to, moves, pause = 25) {
 }
 const readerCalls = async () => (await app.requests()).filter((r) => r.system.includes("You are the last reader"));
 const plannerCalls = async () => (await app.requests()).filter((r) => r.system.includes("You run the board beside a lesson"));
+/** One finished picture as the model really got it: a whole JPEG, declared as one, large enough to read and not heavier than a photo. */
+const soundPicture = (image) => image.type === "image/jpeg" && image.jpeg && image.whole && image.width >= 1200 && image.width <= 1600 && image.height >= 200 && image.bytes > 20_000 && image.bytes < 300_000;
+const sizes = (call) => call?.images.map((i) => `${i.width} x ${i.height}, ${Math.round(i.bytes / 1024)} kB`).join(" and ") || "no picture";
+/** Keeps what the model was shown beside the screenshots. */
+const keepPictures = async (name, call) => { for (const [i, image] of (call?.images ?? []).entries()) fs.writeFileSync(path.join(shots, `sent-${name}${i ? `-${i + 1}` : ""}.jpg`), await app.image(image.at)); };
+/** The readings of one ask, once no more come. */
+async function readings(least) {
+	await until("the reading", async () => (await readerCalls()).length >= least, 40_000, 100);
+	for (let last = 0; ;) { const now = (await readerCalls()).length; if (now === last) return readerCalls(); last = now; await wait(1500); }
+}
 /** The tutor's request that answered this message. */
 const lessonCall = async (tool = "plan_init") => (await app.requests()).findLast((r) => r.tools.includes(tool));
 const openSettings = async (lang = "pl") => { await hostSettings(); await wait(500); await page.evaluate(() => [...document.querySelectorAll("button")].filter((b) => b.textContent.trim() === "MindsetForest Companion").at(-1)?.click()); await visible(".mfc-settings"); await wait(600); };
@@ -373,6 +383,9 @@ async function walk() {
 		check("O7", "both are really seen in the page", m.still > 0 && m.film > 0, `picture ${m.still} ms and moving film ${m.film} ms after the first key press`);
 		note("O7", `first ask, seen in the page: picture ${(m.still / 1000).toFixed(1)} s, film ${(m.film / 1000).toFixed(1)} s, with a model that thinks 1.5 s`);
 		check("O7", "reading the words against the numbers holds nobody up", early === "drawing" && m.still < READING && (await readerCalls()).length === 1, `the reader took ${READING} ms, the picture was there after ${m.still} ms of which the plan ${plan} ms`);
+		const [looked] = await readerCalls();
+		check("O18", "the reader is sent the finished picture, one real JPEG, once", looked.images.length === 1 && soundPicture(looked.images[0]) && looked.system.includes("LOOK at"), sizes(looked));
+		await keepPictures("first", looked);
 		const [call] = await plannerCalls();
 		const shelf = call.system.match(/^[a-z][a-z0-9_]+ - /gm)?.length ?? 0;
 		check("O9", "the planner sees at least 20 boxes and what this learner knows", shelf >= 20 && call.user.includes("Termostat"), `${shelf} boxes, ${call.system.length} characters`);
@@ -423,6 +436,9 @@ async function walk() {
 		const chain = await ask(PANEL, chat, ASKS.burnout);
 		await until("the second film to follow by itself", () => page.$eval(PANEL, (n) => n.querySelector('.mfc-step[aria-current="true"]')?.textContent === "2" && n.querySelector(".mfc-film").currentTime > 0.2), 20_000);
 		await shot("10-chain");
+		const chained = await readings(1);
+		check("O18", "for two pictures it is sent both, in one question", chained.length === 1 && chained[0].images.length === 2 && chained[0].images.every(soundPicture), sizes(chained[0]));
+		await keepPictures("chain", chained[0]);
 		check("O9", "two boxes in a chain, played one after another", chain.board.steps.length === 2, chain.board.steps.map((s) => s.box).join(" > "));
 		await page.$$eval(`${PANEL} .mfc-step`, (all) => all[0].click()); await visible(`${PANEL} [data-param="inflow"] input`);
 		const reach = await page.$eval(`${PANEL} [data-param="inflow"] input`, (n) => [Number(n.value), Number(n.max)]);
@@ -503,6 +519,7 @@ async function walk() {
 		// Two sides in one picture, in the order they were named. The reader complains that the reason is not drawn: no fault.
 		const { board: two } = await ask(PANEL, chat, ASKS.sides);
 		await until("both sides in the page", () => page.$eval(`${PANEL} .mfc-still`, (n) => n.complete && n.naturalHeight > n.naturalWidth)); await wait(3000); await shot("11h-two-sides");
+		await keepPictures("two-sides", (await readerCalls()).at(-1));
 		check("O9", "a contrast is drawn as two sides, the one named first on top", two.steps[0].box === "tipping_point" && two.steps[0].compare?.first === "name" && two.steps[0].compare.name === "lekko", `${two.steps[0].compare?.name} / ${two.steps[0].compare?.other}`);
 		check("O18", "an explanation the picture does not draw is not taken away", (await now()).say === two.say && two.say === SIDES_SAY && !(await page.$eval(`${PANEL} .mfc-corrected`, (n) => n.getClientRects().length)));
 		await click(`${PANEL} [data-id="bigger"]`); await until("the wide halves", () => page.$eval(`${PANEL} .mfc-still`, (n) => n.naturalWidth / n.naturalHeight > 1.6)); await wait(3500); await shot("11i-two-sides-wide");
@@ -521,6 +538,25 @@ async function walk() {
 		const from = await page.$eval(`${PANEL} [data-param="x_min"] input`, (n) => [Number(n.min), Number(n.value), Number(n.max)]);
 		check("O8", "the start of the axis can be moved by hand, below zero too", from[0] < 0 && from[0] >= -5000 && from[1] === 0 && from[2] <= 5000, from.join(" / "));
 		await shot("11l-more-settings"); await click(`${PANEL} .mfc-more summary`);
+	});
+
+	await chapter("Models with eyes and without", ["O14", "O18"], async () => {
+		const plannedBy = (id) => app.op("settings.save", { patch: { models: { planner: { provider: "custom", id } } } });
+		const stands = async (title) => { const b = await app.op("board.get", { scope: chat }); return b.phase === "ready" && !b.problem && b.title === title && b.steps.every(filmed); };
+		try {
+			await plannedBy("fake-blind"); await app.forget();
+			await ask(PANEL, chat, ASKS.blind);
+			const blind = await readings(1);
+			check("O18", "a model that is listed without pictures gets none, and still checks words and numbers", blind.length === 1 && blind[0].model === "fake-blind" && !blind[0].images.length && !blind[0].system.includes("LOOK at") && await stands("Kaloryfer stygnie powoli"), `${blind.length} question, ${sizes(blind[0])}`);
+			await plannedBy("fake-refuses"); await app.forget();
+			await ask(PANEL, chat, ASKS.refused);
+			const refused = await readings(2);
+			check("O14", "a server that refuses the picture is asked the same at once in words, and the board notices nothing", refused.length === 2 && refused[0].images.length === 1 && !refused[1].images.length && refused[0].user === refused[1].user && !refused[1].system.includes("LOOK at") && await stands("Wanna, która się napełnia"), refused.map(sizes).join(", then "));
+			await app.forget();
+			await ask(PANEL, chat, ASKS.refusedAgain);
+			const later = await readings(1);
+			check("O14", "after that it is sent no more pictures", later.length === 1 && !later[0].images.length && await stands("Huśtawka wraca do środka"), `${later.length} question, ${sizes(later[0])}`);
+		} finally { await app.op("settings.save", { patch: {}, clearModels: ["planner"] }); }
 	});
 
 	await chapter("An analogy, drawn", ["O4", "O17"], async () => {
@@ -577,6 +613,10 @@ async function walk() {
 		const repair = (await app.requests()).find((r) => r.system.includes("You write one new box") && r.user.includes("IT DID NOT PASS:"));
 		check("O11", "the fence refuses an import and the model is told why", /IT DID NOT PASS:[\s\S]*import/.test(repair?.user ?? ""), /IT DID NOT PASS:\n(.{0,90})/.exec(repair?.user ?? "")?.[1]);
 		check("O18", "before it is offered, its own numbers are read against the request", (await app.requests()).some((r) => r.system.includes("You write one new box") && r.user.includes("It can be drawn.")));
+		const box = (await app.requests()).filter((r) => r.images.length && !r.user.includes("Z jednej nici powstają dwie")), looks = box.filter((r) => r.system.includes("A program has just learned to draw this one")), told = box.filter((r) => r.system.includes("You write one new box"));
+		check("O18", "a new box is looked at before anybody sees it, by its reader, by its author and once more as it opens", looks.length === 1 && told.length === 1 && box.length === 3 && box.every((r) => r.images.length === 1 && soundPicture(r.images[0])), box.map((r) => `${r.matched}: ${sizes(r)}`).join("; "));
+		await keepPictures("new-box", looks[0]); await keepPictures("new-box-as-it-opens", box.at(-1));
+		check("O18", "its author's words stand beside it, because somebody has looked at both", done.say === BOX_SAY && done.steps[0].params.opened === 0.8, done.say);
 		await visible('[data-id="show-stopgap"]'); await shot("13-new-box-in-place");
 		await click('[data-id="show-stopgap"]');
 		await visible('[data-id="author-accept"]'); await shot("13b-new-box-offered"); await wait(500);
