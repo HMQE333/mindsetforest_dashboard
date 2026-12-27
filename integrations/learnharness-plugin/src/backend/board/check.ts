@@ -205,10 +205,20 @@ const loneLetters = (text: string): string[] => [...text.matchAll(/(?<![\p{L}\d]
 /** A clear word that gave way to a letter, a cut-off word or a sign: nobody can read that in the picture, also when a sentence beside it gives the key. Letters
  * that they use themselves, and those whose word still stands in the same picture, are fine. Undefined: nothing of the kind. */
 export function shrunkToSign(asked: string, was: unknown, now: unknown): string | undefined {
-	const texts = (value: unknown) => (Array.isArray(value) ? value : [value]).filter((item): item is string => typeof item === "string"), words = (value: unknown) => texts(value).flatMap((item) => flat(item).match(/[\p{L}\d]+/gu) ?? []);
-	const had = words(was), has = words(now), theirs = new Set(words(asked)), fresh = (word: string) => !had.includes(word) && !theirs.has(word), gone = had.filter((word) => /\p{L}{4}/u.test(word) && !has.some((one) => one.length > 2 && alike(one, word)));
-	if (!gone.length) return undefined;
-	return texts(now).flatMap(loneLetters).find(fresh) ?? has.find((word) => fresh(word) && ((/\p{L}/u.test(word) && word.length === 2 && !TELLS_ITSELF.has(word)) || (/^\p{L}{3,}$/u.test(word) && gone.some((one) => one.startsWith(word) && one.length - word.length > 2))));
+	const texts = (value: unknown) => (Array.isArray(value) ? value : [value]).filter((item): item is string => typeof item === "string"), words = (text: string): string[] => flat(text).match(/[\p{L}\d]+/gu) ?? [];
+	const [had, has] = [texts(was), texts(now)], theirs = new Set(words(asked)), before = new Set(had.flatMap(words));
+	// "1: smooth > 2: smooth": the same place in the same item, since the word may still stand in another one.
+	const pieces = (all: string[]) => all.map((item) => item.split(/\s*(?:[>→;]|:\s)\s*/)), [old, next] = [pieces(had), pieces(has)];
+	const pairs = old.length === next.length && old.every((parts, k) => parts.length === next[k]!.length) ? old.flatMap((parts, k) => parts.map((part, n) => [part, next[k]![n]!] as const)) : [[had.join(" "), has.join(" ")] as const];
+	const missing = (one: string, other: string) => words(one).filter((word) => /\p{L}{4}/u.test(word) && !words(other).some((left) => left.length > 2 && alike(left, word)));
+	/** "G = smooth" or "smooth (G)" somewhere in the picture. */
+	const lost = pairs.flatMap(([one, other]) => missing(one, other)), keyed = (sign: string) => has.some((text) => [...flat(text).matchAll(/([\p{L}\d]+)\s*[:=(–-]\s*([\p{L}\d]+)/gu)].some(([, a, b]) => (a === sign && lost.some((word) => alike(b!, word))) || (b === sign && lost.some((word) => alike(a!, word)))));
+	for (const [one, other] of pairs) {
+		const gone = missing(one, other);
+		const sign = !gone.length ? undefined : [...loneLetters(other), ...words(other).filter((word) => (/\p{L}/u.test(word) && word.length === 2 && !TELLS_ITSELF.has(word)) || (/^\p{L}{3,}$/u.test(word) && gone.some((long) => long.startsWith(word) && long.length - word.length > 2)))].find((word) => !words(one).includes(word) && !theirs.has(word) && !(before.has(word) && word.length > 2) && !keyed(word));
+		if (sign) return sign;
+	}
+	return undefined;
 }
 /** A comparison that was one chart twice. */
 export const ONCE = "is drawn once";
@@ -554,9 +564,10 @@ export function guarded(asked: string, answer: Record<string, unknown>, verdict:
 		if (verdict.kind === "found") for (const [name, value] of Object.entries(params)) if (ground.narrow?.[i]?.has(name) && !Object.hasOwn(there?.params ?? {}, name) && !same(value, old[name])) { short[name] = { of: old[name], as: value }; delete params[name]; }
 		return { ...change, caption: verdict.kind === "wording" && typeof change.caption === "string" ? change.caption : kept(change.caption, step.caption, false, (was, now) => mended(asked, was, now, picture, beside)), params, ...(Object.keys(short).length ? { short } : {}) };
 	});
-	// Words written for a picture that does not come are not said beside the one that stays.
-	const without = Object.keys(refused).length > 0;
-	return { ...fix, title: without ? "" : kept(fix.title, answer.title, true), say: without ? "" : kept(fix.say, answer.say), steps: made, ...(without ? { refused } : {}) };
+	// Words written for a picture that does not come are not said beside the one that stays; nor beside the wide one, which keeps its words.
+	const onlyNarrow = made.some((step) => isObject(step) && step.short) && made.every((step) => !isObject(step) || isBlank(step.params ?? {}) && step.compare === undefined);
+	const without = Object.keys(refused).length > 0 || onlyNarrow;
+	return { ...fix, title: without ? "" : kept(fix.title, answer.title, true), say: without ? "" : kept(fix.say, answer.say), steps: made, ...(Object.keys(refused).length ? { refused } : {}) };
 }
 const boxesOf = (plan: Plan) => plan.steps.map((step) => step.box).join();
 /** Whether another plan is worse than the one it would replace: the answer is gone, or a named thing out of the same kind of picture. */

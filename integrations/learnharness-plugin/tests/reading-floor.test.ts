@@ -134,6 +134,10 @@ test("a cut word never gives way to a letter or a cut-off word, with or without 
 	const gone = (now: string, was = "sprężanie powietrza", asked = "") => shrunkToSign(asked, [was], [now]);
 	for (const fine of ["ścisk", "ścisk w tłoku", "5 g pary", "80 km/h", "I etap", "z tłoka", "sprężenie"]) assert.equal(gone(fine), undefined, fine);
 	assert.equal(gone("sprężanie: S", "sprężanie"), undefined); // the picture has the key itself
+	// The word still stands elsewhere in the list: that is no key.
+	assert.equal(shrunkToSign("", ["krok > 1: czarna > 2: biała", "krok > 1: biała > 2: czarna"], ["krok > 1: C > 2: biała", "krok > 1: biała > 2: czarna"]), "c");
+	assert.equal(shrunkToSign("", ["kula czarna", "kula biała"], ["C", "B"]), "c");
+	assert.equal(shrunkToSign("", ["czarna", "biała", "obie"], ["C (czarna)", "B", "B = biała"]), undefined);
 	assert.equal(gone("G", "wersja gładka"), "g");
 	assert.equal(gone("G", "wersja gładka", "groszek GG albo Gp, gdzie G to gładki"), undefined); // their own letters
 	assert.match(CHECK_SYSTEM, /shorter whole word that means the same, never to a letter/);
@@ -142,6 +146,8 @@ test("a cut word never gives way to a letter or a cut-off word, with or without 
 test("a shorter word goes into the narrow picture when only that one cuts the long one", async () => {
 	const shorter = cutWord(["ssanie", "ścisk", "zapłon"]);
 	const narrow = (await planned([answer([single])], [shorter], { facts: cutting("compact view") })).now.steps[0]!;
+	// What is said stands beside the wide picture too.
+	assert.equal((await planned([answer([single])], [cutWord(["ssanie", "ścisk", "zapłon"], { say: "Zapala je gorące powietrze. Patrz na ścisk." })], { facts: cutting("compact view") })).now.say, say);
 	assert.deepEqual([narrow.params.stages, paramsFor(narrow, "wide").stages, paramsFor(narrow, "compact").stages], [single.params.stages, single.params.stages, ["ssanie", "ścisk", "zapłon"]]);
 	// Another word there since, by hand or by a change: the short one is out of date.
 	assert.deepEqual(paramsFor({ ...narrow, params: { ...narrow.params, stages: ["a", "b", "c"] } }, "compact").stages, ["a", "b", "c"]);
