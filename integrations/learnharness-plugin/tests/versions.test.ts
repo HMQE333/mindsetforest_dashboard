@@ -540,7 +540,7 @@ test("light pages get light pictures, dark ones stay for later, and two pages th
 // ---------------------------------------------------------------- a stopgap that is only words
 const WRITES = "You write one new box";
 /** A planner that has only words in frames for it, and an author who takes a moment. */
-const stopgap = (written: { n: number }, ms = 0, more: Record<string, unknown> = {}, say = "", reader?: (() => Promise<string>) | undefined, sees = false) => boardHost({ ...(reader ? { reader } : {}), sees, ask: async (r) => {
+const stopgap = (written: { n: number }, ms = 0, more: Record<string, unknown> = {}, say = "", reader?: ((r: { context: { systemPrompt?: string } }) => Promise<string>) | undefined, sees = false) => boardHost({ ...(reader ? { reader } : {}), sees, ask: async (r) => {
 	if (!r.context.systemPrompt!.includes(WRITES)) return plan({ fit: "stretch", missing: "pins lifted to a line", concept: "pin lock", steps: [{ box: "tree", params: { paths: ["zamek > szpilka"] }, caption: "Patrz na szpilki" }], say: "Klucz podnosi szpilki do jednej linii. Na rysunku widać je pod zamkiem.", ...more });
 	if (JSON.stringify(r.context.messages).includes("It can be drawn")) return `OK ${JSON.stringify({ params: { speed: 6 }, caption: "Szpilki stają równo.", sketch: false, ...(say ? { say } : {}) })}`;
 	written.n++; await wait(ms);
@@ -566,7 +566,7 @@ test("a stopgap of words: the author starts at once, and its box takes the place
 test("asked for the inside and answered with words: the drawing is begun before anybody has read the words, and still takes the place", async () => {
 	const written = { n: 0 };
 	let answer = () => {};
-	const read = new Promise<string>((ok) => { answer = () => ok('{"wrong":""}'); }), host = await stopgap(written, 0, { fit: "exact", missing: "", see: "a key lifts pins" }, "", () => read);
+	const read = new Promise<string>((ok) => { answer = () => ok('{"wrong":""}'); }), host = await stopgap(written, 0, { fit: "exact", missing: "", see: "a key lifts pins" }, "", (r) => (r.context.systemPrompt!.includes("take a place on the board") || r.context.systemPrompt!.includes("not drawn yet") ? Promise.resolve('{"wrong":""}') : read));
 	try {
 		await host.call("board.ask", { scope: "home", text: "rozbierz mi zamek i pokaż, co jest w środku", source: "typed" });
 		const early = await host.until(async () => { const b = await host.board("home"); return b?.author?.state === "ready" && b; });
@@ -577,12 +577,56 @@ test("asked for the inside and answered with words: the drawing is begun before 
 		assert.equal(written.n, 1);
 	} finally { answer(); await host.close(); }
 });
-test("the words that the author wrote for the new box come with it", async () => {
-	const say = "Klucz poznaje się po ząbkach. Każdy podnosi jedną szpilkę.", host = await stopgap({ n: 0 }, 0, {}, say);
-	await host.call("board.ask", { scope: "home", text: "jak zamek poznaje klucz", source: "typed" });
+/** What the two readers of a new box say: of its order, and of both boards. */
+const swapSays = (swap: object, order: object = {}) => (r: { context: { systemPrompt?: string } }) => Promise.resolve(JSON.stringify(r.context.systemPrompt!.includes("take a place on the board") ? { wrong: "", ...swap } : r.context.systemPrompt!.includes("not drawn yet") ? order : { wrong: "" }));
+const landed = async (host: BoardHost) => { await host.call("board.ask", { scope: "home", text: "jak zamek poznaje klucz", source: "typed" }); return host.until(async () => { const b = await host.board("home"); return b?.steps.some((step) => step.box === "pin_lock") && b.phase === "ready" && b; }); };
+test("the words of the board stay beside a new picture; only the sentence that sent the eye to the old one changes", async () => {
+	const own = "Klucz poznaje się po ząbkach. Popatrz, jak szpilki stają w rzędzie.", host = await stopgap({ n: 0 }, 0, {}, own);
 	try {
-		const now = await host.until(async () => { const b = await host.board("home"); return b?.steps[0]?.box === "pin_lock" && b.phase === "ready" && b; });
-		assert.equal(now.say, say); // in the language of the question, whatever the page speaks
+		assert.equal((await landed(host)).say, "Klucz podnosi szpilki do jednej linii. Popatrz, jak szpilki stają w rzędzie.");
+	} finally { await host.close(); }
+	// A statement does not go with the picture it pointed at: whoever sees both boards writes it without that.
+	const held = await stopgap({ n: 0 }, 0, { say: "Klucz podnosi szpilki do jednej linii. Zły klucz nie obróci zamka, co widać na drzewie." }, own, swapSays({ words: { "Klucz podnosi szpilki do jednej linii.": "HOLDS", "Zły klucz nie obróci zamka, co widać na drzewie.": "POINTS" }, fix: { words: { "Zły klucz nie obróci zamka, co widać na drzewie.": "Zły klucz nie obróci zamka.", "Klucz podnosi szpilki do jednej linii.": "Klucz robi coś innego." } } }), true);
+	try {
+		assert.equal((await landed(held)).say, "Klucz podnosi szpilki do jednej linii. Zły klucz nie obróci zamka. Popatrz, jak szpilki stają w rzędzie.");
+	} finally { await held.close(); }
+});
+test("a new picture takes only the place it was made for: what else answers something stays beside it", async () => {
+	const two = { fit: "none", steps: [{ box: "tree", params: { paths: ["zamek > szpilka"] }, caption: "Z czego jest zamek" }, { box: "feedback_loop", params: { parts: ["a1", "b1", "c1"] }, caption: "Co dalej" }] };
+	const host = await stopgap({ n: 0 }, 0, two, "", swapSays({ old: { "1": "NOTHING", "2": "how it goes on" } }), true);
+	try {
+		const now = await landed(host);
+		assert.deepEqual([now.steps.map((step) => step.box), now.steps[1]!.caption, now.author!.shown], [["pin_lock", "feedback_loop"], "Co dalej", true]);
+		assert.deepEqual((await host.call("board.back", { boardId: now.id })).steps.map((step) => step.box), ["tree", "feedback_loop"]);
+	} finally { await host.close(); }
+	const both = await stopgap({ n: 0 }, 0, two, "", swapSays({ old: { "1": "NOTHING", "2": "NOTHING, it shows the same" } }), true);
+	try { assert.deepEqual((await landed(both)).steps.map((step) => step.box), ["pin_lock"]); } finally { await both.close(); }
+});
+test("a new picture that denies the checked words is never put in their place: it is offered, and the learner reads why", async () => {
+	const against = swapSays({ words: { "Klucz podnosi szpilki do jednej linii.": "DENIED: each pin ends at a height of its own" }, differs: "Tu każda szpilka staje na innej wysokości." }), written = { n: 0 }, host = await stopgap(written, 0, {}, "", against, true);
+	try {
+		await ask(host, "jak zamek poznaje klucz");
+		const ready = await host.until(async () => { const b = await host.board("home"); return b.author?.state === "ready" && b; });
+		assert.equal(written.n, 4); // it went back to its author as long as there were tries
+		await wait(120);
+		const still = await host.board("home");
+		assert.deepEqual([still.steps[0]!.box, ready.author!.differs], ["tree", "Tu każda szpilka staje na innej wysokości."]);
+		assert.equal((await host.call("board.author", { boardId: ready.id, action: "accept" })).steps[0]!.box, "pin_lock");
+	} finally { await host.close(); }
+});
+test("the order for a new box is held against the words of the board before anybody writes it", async () => {
+	const prompts: string[] = [], order = "Pins of a lock in section, each lifted by its own tooth to one line. To drag: which key. Rule: it turns when all stand at the line.";
+	const host = await boardHost({ sees: true, reader: swapSays({}, { claims: { "one tooth lifts all pins": "OTHER: each tooth lifts one" }, order }), ask: async (r) => {
+		if (!r.context.systemPrompt!.includes(WRITES)) return plan({ fit: "stretch", missing: "One tooth lifts all pins at once to a line.", steps: [{ box: "tree", params: { paths: ["zamek > szpilka"] }, caption: "x" }], say: "Każdy ząbek podnosi jedną szpilkę." });
+		prompts.push(JSON.stringify(r.context.messages));
+		return prompts.at(-1)!.includes("It can be drawn") ? 'OK {"params": {"speed": 6}, "caption": "Szpilki", "sketch": false}' : '```python\nclass A(Box):\n    manifest = {"id": "pin_lock"}\n```';
+	} });
+	try {
+		await landed(host);
+		const first = host.readings.findIndex((r) => r.context.systemPrompt!.includes("not drawn yet"));
+		assert.match(JSON.stringify(host.readings[first]!.context.messages), /THE WORDS:.*Każdy ząbek podnosi jedną szpilkę.*THE ORDER:.*One tooth lifts all pins/);
+		assert.ok(prompts[0]!.includes("each lifted by its own tooth") && !prompts[0]!.includes("One tooth lifts all pins at once"));
+		assert.match(prompts[0]!, /to be drawn as it is said here: one tooth lifts all pins: OTHER: each tooth lifts one/);
 	} finally { await host.close(); }
 });
 test("shorter words for the narrow picture: drawn there, in still, slider and film, and nowhere else", async () => {
@@ -608,7 +652,7 @@ test("a new box is written and read in the language of the lesson, although the 
 		const said = JSON.stringify(r.context.messages), system = r.context.systemPrompt!;
 		if (!system.includes(WRITES)) return plan({ fit: "stretch", missing: "pins lifted to a line", concept: "pin lock", title: "Szpilki w zamku", steps: [{ box: "tree", params: { paths: ["zamek > szpilka"] }, caption: "Patrz na szpilki" }], say: "Klucz podnosi szpilki do jednej linii." });
 		prompts.push(said);
-		if (said.includes("It can be drawn")) return `OK ${JSON.stringify({ params: { speed: 6 }, caption: "Szpilki stają równo.", sketch: false, say: "Klucz poznaje się po ząbkach." })}`;
+		if (said.includes("It can be drawn")) return `OK ${JSON.stringify({ params: { speed: 6 }, caption: "Szpilki stają równo.", sketch: false, point: "Zobacz, gdzie staje każda szpilka." })}`;
 		return '```python\nclass A(Box):\n    manifest = {"id": "pin_lock"}\n```';
 	} });
 	try {
@@ -617,9 +661,9 @@ test("a new box is written and read in the language of the lesson, although the 
 		await host.until(async () => (await host.board("home")).steps[0]?.box === "pin_lock");
 		assert.match(prompts[0]!, /LANGUAGE: the learner reads Polish\. Every word of \\"example\\" is Polish/);
 		assert.match(prompts[0]!, /Szpilki w zamku\. Klucz podnosi szpilki/); // the lesson's own words for the same things
-		assert.match(prompts[1]!, /at most three short sentences in Polish/);
+		assert.match(prompts[1]!, /one sentence in Polish: what to look at in this picture/);
 		assert.match(JSON.stringify(host.readings.at(-1)!.context.messages), /LANGUAGE of the words: Polish/);
-		assert.equal((await host.board("home")).say, "Klucz poznaje się po ząbkach.");
+		assert.equal((await host.board("home")).say, "Klucz podnosi szpilki do jednej linii. Zobacz, gdzie staje każda szpilka.");
 	} finally { await host.close(); }
 });
 test("nobody's place is taken: moved, rated, comparing, asking or elsewhere, the new box is only offered", async () => {

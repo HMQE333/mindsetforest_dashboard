@@ -5,7 +5,7 @@ import { CHECK_SYSTEM, checkPrompt, found, LOOK_SYSTEM, openNote, verdictOf, typ
 import { boxLine, checkPlan, makePlan, userPrompt, type PlanRequest } from "../src/backend/board/planner.ts";
 import { brokenProduct, numbersSaid } from "../src/backend/board/spoken-numbers.ts";
 import { multiplesIn } from "../src/backend/board/what-if.ts";
-import { answerIn } from "../src/backend/board/wording.ts";
+import { wordsStay } from "../src/backend/board/swap.ts";
 import { createServices, type Services } from "../src/backend/services/index.ts";
 import type { FactRow, Manifest, Param, Params, PlanStep } from "../src/shared/types.ts";
 import { boardHost, plan as answerOf } from "./board-kit.ts";
@@ -139,8 +139,8 @@ test("words that point at a crossing the picture does not have are told", () => 
 });
 
 test("a colour of the thing itself does not take the answer away with the old picture", () => {
-	assert.equal(answerIn("Czerwone wino ma garbniki ze skórek, a białe prawie nie. Czerwona linia rośnie szybciej."), "Czerwone wino ma garbniki ze skórek, a białe prawie nie.");
-	assert.equal(answerIn("Green tea is the same leaf. Watch the green line."), "Green tea is the same leaf.");
+	assert.equal(wordsStay("Czerwone wino ma garbniki ze skórek, a białe prawie nie. Czerwona linia rośnie szybciej."), "Czerwone wino ma garbniki ze skórek, a białe prawie nie.");
+	assert.equal(wordsStay("Green tea is the same leaf. Watch the green line."), "Green tea is the same leaf.");
 });
 
 test("a reason that proves the opposite is asked about once more", async () => {

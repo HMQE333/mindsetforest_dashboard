@@ -152,6 +152,7 @@ const words = {
 	"box-checking": { en: "Checking that it draws (try {n} of 4).", pl: "Sprawdzam, czy rysuje (próba {n} z 4)." },
 	"box-repairing": { en: "It did not draw yet, repairing (try {n} of 4).", pl: "Jeszcze nie rysuje, poprawiam (próba {n} z 4)." },
 	boxReady: { en: "New box ready: {box}.", pl: "Nowy klocek gotowy: {box}." },
+	boxDiffers: { en: "It shows something differently from the words here, so it did not appear by itself.", pl: "Pokazuje coś inaczej, niż mówią słowa obok, dlatego nie pojawił się sam." },
 	showBox: { en: "Show it", pl: "Pokaż" },
 	notNow: { en: "Not now", pl: "Nie teraz" },
 	boxFailed: { en: "The new box did not work out. The nearest picture stays.", pl: "Nowy klocek się nie udał. Zostaje najbliższy obraz." },

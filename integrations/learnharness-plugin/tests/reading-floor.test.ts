@@ -281,7 +281,7 @@ function readers(seed: number) {
 	const change = () => { const inside = random() < 0.3; return { caption: maybe(pick(["", "Tu jest iskra", "Obraz tego nie pokazuje.", "bez zmian", "...", 5]), 0.5), params: { ...params(), ...(inside ? { compare: compare() } : {}) }, ...(inside ? {} : { compare: maybe(compare(), 0.5) }), box: maybe(pick(["bars", "process_steps"]), 0.1), left: maybe(list(3), 0.1) }; };
 	const kinds = ["picture", "opposite", "not there", "question", "lost", "language", "no answer", "denies them", "found", "wording", "", "other"];
 	const sentence = () => ({ sentence: pick(["NO", "NO", "", ...sentences(say), "Dwa cylindry", "Zupełnie inne zdanie o czym innym.", "Tego obraz nie pokazuje."]) });
-	const verdict = () => ({ told: pick([undefined, { iskra: "LEFT OUT" }, { iskra: "DENIED" }]), where: pick([undefined, { powietrze: "NOWHERE" }]), reason: pick([undefined, "proves the OPPOSITE"]), ends: pick([undefined, undefined, { objętość: "stays, OTHER" }]), denied: pick([undefined, [], [], [pick(sentences(say))], ["Dwa cylindry"], [engines.caption], ["Zupełnie inne zdanie"], "Tu jest iskra", [7]]), wrong: pick(["", "the numbers deny it", "podpis mówi co innego", "SAY says it is a spark", "both sides are the same"]), kind: pick(kinds),
+	const verdict = () => ({ halves: pick([undefined, undefined, undefined, { a: "falls; FALSE" }, { a: "stays, REAL" }]), thing: pick([undefined, undefined, "tłok: NAMED", "tłok: DRAWN"]), order: pick([undefined, "a piston rises in a cylinder"]), told: pick([undefined, { iskra: "LEFT OUT" }, { iskra: "DENIED" }]), where: pick([undefined, { powietrze: "NOWHERE" }]), reason: pick([undefined, "proves the OPPOSITE"]), ends: pick([undefined, undefined, { objętość: "stays, OTHER" }]), denied: pick([undefined, [], [], [pick(sentences(say))], ["Dwa cylindry"], [engines.caption], ["Zupełnie inne zdanie"], "Tu jest iskra", [7]]), wrong: pick(["", "the numbers deny it", "podpis mówi co innego", "SAY says it is a spark", "both sides are the same"]), kind: pick(kinds),
 		...pick([{ other: "two bars" }, { fix: { title: maybe(pick(["", "Inny tytuł"])), say: maybe(pick(["", "Zapala je iskra.", "Obraz tego nie pokazuje.", "unchanged", "It is the hot air that lights it, not a spark.", "Zapala je 900 stopni.", 7])), steps: pick([[change()], [change(), change()], [], {}, [null], undefined, "x"]) } }, {}, { fix: "say it better" }]) });
 	return { pick, random, say: (look: boolean): string => {
 		const said = JSON.stringify(look ? sentence() : verdict());
@@ -394,4 +394,62 @@ test("the reader sees the finished picture first, and one that takes no pictures
 	assert.deepEqual([lower2.now.steps[0]!.params.speed, lower2.read[1]!.images], [7, [sheetOf(lower2.now.steps[0]!)]]);
 	assert.match(SIGHT_SYSTEM, /holds, pushes, catches or carries something touches it/);
 	assert.match(SIGHT_SYSTEM, /"sees": "one line, from the images alone/);
+});
+
+// ---------------------------------------------------------------- borrowed boxes, things that are only named, corrections that were not made
+test("a box of which a part is nothing in their world, by the planner's own account, is not drawn", async () => {
+	const borrowed = { box: "orbit", means: { planet: "your bag", pull: "NONE" }, params: { speed: 5, name: "torba" }, caption: "Torba krąży" }, whole = { ...borrowed, means: { planet: "your bag", pull: "the strap in your hand" } };
+	const { asked, draft } = await planned([answer([borrowed]), answer([engines])], [{ wrong: "" }]);
+	assert.match(asked[1]!.prompt, /orbit draws "pull" in any case, and by "means" that is nothing here/);
+	assert.equal(draft.plan.steps[0]!.box, "process_steps");
+	assert.equal((await planned([answer([whole])], [{ wrong: "" }])).asked.length, 1);
+	assert.equal((await planned([answer([{ ...borrowed, means: { planet: "nothing but a bag" } }])], [{ wrong: "" }])).asked.length, 1); // a word of theirs is no verdict
+});
+test("the reader says for each half what happens to their own thing; what is not so in life goes, although all was called well", async () => {
+	const halves = { "z iskrą": "the fuel burns, REAL", "bez iskry": "the piston falls to the floor; FALSE, it stays in its cylinder" };
+	const { asked, now, read } = await planned([answer([{ box: "orbit", params: { speed: 5, name: "tłok" }, caption: "Tłok krąży" }]), answer([engines])], [{ halves, wrong: "" }, { wrong: "" }], {}, false, true);
+	assert.match(asked[1]!.prompt, /bez iskry: the piston falls to the floor[\s\S]*Show instead: another box, each moving part, side and ending of which is true/);
+	assert.deepEqual([now.steps[0]!.box, read.length], ["process_steps", 2]);
+	// Another picture never came: this one is no longer called exact.
+	assert.equal((await planned([orbit, {}], [{ halves, wrong: "" }])).now.fit, "stretch");
+	assert.equal((await planned([orbit], [{ halves: { a: "it circles, REAL", b: "REAL; a story of FALSE turns" }, wrong: "" }])).after, undefined);
+	for (const system of [SIGHT_SYSTEM, CHECK_SYSTEM]) assert.match(system, /"halves": \{"each picture, and each side of a comparison, by its name"/);
+});
+test("a picture in which the thing they asked to see is only named is no exact one, and a drawing of it is ordered", async () => {
+	const order = "A cylinder cut open: the piston rises, the air glows, the fuel lights. To drag: how far it is squeezed.", thing = "the inside of the engine: NAMED";
+	const { now, asked } = await planned([ratio], [{ thing, order, wrong: "" }]);
+	assert.deepEqual([now.fit, now.missing, now.say, now.steps[0]!.params.values, asked.length], ["stretch", order, say, [18, 10], 1]);
+	// Also when the words were mended on the way; without an order, what should be seen is the order.
+	const mended = await planned([ratio], [{ thing, wrong: "a slip", kind: "wording", fix: { steps: [{ caption: "Diesel ściska mocniej niż benzyna" }] } }]);
+	assert.deepEqual([mended.now.fit, mended.now.missing, mended.now.steps[0]!.caption], ["stretch", "x", "Diesel ściska mocniej niż benzyna"]);
+	// Drawn, or nothing to draw, or only bars again: it stays exact.
+	for (const more of [{ thing: "the engine: DRAWN", order }, { thing: "amounts: NONE", order }, { thing, order: "Two bars with the numbers side by side." }]) assert.equal((await planned([ratio], [{ ...more, wrong: "" }])).after, undefined, JSON.stringify(more));
+	assert.match(SIGHT_SYSTEM, /"thing": "what they want to see, or whose working they ask about/);
+});
+const pills = answer([{ box: "bars", params: { names: ["tabletka"], values: [50], unit: "mg" }, caption: "Tyle co dzień" }], { say: "Pominięta tabletka to jedna dziesiąta zapasu." }), missed = { text: "a jak zapomnę jednej tabletki" };
+test("a name is lost only when the whole board has lost it, and a refused correction goes back once with the reason", async () => {
+	const label = { wrong: "one pill is not 50 a day", kind: "found", fix: { steps: [{ params: { names: ["średnio na dzień"] } }] } };
+	const stands = await planned([pills], [label, { wrong: "" }], missed);
+	assert.deepEqual([stands.now.steps[0]!.params.names, stands.read.length], [["średnio na dzień"], 2]);
+	// Nowhere else: the reason goes back, and the second form can stand.
+	const alone = { ...pills, say: "Pominięta to jedna dziesiąta zapasu." }, better = { ...label, fix: { steps: [{ params: { names: ["tabletka, średnio"] } }] } };
+	const { now, read } = await planned([alone], [label, better, { wrong: "" }], missed);
+	assert.match(read[1]!.prompt, /YOU ANSWERED:\n[\s\S]*THIS OF IT WAS NOT MADE:\n- steps\[0\]: it would lose tabletk/);
+	assert.deepEqual([now.steps[0]!.params.names, read.length], [["tabletka, średnio"], 3]);
+	// Once: written the same again, or not at all, the picture stays.
+	for (const last of [label, "down", { wrong: "" }]) { const kept = await planned([alone], [label, last], missed); assert.deepEqual([kept.now.steps[0]!.params.names, kept.read.length], [["tabletka"], 2]); }
+});
+test("a correction that nobody can see is no correction: the reader hears it and says it where it is seen", async () => {
+	const unit = { wrong: "nothing says what the bar measures", kind: "found", fix: { steps: [{ params: { unit: "zawartość" } }] } }, alike = async (one: PlanStep, other: PlanStep) => JSON.stringify({ ...one.params, unit: 0 }) === JSON.stringify({ ...other.params, unit: 0 });
+	const said = { ...unit, fix: { steps: [{ caption: "Słupek to zawartość leku" }] } }, { now, read } = await planned([pills], [unit, said], { ...missed, alike });
+	assert.match(read[1]!.prompt, /NOT MADE:\n- steps\[0\]\.params \{"unit":"zawartość"\}: the drawing is the same with it and without it/);
+	assert.deepEqual([now.steps[0]!.caption, now.steps[0]!.params.unit, read.length], ["Słupek to zawartość leku", "mg", 2]);
+	// One that can be seen is made as ever.
+	assert.equal((await planned([pills], [{ ...unit, fix: { steps: [{ params: { values: [60] } }] } }, { wrong: "" }], { ...missed, alike })).read.length, 2);
+	assert.deepEqual((await planned([pills], [unit, "down"], { ...missed, alike })).now.steps[0]!.params.unit, "mg");
+});
+test("a side that is named by its place is told: in the narrow view it stands elsewhere", () => {
+	assert.match(found(readingOf([{ ...engines, caption: "Po prawej jest iskra" }])).look.join(), /"Po prawej jest iskra" names a side by its place/);
+	assert.ok(!found(readingOf([{ ...engines, compare: undefined, caption: "Po prawej jest iskra" }])).look.join().includes("by its place"));
+	assert.ok(!found(readingOf([engines])).look.join().includes("by its place"));
 });

@@ -10,9 +10,10 @@ import { CHECK_SYSTEM, checkPrompt, deniedIn, invented, LOOK_SYSTEM, misleading,
 import type { Engine } from "./engine.ts";
 import { complete } from "./params.ts";
 import { boxLine, checkPlan, holdsContrast } from "./planner.ts";
+import { GONE_WORDS, ORDER_SYSTEM, orderIn, orderPrompt, SWAP_SYSTEM, swapIn, swapPrompt, wordsStay, type Standing } from "./swap.ts";
 import { EngineGone, EngineRefusal } from "./worker-process.ts";
 import { subject, wrongLanguage } from "./words.ts";
-import { alike, disclaims, isSketch, sentences } from "./wording.ts";
+import { alike, disclaims, isSketch, pointsAtPicture, sentences } from "./wording.ts";
 
 /** Writes a box that did not exist: a stronger model writes it, the engine fences, loads, draws and
  * renders it, somebody looks at the finished film, and the request is read against the numbers the box computes. Each failure
@@ -20,7 +21,7 @@ import { alike, disclaims, isSketch, sentences } from "./wording.ts";
  * teaches the opposite is worse than none. The box then opens with the setting that answers the question. */
 
 export const MAX_ATTEMPTS = 4;
-export interface Wanted { missing: string; asked: string; concept: string; nearest: string; /** Of the lesson or the setting, not of the request: the tutor asks in English in a Polish lesson. */ lang: Lang; /** Title and answer that stand beside the picture now: they hold the words of the lesson. */ beside?: string; /** What the learner should notice, when the planner said it. */ see?: string }
+export interface Wanted { missing: string; asked: string; concept: string; nearest: string; /** Of the lesson or the setting, not of the request: the tutor asks in English in a Polish lesson. */ lang: Lang; /** What stands on the board, as it is by now. Its words were checked, and they stay beside the new picture. */ now?: (() => Standing) | undefined; /** What the learner should notice, when the planner said it. */ see?: string }
 
 /** The code in an answer: the last block that has a box in it, or the whole answer. */
 export function codeIn(answer: string): string {
@@ -138,7 +139,7 @@ Answer with one JSON object and nothing else, keys in this order:
 "answers": "YES if its last moment shows the very thing they asked about, large enough to see; else what is missing",
 "wrong": ""}
 
-"wrong" is "" when nothing in the drawing is false. Otherwise it says in one or two sentences what is drawn wrongly, where and in which moment, and how it has to look. Wrong is: a thing that moves the other way or through another one, a gap where the words say that something holds, a line that ends in the air, a level that stands elsewhere than the words say, names across the thing they name so that it cannot be read, a last picture without the thing they asked about. Not wrong: taste, colors, a simple drawing, sizes that are said to be a sketch.`;
+"wrong" is "" when nothing in the drawing is false. Otherwise it says in one or two sentences what is drawn wrongly, where and in which moment, and how it has to look. Wrong is: a thing that moves the other way or through another one, a gap where the words say that something holds, a line that ends in the air, a level that stands elsewhere than the words say, names across the thing they name so that it cannot be read, a last picture without the thing they asked about, a picture that denies one of THE WORDS BESIDE IT or tells a simpler story than they do, a thing known of one part and drawn at another where it is not so. Not wrong: taste, colors, a simple drawing, sizes that are said to be a sketch.`;
 /** What is drawn wrongly, by an answer to it; undefined: nothing, or it cannot be read. What was noted and then called right counts as noted. */
 export function drawnWrong(answer: string): string | undefined {
 	const said = jsonIn(answer, "wrong");
@@ -147,10 +148,12 @@ export function drawnWrong(answer: string): string | undefined {
 	if (why && !/^\W*(?:none|nothing|no|ok|n\/a|null|nic|brak|-)\W*$/i.test(why)) return why.slice(0, 900);
 	return noted.flatMap(([all, as]) => (isObject(all) ? Object.entries(all).filter(([, value]) => typeof value === "string" && as.test(value)).map(([thing, value]) => `${thing}: ${value as string}`) : [])).join("; ").slice(0, 900) || undefined;
 }
-interface Words extends Pick<AuthorJob, "say" | "asked" | "caption" | "seen"> { /** The drawing itself is at fault, whatever is written beside it. */ wrong?: string; sheet?: string }
+interface Words extends Pick<AuthorJob, "say" | "asked" | "caption" | "seen" | "over" | "point" | "instead" | "differs"> { /** The drawing itself is at fault, whatever is written beside it. */ wrong?: string; sheet?: string }
 /** The new picture as the board will open it, looked at with the words that its author wrote beside it. They are checked like those of any plan. No `say` when they
  * do not hold: then what is left of the old answer stands there. `own`: numbers of the box's own invention. */
-async function answering(s: Services, engine: Engine, box: Manifest, step: PlanStep, said: unknown, wanted: Wanted, own: readonly number[], signal: AbortSignal): Promise<Words> {
+async function answering(s: Services, engine: Engine, box: Manifest, step: PlanStep, open: unknown, wanted: Wanted, own: readonly number[], signal: AbortSignal): Promise<Words> {
+	const said = isObject(open) ? open.say : undefined, standing = standingOf(wanted);
+	if (standing) return beside(s, engine, box, step, open, standing, wanted, own, signal);
 	const spoken = sentences(typeof said === "string" ? said : "").filter((part) => !numbersIn(part).some(({ n }) => own.includes(n))).join(" "), sees = await s.models.sees("planner").catch(() => false);
 	if (!spoken && !sees) return {};
 	const { plan, remarks } = checkPlan({ mode: "new", fit: "exact", title: box.title[wanted.lang], say: spoken, steps: [{ ...step, compare: step.compare ?? null }] }, [box], undefined, { text: wanted.asked, lang: wanted.lang });
@@ -177,24 +180,66 @@ async function answering(s: Services, engine: Engine, box: Manifest, step: PlanS
 	return { ...left, ...(now ? { say: now, asked: wanted.asked } : {}), ...(caption ? { caption } : {}) };
 }
 
+/** The board that waits for it, when there is an answer on it. */
+function standingOf(wanted: Wanted): Standing | undefined {
+	const now = wanted.now?.();
+	return now?.say.trim() && now.steps.length && !GONE_WORDS.has(now.say.trim()) ? now : undefined;
+}
+/** Both boards looked at before one takes a place on the other. The words that stand there stay; its author gives only the sentence that says what to look at. */
+async function beside(s: Services, engine: Engine, box: Manifest, step: PlanStep, open: unknown, now: Standing, wanted: Wanted, own: readonly number[], signal: AbortSignal): Promise<Words> {
+	const { lang, asked: text } = wanted, shelf = await engine.catalog(), written = isObject(open) ? (typeof open.point === "string" ? open.point : sentences(typeof open.say === "string" ? open.say : "").filter(pointsAtPicture).join(" ")) : "";
+	const fits = (part: string) => !disclaims(part) && !wrongLanguage(part, lang) && !numbersIn(part).some(({ n }) => own.includes(n)), given = sentences(written).filter(fits).slice(0, 2).join(" ");
+	const readingOf = async (steps: readonly PlanStep[], title: string, say: string): Promise<Reading | undefined> => {
+		const manifests = steps.map((one) => (one.box === box.id ? box : shelf.find((m) => m.id === one.box)));
+		if (!manifests.every((m) => m !== undefined)) return undefined;
+		const rows = (await Promise.all(steps.map((one) => engine.facts(one.box, [one.params, ...(one.compare ? [{ ...one.params, ...one.compare.params }] : [])], signal, { words: true, course: true })))).flat();
+		return { text, about: "", lang, plan: { title, say, concept: "", fit: "exact", steps: [...steps] }, manifests: manifests as Manifest[], rows, line: boxLine, contrast: false, remarks: [], doubts: [] };
+	};
+	const fresh = (await readingOf([step], box.title[lang], given))!, old = await readingOf(now.steps, now.title, now.say).catch(() => { signal.throwIfAborted(); return undefined; });
+	const strange = (part: string) => numbersIn(part).some(({ n }) => own.includes(n)) || invented({ ...fresh, plan: { ...fresh.plan, say: now.say } }, { ...fresh, plan: { ...fresh.plan, say: `${now.say} ${part}` } }).length > 0;
+	const point = given && !strange(given) ? given : "", plain: Words = { say: wordsStay(now.say, point), asked: text, over: now.say, point };
+	if (!old) return plain;
+	const sees = await s.models.sees("planner").catch(() => false), sheetOf = (one: PlanStep) => engine.sheet(one.box, one.params, () => undefined, { compare: one.compare, signal }).catch(() => { signal.throwIfAborted(); return undefined; });
+	const [sheet, ...olds] = sees ? await Promise.all([step, ...now.steps].map(sheetOf)) : [], images = sheet ? [sheet, ...olds.filter((one) => one !== undefined)] : [];
+	const missing = sheet && olds.some((one) => one === undefined) ? "\n\nNot every old picture could be sent: read those from what stands about them." : "", prompt = `${swapPrompt({ ...fresh, plan: { ...fresh.plan, say: point } }, old)}${missing}`;
+	const answer = await s.models.look({ use: "planner", purpose: "background", system: SWAP_SYSTEM, prompt, images, without: { system: SWAP_SYSTEM, prompt: `${prompt}\n\nNo image comes with this. Judge by the numbers and the texts alone; what only an image can tell counts as right.` }, signal, limits: { silent: 30_000, total: 60_000 }, options: { maxRetries: 0, cacheRetention: "long" } }).catch(() => { signal.throwIfAborted(); return { text: "", saw: false }; });
+	const swap = swapIn(answer.text, now, point, lang, strange);
+	if (!swap) return plain;
+	const words: Words = { ...plain, say: swap.say, instead: swap.instead, ...(swap.caption === undefined ? {} : { caption: swap.caption || (fresh.rows[0]?.says?.[lang] ?? "") }), ...(answer.saw ? { seen: true as const } : {}) };
+	const wrong = [answer.saw ? swap.wrong : "", ...(swap.denied.length ? [`It denies the words beside it, which were checked and stay: ${swap.denied.join("; ")}`] : [])].filter(Boolean).join(" ");
+	// A quarrel with the words is worth another try only when somebody saw it; what is left of it is told to the learner, who decides.
+	if (swap.denied.length && !(answer.saw && swap.wrong)) Object.assign(words, { differs: swap.differs });
+	return answer.saw && wrong ? { ...words, wrong, ...(sheet ? { sheet } : {}) } : words;
+}
+
 /** The box, saved. `onState` also gets how to open it: `params`, `compare`, `caption`. */
 export async function writeBox(s: Services, engine: Engine, folder: string, wanted: Wanted, signal: AbortSignal, onState: (change: Partial<AuthorJob>) => void): Promise<Manifest> {
 	const shelf = await engine.catalog();
 	const nearest = shelf.find((m) => m.id === wanted.nearest);
 	const language = wanted.lang === "pl" ? "Polish" : "English";
-	const request = `WHAT THE BOX MUST SHOW:\n${quoted(wanted.missing)}\n\nIT CAME UP WHEN SOMEONE ASKED:\n${quoted(wanted.asked)}\n(concept: ${wanted.concept})\nLANGUAGE: the learner reads ${language}. Every word of "example" is ${language}, and so is every text that the box writes by itself, whatever language the request above is in.${wanted.beside?.trim() ? ` These words stand beside the picture; name the same things in the same way:\n${quoted(wanted.beside)}` : ""}\n\n${nearest ? `THE NEAREST BOX THERE IS, which was judged not to be enough:\n${boxLine(nearest)}\nIf it does show all of this once it has other words and numbers, write no code: answer only {"reuse": {"params": {every word and number, in ${language}}, "caption": "", "say": "in ${language}, their question answered in at most three short sentences, then what to look at"}}.\n\n` : ""}IDS THAT ARE TAKEN: ${shelf.map((m) => m.id).join(", ")}`;
+	const standing = standingOf(wanted);
+	// What the planner ordered in one line may tell a simpler story than the words that were checked: the picture would teach that one.
+	let against: string[] = [];
+	if (standing) {
+		const said = await s.models.ask({ use: "planner", purpose: "background", system: ORDER_SYSTEM, prompt: orderPrompt(wanted.missing, wanted.asked, standing), signal, limits: { silent: 30_000, total: 60_000 }, options: { maxRetries: 0, cacheRetention: "long" } }).catch(() => { signal.throwIfAborted(); return ""; }), order = orderIn(said, wanted.missing);
+		if (order.missing !== wanted.missing) s.log.info(`the order for a new box is put right: ${order.against.join("; ") || "written again"}`);
+		wanted = { ...wanted, missing: order.missing };
+		against = order.against;
+	}
+	const wordsNow = () => { const now = standingOf(wanted); return now ? `\n\nTHE WORDS BESIDE IT, which were checked and stay:\n${quoted(`${now.title}. ${now.say}`)}` : ""; };
+	const request = `WHAT THE BOX MUST SHOW:\n${quoted(wanted.missing)}\n\nIT CAME UP WHEN SOMEONE ASKED:\n${quoted(wanted.asked)}\n(concept: ${wanted.concept})\nLANGUAGE: the learner reads ${language}. Every word of "example" is ${language}, and so is every text that the box writes by itself, whatever language the request above is in.${standing ? ` These words stand beside the picture. They were checked and they stay: name the same things in the same way, and draw nothing that denies them or tells it more simply:\n${quoted(`${standing.title}. ${standing.say}`)}${against.length ? `\nFound against the order, and to be drawn as it is said here: ${against.join("; ")}` : ""}` : ""}\n\n${nearest ? `THE NEAREST BOX THERE IS, which was judged not to be enough:\n${boxLine(nearest)}\nIf it does show all of this once it has other words and numbers, write no code: answer only {"reuse": {"params": {every word and number, in ${language}}, "caption": "", ${standing ? `"point": "one sentence in ${language}: what to look at in it"` : `"say": "in ${language}, their question answered in at most three short sentences, then what to look at"`}}}.\n\n` : ""}IDS THAT ARE TAKEN: ${shelf.map((m) => m.id).join(", ")}`;
 	const system = authorSystem(fs.readFileSync(path.join(s.engineDirectory, "AUTHORING.md"), "utf8"));
 	const { spec } = await s.models.resolve("author");
 	/** `shown`: what it is told about the picture that goes along, when it can see. */
 	const ask = async (prompt: string, sheet?: string, shown = "") => (await s.models.look({ use: "author", purpose: "background", system, prompt: sheet ? `${shown}\n\n${prompt}` : prompt, images: sheet ? [sheet] : [], without: { system, prompt }, signal, limits: { silent: 120_000, total: 420_000 }, options: { maxRetries: 1, cacheRetention: "short" } })).text;
 	const claims = `${wanted.missing}${wanted.see ? `\n${wanted.see}` : ""}`;
-	const truth = (source: string, table: string, shown: readonly string[], odd: readonly string[], ends: readonly string[], own: readonly { text: string; fact: string }[], where = "") => `THEY ASKED:\n${quoted(wanted.asked)}\n\nWHAT THE BOX MUST SHOW:\n${quoted(claims)}\n\nYOUR BOX:\n\`\`\`python\n${source}\n\`\`\`\n\nIt can be drawn. These are its own numbers, computed by the program from facts():\n${table}${where}${shown.length ? `\n\nEVERY TEXT IN ITS LAST PICTURE:\n${shown.slice(0, 40).map((text) => JSON.stringify(text)).join(", ")}` : ""}${wrongLanguage(shown.join(" "), wanted.lang) ? `\n\nTHE LEARNER READS ${language}, and these texts are in another language: write them in ${language}.` : ""}${odd.length ? `\n\nTHE PROGRAM FOUND a text and a fact that do not agree. One of them is wrong, unless they are about different things:\n${odd.map((line) => `- ${line}`).join("\n")}` : ""}${ends.length ? `\n\nTHE EXAMPLE STANDS AT THE END OF A RANGE:\n${ends.map((line) => `- ${line}`).join("\n")}\nTheir own words are above. If they said less, quieter or later, and the picture says none or never, or if some of it still happens in the picture, this is false: correct the rule, or let the label in the picture and in facts name only the part that is computed.` : ""}${own.length ? `\n\nNUMBERS THAT NOBODY GAVE, worked out by the box and written in the picture:\n${own.map(({ text, fact }) => `- ${JSON.stringify(text)} (${fact})`).join("\n")}\nIf a known law or a measurement gives them, they stay. If they come from a rule or constants of your own, the picture is a sketch: take them out of it.` : ""}\n\nRead against these numbers, in this order:
+	const truth = (source: string, table: string, shown: readonly string[], odd: readonly string[], ends: readonly string[], own: readonly { text: string; fact: string }[], where = "") => `THEY ASKED:\n${quoted(wanted.asked)}\n\nWHAT THE BOX MUST SHOW:\n${quoted(claims)}${wordsNow()}\n\nYOUR BOX:\n\`\`\`python\n${source}\n\`\`\`\n\nIt can be drawn. These are its own numbers, computed by the program from facts():\n${table}${where}${shown.length ? `\n\nEVERY TEXT IN ITS LAST PICTURE:\n${shown.slice(0, 40).map((text) => JSON.stringify(text)).join(", ")}` : ""}${wrongLanguage(shown.join(" "), wanted.lang) ? `\n\nTHE LEARNER READS ${language}, and these texts are in another language: write them in ${language}.` : ""}${odd.length ? `\n\nTHE PROGRAM FOUND a text and a fact that do not agree. One of them is wrong, unless they are about different things:\n${odd.map((line) => `- ${line}`).join("\n")}` : ""}${ends.length ? `\n\nTHE EXAMPLE STANDS AT THE END OF A RANGE:\n${ends.map((line) => `- ${line}`).join("\n")}\nTheir own words are above. If they said less, quieter or later, and the picture says none or never, or if some of it still happens in the picture, this is false: correct the rule, or let the label in the picture and in facts name only the part that is computed.` : ""}${own.length ? `\n\nNUMBERS THAT NOBODY GAVE, worked out by the box and written in the picture:\n${own.map(({ text, fact }) => `- ${JSON.stringify(text)} (${fact})`).join("\n")}\nIf a known law or a measurement gives them, they stay. If they come from a rule or constants of your own, the picture is a sketch: take them out of it.` : ""}\n\nRead against these numbers, in this order:
 1. The question. Does the picture of THE EXAMPLE answer it, so that its last moment shows the very thing they asked about? Each case they name must be reached by a slider or a choice: find the row that shows it. What no row shows, the box does not do.
-2. Every sentence of the request, and the box's own "says" and "always": what goes up, what ends empty, what happens at each end and in the middle of a slider. Does any sentence say something else than the numbers?
+2. Every sentence of the request, and the box's own "says" and "always": what goes up, what ends empty, what happens at each end and in the middle of a slider. Does any sentence say something else than the numbers? Does the picture deny one of the words beside it?
 3. Does facts() compute what the picture shows, or does it only repeat the parameters? Is every number and state in the last picture the one that facts() gives, and does what has happened stay so: a time that was reached does not run on?
 4. The picture itself, in the image when one came with this: moments of the film, the ends of the main slider, the narrow view. Does each thing come from where the words say and go where they say, and does everything that is said to hold, push, carry or be fastened touch the other at that moment? Does the part that answers the question fill at least a third of it, in each half of a comparison (give each half a scale of its own if it must)? Does every place, part and object that is named carry its name right there, not in a list beside or below? Is every number that the rule counts or uses drawn where it is counted? Is every word in it ${language}, and one that the learner knows, or explained? A WARNING above about the drawing is a hint: mend it when it is the part that answers, or a name far from its thing.
 If something is wrong, say in one or two sentences what the numbers contradict or what of the picture fails, find the cause in the rule or in the example, not in facts(), and write the whole corrected source in one Python code block. Matters of taste are no reason to change it.
-If everything holds, answer OK and then how the board opens the box for this question: {"params": {what differs from the example}, "compare": {"params": {what differs in the second case}, "name": "this case", "other": "the second case"}, "caption": "what to watch for, at most 14 words in ${language}, true of these very numbers", "say": "at most three short sentences in ${language}: the first answers what they asked in plain words, then how it comes about, then what of it to look at", "sketch": true if the rule or its constants are your own and no known law, else false}. Leave "compare" out when they ask about one case.`;
+If everything holds, answer OK and then how the board opens the box for this question: {"params": {what differs from the example}, "compare": {"params": {what differs in the second case}, "name": "this case", "other": "the second case"}, "caption": "what to watch for, at most 14 words in ${language}, true of these very numbers", ${standing ? `"point": "one sentence in ${language}: what to look at in this picture; it stands behind the words above, which stay"` : `"say": "at most three short sentences in ${language}: the first answers what they asked in plain words, then how it comes about, then what of it to look at"`}, "sketch": true if the rule or its constants are your own and no known law, else false}. Leave "compare" out when they ask about one case. Name a side by its name, never "on the left": in the narrow view the sides stand one above the other.`;
 	let source = "", trouble = "", corrected: string | undefined, sheet: string | undefined;
 	/** What is wrong goes back to the author, with the picture when there is one. */
 	const again = (attempt: number, why: string, picture?: string) => { trouble = why; sheet = picture; s.log.info(`new box, attempt ${attempt}: ${why}`); onState({ error: why.slice(0, 500) }); };
@@ -207,8 +252,8 @@ If everything holds, answer OK and then how the board opens the box for this que
 		corrected = undefined;
 		signal.throwIfAborted();
 		if (isObject(reused)) {
-			const { step, wrong } = await opening(engine, nearest!, reused.reuse, wanted.lang, signal), words = step && await answering(s, engine, nearest!, step, isObject(reused.reuse) ? reused.reuse.say : undefined, wanted, [], signal);
-			if (step && !words!.wrong) { onState({ ...howToOpen(step), ...words }); return nearest!; }
+			const { step, wrong } = await opening(engine, nearest!, reused.reuse, wanted.lang, signal), words = step && await answering(s, engine, nearest!, step, reused.reuse, wanted, [], signal);
+			if (step && (!words!.wrong || (words!.differs !== undefined && attempt === MAX_ATTEMPTS))) { delete words!.wrong; delete words!.sheet; onState({ ...howToOpen(step), ...words }); return nearest!; }
 			again(attempt, `The box ${nearest!.id} cannot be reused like this. ${words?.wrong ?? wrong ?? ""}`, words?.sheet);
 			continue;
 		}
@@ -220,7 +265,7 @@ If everything holds, answer OK and then how the board opens the box for this que
 			// Somebody else than its author looks first: an author sees what was meant.
 			let looked = false;
 			if (film && await s.models.sees("planner").catch(() => false)) {
-				const prompt = `THEY ASKED:\n${quoted(wanted.asked)}\n\nWHAT THE PICTURE MUST SHOW:\n${quoted(claims)}\n\nWHAT IT SAYS OF ITSELF: ${manifest.says[wanted.lang]} ${manifest.always?.[wanted.lang] ?? ""}\nTEXTS IN IT: ${texts.slice(0, 40).map((text) => JSON.stringify(text)).join(", ") || "none"}${table?.[0] ? `\nITS NUMBERS: ${Object.entries(table[0].facts).map(([name, value]) => `${manifest.facts?.[name]?.label.en ?? name} = ${JSON.stringify(value)}`).join(", ")}` : ""}${measured(table?.[0])}`;
+				const prompt = `THEY ASKED:\n${quoted(wanted.asked)}\n\nWHAT THE PICTURE MUST SHOW:\n${quoted(claims)}${wordsNow()}\n\nWHAT IT SAYS OF ITSELF: ${manifest.says[wanted.lang]} ${manifest.always?.[wanted.lang] ?? ""}\nTEXTS IN IT: ${texts.slice(0, 40).map((text) => JSON.stringify(text)).join(", ") || "none"}${table?.[0] ? `\nITS NUMBERS: ${Object.entries(table[0].facts).map(([name, value]) => `${manifest.facts?.[name]?.label.en ?? name} = ${JSON.stringify(value)}`).join(", ")}` : ""}${measured(table?.[0])}`;
 				const said = await s.models.look({ use: "planner", purpose: "background", system: BOX_SYSTEM, prompt, images: [film], without: { system: LOOK_SYSTEM, prompt: "Answer NO." }, signal, limits: { silent: 30_000, total: 60_000 }, options: { maxRetries: 0, cacheRetention: "long" } }).catch(() => { signal.throwIfAborted(); return { text: "", saw: false }; });
 				const wrong = said.saw ? drawnWrong(said.text) : undefined;
 				looked = said.saw && jsonIn(said.text, "wrong") !== undefined;
@@ -254,13 +299,16 @@ If everything holds, answer OK and then how the board opens the box for this que
 				const invented = isObject(open) && open.sketch === true, unsaid = !isObject(open) || typeof open.sketch !== "boolean";
 				// Asked and not answered: then at least the sentence beside the picture does not vouch for them.
 				const caption = invented ? sketched(step.caption, `${wanted.asked} ${claims}`, step, wanted.lang) : unsaid && own.length ? sentences(step.caption).filter((part) => !numbersIn(part).some(({ n }) => own.some((one) => one.n === n))).join(" ") : step.caption;
-				const words = await answering(s, engine, saved, { ...step, caption }, isObject(open) ? open.say : undefined, wanted, invented || unsaid ? own.map(({ n }) => n) : [], signal).catch((): Words => { signal.throwIfAborted(); return {}; });
+				const words = await answering(s, engine, saved, { ...step, caption }, open, wanted, invented || unsaid ? own.map(({ n }) => n) : [], signal).catch((): Words => { signal.throwIfAborted(); return {}; });
+				// The last try, and it only quarrels with the words: it is right in itself, as far as anybody saw, and it is offered beside them.
+				if (words.differs !== undefined && attempt === MAX_ATTEMPTS) delete words.wrong;
 				if (words.wrong) {
 					fs.rmSync(file, { force: true });
 					await engine.reload();
 					again(attempt, `Somebody looked at the box as it opens for this question, and the drawing is wrong: ${words.wrong}`, words.sheet);
 					continue;
 				}
+				delete words.sheet;
 				onState({ ...howToOpen({ ...step, caption }), ...words });
 			} else onState({ caption: saved.says[wanted.lang], ...(looked ? { seen: true } : {}) });
 			return saved;

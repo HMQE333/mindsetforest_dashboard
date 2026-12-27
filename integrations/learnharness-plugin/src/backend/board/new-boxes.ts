@@ -5,6 +5,7 @@ import type { Services } from "../services/index.ts";
 import { MAX_ATTEMPTS, writeBox } from "./author.ts";
 import type { Engine } from "./engine.ts";
 import type { Memory } from "./graph.ts";
+import type { Standing } from "./swap.ts";
 import { complete } from "./params.ts";
 import { keyOf, languageOf } from "./words.ts";
 
@@ -15,7 +16,9 @@ export const MAX_WAITING = 3, MAX_A_DAY = 5;
 /** An approximate picture has to stay on the screen this long before a better box is written by itself. Changed by tests. */
 export const patience = { ms: 20_000 };
 
-interface Job { key: string; boards: Set<Board>; state: AuthorJob; byLearner: boolean; stop: AbortController; asked: string; concept: string; nearest: string; beside: string }
+interface Job { key: string; boards: Set<Board>; state: AuthorJob; byLearner: boolean; stop: AbortController; asked: string; concept: string; nearest: string; /** The board that asked first, as it was last seen with this job. */ standing: Standing }
+
+const standingOf = (board: Board): Standing => ({ title: board.title, say: board.say, steps: board.steps.map(({ box, params, caption, compare }) => ({ box, params, caption, ...(compare ? { compare } : {}) })) });
 
 export type NewBoxes = Awaited<ReturnType<typeof openNewBoxes>>;
 export async function openNewBoxes(s: Services, engine: Engine, boxFolder: string, memory: Memory, host: {
@@ -62,7 +65,7 @@ export async function openNewBoxes(s: Services, engine: Engine, boxFolder: strin
 			}
 			drop(other);
 		}
-		const job: Job = { key, boards: new Set([board]), state: { missing, state: "waiting", attempt: 1, lang: langOf(board) }, byLearner, stop: new AbortController(), asked: board.asked, concept: board.concept, nearest: board.steps[0]?.box ?? "", beside: `${board.title}. ${board.say}`.slice(0, 600) };
+		const job: Job = { key, boards: new Set([board]), state: { missing, state: "waiting", attempt: 1, lang: langOf(board) }, byLearner, stop: new AbortController(), asked: board.asked, concept: board.concept, nearest: board.steps[0]?.box ?? "", standing: standingOf(board) };
 		board.author = job.state;
 		jobs.push(job);
 		host.changed(board);
@@ -82,7 +85,7 @@ export async function openNewBoxes(s: Services, engine: Engine, boxFolder: strin
 			try {
 				if (!job.byLearner) { const day = today(); spent = await store.update((d) => (d.day === day ? { day, count: d.count + 1 } : { day, count: 1 })); }
 				tell(job, { state: "writing", attempt: 1 });
-				const box = await writeBox(s, engine, boxFolder, { missing: job.state.missing, asked: job.asked, concept: job.concept, nearest: job.nearest, lang: job.state.lang!, beside: job.beside }, signal, (change) => tell(job, change));
+				const box = await writeBox(s, engine, boxFolder, { missing: job.state.missing, asked: job.asked, concept: job.concept, nearest: job.nearest, lang: job.state.lang!, now: () => { const live = [...job.boards].find((board) => board.author === job.state && board.phase === "ready"); return live ? (job.standing = standingOf(live)) : job.standing; } }, signal, (change) => tell(job, change));
 				delete job.state.error;
 				tell(job, { state: "ready", box, params: job.state.params ?? complete(box, box.example) });
 				for (const board of job.boards) host.finished(board);

@@ -21,10 +21,14 @@ const same = (a: unknown, b: unknown) => brief(a) === brief(b);
 export const quoted = (text: string): string => `"""${text.replace(/"{3,}/g, "'''").replace(/"$/, "' ")}"""`;
 
 const TOLD = `"told": {"each thing they name, saw or felt, in their words": "the words of SAY or of the picture that deal with it; or LEFT OUT; or DENIED"}`;
+/** A borrowed box brings parts and endings along; a chart stands for a thing without showing it. Written down for each, both are seen. */
+const LIFE = `"halves": {"each picture, and each side of a comparison, by its name": "what happens there to their own thing, to its last place and word; then REAL when that is so in life, a sketch too, or FALSE and what is so"},
+"thing": "what they want to see, or whose working they ask about; then DRAWN when it stands there as itself, NAMED when only words, points, bars or curves stand for it, NONE when they ask about amounts, dates, an order or a choice",
+"order": "only for NAMED: a drawing of it, in English: what is on screen, what moves, what to drag, by which rule; true as the words are",`;
 const FORM = `"wrong": "", "kind": "", "denied": [],
 "fix": {"title": "", "say": "", "steps": [{"caption": "", "params": {}, "compare": {"params": {}, "name": "", "other": ""}}]}}`;
 const RULES = `"wrong" is "" when none of these is so; then leave the rest out. Otherwise it names in one sentence the gravest that you find, "kind" is the word before it:
-- "picture": the drawing shows something untrue, or something else than the words, and new numbers or another picture would show it right; or two pictures here contradict each other.
+- "picture": a half is FALSE; the drawing shows something untrue, or something else than the words, and new numbers or another picture would show it right; or two pictures here contradict each other.
 - "opposite": the title, "say", a caption or a name says something that the picture or its numbers deny: another direction, order, winner or amount, at any moment; an analogy says of the known thing what it does not do.
 - "not there": the words tell them to look at something that the picture does not have.
 - "question": the picture is about something else than they asked.
@@ -48,6 +52,7 @@ Answer with one JSON object and nothing else, keys in this order:
 "words": "YES if that is what the title, SAY, each caption and each name say; else what differs",
 "asked": "YES if it is what they wanted to see or know; else what is missing",
 ${TOLD},
+${LIFE}
 ${FORM}
 
 How to look: what moves, where does it come from and where does it go? What holds, pushes, catches or carries something touches it. A level, a bar or a line stands as high as the words say: what "hardly recovers" is not nearly full. What the words send the eye to can be found. Where two pictures have the same quantity, they agree at the marked places and at their ends. Where a line ends, the real thing ends there too, or goes on in the same way.
@@ -62,6 +67,7 @@ ${TOLD},
 "seen": "what the numbers say happens in the picture, from first to last: up or down, what comes first, what ends higher",
 "ends": "for each line under WHERE ITS LINES END: where the real thing ends, then SAME or OTHER; or NONE",
 "where": "for each thing ITS CAPTION names, the word, line or number of the picture that is it, or NOWHERE",
+"halves": {"each picture, and each side of a comparison, by its name": "what its line and numbers say happens there to their own thing, to its end; then REAL when that is so in life, a sketch too, or FALSE and what is so"},
 "reason": "the reason SAY gives, and whether it SUPPORTS the claim of SAY or proves the OPPOSITE; or NONE",
 ${FORM}
 
@@ -210,11 +216,14 @@ export function found(r: Reading): { /** Certain. */ found: string[]; /** Needs 
 	});
 	if (r.contrast && !plan.steps.some((step) => step.compare) && !r.doubts.some((doubt) => doubt.includes(ONCE))) look.push('They seem to set one side against another, and nothing is compared. Are both sides seen in the picture? If not, give one picture a "compare": {"params": {what differs on the other side}, "name": "this side", "other": "the other side"}.');
 	out.push(...lostCrossing(r));
+	// Two halves, and the parts of many a new box, stand beside each other in one view and one below the other in the other.
+	if (plan.steps.some((step, i) => compareMode(r.manifests[i]!, step.compare) === "halves" || r.manifests[i]!.origin === "user")) for (const part of [...sentences(plan.say), ...plan.steps.map((step) => step.caption)]) if (BY_PLACE.test(flat(part))) look.push(`${brief(part)} names a side by its place. In the narrow view the two stand one above the other: say its name instead.`);
 	const strange = strangeNumbers(r);
 	if (strange.length) look.push(`Numbers in the words that the picture does not show: ${strange.join("; ")}. Wrong where the picture shows another value for the same thing; fine where it is known from elsewhere.`);
 	return { found: out, look };
 }
 
+const BY_PLACE = /\b(?:po|z) (?:lewej|prawej)\b|\b(?:on|at|to) the (?:left|right)\b/;
 const MEETS = /\b(?:przeci(?:ec|n)\w*|krzyzuj\w*|skrzyzowan\w*|zrownuj\w*|zrowna\w*|cross(?:es|ing|ings)?|intersect\w*)\b/, NOT = /\b(?:nie|nigdy|bez|poza|not|never|no|beyond|outside|without)\b/;
 /** Two lines that do not meet in this picture, and words that send the eye to the place where they do. */
 function lostCrossing(r: Reading): string[] {
@@ -233,7 +242,7 @@ const isFormula = (text: string) => /[*^()/]/.test(text);
 const plainly = (text: string) => text.toLowerCase().replace(/\s+/g, "");
 const show = (value: FactValue): string => (value === null ? "not within the picture" : value === true ? "yes" : value === false ? "no" : typeof value === "number" ? String(Number(value.toPrecision(4))) : brief(value));
 const unitOf = (spec: FactSpec | undefined) => (spec?.unit ? ` ${spec.unit}` : "");
-function stepText(r: Reading, i: number, { here, there }: { here?: FactRow; there?: FactRow }): string {
+export function pictureText(r: Reading, i: number, { here, there }: { here?: FactRow; there?: FactRow } = sides(r.plan.steps, r.rows)[i]!): string {
 	const step = r.plan.steps[i]!, manifest = r.manifests[i]!, kept = r.kept?.[i] ?? [], compare = step.compare;
 	const words = Object.entries(manifest.params).filter(([name, spec]) => (spec.type === "text" || (spec.type === "list" && spec.item === "text")) && !isGiven(name, spec) && String(step.params[name] ?? "") && isUsed(spec, step.params, manifest)).map(([name]) => `${name} = ${brief(step.params[name])}${kept.includes(name) ? " (stayed from the picture before)" : ""}`);
 	// What stands together in the picture is read together: a note under the wrong stage is not seen in two separate lists.
@@ -277,7 +286,7 @@ export function checkPrompt(r: Reading): string {
 		...(r.rule ? [`${r.rule}\nA picture that comes to another end has another rule. Then SAY tells openly that the rule before was too simple, or no longer holds, and why; if it does not, that is "opposite".`] : []),
 		...(r.about ? [`ABOUT THIS PART OF THE LESSON:\n${quoted(r.about.slice(0, 1500))}`] : []),
 		...(r.lessonAsks ? [`THE LESSON LEAVES THIS QUESTION TO THE LEARNER, and nobody answers it for them, neither in the words nor in a picture: ${quoted(r.lessonAsks)}`] : []),
-		...r.plan.steps.map((_, i) => stepText(r, i, rows[i]!)),
+		...r.plan.steps.map((_, i) => pictureText(r, i, rows[i]!)),
 		...(r.plan.steps.length > 1 ? ["The pictures stand on one board: the same quantity has the same value in each, at every place that both show."] : []),
 		`TITLE: ${brief(r.plan.title)}\nSAY: ${brief(r.plan.say)}`,
 		...(r.plan.missing ? [`No ready picture shows all of it, and they are told so elsewhere. An explanation that goes beyond the picture is allowed; do not remove it. What a full picture would show, for the answer: ${quoted(r.plan.missing.slice(0, 400))}`] : []),
@@ -366,9 +375,9 @@ function kin(a: string, b: string): boolean {
 	while (n < a.length && a[n] === b[n]) n++;
 	return alike(a, b) || (n >= 4 && n >= 0.6 * Math.max(a.length, b.length));
 }
-/** Things of the request that stood in the picture and are gone from it, whatever the sentences beside it say. */
-export function lostNames(asked: string, before: readonly { params?: unknown }[], after: readonly { params?: unknown }[]): string[] {
-	const had = wordsIn(before), has = wordsIn(after);
+/** Things of the request that stood in the picture and are gone from every label of it, and from what is said `beside` it. */
+export function lostNames(asked: string, before: readonly { params?: unknown }[], after: readonly { params?: unknown }[], beside: readonly string[] = []): string[] {
+	const had = wordsIn(before), has = [...wordsIn(after), ...beside.flatMap(subject)];
 	return [...new Set(subject(asked))].filter((word) => /\p{L}{3}/u.test(word) && had.some((one) => alike(one, word)) && !has.some((one) => kin(one, word)));
 }
 /** A letter, or the beginning of a word, where a word stood: nobody can read that in the picture. Those that they use themselves, and those that were there, are fine. */
@@ -391,8 +400,8 @@ export function spoilsUnit(was: unknown, now: unknown): boolean {
 /** It only tells them to look: that answers nothing, so it cannot take the place of an answer. */
 export const onlyPoints = (text: string): boolean => sentences(text).length > 0 && sentences(text).every((part) => /^\W*(?:popatrz|patrz|spojrz|zobacz|porownaj|zwroc uwage|look|watch|see|notice|compare)\b/.test(flat(part)));
 /** The correction as far as it can be made, each part judged by itself, and why the rest is not. */
-export function parts(r: Reading, fix: Record<string, unknown>, narrow: readonly ReadonlySet<string>[] = cutWhenNarrow(r)): { fix: { title: string; say: string; steps: Record<string, unknown>[] }; refused: string[]; /** The picture itself becomes another one. */ picture: boolean } {
-	const { plan, lang, text: asked } = r, refused: string[] = [];
+export function parts(r: Reading, fix: Record<string, unknown>, narrow: readonly ReadonlySet<string>[] = cutWhenNarrow(r)): { fix: { title: string; say: string; steps: Record<string, unknown>[] }; refused: string[]; /** The picture itself becomes another one. */ picture: boolean; /** Of `refused`: a name would be lost. Whoever wrote it can write it so that it is not. */ lost: string[] } {
+	const { plan, lang, text: asked } = r, refused: string[] = [], gone: string[] = [];
 	// With one picture, its keys may stand beside "steps" instead of in it.
 	const beside = Object.fromEntries(Object.entries(fix).filter(([key]) => STEP_KEYS.has(key))), given = (Array.isArray(fix.steps) ? fix.steps as unknown[] : []).map((change) => (isObject(change) ? change : {}));
 	const changes = plan.steps.map((_, i) => lifted(plan.steps.length === 1 && isBlank(given[0] ?? "") ? beside : given[i] ?? {}, r.manifests[i])), text = (value: unknown) => (typeof value === "string" ? value : "");
@@ -409,8 +418,9 @@ export function parts(r: Reading, fix: Record<string, unknown>, narrow: readonly
 	let say = words(fix.say, plan.say, "say");
 	if (say && plan.say.trim() && onlyPoints(say) && !onlyPoints(plan.say)) { refused.push("say: it only tells where to look, and the answer would be gone"); say = ""; }
 	let picture = false;
+	const captions = changes.map((change, i) => words(change.caption, plan.steps[i]!.caption, `steps[${i}].caption`)), spoken = [title || plan.title, say || plan.say, ...captions.map((caption, i) => caption || plan.steps[i]!.caption)];
 	const steps = changes.map((change, i): Record<string, unknown> => {
-		const old = plan.steps[i]!, at = `steps[${i}]`, caption = words(change.caption, old.caption, `${at}.caption`), only = caption ? { caption } : {};
+		const old = plan.steps[i]!, at = `steps[${i}]`, caption = captions[i]!, only = caption ? { caption } : {};
 		const bare = (all: unknown) => (isObject(all) ? Object.fromEntries(Object.entries(all).filter(([, value]) => !(typeof value === "string" && leavesIt(value)))) : all);
 		const made = fitted({ ...change, ...(change.params === undefined ? {} : { params: bare(change.params) }), ...(isObject(change.compare) ? { compare: { ...bare(change.compare) as object, ...(isObject(change.compare.params) ? { params: bare(change.compare.params) } : {}) } } : {}) }, old, r.manifests[i]);
 		if ("wrong" in made) { refused.push(`${at}: ${made.wrong}`); return only; }
@@ -420,15 +430,17 @@ export function parts(r: Reading, fix: Record<string, unknown>, narrow: readonly
 		const there = isObject(compare) && isObject(compare.params) ? compare.params : {};
 		const sign = Object.entries(params).map(([name, value]) => shrunkToSign(asked, old.params[name], value)).find(Boolean) ?? Object.entries(there).map(([name, value]) => shrunkToSign(asked, [old.compare?.params[name], old.params[name]].flat(), value)).find(Boolean) ?? (isObject(compare) ? shrunkToSign(asked, [old.compare?.name, old.compare?.other], [compare.name, compare.other]) : undefined);
 		if (sign) { refused.push(`${at}: "${sign}" in place of a word says nothing in the picture`); return only; }
-		const after = { ...old, params: { ...old.params, ...params }, ...(compare === undefined ? {} : { compare }) }, lost = lostNames(asked, bothSides(plan.steps), bothSides(plan.steps.map((step, k) => (k === i ? after : step))));
-		if (lost.length) { refused.push(`${at}: it would lose ${lost.join(", ")}`); return only; }
+		// Said beside it, a label may say more than the bare name; a thing taken off a list is gone, whatever is said of it.
+		const fewer = Object.entries({ ...params, ...there }).some(([name, value]) => { const before = old.compare?.params[name] ?? old.params[name]; return Array.isArray(value) && Array.isArray(before) && value.length < before.length; });
+		const after = { ...old, params: { ...old.params, ...params }, ...(compare === undefined ? {} : { compare }) }, lost = lostNames(asked, bothSides(plan.steps), bothSides(plan.steps.map((step, k) => (k === i ? after : step))), fewer ? [] : spoken);
+		if (lost.length) { const why = `${at}: it would lose ${lost.join(", ")}`; refused.push(why); gone.push(why); return only; }
 		// Only the narrow picture cuts it: the wide one keeps the word that was there.
 		const short: Record<string, unknown> = {};
 		for (const [name, value] of Object.entries(params)) if (narrow[i]?.has(name) && !Object.hasOwn(old.compare?.params ?? {}, name) && !same(value, old.params[name])) { short[name] = { of: old.params[name], as: value }; delete params[name]; }
 		picture ||= Object.entries(params).some(([name, value]) => !same(value, old.params[name])) || (compare !== undefined && !same(compare ?? undefined, old.compare));
 		return { ...only, ...(Object.keys(params).length ? { params } : {}), ...(compare === undefined ? {} : { compare }), ...(Object.keys(short).length ? { short } : {}), ...(Array.isArray(change.controls) ? { controls: change.controls } : {}) };
 	});
-	return { fix: { title, say, steps }, refused, picture };
+	return { fix: { title, say, steps }, refused, picture, lost: gone };
 }
 const boxesOf = (plan: Plan) => plan.steps.map((step) => step.box).join();
 /** Whether another plan is worse than the one it would replace: the answer is gone, or a named thing out of the same kind of picture. */
@@ -437,7 +449,7 @@ export const worse = (asked: string, before: Plan, after: Plan): boolean => (!!b
 // ---------------------------------------------------------------- the answer
 export interface Denied { title: boolean; /** Sentences of "say". */ say: string[]; captions: number[] }
 /** The same sentence, as somebody copies it: its numbers and most of its words are still there. */
-function copied(old: string, now: string): boolean {
+export function copied(old: string, now: string): boolean {
 	const had = subject(old), has = subject(now), numbers = (text: string) => brief(numbersIn(text).map(({ n }) => n).sort((a, b) => a - b));
 	return old.trim() === now.trim() || (had.length > 0 && numbers(old) === numbers(now) && [[had, has], [has, had]].every(([one, other]) => one!.filter((word) => other!.some((it) => alike(it, word))).length >= 0.75 * one!.length));
 }
@@ -449,7 +461,9 @@ export function deniedIn(plan: Plan, said: readonly string[]): Denied | undefine
 }
 /** Something the reader wrote down under its own notes, and then called all well. */
 export interface Note { id: "denied" | "against" | "left"; what: string }
-export type Verdict = ({ ok: true } | { ok: false; why: string; kind: string; /** False sentences, copied. */ denied: string[]; /** Laid over the planner's answer. */ fix?: Record<string, unknown>; other?: string }) & { notes: Note[] };
+export type Verdict = ({ ok: true } | { ok: false; why: string; kind: string; /** False sentences, copied. */ denied: string[]; /** Laid over the planner's answer. */ fix?: Record<string, unknown>; other?: string }) & { notes: Note[]; /** What they asked to see is only named: what a drawing of it would show, "" when that was not written. */ named?: string };
+/** Asked for when what a picture does is not so in life, and no other one is proposed. */
+const ANOTHER = "another box, each moving part, side and ending of which is true of their own thing. When there is none, leave this picture out, keep those that are true, and say by \"fit\" and \"missing\" what is not shown";
 /** Undefined: no answer that can be read. */
 export function verdictOf(answer: string): Verdict | undefined {
 	const said = jsonIn(answer, "wrong");
@@ -460,11 +474,18 @@ export function verdictOf(answer: string): Verdict | undefined {
 		...(/\bopposite\b|\bprzeciwn\w+/i.test(reason) && !/\bsupports?\b|\b(?:not|nie) (?:the )?(?:opposite|przeciwn\w+)/i.test(reason) ? [{ id: "against" as const, what: reason.slice(0, 300) }] : []),
 		...told(/^\W*(?:left out|pomini\w*)/i).map((what): Note => ({ id: "left", what })),
 	];
-	const why = typeof said.wrong === "string" ? said.wrong.trim() : said.wrong ? brief(said.wrong) : "";
+	let why = typeof said.wrong === "string" ? said.wrong.trim() : said.wrong ? brief(said.wrong) : "";
+	const thing = typeof said.thing === "string" ? said.thing : "", named = /\bNAMED\b/.test(thing) && !/\b(?:DRAWN|NONE)\b/.test(thing) ? { named: typeof said.order === "string" ? said.order.trim().slice(0, 2000) : "" } : {};
+	const untrue = isObject(said.halves) ? Object.entries(said.halves).filter(([, value]) => typeof value === "string" && /\bFALSE\b/.test(value) && !/\bREAL\b/.test(value)).map(([half, value]) => `${half}: ${value as string}`).join("; ").slice(0, 600) : "";
 	// Small models write the word for "nothing" instead of nothing.
-	if (!why || /^\W*(?:none|nothing|no|ok|n\/a|null|nic|brak|-)\W*$/i.test(why)) return { ok: true, notes };
-	const other = typeof said.other === "string" ? said.other.trim() : "", denied = (Array.isArray(said.denied) ? said.denied : [said.denied]).filter((one): one is string => typeof one === "string" && !!one.trim()).slice(0, 8);
-	return { ok: false, notes, denied, why: why.slice(0, 600), kind: typeof said.kind === "string" ? said.kind.trim().toLowerCase() : "", ...(other ? { other: other.slice(0, 600) } : isObject(said.fix) ? { fix: said.fix } : {}) };
+	if (!why || /^\W*(?:none|nothing|no|ok|n\/a|null|nic|brak|-)\W*$/i.test(why)) {
+		if (!untrue) return { ok: true, notes, ...named };
+		why = "";
+	}
+	const redrawn = isObject(said.fix) && Array.isArray(said.fix.steps) && said.fix.steps.some((step) => isObject(step) && !(isBlank(step.params ?? "") && isBlank(step.compare ?? "")));
+	// Noted as untrue and then forgotten, or only its words mended: noted counts.
+	const other = typeof said.other === "string" && said.other.trim() ? said.other.trim() : untrue && !redrawn ? ANOTHER : "", denied = (Array.isArray(said.denied) ? said.denied : [said.denied]).filter((one): one is string => typeof one === "string" && !!one.trim()).slice(0, 8);
+	return { ok: false, notes, ...named, denied, why: [why, untrue && !redrawn ? untrue : ""].filter(Boolean).join(" ").slice(0, 900), kind: untrue && !redrawn ? "picture" : typeof said.kind === "string" ? said.kind.trim().toLowerCase() : "", ...(other ? { other: other.slice(0, 600) } : isObject(said.fix) ? { fix: said.fix } : {}) };
 }
 /** What it shows or says is untrue, or is about something else. The rest is only badly put, or incomplete. */
 export const isGrave = (verdict: Verdict & { ok: false }): boolean => verdict.denied.length > 0 || /^(?:picture|opposite|not there|question)$/.test(verdict.kind);

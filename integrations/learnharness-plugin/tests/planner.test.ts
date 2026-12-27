@@ -360,7 +360,7 @@ test("a passage that ends with a question to the learner: the picture shows what
 test("a box of the same topic is no hint about the shape (board3)", () => {
 	assert.ok(!userPrompt(request({ likely: ["bars"] })).includes("bars"));
 	assert.match(userPrompt(request({ likely: ["bars", "feedback_loop"] })), /SIMILAR TOPIC.*not necessarily of the same shape: bars, feedback_loop/);
-	assert.match(systemPrompt(shelf), /Before you say "none": can the amount they talk about be drawn as two curves or as bars\?/);
+	assert.match(systemPrompt(shelf), /Before "none": can the amount they talk about be drawn as curves or bars\?/);
 });
 
 test("names of the two sides that fit every subject are in the language of the picture", () => {

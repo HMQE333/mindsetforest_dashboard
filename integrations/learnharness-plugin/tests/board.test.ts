@@ -23,7 +23,7 @@ test("an ask becomes a plan, stills and films; the same idea needs no model agai
 	assert.deepEqual(board.steps[0]!.params, { title: "", parts: ["sugar", "pancreas", "insulin"], gain: 2, sign: "negative" });
 	assert.equal(board.steps[0]!.films.wide.state, "ready");
 	const step = board.steps[0]!.id;
-	assert.equal((await host.call("board.still", { boardId: board.id, stepId: step })).jpeg, "/9j/2Q==");
+	assert.match((await host.call("board.still", { boardId: board.id, stepId: step })).jpeg, /^\/9j\/2/);
 	assert.match(Buffer.from((await host.call("board.video", { boardId: board.id, stepId: step }))!.mp4, "base64").toString(), /^film .*pancreas/);
 	assert.ok(board.timing.plan! <= board.timing.firstFrame!);
 
@@ -316,7 +316,7 @@ test("a box's gallery picture is drawn once", async () => {
 	const host = await boardHost();
 	await host.call("board.thumb", { box: "growth_curve" });
 	const n = host.sent("frame").length;
-	assert.equal((await host.call("board.thumb", { box: "growth_curve" })).jpeg, "/9j/2Q==");
+	assert.match((await host.call("board.thumb", { box: "growth_curve" })).jpeg, /^\/9j\/2/);
 	assert.equal(host.sent("frame").length, n);
 	await host.close();
 });

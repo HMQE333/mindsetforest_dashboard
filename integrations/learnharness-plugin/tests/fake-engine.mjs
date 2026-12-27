@@ -37,6 +37,8 @@ function row(id, params) {
 	const facts = FACTS[id]?.(full) ?? {};
 	return { params: full, facts, warnings: Object.entries(m.facts).flatMap(([name, spec]) => (spec.max !== undefined && facts[name] > spec.max ? [`${name} is ${facts[name]}: ${spec.why}`] : [])) };
 }
+/** Another setting is another drawing. */
+const drawn = (r) => Buffer.concat([Buffer.from(JPEG, "base64"), Buffer.from(JSON.stringify([r.box, r.params, r.compare ?? null]))]).toString("base64");
 const JPEG = "/9j/2Q==";
 
 if (fs.existsSync(`${log}.dead`)) {
@@ -76,7 +78,7 @@ while (!ended || queue.length) {
 	if (title === "refuse" || title === "refuse late") { say({ id, ok: false, error: "the formula is not understood" }); continue; }
 	if (op === "catalog") say({ id, ok: true, boxes: [...boxes, ...user()] });
 	else if (op === "reload") say({ id, ok: true, boxes: boxes.length });
-	else if (op === "frame") say({ id, ok: true, jpeg: title === "big" ? JPEG.repeat(10_000) : JPEG, params: r.params, width: r.width, height: 100, ms: 1 });
+	else if (op === "frame") say({ id, ok: true, jpeg: title === "big" ? JPEG.repeat(10_000) : drawn(r), params: r.params, width: r.width, height: 100, ms: 1 });
 	else if (op === "facts") say({ id, ok: true, rows: r.params.map((params) => row(r.box, params)) });
 	else if (op === "render") { fs.writeFileSync(r.out, `film ${JSON.stringify({ ...r.params, view: r.view, quality: r.quality, compare: r.compare, theme: r.theme })}`); say({ id, ok: true, path: r.out, seconds: 3, ms: 5 }); }
 	else if (op === "sheet") say({ id, ok: true, jpeg: Buffer.from(`sheet ${r.film ? "film" : "draft"} ${r.box}`).toString("base64"), width: 1400, height: 500, moments: [], ms: 1 });

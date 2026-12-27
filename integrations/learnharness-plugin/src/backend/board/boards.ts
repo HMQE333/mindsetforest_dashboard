@@ -16,7 +16,7 @@ import { readyPlan } from "./ready-plans.ts";
 import type { Setup } from "./setup.ts";
 import { beginVersion, capture, childOf, compareWith, dropVersion, emptyPast, load, pack, parentOf, requestsOf, thin, unpack, versionNow, type Past, type Saved, type Step } from "./versions.ts";
 import { EngineGone, EngineRefusal } from "./worker-process.ts";
-import { answerIn } from "./wording.ts";
+import { goesFrom, wordsStay } from "./swap.ts";
 import { asksInside, goesOn, keyOf, pointsElsewhere } from "./words.ts";
 
 /** The living boards: one per scope (a session, the tutor's place beside it, or our own page), and the ones
@@ -251,6 +251,11 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			return engine.sheet(step.box, paramsFor(step, view), file, { view, compare: step.compare, theme: colours, signal });
 		}));
 	};
+	/** Whether a change can be seen at all, in the view somebody looks at. */
+	const sameDrawing = async (scope: BoardScope, one: PlanStep, other: PlanStep, signal: AbortSignal): Promise<boolean> => {
+		const view = views(scope)[0]!, [a, b] = await Promise.all([one, other].map((step) => engine.frame(step.box, paramsFor(step, view), 640, { view, compare: step.compare, theme, signal })));
+		return a!.jpeg === b!.jpeg;
+	};
 	/** The numbers of the picture shown, for the tutor. Quietly: a picture is good without them. */
 	async function facts(board: Board): Promise<void> {
 		await Promise.all(board.steps.map(async (step) => {
@@ -425,7 +430,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 				const packs = s.peers.context?.active() ?? [];
 				draft = await makePlan(s, {
 					text, about: about.length > 3000 ? `${about.slice(0, 2400)} … ${about.slice(-550)}` : about, board: before, another, boxes, signal, lang: s.lang(), byTutor: source === "teacher",
-					full: memory.inFull(boxes), evidence: memory.near(like), likely: likely.slice(0, 5).map((m) => m.id), facts: (steps) => factsOf(steps, manifestOf, signal), tries: (box, all) => engine.facts(box, all, signal), sheets: (steps) => sheetsOf(scope, steps, signal),
+					full: memory.inFull(boxes), evidence: memory.near(like), likely: likely.slice(0, 5).map((m) => m.id), facts: (steps) => factsOf(steps, manifestOf, signal), tries: (box, all) => engine.facts(box, all, signal), sheets: (steps) => sheetsOf(scope, steps, signal), alike: (one, other) => sameDrawing(scope, one, other, signal),
 					context: packs.length ? { goal: packs.map((p) => p.digest.goal).filter(Boolean).join("; ").slice(0, 400), anchors: (s.peers.context?.anchors() ?? []).slice(0, 16) } : undefined,
 				});
 			}
@@ -559,23 +564,25 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	/** Our own picture for one of our own examples, unless the learner did not want it. */
 	const ready = (text: string) => { const plan = readyPlan(text); return plan && memory.near(text, 50).some((past) => past.concept === plan.label && past.rejected > past.kept) ? undefined : plan; };
 	const stepFor = (job: AuthorJob, box: Manifest) => stepOf({ box: box.id, params: job.params ?? {}, caption: job.caption ?? "", ...(job.compare ? { compare: job.compare } : {}) }, box);
-	/** The new box comes on the board as a version of its own, so one Undo leads back. */
+	/** The new box comes on the board as a version of its own, so one Undo leads back. It stands where the pictures stood that it was made for; the others stay. */
 	function take(board: Board, box: Manifest, step: Step, author?: AuthorJob) {
 		const version = beginVersion(board, pastOf(board), "box", board.asked, board.source);
-		// The answer to the question stays. What was said about the old picture goes with it.
-		Object.assign(board, { steps: [step], say: (step.box === board.author?.box?.id && board.author.asked === board.asked && board.author.say) || answerIn(board.say) || box.says[board.author?.lang ?? s.lang()], fit: "exact", timing: {} });
+		// The answer to the question stays. Only what was said about the old picture goes with it.
+		const job = board.author?.box?.id === step.box ? board.author : undefined, mine = job?.asked === board.asked && (job.over === undefined || job.over === board.say), goes = goesFrom(board.steps, mine ? job?.instead : undefined);
+		const steps = board.steps.flatMap((old, i) => (i === goes[0] ? [step] : goes.includes(i) ? [] : [old]));
+		Object.assign(board, { steps, say: (mine && job?.say) || wordsStay(board.say, job?.point) || box.says[board.author?.lang ?? s.lang()], fit: "exact", timing: {} });
 		if (author) board.author = author; else delete board.author;
 		delete board.problem;
 		started.set(board.id, Date.now());
 		acted.set(board.id, Date.now());
 		redraw(board, undoVersion(board, version.n));
 		// Only now, because it is what they look at: this idea is shown with its own box from here on, unless they kept another picture.
-		if (board.concept) void memory.record({ plan: { concept: board.concept, title: board.title, say: board.say, fit: "exact", steps: [planStep(step)] }, wordings: [] }).catch(() => {});
+		if (board.concept) void memory.record({ plan: { concept: board.concept, title: board.title, say: board.say, fit: "exact", steps: (board.steps as Step[]).map(planStep) }, wordings: [] }).catch(() => {});
 	}
 	/** A picture that only comes close and that the learner has only looked at makes room by itself for the one made for their question, once somebody has looked at that
 	 * one too; words in frames do in any case. With a slider moved, a verdict given, a comparison
 	 * open, something being asked or another board on the screen it is their place, and the new box is only offered. */
-	const untouched = (board: Board) => isShown(board) && board.phase === "ready" && !runs.has(board.scope) && !board.verdict && !board.moved && (wordsOnly(board.steps) || (board.fit !== "exact" && !!board.author?.seen)) && board.steps.every((step) => step.comparedBy !== "learner");
+	const untouched = (board: Board) => isShown(board) && board.author?.differs === undefined && board.phase === "ready" && !runs.has(board.scope) && !board.verdict && !board.moved && (wordsOnly(board.steps) || (board.fit !== "exact" && !!board.author?.seen)) && board.steps.every((step) => step.comparedBy !== "learner");
 	async function swap(board: Board) {
 		const job = board.author, version = pastOf(board).now, mine = () => untouched(board) && board.author === job && pastOf(board).now === version && !s.signal.aborted;
 		if (job?.state !== "ready" || !job.box || !mine()) return;

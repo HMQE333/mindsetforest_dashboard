@@ -256,6 +256,14 @@ export interface AuthorJob {
 	/** The words beside the new picture, and the request they answer: another request for the same idea keeps its own answer. */
 	say?: string;
 	asked?: string;
+	/** What was said beside the old picture when `say` was made of it: those words stay, and only sentences that spoke of the old picture change. */
+	over?: string;
+	/** What to look at in the new picture. */
+	point?: string;
+	/** Places of the pictures on the board that it stands in for; the others stay beside it. Absent: the first, and those that are only words. */
+	instead?: number[];
+	/** It denies something that the checked words say, so it never takes the place by itself. One sentence for the learner on what, or "". */
+	differs?: string;
 	error?: string;
 }
 export interface Board {
