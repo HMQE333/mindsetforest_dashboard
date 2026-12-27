@@ -157,6 +157,7 @@ test("both sides of a comparison stand next to each other, and one without a dif
 	assert.match(text, /- settles: no for "późno", yes for "od razu"\n- peak: 160 on both sides/);
 	assert.match(text, /THE PROGRAM FOUND:\n- steps\[0\] \(feedback_loop\), the side "od razu": cut flat/);
 	assert.match(found(reading({}, { step: { compare }, rows: [row(1, true), row(1, true)] })).found.join(), /both sides of the comparison come out the same/);
+	assert.match(checkPrompt(reading({}, { step: { compare }, rows: [row(160, false), row(160, true)] })), /LOOK AT THIS, it may be right:\n- steps\[0\]: the two sides differ only in "settles"/);
 	const course = [{ name: "siła", x: "dni", first: 100, middle: 98, last: 100, highest: 160, highest_at: 0.2, lowest: 97.41, lowest_at: 4.9 }];
 	assert.match(checkPrompt(reading({}, { rows: [row(160, true, { course })] })), /FROM FIRST TO LAST:\n- siła: starts at 100, in the middle 98, ends at 100; highest 160 at dni 0\.2, lowest 97\.41 at dni 4\.9/);
 	assert.match(found(reading({}, { contrast: true })).look.join(), /nothing is compared/);

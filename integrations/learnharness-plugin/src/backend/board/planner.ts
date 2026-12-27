@@ -70,8 +70,8 @@ function paramLine(name: string, spec: Param, ghost: boolean): string {
 		case "number": case "int": return `${head} ${spec.type === "int" ? "int " : ""}${spec.min}..${spec.max}=${spec.default}${said(name, spec)}`;
 		case "choice": return `${head} ${spec.options.join("|")}=${spec.default}${said(name, spec)}`;
 		case "bool": return `${head} true|false=${spec.default}${said(name, spec)}`;
-		case "list": return `${head}[${spec.minItems}..${spec.maxItems}${spec.item === "number" ? " numbers" : ""}]${spec.item === "text" && spec.max && spec.max < 80 ? `<=${spec.max}` : ""}${said(name, spec)}`;
-		case "text": return `${head}${spec.max < 40 ? `<=${spec.max}` : ""}${/[*^()/]/.test(spec.default) ? `=${brief(spec.default)}` : ""}${said(name, spec)}`;
+		case "list": return `${head}[${spec.minItems}..${spec.maxItems}${spec.item === "number" ? " numbers" : ""}]${spec.item === "text" && spec.max && spec.max < 40 && spec.max !== 24 ? `<=${spec.max}` : ""}${said(name, spec)}`;
+		case "text": return `${head}${spec.max < 40 && spec.max !== 24 ? `<=${spec.max}` : ""}${/[*^()/]/.test(spec.default) ? `=${brief(spec.default)}` : ""}${said(name, spec)}`;
 	}
 }
 const sentence = (value: string) => value.trim().replace(/[.;]+$/, "");

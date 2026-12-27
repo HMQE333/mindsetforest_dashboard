@@ -118,6 +118,11 @@ const THINGS = /^(?:names|things|events|stages|steps|items|images|left|right|bot
 export function found(r: Reading): { /** Certain. */ found: string[]; /** Needs a reader. */ look: string[] } {
 	const look = [...r.doubts], out = [...misleading(r.plan.steps, r.rows).flat(), ...r.remarks];
 	sides(r.plan.steps, r.rows).forEach(({ here, there }) => out.push(...new Set([...(here?.cuts ?? []), ...(there?.cuts ?? [])])));
+	sides(r.plan.steps, r.rows).forEach(({ here, there }, i) => {
+		if (!here || !there) return;
+		const names = Object.keys(here.facts), differ = names.filter((name) => !same(here.facts[name], there.facts[name]));
+		if (names.length > 1 && differ.length === 1) look.push(`steps[${i}]: the two sides differ only in "${r.manifests[i]!.facts?.[differ[0]!]?.label.en ?? differ[0]}". Do the words tell them to look at that?`);
+	});
 	r.plan.steps.forEach((step, i) => {
 		const manifest = r.manifests[i]!;
 		for (const [name, spec] of Object.entries(manifest.params)) {
