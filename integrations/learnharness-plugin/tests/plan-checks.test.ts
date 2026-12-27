@@ -104,6 +104,10 @@ test("no new box is asked for where bars or curves already stand", () => {
 	for (const wish of ["Two bars, each a sketch: the share who buy.", "A line chart of the price.", "The times stay in words: a row of them beside the bars."]) assert.ok(needsNoBox(wish, step("bars")), wish);
 	for (const wish of ["A lock from the side: two gates and a boat.", "Barrels roll down a ramp.", "A curved mirror that gathers rays."]) assert.ok(!needsNoBox(wish, step("bars")), wish);
 	assert.ok(!needsNoBox("Two bars", step("process_steps")));
+	// It begins like a chart, or says that something stays in words, and yet something of the thing itself moves, rises or sits inside something.
+	for (const wish of ["Two columns of water side by side: heat enters below, a warm blob rises and spreads.", "A graph beside a tank: ink spreads in the water. To drag: time.", "Bars for the pressure, and a cork inside the bottle neck.", "How the seed swells stays in words: a seed in the soil opens and a root pushes down."]) assert.ok(!needsNoBox(wish, step("bars")), wish);
+	// That an amount rises is a chart again, and so is what the slider and the formula do.
+	for (const wish of ["Two curves: one rises, the other falls. To drag: a ball that rolls.", "Bars for each month, the share falls as the count rises.", "Two bars growing. Rule: heat moves with the fourth power.", "Columns of numbers, the total climbs."]) assert.ok(needsNoBox(wish, step("bars")), wish);
 	const plan = amounts({}, { fit: "stretch", missing: "Two bars, one shorter than the other." }).plan!;
 	assert.deepEqual([plan.fit, plan.missing], ["exact", undefined]);
 	assert.equal(amounts({}, { fit: "stretch", missing: "Coins that fall into two jars." }).plan!.missing, "Coins that fall into two jars.");

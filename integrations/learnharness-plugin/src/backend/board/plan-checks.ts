@@ -62,9 +62,15 @@ export async function reachFor(manifest: Manifest, before: FactRow, after: FactR
 }
 
 const CHARTS = /^(?:bars|compare_curves|function_plot|bell_curve)$/;
-const CHART_WORDS = /^\W*(?:(?:a|an|the|two|three|four|five|some|simple|\d+)\s+)*(?:bars?|bar charts?|curves?|lines? charts?|(?:line )?graphs?|charts?|columns|table)\b/i;
-/** The planner wishes for what already stands there: bars again, or something that it says itself stays in words. */
-export const needsNoBox = (missing: string, steps: readonly PlanStep[]): boolean => steps.length > 0 && steps.every((step) => CHARTS.test(step.box)) && (CHART_WORDS.test(missing) || /\b(?:stays?|left|kept) in (?:the )?words\b/i.test(missing));
+const CHART_WORDS = /^\W*(?:(?:a|an|the|two|three|four|five|some|simple|\d+)\s+)*(?:bars?|bar charts?|curves?|lines? charts?|(?:line )?graphs?|charts?|columns(?! of (?!numbers|figures|amounts|data))|table)\b/i;
+/** What a thing does, or where it sits. */
+const HAPPENS = /\b(?:mov(?:es?|ing)|ris(?:es?|ing)|falls?|falling|sinks?|sinking|spread(?:s|ing)?|swells?|swelling|expand(?:s|ing)?|flow(?:s|ing)?|spin(?:s|ning)?|turn(?:s|ing)?|rotat(?:es?|ing)|bend(?:s|ing)?|bounc(?:es?|ing)|slid(?:es?|ing)|roll(?:s|ing)?|swing(?:s|ing)?|push(?:es|ing)?|pull(?:s|ing)?|collid(?:es?|ing)|drift(?:s|ing)?|float(?:s|ing)?|climb(?:s|ing)?|travels?|travelling|drives?|enters?|leaves?|leaking|leaks?|meet(?:s|ing)?|thinned|open(?:s|ing)?|clos(?:es?|ing)|folds?|folding|locks?|squeez(?:es?|ing)|stretch(?:es|ing)?|(?<!\bfrom |\bfrom the )inside|within|cross[- ]section|cut (?:open|in half|away)|cutaway|magnified|enlarged|zoomed in)\b/i;
+/** A part of a chart, or only a word for one: that a curve rises is an amount again. */
+const OF_CHART = /\b(?:bars?|curves?|lines?|graphs?|charts?|axis|axes|plots?|points?|markers?|dots?|table|rows?|columns?(?! of (?!numbers|figures|amounts|data))|values?|numbers?|counts?|amounts?|levels?|rates?|heights?|shares?|prices?|costs?|totals?|drag(?:s|ged|ging)?|sliders?)\b/i, ONLY_WORD = /^\W*(?:and |then |both |each |all )*(?:it|they|both|one|each|which|that|the (?:one|first|second|other|former|latter))\b/i;
+/** Something of the thing itself moves, rises, spreads or sits inside something: no chart draws that. What can be dragged and the formula say nothing about it. */
+export const wantsScene = (missing: string): boolean => missing.replace(/\b(?:to drag|drag|sliders?|rule|formula|readout)\s*:[^.]*(?:\.(?=\s|$)|$)/gi, " ").split(/[,;:.!?()]\s*|\s(?:and|while|as|then|when|so that|until)\s/i).some((part) => HAPPENS.test(part) && !OF_CHART.test(part) && !ONLY_WORD.test(part));
+/** The planner wishes for what already stands there: bars again, or something that it says itself stays in words. A thing that does something is another wish. */
+export const needsNoBox = (missing: string, steps: readonly PlanStep[]): boolean => steps.length > 0 && !wantsScene(missing) && steps.every((step) => CHARTS.test(step.box)) && (CHART_WORDS.test(missing) || /\b(?:stays?|left|kept) in (?:the )?words\b/i.test(missing));
 
 // ---------------------------------------------------------------- analogies
 const listOf = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
