@@ -1,7 +1,7 @@
 import type { BoxInfo, Graph, Iso, Manifest, Params, Plan, PlanStep } from "../../shared/types.ts";
 import type { Services } from "../services/index.ts";
 import { isObject } from "../input.ts";
-import { goesOn, keyOf, overlap, slug, subject } from "./words.ts";
+import { goesOn, keyOf, overlap, pointsElsewhere, slug, subject } from "./words.ts";
 
 /** The board's memory: which idea was shown with which boxes, with which numbers, and how that went.
  * It answers a known wording without a model, and gives the planner evidence for the rest. */
@@ -11,6 +11,8 @@ interface Concept extends Tally {
 	label: string;
 	/** As people said it, newest last. */
 	wordings: string[];
+	/** Keys of the wordings that mean this idea also while another picture is up. */
+	alone?: string[];
 	/** The last plan that was shown, or that the learner kept. Absent once it was pruned away. */
 	plan?: Pick<Plan, "title" | "say" | "fit" | "steps">;
 	/** Nobody could write the missing box; do not pay for another try by itself. */
@@ -47,6 +49,12 @@ function namesItself(text: string, plan: Pick<Plan, "concept" | "title">, others
 	if (others.some((other) => keyOf(other) === keyOf(text)) || standsAlone(text, { label: plan.concept, plan: { title: plan.title } as Concept["plan"] & {} }) && subject(text).length < 3) return true;
 	return subject(text).length >= 3 && overlap(subject(text), new Set([plan.concept, plan.title].flatMap(subject))) > 0;
 }
+/** Asked on an empty board or beside a picture of something else, and answered with an idea of its own under a word of the request: "how does
+ * recursion work" is no remark about the picture, however short it is. */
+function isOwnQuestion(text: string, plan: Pick<Plan, "concept" | "title">, others: readonly string[]): boolean {
+	const words = subject(text);
+	return words.some((word) => /\p{L}{3}/u.test(word)) && !goesOn(text) && !pointsElsewhere(text) && overlap(words, new Set([plan.concept, plan.title, ...others].flatMap(subject))) > 0.3;
+}
 const boxNode = (box: string) => `box.${box}`;
 
 /** Weight of the past: a kept picture counts for much more than one that merely appeared. */
@@ -67,8 +75,8 @@ export interface Memory {
 	/** The learner's own boxes the planner sees in full, most used first, then the newest; the rest it sees by name. */
 	inFull(boxes: readonly Manifest[]): string[];
 	/** Never replaces a plan the learner kept, nor its verdict. `followUp`: said about a picture already there,
-	 * so the wording is stored only if it names the subject itself. */
-	record(entry: { plan: Pick<Plan, "concept" | "title" | "say" | "fit" | "steps">; wordings: string[]; followUp?: boolean }): Promise<string>;
+	 * so the wording is stored only if it names the subject itself; `other`: and was answered with a new picture of other boxes. */
+	record(entry: { plan: Pick<Plan, "concept" | "title" | "say" | "fit" | "steps">; wordings: string[]; followUp?: boolean; other?: boolean }): Promise<string>;
 	/** Boxes put up by hand have no idea attached, but count as used. */
 	touch(boxes: string[]): Promise<void>;
 	judge(entry: { concept: string; steps: PlanStep[]; from?: "kept" | "rejected" | undefined; to: "kept" | "rejected" | null; title: string; say: string; fit: Plan["fit"] }): Promise<void>;
@@ -86,7 +94,7 @@ export async function openMemory(s: Services): Promise<Memory> {
 		migrate(data) {
 			const d = isObject(data) ? data : {};
 			const keep = <T>(value: unknown, ok: (item: Record<string, unknown>) => boolean) => Object.fromEntries(Object.entries(isObject(value) ? value : {}).filter(([, item]) => isObject(item) && ok(item))) as Record<string, T>;
-			const concepts = keep<Concept>(d.concepts, (c) => typeof c.label === "string" && Array.isArray(c.wordings));
+			const concepts = keep<Concept>(d.concepts, (c) => typeof c.label === "string" && Array.isArray(c.wordings) && (c.alone === undefined || Array.isArray(c.alone)));
 			return { concepts, boxes: keep<Tally>(d.boxes, (b) => typeof b.uses === "number"), edges: keep<Edge>(d.edges, (e) => typeof e.concept === "string" && e.concept in concepts && typeof e.box === "string") };
 		},
 	});
@@ -124,7 +132,7 @@ export async function openMemory(s: Services): Promise<Memory> {
 	return {
 		recall(text, showing) {
 			const key = keyOf(text), id = byKey.get(key), concept = id ? now.concepts[id] : undefined;
-			if (showing && concept && !standsAlone(text, concept)) return undefined;
+			if (showing && concept && !concept.alone?.includes(key) && !standsAlone(text, concept)) return undefined;
 			// "none" was a stopgap picture: ask again, the library may have grown.
 			if (!id || !concept?.plan || concept.plan.fit === "none" || concept.rejected > concept.kept) return undefined;
 			return { conceptId: id, label: concept.label, plan: structuredClone(concept.plan) };
@@ -166,7 +174,7 @@ export async function openMemory(s: Services): Promise<Memory> {
 			const own = boxes.filter((m) => m.origin === "user");
 			return own.map((m, age) => ({ id: m.id, uses: now.boxes[m.id]?.uses ?? 0, age })).sort((a, b) => b.uses - a.uses || b.age - a.age).slice(0, IN_FULL).map(({ id }) => id);
 		},
-		async record({ plan, wordings, followUp }) {
+		async record({ plan, wordings, followUp, other }) {
 			const id = idOf(plan.concept);
 			const at = new Date().toISOString();
 			await write((draft) => {
@@ -174,7 +182,9 @@ export async function openMemory(s: Services): Promise<Memory> {
 				concept.uses++;
 				concept.lastUsed = at;
 				const seen = new Set([concept.label, ...concept.wordings].map(keyOf));
-				for (const wording of (followUp ? wordings.filter((w, i) => namesItself(w, plan, wordings.filter((_, j) => j !== i))) : wordings).map((w) => w.trim().slice(0, 160))) {
+				const rest = (i: number) => wordings.filter((_, j) => j !== i), own = followUp && !other ? [] : wordings.filter((w, i) => isOwnQuestion(w, plan, rest(i)));
+				if (own.length) concept.alone = [...new Set([...(concept.alone ?? []), ...own.map(keyOf)])].slice(-MAX_WORDINGS);
+				for (const wording of (followUp ? wordings.filter((w, i) => own.includes(w) || namesItself(w, plan, rest(i))) : wordings).map((w) => w.trim().slice(0, 160))) {
 					const k = keyOf(wording);
 					if (k && !seen.has(k)) { seen.add(k); concept.wordings.push(wording); }
 				}

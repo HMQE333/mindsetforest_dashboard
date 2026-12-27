@@ -321,3 +321,11 @@ test("small parts: code from an answer, a free id, uv's progress, a bare environ
 	assert.deepEqual(Object.keys(env).filter((k) => /KEY|TOKEN/.test(k)), []);
 	assert.ok(env.PATH && env.SystemRoot);
 });
+
+test("the same short question costs a model call once, also beside another picture (ux11)", async () => {
+	const host = await boardHost({ ask: (r) => (JSON.stringify(r.context.messages).includes("magnes") ? plan({ concept: "magnet field", title: "Magnes ma dwa bieguny", also: [], steps: [{ box: "plain_steps", params: { items: ["N", "S"] }, caption: "" }] }) : plan({ also: [] })) });
+	for (const text of ["insulina we krwi", "jak działa magnes", "insulina we krwi", "jak działa magnes"]) { await host.call("board.ask", { scope: "home", text, source: "typed" }); await host.settled("home"); }
+	assert.equal(host.requests.length, 2);
+	assert.equal((await host.board("home")).title, "Magnes ma dwa bieguny");
+	await host.close();
+});

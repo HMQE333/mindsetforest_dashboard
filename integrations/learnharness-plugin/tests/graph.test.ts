@@ -79,3 +79,16 @@ test("a box is named to the planner only when something tells for it", async () 
 	const full = m.inFull([...shelf, ...own]);
 	assert.deepEqual([full.length, full[0], full[1], full.includes("own_1")], [20, "own_0", "own_22", false]);
 });
+
+test("a short question that got a picture of its own beside another one is known the next time (ux11)", async () => {
+	const m = await memory(), beside = { concept: "money flow in an economy", title: "Obieg pieniądza" };
+	const asked = async (text: string, concept: string, title: string, more: { other?: boolean; also?: string[] } = {}) => { await m.record({ plan: plan(concept, title), wordings: [...(more.also ?? []), text], followUp: true, other: more.other ?? true }); return m.recall(text, beside)?.label; };
+	assert.equal(await asked("jak działa magnes", "magnet field", "Magnes ma dwa bieguny"), "magnet field");
+	assert.equal(await asked("skąd się bierze tęcza", "light split in drops", "Kropla rozdziela światło", { also: ["jak powstaje tęcza po deszczu"] }), "light split in drops");
+	// Without a word of the new idea it may have been about the picture that was there; so may one that goes on from it.
+	assert.equal(await asked("dlaczego spada", "inflation", "Ceny rosną"), undefined);
+	assert.equal(await asked("bez podatków", "taxes", "Bez podatków"), undefined);
+	assert.equal(await asked("n = 5", "queue", "n = 5"), undefined);
+	// The same boxes again: a change of the picture, whatever the model calls it.
+	assert.equal(await asked("podatki", "tax flow", "Podatki", { other: false }), undefined);
+});
