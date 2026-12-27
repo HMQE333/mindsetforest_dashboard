@@ -520,7 +520,7 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 	 * - when nothing better holds, the board goes back to the plan it began with (`base`), and of its words only those go that the reader copied as false;
 	 * - what cannot be made of a correction leaves the rest of it alone (`parts`). */
 	async function check(answer: string, start: ReturnType<typeof read>): Promise<Draft | undefined> {
-		interface State { text: string; now: ReturnType<typeof read>; reading?: Promise<Reading>; sheets?: Promise<string[]>; /** What was found when it was read. */ verdict?: Verdict | undefined }
+		interface State { text: string; now: ReturnType<typeof read>; reading?: Promise<Reading>; sheets?: Promise<string[]>; /** What was found when it was read. */ verdict?: Verdict | undefined; /** Its film was looked at. */ seen?: boolean }
 		const before = whole(start.plan!, start.mode), second = await secondPlan(start), about = questionLeft(request.text, request.about);
 		/** What the board goes back to: the first plan, or the one that the strong model made in its place. */
 		const base: State = second ? { text: second[0], now: second[1] } : { text: answer, now: start }, sees = !!request.sheets && await s.models.sees("planner", strong).catch(() => false);
@@ -539,13 +539,15 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 			const said = await s.models.look({ use: "planner", ...(strong ? { strong } : {}), purpose: "user", system: question ? LOOK_SYSTEM : SIGHT_SYSTEM, prompt, images, without: { system: question ? LOOK_SYSTEM : CHECK_SYSTEM, prompt }, signal: request.signal, limits: READ, options: { maxRetries: 0, cacheRetention: "long" } })
 				.catch((error) => { request.signal.throwIfAborted(); s.log.info(`the picture was not read again: ${error instanceof Error ? error.message : error}`); return { text: "", saw: false }; });
 			request.signal.throwIfAborted();
+			if (said.saw) at.seen = true;
 			if (said.saw && !question) s.log.info(`the reader looked at the picture (${images.length})`);
 			return said.text;
 		}
 		const misled = (reading: Reading) => misleading(reading.plan.steps, reading.rows).flat();
 		/** What the board has to change against the first plan; undefined when that is nothing. "exact" is not said of a picture in which something is untrue. */
 		async function done(at: State, plan = whole(at.now.plan!, at.now.mode), grave = false): Promise<Draft | undefined> {
-			const bad = misled(await readingOf(at));
+			// A warning of the box is a rule of thumb: whoever looked at the picture and heard it has the last word.
+			const bad = at.seen && at.verdict?.ok ? [] : misled(await readingOf(at));
 			if (bad.length) s.log.info(`the numbers of the picture mislead: ${bad.join(" ")}`);
 			if (plan.fit === "exact" && (grave || bad.length)) plan = { ...plan, fit: "stretch" };
 			// Where no caption stands, the box tells what this very picture shows, with what is switched on in it.

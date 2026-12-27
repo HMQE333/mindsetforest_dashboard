@@ -376,6 +376,9 @@ test("the reader sees the finished picture first, and one that takes no pictures
 	assert.match(seen.read[0]!.prompt, /WORDS IN IT[\s\S]*COMPUTED FROM IT/); // the numbers go along
 	const blind = await planned([answer()], [{ wrong: "" }]);
 	assert.deepEqual([blind.read[0]!.system === CHECK_SYSTEM, blind.read[0]!.images], [true, undefined]);
+	// What the box warns of is heard by whoever looks, and that one has the last word; unseen it is no longer called exact.
+	const warned = { facts: async (steps: PlanStep[]) => (await facts()(steps)).map((one) => ({ ...one, warnings: ["names say only numbers"] })) };
+	assert.deepEqual([(await planned([answer()], [{ wrong: "" }], warned, false, true)).now.fit, (await planned([answer()], [{ wrong: "" }], warned)).now.fit], ["exact", "stretch"]);
 	// No film in time: the words are read, and the board does not fail.
 	const none = await planned([answer()], [{ wrong: "" }], { sheets: async () => { throw new Error("busy"); } }, false, true);
 	assert.deepEqual([none.read[0]!.system === CHECK_SYSTEM, none.after], [true, undefined]);

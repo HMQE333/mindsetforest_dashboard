@@ -1,4 +1,5 @@
 import type { FactRow, Manifest, Params, PlanStep } from "../../shared/types.ts";
+import { labelOf } from "../../shared/picture.ts";
 import { isAside } from "./plan-checks.ts";
 import { subject } from "./words.ts";
 import { alike, flat } from "./wording.ts";
@@ -40,14 +41,16 @@ export async function workedOut(asked: string, steps: readonly PlanStep[], manif
 		if (!cases.length) continue;
 		const rows = await factsAt(step.box, [step.params, ...cases.map(({ params }) => ({ ...step.params, ...params }))]);
 		if (rows.length !== cases.length + 1) continue;
-		const facts = (row: FactRow) => Object.entries(row.facts).map(([name, value]) => `${manifest.facts?.[name]?.label.en ?? name} ${say(value)}`).join(", "), now = facts(rows[0]!);
+		// What none of the changes touches says nothing here.
+		const tell = Object.keys(rows[0]!.facts).filter((name) => rows.some((row) => row.facts[name] !== null && JSON.stringify(row.facts[name]) !== JSON.stringify(rows[0]!.facts[name])));
+		const facts = (row: FactRow) => Object.entries(row.facts).filter(([name]) => tell.includes(name)).map(([name, value]) => `${manifest.facts?.[name]?.label.en ?? name} ${say(value)}`).join(", "), now = facts(rows[0]!);
 		const moved = cases.map((one, i) => ({ ...one, facts: facts(rows[i + 1]!), row: rows[i + 1]! })).filter((one) => one.facts !== now);
 		if (!moved.length) continue;
-		const full = moved.filter(({ all }) => all.length === Math.min(2, times.length)), label = (name: string) => step.controls?.find(({ param }) => param === name)?.label ?? manifest.params[name]!.label.en;
+		const full = moved.filter(({ all }) => all.length === Math.min(2, times.length)), label = (name: string) => labelOf(manifest, name, step.params, "en", step.controls).label, order = [...full, ...moved.filter((one) => !full.includes(one))];
 		return {
 			box: step.box, ends: (full.length ? full : moved).flatMap(({ row }) => Object.values(row.facts).filter((value): value is number => typeof value === "number")),
 			words: subject(Object.values(step.params).flat().filter((value) => typeof value === "string").join(" ")),
-			text: `THE RULE ON THE BOARD: ${step.box}${manifest.regime ? ` (${manifest.regime})` : ""}, with ${movable.map((name) => `${name} = ${say(step.params[name])} "${label(name)}"`).join(", ")}: ${now}.${said ? ` It was told so: ${JSON.stringify(said)}` : ""}\nWORKED OUT by the program with this rule, for what they say now:\n${moved.slice(0, 14).map(({ params, facts }) => `- ${Object.entries(params).map(([name, value]) => `${name} = ${say(value)}`).join(" and ")}: ${facts}`).join("\n")}`,
+			text: `THE RULE ON THE BOARD: ${step.box}${manifest.regime ? ` (${manifest.regime})` : ""}, with ${movable.map((name) => `${name} = ${say(step.params[name])} "${label(name)}"`).join(", ")}: ${now}.${said ? ` It was told so: ${JSON.stringify(said)}` : ""}\nWORKED OUT by the program with this rule, for what they say now:\n${order.slice(0, 10).map(({ params, facts }) => `- ${Object.entries(params).map(([name, value]) => `${name} = ${say(value)}`).join(" and ")}: ${facts}`).join("\n")}`,
 		};
 	}
 	return undefined;
