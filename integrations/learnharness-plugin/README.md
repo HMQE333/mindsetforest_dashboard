@@ -47,12 +47,13 @@ For a newer version replace `dist/` and restart LearnHarness. `data/` next to it
 |---|---|
 | Anything that thinks | Have a model in the app's Settings. The plugin uses your Cheap model, and your Strong one to write new boxes. Each use can get its own model in the plugin's settings. |
 | Speaking to the board | LearnHarness itself turns speech into text. Press **Speak** once: if it is not set up yet, the board says so and a button opens **Settings > Providers** at Dictation. Choose **Parakeet (on-device)** and press Download: free, local, and it recognises Polish by itself. Other engines need a key and the right Dictation language. |
-| Board | Open the board and press **Prepare the board**. It installs manim into the plugin's own folder: no terminal, no LaTeX, no ffmpeg. About 660 MB on disk (have 1.5 GB free), and Python is downloaded when the computer has none that fits. |
+| Board | Open the board and press **Prepare the board**. It installs manim into the plugin's own folder: no terminal, no LaTeX, no ffmpeg. Roughly 500 to 800 MB on disk (have 1.5 GB free), and Python is downloaded when the computer has none that fits. |
 | Obsidian | Paste or pick the vault folder in a context. To save finds, choose the vault in the plugin's settings. |
 | MindsetForest | In MindsetForest open **Settings > Agents (MCP)**, copy the server address, make a key, and paste both into the plugin's settings (one paste that holds both is fine too). Give it `read`, and `notes` if it may save. |
 
-The board needs 64-bit Windows, macOS or x64 Linux with OpenGL 3.3; software rendering is enough. There are no
-ready-made packages for Linux on ARM. Without the engine, a key or a vault the rest keeps working, and each
+The board needs 64-bit Windows, macOS or x64 Linux with OpenGL 3.3; software rendering is enough. A Windows computer
+that has none (an old graphics card, a virtual machine) gets a second button, **Draw without the graphics card**. There
+are no ready-made packages for Linux on ARM. Without the engine, a key or a vault the rest keeps working, and each
 part says what it is missing.
 
 Shortcuts: `Ctrl+Shift+O` board, `Ctrl+Shift+K` panel, `Ctrl+Shift+Y` start talking; it stops when you go quiet, or
@@ -100,7 +101,7 @@ readable files in `data/board/boxes/` and can be deleted in the gallery.
 
 - It was tested in Chrome, against a LearnHarness source checkout that calls itself 0.9.3: on Linux, and on Windows
   and macOS only on build machines without a person in front of them. The desktop app has not been tried.
-- All tests use a scripted model. How well a real one picks boxes, writes them, or finds analogies depends on it.
+- All tests in the app use a scripted model. How well a real one picks boxes, writes them, or finds analogies depends on it.
 - Dictation uses LearnHarness's own control. It was tried with a recorded tone and a stand-in for speech recognition,
   not with a real voice. "Stop when I go quiet" reads the level meter the app draws, so it depends on that drawing.
 - The large window gets its size by pulling the app's own window corners. If a later LearnHarness changes its
@@ -146,12 +147,19 @@ Wtyczka do LearnHarness. Cztery rzeczy:
 
 **Instalacja.** W LearnHarness wejdź w Settings > Community plugins, wyłącz Restricted mode i otwórz folder wtyczek.
 Rozpakuj ZIP do `mindsetforest-companion/dist/`, naciśnij Refresh plugins i włącz wtyczkę. Potem otwórz Tablicę i
-naciśnij **Przygotuj tablicę**: manim zainstaluje się sam, bez terminala (około 660 MB). Klucz do Archiwum robisz w
+naciśnij **Przygotuj tablicę**: manim zainstaluje się sam, bez terminala (od 500 do 800 MB). Gdy karta graficzna w Windowsie
+jest za stara, pojawi się drugi przycisk, **Rysuj bez karty graficznej**. Klucz do Archiwum robisz w
 MindsetForest, w Settings > Agents, i wklejasz razem z adresem w ustawieniach wtyczki.
 
 **Mówienie.** Mowę na tekst zamienia sam LearnHarness. Naciśnij **Mów** na tablicy: jeśli dyktowanie nie jest włączone,
 przycisk otworzy właściwe miejsce w ustawieniach. Wybierz Parakeet (on-device) i naciśnij Download. Jest za darmo, działa
 na tym komputerze i sam rozpoznaje polski. Potem wystarczy nacisnąć raz, powiedzieć i zamilknąć.
+
+**Przydatne zdania.** „Wolniej”, „jeszcze raz”, „cofnij”, „porównaj”, „powiększ” i „pokaż inaczej” działają jak przyciski.
+Wszystkie poza ostatnim nic nie kosztują. Gdy model długo myśli, kwadrat w polu pytania go zatrzymuje, a obraz zostaje.
+
+**Koszty.** Nowy obraz to zwykle jedno zapytanie do modelu, a pokazany wcześniej wraca bez zapytania. Zbieranie „przy
+okazji” jest wyłączone, dopóki nie napiszesz, czego szukać; panel pokazuje wtedy, ile kosztuje godzina.
 
 **Prywatność.** Dane idą tylko do modelu, którego używasz w LearnHarness, i do twojego MindsetForest. Notatki, które
 wyglądają na hasła, są pomijane, ale to tylko wzorzec, więc nie wskazuj folderu z sekretami.

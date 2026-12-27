@@ -56,7 +56,7 @@ const note = (objective, text) => { score[objective].facts.push(text); console.l
 async function chapter(name, objectives, run) {
 	console.log(`\n${name}  [${Math.round((Date.now() - began) / 1000)} s]`);
 	try { await run(); } catch (error) {
-		for (const o of objectives) { score[o].checks++; score[o].failed.push(`"${name}" broke off: ${error.message}`); }
+		for (const o of objectives) { score[o].checks++; score[o].failed.push(`"${name}" broke off: ${error.message}${error.cause ? ` (${error.cause.message})` : ""}`); }
 		console.log(`  FAIL ${objectives.join(" ")} broke off: ${error.stack}`);
 		if (page) await page.screenshot({ path: path.join(shots, `broken-${name.replace(/\W+/g, "-")}.png`) }).catch(() => {});
 	}
@@ -462,7 +462,8 @@ async function walk() {
 	});
 
 	await chapter("Interrupted and broken", ["O14", "O19"], async () => {
-		// The app is closed, or the plugin switched off, in the middle of drawing.
+		// The app is closed, or the plugin switched off, in the middle of drawing. No page: it would rightly report the refusals.
+		await chrome.close(); chrome = undefined; page = undefined;
 		const asked = await app.op("board.show", { scope: "home", steps: [{ box: "network_spread" }], view: "wide" });
 		await app.enable(false);
 		// The app says "still stopping" for a moment.
@@ -480,10 +481,10 @@ async function walk() {
 			for (const p of pythons()) process.kill(p.pid, "SIGKILL");
 			await until("no engine", () => !pythons().length, 5000);
 			// The first try may still meet the engine that just ended; the next one has to start a new one, twice.
-			why = await until("a start that fails", () => drawn().then(() => undefined, (e) => e.problem?.goTo === "setup" ? e.problem : undefined), 20_000, 200);
+			why = await until("a start that fails", () => drawn().then(() => undefined, async (e) => (await app.op("setup.status")).state === "failed" && e.problem), 20_000, 200);
 		} finally { fs.renameSync(hidden, worker); }
 		check("O14", "an engine that does not start is named, with something to do", !!why?.message && !!why.fix, why?.message);
-		await openPage(`/chat/${chat}`); await openPanel("board"); await wait(600); await shot("11f-engine-stopped");
+		await openPage(`/chat/${chat}`, "pl-PL"); await openPanel("board"); await wait(600); await shot("11f-engine-stopped");
 		const from = Date.now();
 		await until("the engine to come back by itself", () => drawn().catch(() => false), 60_000, 1000);
 		check("O14", "it comes back by itself at the next try", (await app.op("setup.status")).state === "ready", `${((Date.now() - from) / 1000).toFixed(1)} s after the cause was gone`);

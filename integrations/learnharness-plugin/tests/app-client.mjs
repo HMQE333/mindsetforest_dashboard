@@ -18,8 +18,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function connect(profile) {
 	const run = JSON.parse(fs.readFileSync(path.join(profile, "run.json"), "utf8"));
+	// One connection per call: the server closes an idle one after a few seconds, and a call that is just then on its way is lost.
 	async function api(method, where, body) {
-		const res = await fetch(run.url + where, { method, headers: { origin: run.url, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+		const res = await fetch(run.url + where, { method, headers: { origin: run.url, "content-type": "application/json", connection: "close" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 		const value = await res.json();
 		if (!res.ok) throw new Error(`${method} ${where}: ${res.status} ${JSON.stringify(value)}`);
 		return value;

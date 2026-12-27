@@ -60,17 +60,18 @@ export class WorkerProcess {
 	constructor(launch: Launch, startMs: number) {
 		this.#child = spawn(launch.command, launch.args, { cwd: launch.cwd, env: launch.env, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
 		const child = this.#child;
+		let started = false;
 		let settle: { resolve(value: EngineReady): void; reject(error: Error): void };
 		this.ready = new Promise((resolve, reject) => { settle = { resolve, reject }; });
 		this.ready.catch(() => {}); // whoever needs it awaits it; nobody has to
 		const timer = setTimeout(() => this.#end("start", `The engine did not start within ${Math.round(startMs / 1000)} s`), startMs);
 		this.exited = new Promise((resolve) => {
 			child.once("error", (error) => { this.#end("start", error.message); resolve(); });
-			child.once("close", (code, signal) => { this.#end("exit", `The engine stopped (${signal ?? `code ${code}`})`); resolve(); });
+			// Gone before it was ready is a start that failed, also when Python itself could not say why.
+			child.once("close", (code, signal) => { this.#end(started ? "exit" : "start", `The engine stopped (${signal ?? `code ${code}`})${started ? "" : `: ${this.#tail.at(-1) ?? "without a word"}`}`); resolve(); });
 		});
 		child.stdin.on("error", () => {}); // a broken pipe arrives as "close" too
 		createInterface({ input: child.stderr }).on("line", (line) => { this.#tail.push(line.slice(0, 400)); if (this.#tail.length > 30) this.#tail.shift(); });
-		let started = false;
 		createInterface({ input: child.stdout }).on("line", (line) => {
 			let message: Record<string, unknown>;
 			try { message = JSON.parse(line); } catch { return; }

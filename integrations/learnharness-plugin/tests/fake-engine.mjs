@@ -8,7 +8,7 @@
  *   "hang"    no answer, not even to a cancel, and the end of input is ignored
  *   "slow"    150 ms                  "long"   a film of 1500 ms, a frame of 150 ms
  * Source given to `check`: "import" is refused, "slowly" takes 800 ms.
- * "<log>.dead" with a number n: the next n starts fail; empty: all do. "<log>.stuck": it never gets ready. */
+ * "<log>.dead" with a number n: the next n starts fail; empty: all do; with "<log>.mute" without a word. "<log>.stuck": it never gets ready. */
 import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -40,6 +40,7 @@ if (fs.existsSync(`${log}.dead`)) {
 	const left = fs.readFileSync(`${log}.dead`, "utf8");
 	if (left === "1") fs.rmSync(`${log}.dead`); else if (left) fs.writeFileSync(`${log}.dead`, String(Number(left) - 1));
 	note({ op: "dead" });
+	if (fs.existsSync(`${log}.mute`)) { console.error("can't open file 'worker.py'"); process.exit(2); }
 	console.error("no OpenGL here"); say({ ready: false, error: "RuntimeError: no OpenGL 3.3 context" }); process.exit(1);
 }
 note({ op: "start", pid: process.pid });

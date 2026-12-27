@@ -21,8 +21,9 @@ test("a start that fails once is tried again by itself, and nobody notices", asy
 	await host.close();
 });
 
-test("an engine that does not start switches the board off for a while, not for good", async () => {
+for (const mute of [false, true]) test(`an engine that does not start${mute ? " and dies without a word" : ""} switches the board off for a while, not for good`, async () => {
 	const host = await boardHost({ ask: () => plan() });
+	if (mute) fs.writeFileSync(`${host.log}.mute`, "");
 	try {
 		for (const { pid } of host.sent("start")) process.kill(pid, "SIGKILL");
 		fs.writeFileSync(`${host.log}.dead`, "");
