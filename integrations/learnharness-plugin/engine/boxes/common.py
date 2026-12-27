@@ -85,14 +85,15 @@ class CurveNames:
         best, chosen = None, None
         for share in np.linspace(0.02, 1, 40):
             on = own[int(share * (len(own) - 1))]
-            for way in ((0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1), (1, 0), (-1, 0)):
-                at = on + np.array(way) * (half + 0.13)
+            # A little farther off when the near place touches the other curve or its dots.
+            for off, way in [(off, way) for off in (0.13, 0.26) for way in ((0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1), (1, 0), (-1, 0))]:
+                at = on + np.array(way) * (half + off)
                 low, high = np.array([area.x0, area.y0]) + half + 0.08, np.array([area.x1, area.y1]) - half - 0.02
                 if (at < low).any() or (at > high).any():
                     continue
-                cost = 0.25 * (1 - share) + 0.1 * abs(way[0])
+                cost = 0.25 * (1 - share) + 0.1 * abs(way[0]) + 2 * (off - 0.13)
                 for path in paths:
-                    cost += 3 * int((np.abs(path - at) < half + 0.06).all(1).sum()) if len(path) else 0
+                    cost += 3 * int((np.abs(path - at) < half + 0.11).all(1).sum()) if len(path) else 0
                 for a0, b0, a1, b1 in taken:
                     if at[0] + half[0] > a0 - 0.1 and at[0] - half[0] < a1 + 0.1 and at[1] + half[1] > b0 - 0.06 and at[1] - half[1] < b1 + 0.06:
                         cost += 200

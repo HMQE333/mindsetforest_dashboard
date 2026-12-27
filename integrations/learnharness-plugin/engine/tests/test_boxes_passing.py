@@ -215,3 +215,23 @@ def test_a_film_has_the_same_order(tmp_path):
     film = Image.open(last).convert("RGB")
     still, _ = studio.picture(cls, p, film.width, view="wide", compare=compare)
     assert np.abs(np.asarray(film).astype(int) - np.asarray(still.resize(film.size)).astype(int)).mean() < 5
+
+
+@pytest.mark.parametrize("view", ["wide", "compact"])
+def test_the_name_of_a_side_keeps_clear_of_the_dots(view):
+    """The name over a flat curve touched the first dots of the rising one."""
+    cls = SHELF.builtin["generations"]
+    params = {"each": 2, "steps": 5, "start": 1}
+    compare = {"params": {"blocked": 50}, "name": "bez sprawdzania", "other": "połowa sprawdza"}
+    with studio.seen_in(cls, view):
+        b, p = cls(), kit.normalize(cls.manifest, params)
+        b.versus = kit.Versus(kit.normalize(cls.manifest, {**params, **compare["params"]}), compare["name"], compare["other"])
+        b._setup(p)
+        names = [m for m in [*b.names.still, *b.names._own] if isinstance(m, kit.Label)]
+        assert len(names) == 2
+        for name in names:
+            (x0, y0), (x1, y1) = name.get_corner((-1, -1, 0))[:2], name.get_corner((1, 1, 0))[:2]
+            for x, y in zip(b.x, b.counts):
+                at = b.plot.at(x, y)
+                away = np.hypot(max(x0 - at[0], at[0] - x1, 0), max(y0 - at[1], at[1] - y1, 0))
+                assert away >= 0.1, (name.text, x, away)
