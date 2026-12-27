@@ -306,7 +306,7 @@ class Bars(Box):
         "always": {"en": "all amounts are of the same kind, in the same unit, and start at zero",
                    "pl": "wszystkie wielkości są tego samego rodzaju, w tej samej jednostce i zaczynają się od zera"},
         "good_for": ["comparison of amounts", "ranking", "budget", "survey results", "before and after", "average of a few amounts",
-                     "porównanie wielkości", "ranking", "budżet", "wydatki", "wyniki ankiety", "ile czego", "przed i po"],
+                     "porównanie wielkości", "budżet", "wydatki", "wyniki ankiety", "ile czego", "przed i po"],
         "shape": ["amounts", "comparison", "ranking"],
         "params": {
             "title": TITLE,
@@ -406,7 +406,14 @@ class Bars(Box):
                 if not on:
                     continue
                 x = self.zero + value * self.scale * s
-                parts.append(dashed((x, y0), (x, y1), color, 4))
+                # The line stops at every number it would run through.
+                blocks = sorted((w.get_center()[1] - w.get_height() / 2 - 0.06, w.get_center()[1] + w.get_height() / 2 + 0.06) for *_, w in self.rows
+                                if len(w.submobjects) and w.get_center()[0] - w.get_width() / 2 - 0.08 < x < w.get_center()[0] + w.get_width() / 2 + 0.08)
+                low = y0
+                for under, over in [*blocks, (y1, y1)]:
+                    if under - low > 0.1:
+                        parts.append(dashed((x, low), (x, under), color, 4))
+                    low = over
                 if s >= 0.999:
                     text = f"{fmt(value)} {self.unit}".strip()
                     half = min((text_width(f"{clean(name)}: {text}", 0.36) + 0.1) / 2, a.w / 2)

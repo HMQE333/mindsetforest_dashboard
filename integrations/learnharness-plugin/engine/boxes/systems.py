@@ -465,7 +465,8 @@ class DisturbanceResponse(Box):
         head, area = area.cut("top", sized(0.32) * 1.3, 0.05)
         upper, lower = area.cut("bottom", area.h * 0.34, 0.12)[::-1]
         span = (-self.before, p.span)
-        level = steady_range([v for q, _, x, _ in sides for v in (q.normal, q.normal + x.min(), q.normal + x.max())])
+        seen = [v for q, _, x, _ in sides for v in (q.normal, q.normal + x.min(), q.normal + x.max())]
+        level = steady_range([*seen, max(seen) + 0.18 * (max(seen) - min(seen))])     # with room for the event's name
         answer = steady_range([v for q, _, _, y in sides for v in (0, y.min(), y.max())], zero=True)
         margin = 0.0
         for _ in range(2):  # the second time both have the wider margin, so their time axes line up

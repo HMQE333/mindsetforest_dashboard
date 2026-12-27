@@ -73,8 +73,11 @@ class MovingSource(Box):
         self.y = f.cy
         left, right = words_row.columns(2, 0.3)
         lines = 2 if narrow() else 1
-        self.words = [self._word(p.behind_name, fmt(1 / (1 + v), 2), BLUE, left, "left", lines),
-                      self._word(p.front_name, fmt(1 / (1 - v), 2) if v < 1 else "–", ORANGE, right, "right", lines)]
+        # A sentence about higher and lower is written only where it holds: not for a source at rest, and
+        # not ahead of one that outruns its waves, where nothing arrives before the source itself.
+        self.words = [self._word(p.behind_name if v > 0 else "", fmt(1 / (1 + v), 2), BLUE, left, "left", lines)]
+        if v < 1:
+            self.words.append(self._word(p.front_name if v > 0 else "", fmt(1 / (1 - v), 2), ORANGE, right, "right", lines))
         self.strip = strip
         self.base = [title(p.title), card(f, FAINT, BG, 1, 2, 0.1), *self.words]
 

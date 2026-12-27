@@ -112,6 +112,13 @@ def test_halves_have_one_scale(box_id, name):
     assert ranges[0] == pytest.approx(ranges[1])
 
 
+def test_the_guide_lists_the_np_names_that_work():
+    """An author that has to guess them loses a whole round (finding board13)."""
+    import fence
+    text = open(os.path.join(ENGINE, "AUTHORING.md"), encoding="utf-8").read()
+    assert text.split("`np` has these names", 1)[1].split("):\n\n", 1)[1].split() == list(fence.NUMPY)
+
+
 # --- Findings of the first round -----------------------------------------------------------------
 
 def test_a_loop_is_never_pressed_against_a_wall():
@@ -249,6 +256,13 @@ def test_waves_of_a_moving_source():
     rings = [m for m in b._draw(p, t) if len(m.data) and str(m.get_stroke_color()).lower() == kit.INK.lower()]
     right = sorted(float(m.data["point"][:, 0].max()) for m in rings)
     assert right == pytest.approx(sorted(min(x, b.field.x1) for x in ahead), abs=0.02)
+
+
+def test_no_sentence_where_it_does_not_hold():
+    names = dict(front_name="higher", behind_name="lower")
+    for view in ("wide", "compact"):
+        fast, still = (" ".join(texts("moving_source", view, speed=v, **names)) for v in (1.5, 0))
+        assert "higher" not in fast and "lower" in fast and "higher" not in still and "lower" not in still
 
 
 def test_mean_moves_and_median_stays():

@@ -12,29 +12,38 @@ class SpringLoad(Box):
         "id": "spring_load",
         "title": {"en": "Spring under load", "pl": "Sprężyna pod obciążeniem"},
         "says": {"en": "Twice the weight, twice the stretch.", "pl": "Dwa razy większy ciężar, dwa razy większe wydłużenie."},
-        "good_for": ["Hooke's law", "proportional response"],
+        "always": {"en": "the stretch grows evenly with the load; the spring never gives way",
+                   "pl": "wydłużenie rośnie równo z obciążeniem; sprężyna nigdy nie puszcza"},
+        "good_for": ["Hooke's law", "proportional response", "sprężyna", "siła"],
         "shape": ["proportionality"],
         "params": {
             "title": {"type": "text", "max": 70, "default": "", "label": {"en": "Title", "pl": "Tytuł"}},
             "load": {"type": "number", "min": 0, "max": 10, "step": 0.1, "default": 5, "label": {"en": "Load", "pl": "Obciążenie"}},
             "load_name": {"type": "text", "max": 24, "default": "load", "label": {"en": "Name of the load", "pl": "Nazwa obciążenia"}},
         },
+        "facts": {"stretch": {"label": {"en": "how far it stretches", "pl": "o ile się wydłuża"}, "unit": "cm"}},
+        "main": ["load"], "ghost": [],
         "example": {"load": 7, "load_name": "pressure"},
     }
 
+    def stretch(self, load):
+        return 2 * load
+
+    def facts(self, p):
+        return {"stretch": round(self.stretch(p.load), 2)}
+
     def picture(self, p, load):
-        area = body(p)
-        left, right = area.cut("left", 4.0, 0.4)
-        plot = Plot(right, (0, 10), (0, 10), p.load_name, "")
-        stretch = 0.4 * load
-        y = left.y1 - 1.5 - stretch
+        left, right = body(p).split(0.35, 0.4)
+        plot = Plot(right, (0, 10), (0, 20), p.load_name, "cm")
+        room = left.h - 2.1                      # what the longest stretch may take, in either view
+        y = left.y1 - 0.6 - room * self.stretch(load) / 20
         turns = [(left.cx + (0.3 if k % 2 else -0.3), left.y1 - (left.y1 - y) * k / 16) for k in range(17)]
         x = np.linspace(0, load, 40)
         return [
             title(p.title), plot.mob, line(turns, INK, 4),
             card(Area(left.cx - 0.5, y - 0.8, left.cx + 0.5, y), BLUE, BLUE, 0.8),
             reading(p.load_name, fmt(load), 0.36, YELLOW, at=(left.cx, left.y0 + 0.3), width=left.w),
-            plot.curve(x, x, BLUE), dot(plot.at(load, load), 0.12, YELLOW),
+            plot.curve(x, self.stretch(x), BLUE), dot(plot.at(load, self.stretch(load)), 0.12, YELLOW),
         ]
 
     def build(self, p):
@@ -50,21 +59,35 @@ picture for any moment, `Live(draw, start)` and `.to(end, seconds, rate_func)`.
 
 Rules for a good box: one idea; motion that carries the meaning; correct mathematics; every word a
 `text` or `list` parameter; numbers with ranges in which the picture stays readable, because each one
-becomes a slider. All numbers at their minimum and at their maximum must draw without overlap.
+becomes a slider. All numbers at their minimum and at their maximum must draw without overlap, in both views.
+Start the film before the event it explains. Never write a number that is true only at the end while something still grows.
 
 ## Manifest
 
 - `id`: snake_case, 3 to 40 characters, not the id of an existing box.
-- `title`, `says`, every `label`: `{"en": ..., "pl": ...}`. `good_for`, `shape`: lists of short strings.
+- `title`, `says`, `always`, every `label`: `{"en": ..., "pl": ...}`. `good_for` (Polish words too), `shape`: lists of short strings.
+- `always` (English at most 110 characters): what the fixed parts of the picture claim whatever the words are. Another
+  subject may use the box only where this is true.
+- `regime` (optional, English): where in the numbers the behaviour changes: `"gain x delay above 1.57 never settles"`.
+- `facts`: 1 to 6 entries `name: {"label": ..., "unit": ""}`, and `def facts(self, p)` returning exactly these names: numbers,
+  True or False, a short text, or None for what never happens. They describe the FINAL picture and come from the same methods that
+  draw it. They do not depend on the view or on words, and at least one changes with the sliders. Where numbers make the picture
+  misleading, add `"min"`, `"max"` or `"is"` and `"why"`: `{"label": ..., "max": 0.05, "why": "cut flat at its limit; lower gain"}`.
+- `main`: 1 to 3 parameters worth moving first (numbers, choices, switches). `ghost`: `[]`, unless the box draws `self.versus`.
+- A number's label may name a text parameter: `"{load_name}, kg"` becomes "pressure, kg".
 - `params` (at most 16): `number` and `int` (min, max, step, default), `choice` (options, default),
   `text` (max, default), `list` (item "text" or "number", minItems, maxItems, default), `bool` (default).
 - `example`: a different skin of the same box, using only its own parameters.
 - It must be a plain literal: no names, no calls.
 
-## Frame
+## Frame: two views of one box
 
-14.2 wide, 8 high, (0, 0) in the middle; x from -7.1 to 7.1, y from -4 to 4. Points are `(x, y)`.
+Wide is 14.2 x 8, compact (a narrow panel) is 9.6 x 8; (0, 0) is the middle, y runs from -4 to 4. Points are `(x, y)`. The same
+code draws both, so take every place from `body(p)` or `BODY` and never write an x of your own such as 6.5.
 
+- `area.split(share, gap)` two parts: side by side when wide, one under the other when compact. The usual first line.
+- `narrow()` is True in the compact view: use it for a row that has to become two, or fewer columns.
+- Compact has two thirds of the width and words 15% larger. A legend or two readings in one row often need two rows there.
 - `body(p)` the area for the picture (needs a `title` parameter). `Area(x0, y0, x1, y1)` has
   `.x0 .y0 .x1 .y1 .w .h .cx .cy .center`, `.inset(dx, dy)`, `.cut(side, size, gap)` -> (strip, rest) with side
   "top", "bottom", "left" or "right", `.columns(n, gap)`, `.rows(n, gap)`.
@@ -72,8 +95,9 @@ becomes a slider. All numbers at their minimum and at their maximum must draw wi
 
 ## Text
 
-- `label(text, size=0.34, color=INK, at=(0, 0), width=None, lines=1, align="center", weight="Regular", smallest=0.24)`
-  Always give `width`: the text then wraps to `lines`, shrinks to `smallest`, and is cut at the end. `align="left"`
+- `label(text, size=0.34, color=INK, at=(0, 0), width=None, lines=1, align="center", weight="Regular", smallest=0.3)`
+  Always give `width`: the text then wraps to `lines`, shrinks to `smallest` (nothing gets smaller than can be read), and is
+  cut at the end; a cut word in the example is refused. One line takes about 1.3 x size. `align="left"`
   puts the left edge at `at`. `weight="SemiBold"` for headings.
 - `reading(name, value, size, color, at, width)` "name: value" that never cuts the value. `title(p.title)`.
 - `formula(r"\frac{a}{b}", size, color, at, width)` everyday TeX without environments.
@@ -92,7 +116,7 @@ Colors: `INK MUTED FAINT PANEL BG BLUE YELLOW GREEN RED PURPLE TEAL ORANGE PINK`
 - `Plot(area, (x0, x1), (y0, y1), x_label, y_label, ticks=True, grid=True)`: `.mob`, `.at(x, y)` a place,
   `.curve(xs, ys, color, width)`, `.under(xs, ys, color, opacity, base=0)`, `.px(x)`, `.py(y)`, `.area`.
   `steady_range(values, zero=True)` picks a y range that does not jump when a slider moves.
-- Also there: `np` (array math), `math`, `random` (seeded), and manimgl's `Circle Square Rectangle Polygon Line Arrow Axes
+- `np`: only the names listed at the end. Also there: `math`, `random` (seeded), and manimgl's `Circle Square Rectangle Polygon Line Arrow Axes
   VGroup ParametricCurve ShowCreation FadeIn FadeOut Transform ReplacementTransform GrowArrow Indicate LaggedStart
   AnimationGroup UpdateFromAlphaFunc ValueTracker` and more, with their usual methods. Rate functions: `linear smooth
   there_and_back rush_into rush_from`.
@@ -104,3 +128,16 @@ Imports (everything above is already there), names or attributes with a leading 
 `yield`, `*=` and `**=`, `**kwargs` in a call, `"...".format()` (use f-strings), setting attributes on anything but `self`,
 `self` or `p` as anything but a method's own. A method is reached as `self.name`, and its name may not be the
 name of a helper above. Helpers may be plain functions next to the class. 20,000 characters, 10 s for a frame, 12 s of film.
+
+`np` has these names and no others, plus `np.random` (`rand randn randint uniform normal choice permutation`, always the same draws) and
+`np.linalg` (`norm det inv solve eig eigh eigvals matrix_power`):
+
+abs absolute add all amax amin angle any append arange arccos arccosh arcsin arcsinh arctan arctan2 arctanh
+argmax argmin argsort array asarray atleast_1d atleast_2d average cbrt ceil clip column_stack concatenate conj
+convolve copy cos cosh count_nonzero cross cumprod cumsum deg2rad degrees diff digitize divide dot e ediff1d exp exp2 expm1 eye fabs
+flip fliplr flipud floor fmax fmin full gradient histogram hstack hypot identity imag inf interp isclose isfinite isin isinf isnan
+kron linspace log log10 log1p log2 logspace max maximum mean median meshgrid min minimum mod multiply nan
+nan_to_num nanmax nanmean nanmin nansum negative newaxis nonzero ones ones_like outer percentile pi polyfit polyval power prod ptp quantile
+rad2deg radians ravel real repeat reshape roll rot90 round searchsorted sign sin sinc sinh sort sqrt square squeeze stack std
+subtract sum tan tanh tile trace transpose tri tril triu unique unwrap var vstack where zeros zeros_like
+float64 int64
