@@ -74,9 +74,9 @@ class PopulationGrid(Box):
         "title": {"en": "A test on a whole population", "pl": "Test na całej grupie ludzi"},
         "says": {"en": "When a trait is rare, even a good test marks mostly people who do not have it.",
                  "pl": "Gdy cecha jest rzadka, nawet dobry test zaznacza głównie tych, którzy jej nie mają."},
-        "always": {"en": "every figure is one of the same group; the ringed ones are then gathered",
+        "always": {"en": "every figure is one of the same group",
                    "pl": "każda figurka to jedna osoba z tej samej grupy; zaznaczone są potem zebrane razem"},
-        "regime": "most of the ringed are wrong when share x hit_rate is below (100 - share) x false_alarm",
+        "regime": "most ringed are wrong when share x hit_rate < (100 - share) x false_alarm",
         "good_for": ["base rate", "false positive", "Bayes", "screening test", "medical test", "spam filter", "how many out of 1000", "conditional probability",
                      "test na chorobę", "fałszywy alarm", "wynik dodatni", "ilu na tysiąc", "prawdopodobieństwo", "badanie przesiewowe"],
         "shape": ["population", "part of a whole", "counting"],
@@ -206,9 +206,9 @@ class ValuesMeanMedian(Box):
         "title": {"en": "Mean and median of a few values", "pl": "Średnia i mediana kilku wartości"},
         "says": {"en": "One extreme value drags the mean far away, while the median hardly moves.",
                  "pl": "Jedna skrajna wartość ciągnie średnią daleko, a mediana prawie się nie rusza."},
-        "always": {"en": "every value is one mark on one scale; the mean is where they balance, the median has as many below as above",
+        "always": {"en": "one mark for each value; they balance at the mean; the median has as many below as above",
                    "pl": "każda wartość to jeden znak na tej samej skali; średnia to punkt równowagi, mediana ma tyle samo wartości po obu stronach"},
-        "regime": "extra_times 0 adds no value; about 1 changes nothing; 10 and more pulls the mean above almost everybody",
+        "regime": "extra_times from 10 pulls the mean above almost everybody",
         "good_for": ["average", "median", "mean", "outlier", "income", "skewed data", "average salary", "typical value",
                      "średnia", "mediana", "zarobki", "średnia krajowa", "wartość odstająca", "przeciętny"],
         "shape": ["values on a scale", "balance", "outlier"],
@@ -345,9 +345,9 @@ class SelectionPressure(Box):
         "title": {"en": "Selection: who is left over", "pl": "Selekcja: kto zostaje"},
         "says": {"en": "Nobody adapts: the ones who bear it better survive more often, so round by round they are a larger share.",
                  "pl": "Nikt się nie dostosowuje: odporniejsi częściej przeżywają, więc z rundy na rundę jest ich większa część."},
-        "always": {"en": "nobody changes; those who bear the pressure better are left over in larger share",
+        "always": {"en": "nobody changes; those who bear it better are left over in larger share",
                    "pl": "nikt się nie zmienia; ci, którzy lepiej znoszą nacisk, stanowią coraz większą część"},
-        "regime": "a group shrinks when (1 - its deaths) x (1 + growth) < 1; deaths are pressure for ordinary, pressure x (1 - resist) for tough",
+        "regime": "a group shrinks when (1 - deaths) x (1 + growth) < 1; the tough die by pressure x (1 - resist)",
         "good_for": ["antibiotic resistance", "natural selection", "evolution", "pesticide", "survival of the fittest", "herbicide", "survivorship",
                      "oporność na antybiotyki", "antybiotyk", "bakterie", "dobór naturalny", "ewolucja", "selekcja"],
         "shape": ["population over time", "share that shifts", "selection"],
@@ -355,10 +355,10 @@ class SelectionPressure(Box):
             "title": TITLE,
             "tough_start": number(0, 50, 2, "{tough_name} at the start, %", "{tough_name} na początku, %", 1),
             "pressure": number(0, 1, 0.7, "{pressure_name}: share that dies", "{pressure_name}: jaka część ginie", 0.05),
-            "resist": number(0, 1, 0.6, "{tough_name}: how much they are spared", "{tough_name}: jak bardzo oszczędzone", 0.05),
-            "growth": number(0, 1, 0.2, "Regrowth per round", "Odrastanie na rundę", 0.05),
-            "rounds": integer(0, 30, 12, "Rounds with: {pressure_name}", "Rundy, w których działa {pressure_name}"),
-            "after": integer(0, 30, 0, "Rounds after it stops", "Rundy po ustaniu"),
+            "resist": number(0, 1, 0.6, "{tough_name}: how far spared", "{tough_name}: jak bardzo oszczędzone", 0.05),
+            "growth": number(0, 1, 0.2, "Regrowth", "Odrastanie na rundę", 0.05),
+            "rounds": integer(0, 30, 12, "Rounds with it", "Rundy, w których działa {pressure_name}"),
+            "after": integer(0, 30, 0, "Rounds after that", "Rundy po ustaniu"),
             "ordinary_name": words("ordinary", "Word for the ordinary", "Słowo na zwykłe", max=24),
             "tough_name": words("tough", "Word for the tough", "Słowo na odporne", max=24),
             "pressure_name": words("pressure", "Word for the pressure", "Słowo na nacisk", max=24),
@@ -392,10 +392,10 @@ class SelectionPressure(Box):
 
     def facts(self, p):
         a, b = self._course(p)[-1][1]
-        up = 1 + p.growth
+        start, last = self._course(p)[0][1], self._course(p)[p.rounds][1]     # before the pressure, and when it ends
         return {"ordinary_left": round(a, 2), "tough_left": round(b, 2), "total_left": round(a + b, 2),
                 "tough_share": round(100 * b / (a + b), 1) if a + b > 1e-9 else None,
-                "both_shrink": bool((1 - p.pressure) * up < 1 and (1 - p.pressure * (1 - p.resist)) * up < 1)}
+                "both_shrink": bool(last[0] < start[0] - 1e-9 and last[1] < start[1] - 1e-9)}
 
     def _setup(self, p):
         self.course = self._course(p)

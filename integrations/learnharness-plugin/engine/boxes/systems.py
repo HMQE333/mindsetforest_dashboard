@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import CurveNames, ghost_curve, other_side, plate, same_scale, settled_from, two_words
+from boxes.common import CurveNames, ghost_curve, other_side, plate, same_scale, settled_from, swings_of, two_words
 
 
 class FeedbackLoop(Box):
@@ -16,7 +16,7 @@ class FeedbackLoop(Box):
                  "pl": "Skutek wraca do przyczyny: pętla wzmacniająca ucieka, równoważąca szuka celu, a opóźnienie powoduje przestrzeliwanie."},
         "always": {"en": "the last step acts back on the first; a balancing loop starts far above its target",
                    "pl": "ostatni krok działa z powrotem na pierwszy; pętla równoważąca zaczyna wysoko nad celem"},
-        "regime": "balancing, gain x delay: under 0.4 calm, 0.6 to 1 overshoots and settles, near 1.5 swings for long, above 1.57 for ever",
+        "regime": "balancing, gain x delay: under 0.4 calm, 0.6 to 1 overshoots and settles, 1.2 to 1.7 fades slowly, from 2 swings on",
         "good_for": ["feedback", "homeostasis", "thermostat", "insulin", "habit loop", "vicious circle", "virtuous circle", "delay", "overshoot",
                      "sprzężenie zwrotne", "homeostaza", "termostat", "błędne koło", "nawyk", "opóźnienie", "prysznic", "regulacja"],
         "shape": ["loop", "self-reinforcement", "regulation", "behaviour over time"],
@@ -24,16 +24,17 @@ class FeedbackLoop(Box):
             "title": TITLE,
             "steps": items(["temperature", "sensor", "heater"], "Steps of the loop", "Kroki pętli", 2, 5, max=20),
             "kind": choice(["reinforcing", "balancing"], "balancing", "Kind of loop", "Rodzaj pętli"),
-            "gain": number(0.1, 2, 0.6, "Strength of the reaction", "Siła reakcji", 0.05),
-            "delay": number(0, 4, 1, "Delay of the reaction", "Opóźnienie reakcji", 0.1),
+            "gain": number(0.1, 2, 0.6, "Reaction strength", "Siła reakcji", 0.05),
+            "delay": number(0, 4, 1, "Reaction delay", "Opóźnienie reakcji", 0.1),
             "level_name": words("level", "What rises and falls", "Co rośnie i spada"),
             "target_name": words("target", "Name of the target", "Nazwa celu", max=24),
             "x_label": words("time", "Horizontal axis", "Oś pozioma"),
         },
         "facts": {
             "overshoot": fact("how far it swings past the target", "jak daleko przelatuje za cel", unit="% of the start"),
-            "settles_at": fact("time it settles, of 20", "kiedy się uspokaja, z 20"),
-            "swings_for_ever": fact("it never settles", "nigdy się nie uspokaja"),
+            "settles_at": fact("time from which it is calm, within the 20 shown", "od kiedy jest spokój, w pokazanych 20"),
+            "last_swing": fact("last swing shown against the first one", "ostatnie pokazane wahnięcie względem pierwszego", unit="%"),
+            "swings_for_ever": fact("it goes on swinging just as far", "waha się dalej tak samo mocno"),
             "grows_times": fact("growth of a reinforcing loop", "wzrost pętli wzmacniającej", unit="×"),
             "time_at_limit": fact("share of time pressed against a limit", "część czasu przy granicy", max=0.05,
                                   why="the curve is cut flat at its limit; lower gain or delay"),
@@ -44,13 +45,13 @@ class FeedbackLoop(Box):
     }
     TIME, TARGET, START, POWER = 20.0, 5.0, 9.0, 1.2
 
-    def _behaviour(self, p):
+    def _behaviour(self, p, longer=1):
         """x' = g x(t - d) / 4 when reinforcing; x' = -P tanh(g (x(t - d) - target) / P) when balancing.
 
         A heater or a gland has a greatest power P. It leaves the calm loop as it is, and an unstable one
         becomes a smooth swing of a certain size instead of slamming from wall to wall."""
-        n = 2000
-        h, lag = self.TIME / n, int(round(p.delay / self.TIME * n))
+        n = 2000 * longer
+        h, lag = self.TIME / 2000, int(round(p.delay / self.TIME * 2000))
         grow = p.kind == "reinforcing"
         x = np.empty(n + 1)
         x[0] = 0.6 if grow else self.START
@@ -58,16 +59,21 @@ class FeedbackLoop(Box):
             past = x[i - lag] if i >= lag else x[0]
             rate = p.gain / 4 * past if grow else -self.POWER * math.tanh(p.gain * (past - self.TARGET) / self.POWER)
             x[i + 1] = min(x[i] + h * rate, 1e6)
-        return np.linspace(0, self.TIME, n + 1), x
+        return np.linspace(0, self.TIME * longer, n + 1), x
 
     def facts(self, p):
         t, x = self._behaviour(p)
         if p.kind == "reinforcing":
-            return {"overshoot": None, "settles_at": None, "swings_for_ever": False, "grows_times": round(float(x[-1] / x[0]), 2), "time_at_limit": 0.0}
+            return {"overshoot": None, "settles_at": None, "last_swing": None, "swings_for_ever": False, "grows_times": round(float(x[-1] / x[0]), 2), "time_at_limit": 0.0}
         far = self.START - self.TARGET
-        settles = settled_from(t, x - self.TARGET, 0.08 * far)
+        later, beyond = self._behaviour(p, 3)
+        settles = settled_from(later, beyond - self.TARGET, 0.08 * far, self.TIME)
+        # Said only of what can be seen: the swings that are drawn, not the limit of the equation (1.57), near which they shrink for long.
+        swings = [v for v in swings_of(x - self.TARGET) if v > 0.02 * far]
+        steady = len(swings) > 1 and (swings[-1] > 0.9 * swings[0] or swings[-1] > 0.93 * swings[-2] and swings[-1] > 0.7 * swings[0])
         return {"overshoot": round(100 * max(self.TARGET - float(x.min()), 0) / far, 1), "settles_at": None if settles is None else round(settles, 1),
-                "swings_for_ever": bool(p.gain * p.delay > math.pi / 2), "grows_times": None,  # the exact limit of this equation
+                "last_swing": round(100 * swings[-1] / swings[0], 1) if len(swings) > 1 else None,
+                "swings_for_ever": bool(settles is None and steady), "grows_times": None,
                 "time_at_limit": round(float(((x <= 0.02) | (x >= 9.98)).mean()), 3)}
 
     def _setup(self, p):
@@ -147,23 +153,24 @@ class Bottleneck(Box):
         "title": {"en": "Pipeline with a bottleneck", "pl": "Proces z wąskim gardłem"},
         "says": {"en": "The slowest step sets the pace of the whole line; work piles up right in front of it.",
                  "pl": "Najwolniejszy krok narzuca tempo całości; praca piętrzy się tuż przed nim."},
-        "always": {"en": "each thing passes all the steps in the order given; every step has its own steady pace",
+        "always": {"en": "each thing passes all the steps in order; every step has its own steady pace",
                    "pl": "każda rzecz przechodzi wszystkie kroki po kolei; każdy krok ma swoje stałe tempo"},
-        "regime": "a step holds things up only when its speed is below what reaches it; the first slowest one is red",
+        "regime": "a step holds things up only when its speed is below what reaches it",
         "good_for": ["bottleneck", "throughput", "queue", "theory of constraints", "production line", "rate-limiting step", "enzyme", "team workflow",
                      "wąskie gardło", "przepustowość", "kolejka", "linia produkcyjna", "zator", "korek"],
         "shape": ["pipeline", "constraint", "queue"],
         "params": {
             "title": TITLE,
             "steps": items(["write", "review", "ship"], "Steps", "Kroki", 2, 6, max=18),
-            "speeds": items([5, 2, 4], "How much each step can pass", "Ile przepuszcza każdy krok", 2, 6, item="number"),
-            "arriving": number(0, 100000, 4, "How much arrives, {unit}", "Ile napływa, {unit}", 0.1, wide=True),
+            "speeds": items([5, 2, 4], "What each can pass", "Ile przepuszcza każdy krok", 2, 6, item="number"),
+            "arriving": number(0, 100000, 4, "Arriving, {unit}", "Ile napływa, {unit}", 0.1, wide=True),
             "result_name": words("comes out", "Word for the result", "Słowo na wynik", max=26),
-            "unit": words("per day", "Unit after a number, true for any number", "Jednostka po liczbie, dobra dla każdej liczby", max=16),
+            "unit": words("per day", "Unit", "Jednostka po liczbie, dobra dla każdej liczby", max=16),
         },
         "facts": {
             "output": fact("what comes out", "ile wychodzi"), "tightest": fact("the step that holds everything up", "krok, który wstrzymuje resztę"),
             "piles_up": fact("what piles up in front of it, per unit of time", "ile przybywa przed nim w jednostce czasu"),
+            "longest_queue_at": fact("the step with the longest queue", "krok z najdłuższą kolejką"),
         },
         "main": ["arriving"], "ghost": [],
         "example": {"steps": ["ideas", "script", "editing", "publishing"], "speeds": [8, 4, 1.5, 6], "arriving": 4,
@@ -184,7 +191,8 @@ class Bottleneck(Box):
 
     def facts(self, p):
         speeds, flow, tight = self._flows(p)
-        return {"output": float(f"{flow[-1]:.6g}"), "tightest": p.steps[tight] if tight >= 0 else None,
+        queues = [arrives - leaves for arrives, leaves in zip(flow, flow[1:])]
+        return {"output": float(f"{flow[-1]:.6g}"), "longest_queue_at": p.steps[queues.index(max(queues))] if max(queues) > 1e-9 else None, "tightest": p.steps[tight] if tight >= 0 else None,
                 "piles_up": round(flow[tight] - speeds[tight], 4) if tight >= 0 else 0.0}
 
     def _setup(self, p):
@@ -288,9 +296,9 @@ class StockAndFlow(Box):
         "title": {"en": "Tank: inflow, outflow, level", "pl": "Zbiornik: dopływ, odpływ, poziom"},
         "says": {"en": "The level changes only through the flows, and settles where outflow has caught up with inflow.",
                  "pl": "Poziom zmienia się tylko przez przepływy i ustala się tam, gdzie odpływ dogoni dopływ."},
-        "always": {"en": "a steady inflow, and in every step the same share of the level leaves; nothing else changes the level",
+        "always": {"en": "a steady inflow, and in every step the same share of the level leaves; nothing else",
                    "pl": "stały dopływ, a w każdym kroku ubywa ta sama część poziomu; nic innego poziomu nie zmienia"},
-        "regime": "settles at inflow / (drain / 100). A half-life: one step = one half-life, drain 50, inflow 0",
+        "regime": "settles at 100 x inflow / drain. Half-life: one step, drain 50, inflow 0",
         "good_for": ["stock and flow", "accumulation", "savings", "body weight", "drug concentration", "debt", "inventory", "CO2 in the air", "half-life",
                      "dopływ i odpływ", "stężenie leku", "oszczędności", "waga ciała", "dług", "kofeina", "okres półtrwania", "gromadzenie"],
         "shape": ["reservoir", "accumulation", "steady state"],
@@ -300,9 +308,9 @@ class StockAndFlow(Box):
             "in_name": words("inflow", "Name of the inflow", "Nazwa dopływu", max=24),
             "out_name": words("outflow", "Name of the outflow", "Nazwa odpływu", max=24),
             "inflow": number(0, 200, 8, "{in_name}: how much each time", "{in_name}: ile za każdym razem", 0.5, wide=True),
-            "drain": number(0, 95, 12, "{out_name}: share lost each time, %", "{out_name}: jaka część za każdym razem, %", 0.5),
+            "drain": number(0, 95, 12, "{out_name}: % lost each time", "{out_name}: jaka część za każdym razem, %", 0.5),
             "start": number(0, 1000, 10, "{stock_name} at the start", "{stock_name} na starcie", 1, wide=True),
-            "steps": integer(2, 60, 30, "How many steps", "Ile kroków"),
+            "steps": integer(2, 60, 30, "Steps", "Ile kroków"),
             "unit": words("", "Unit", "Jednostka", max=10),
             "x_label": words("time", "Horizontal axis", "Oś pozioma"),
         },
@@ -310,6 +318,7 @@ class StockAndFlow(Box):
             "end": fact("level at the end", "poziom na końcu"), "settles_at": fact("level it settles at", "poziom, na którym się ustala"),
             "way_done": fact("part of the way to that level", "jaka część drogi do tego poziomu", unit="%"),
             "half_way_after": fact("steps for half of the way", "po ilu krokach połowa drogi"), "rises": fact("the level rises", "poziom rośnie"),
+            "falls": fact("the level falls", "poziom spada"),
         },
         "main": ["inflow", "drain", "start"], "ghost": ["inflow", "drain", "start"],
         "example": {"stock_name": "caffeine in the blood", "in_name": "coffee", "out_name": "liver", "inflow": 10, "drain": 15,
@@ -327,9 +336,10 @@ class StockAndFlow(Box):
     def facts(self, p):
         share, end = p.drain / 100, float(self._level(p, p.steps))
         settle = p.inflow / share if share > 1e-9 else None
+        still = settle is None or abs(settle - p.start) < 1e-9       # there is no way to go
         return {"end": round(end, 2), "settles_at": None if settle is None else round(settle, 2),
-                "way_done": None if settle is None else round(100 * (1 - (1 - share) ** p.steps), 1),
-                "half_way_after": None if settle is None else round(math.log(0.5) / math.log(1 - share), 1), "rises": bool(end > p.start + 1e-9)}
+                "way_done": None if still else round(100 * (1 - (1 - share) ** p.steps), 1),
+                "half_way_after": None if still else round(math.log(0.5) / math.log(1 - share), 1), "rises": bool(end > p.start + 1e-9), "falls": bool(end < p.start - 1e-9)}
 
     def _setup(self, p):
         sides = same_scale(self, p)
@@ -409,19 +419,19 @@ class DisturbanceResponse(Box):
         "title": {"en": "A push, then the answer to it", "pl": "Zaburzenie i odpowiedź na nie"},
         "says": {"en": "Something pushes a level away once; the answer builds up with a delay and brings it back, sometimes a bit too far.",
                  "pl": "Coś raz wytrąca poziom z równowagi; odpowiedź narasta z opóźnieniem i sprowadza go z powrotem, czasem trochę za daleko."},
-        "always": {"en": "one push from outside, up or down, then an answer that grows with the distance from normal",
+        "always": {"en": "one push from outside, then an answer that grows with the distance from normal",
                    "pl": "jedno pchnięcie z zewnątrz, w górę albo w dół, potem odpowiedź, która rośnie z odległością od normy"},
-        "regime": "push below 0 knocks the level down; settles if strength > 0; swings past normal when strength x delay > 0.25, clearly from 1",
+        "regime": "settles if strength > 0; swings past normal when strength x delay > 0.25, clearly from 1",
         "good_for": ["blood sugar after a meal", "insulin", "fever", "shock and recovery", "stress response", "homeostasis", "central bank", "immune response", "training and recovery", "blood loss", "supply shock", "sudden drop",
                      "cukier po posiłku", "insulina", "gorączka", "reakcja na stres", "powrót do normy", "zaburzenie", "homeostaza", "odporność", "trening i regeneracja", "nagły spadek", "szok"],
         "shape": ["event and response", "return to normal", "behaviour over time", "delay"],
         "params": {
             "title": TITLE,
-            "push": number(-100, 100, 60, "{event_name}: how strong, below 0 = down", "{event_name}: jak mocno, poniżej 0 = w dół", 1),
+            "push": number(-100, 100, 60, "{event_name}, below 0 = down", "{event_name}: jak mocno, poniżej 0 = w dół", 1),
             "strength": number(0, 1, 0.5, "{answer_name}: how strong", "{answer_name}: jak silnie", 0.05),
             "delay": number(0.2, 10, 1, "{answer_name}: how late", "{answer_name}: jak późno", 0.1),
             "normal": number(0, 200, 100, "{normal_name}", "{normal_name}", 1),
-            "span": integer(5, 60, 20, "How long we watch", "Jak długo patrzymy"),
+            "span": integer(5, 60, 20, "Time shown", "Jak długo patrzymy"),
             "event_name": words("event", "Name of the event", "Nazwa zdarzenia", max=24),
             "level_name": words("level", "What is pushed", "Co zostaje wytrącone"),
             "answer_name": words("response", "Name of the answer", "Nazwa odpowiedzi"),
@@ -430,7 +440,7 @@ class DisturbanceResponse(Box):
         },
         "facts": {
             "peak": fact("highest level", "najwyższy poziom"), "lowest_after": fact("lowest level after the push", "najniższy poziom po zaburzeniu"),
-            "back_at": fact("time from which it stays near normal", "od kiedy zostaje blisko normy"),
+            "back_at": fact("time from which it stays near normal, within the time shown", "od kiedy zostaje blisko normy, w pokazanym czasie"),
             "dips_below": fact("it swings past normal to the other side", "przelatuje na drugą stronę normy"),
             "starts_up": fact("the push is upwards", "pchnięcie jest w górę"), "overshoots_to": fact("furthest level on the other side of normal", "najdalszy poziom po drugiej stronie normy"),
         },
@@ -439,10 +449,10 @@ class DisturbanceResponse(Box):
                     "answer_name": "insulin", "normal_name": "normal", "x_label": "half hours"},
     }
 
-    def _course(self, p):
+    def _course(self, p, longer=1):
         """x' = -strength y, y' = (x - y) / delay, from x = push and y = 0. Exact, from the eigenvalues.
         The answer is given as it works against the push: above zero while it pulls the level back."""
-        t = np.linspace(0, p.span, 1201)
+        t = np.linspace(0, p.span * longer, 1200 * longer + 1)
         s, d = p.strength, p.delay
         # x'' + x'/d + (s/d) x = 0 with x(0) = push, x'(0) = 0.
         half, inside = 1 / (2 * d), 1 / (4 * d * d) - s / d
@@ -463,11 +473,12 @@ class DisturbanceResponse(Box):
 
     def facts(self, p):
         t, x, _ = self._course(p)
-        back = settled_from(t, x, 0.05 * abs(p.push) + 1e-12)
+        later, beyond, _ = self._course(p, 4)
+        back = settled_from(later, beyond, 0.05 * abs(p.push) + 1e-12, p.span)
         other = float(x.min() if p.push > 0 else x.max())       # the end on the far side of normal
         past = abs(other) > 0.01 * abs(p.push) and other * p.push < 0
-        return {"peak": round(p.normal + float(x.max()), 2), "lowest_after": round(p.normal + float(x.min()), 2),
-                "back_at": None if back is None else round(back, 2), "dips_below": past, "starts_up": p.push > 0,
+        return {"peak": round(p.normal + max(float(x.max()), 0.0), 2), "lowest_after": round(p.normal + float(x.min()), 2),
+                "back_at": None if back is None else round(back, 2), "dips_below": past, "starts_up": p.push > 0 if p.push else None,
                 "overshoots_to": round(p.normal + other, 2) if past else None}
 
     def _setup(self, p):
@@ -533,9 +544,9 @@ class BalancePoint(Box):
         "title": {"en": "Where two forces balance", "pl": "Gdzie równoważą się dwie siły"},
         "says": {"en": "One line falls, one rises; they meet at the balance point, and shifting a line moves that point.",
                  "pl": "Jedna linia opada, druga rośnie; spotykają się w punkcie równowagi, a przesunięcie linii przesuwa ten punkt."},
-        "always": {"en": "two straight lines, one falling and one rising; the green dot is where they cross",
+        "always": {"en": "two straight lines, one falling and one rising",
                    "pl": "dwie proste, jedna opada, druga rośnie; zielony punkt to ich przecięcie"},
-        "regime": "a very steep line (slope 8 and more) is nearly fixed: a shift then moves the other axis",
+        "regime": "a line of slope 8 and more is nearly fixed: a shift then moves the other axis",
         "good_for": ["supply and demand", "equilibrium", "price", "trade-off", "optimal effort", "cost against benefit",
                      "popyt i podaż", "równowaga", "cena", "kompromis", "koszt i korzyść", "rynek"],
         "shape": ["equilibrium", "crossing lines", "shift"],
@@ -543,8 +554,8 @@ class BalancePoint(Box):
             "title": TITLE,
             "falling_name": words("demand", "Falling line", "Linia opadająca", max=28),
             "rising_name": words("supply", "Rising line", "Linia rosnąca", max=28),
-            "falling_shift": number(-3, 3, 1.5, "{falling_name}: more or less", "{falling_name}: więcej lub mniej", 0.1),
-            "rising_shift": number(-3, 3, 0, "{rising_name}: line up or down", "{rising_name}: linia w górę lub w dół", 0.1),
+            "falling_shift": number(-3, 3, 1.5, "{falling_name}: up or down", "{falling_name}: więcej lub mniej", 0.1),
+            "rising_shift": number(-3, 3, 0, "{rising_name}: up or down", "{rising_name}: linia w górę lub w dół", 0.1),
             "falling_slope": number(0.1, 10, 0.8, "{falling_name}: steepness", "{falling_name}: stromość", 0.1),
             "rising_slope": number(0.1, 10, 0.7, "{rising_name}: steepness", "{rising_name}: stromość", 0.1),
             "x_label": words("quantity", "Horizontal axis", "Oś pozioma"), "y_label": words("price", "Vertical axis", "Oś pionowa"),
@@ -761,7 +772,7 @@ class CompoundGrowth(Box):
         "title": {"en": "Compounding against steady growth", "pl": "Procent składany kontra stały przyrost"},
         "says": {"en": "Growth on growth looks like nothing at first and then leaves the straight line far behind.",
                  "pl": "Wzrost od wzrostu z początku wygląda na nic, a potem zostawia prostą daleko w tyle."},
-        "always": {"en": "both start equal and grow at the same rate; only the curved one also grows on what it has already gained",
+        "always": {"en": "both start equal and grow at the same rate; only the curved one also grows on its gains",
                    "pl": "obie zaczynają równo i rosną w tym samym tempie; tylko krzywa rośnie też od tego, co już zyskała"},
         "regime": "doubles about every 70 / rate periods",
         "good_for": ["compound interest", "exponential growth", "habits 1% better", "inflation", "population", "epidemic", "savings",
@@ -769,7 +780,7 @@ class CompoundGrowth(Box):
         "shape": ["exponential", "comparison", "doubling"],
         "params": {
             "title": TITLE,
-            "start": number(1, 1000, 100, "Amount at the start", "Ile na starcie", 1),
+            "start": number(1, 1000, 100, "At the start", "Ile na starcie", 1),
             "rate": number(0.5, 30, 8, "Growth per period, %", "Wzrost na okres, %", 0.5),
             "periods": integer(5, 60, 30, "How long: {x_label}", "Jak długo: {x_label}"),
             "compound_name": words("compounding", "Name of the compounding curve", "Nazwa krzywej składanej", max=32),
@@ -843,9 +854,9 @@ class NetworkSpread(Box):
         "title": {"en": "Spreading through a network", "pl": "Rozprzestrzenianie się w sieci"},
         "says": {"en": "It passes from neighbour to neighbour; a small change in chance or in links decides whether it dies out or reaches everyone.",
                  "pl": "Przechodzi od sąsiada do sąsiada; mała zmiana szansy lub liczby połączeń decyduje, czy wygaśnie, czy dotrze do wszystkich."},
-        "always": {"en": "it passes only along drawn links, with one try per link and direction; who has it keeps it",
+        "always": {"en": "it passes only along drawn links, one try each; who has it keeps it",
                    "pl": "przechodzi tylko po narysowanych połączeniach, jedna próba na połączenie; kto ma, ten zatrzymuje"},
-        "regime": "links x chance: under about 1.3 it mostly dies out, over about 2.3 it reaches most; between them luck (`draw`) decides",
+        "regime": "links x chance: under 1.3 it mostly dies out, over 2.3 it reaches most; between them luck (draw) decides",
         "good_for": ["epidemic", "viral content", "rumour", "word of mouth", "contagion", "cascade", "innovation adoption",
                      "epidemia", "wirus", "plotka", "viral", "zarażanie", "rozprzestrzenianie", "poczta pantoflowa"],
         "shape": ["network", "spread", "critical mass"],
@@ -854,8 +865,8 @@ class NetworkSpread(Box):
             "people": integer(10, 70, 45, "Nodes", "Węzły"),
             "links": number(1.5, 8, 4, "Links per node", "Połączeń na węzeł", 0.1),
             "chance": number(0, 1, 0.45, "Chance to pass on", "Szansa przekazania", 0.01),
-            "start": integer(1, 5, 1, "Where it starts, nodes", "Ile węzłów na starcie"),
-            "draw": integer(1, 20, 1, "Another try with the same chance", "Inny los przy tej samej szansie"),
+            "start": integer(1, 5, 1, "Nodes at the start", "Ile węzłów na starcie"),
+            "draw": integer(1, 20, 1, "Another try", "Inny los przy tej samej szansie"),
             "reached_name": words("reached", "Word for reached", "Słowo: dotarło do"),
         },
         "facts": {

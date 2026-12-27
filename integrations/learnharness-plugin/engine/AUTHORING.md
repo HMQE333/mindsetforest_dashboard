@@ -69,10 +69,10 @@ The whole film is checked, not only its end: words must not run over words on th
 - `title`, `says`, `always`, every `label`: `{"en": ..., "pl": ...}`. `good_for` (Polish words too), `shape`: lists of short strings.
 - `always` (English at most 110 characters): what the fixed parts of the picture claim whatever the words are. Another
   subject may use the box only where this is true.
-- `regime` (optional, English): where in the numbers the behaviour changes: `"gain x delay above 1.57 never settles"`.
+- `regime` (optional, English): where in the numbers the behaviour changes: `"gain x delay from 2 swings on"`.
 - `facts`: 1 to 6 entries `name: {"label": ..., "unit": ""}`, and `def facts(self, p)` returning exactly these names: numbers,
   True or False, a short text, or None for what never happens. They describe the FINAL picture and come from the same methods that
-  draw it. They do not depend on the view or on words, and at least one changes with the sliders. Where numbers make the picture
+  draw it. A yes or no and a word such as "grows" say what is seen there, not what would happen after the end. They do not depend on the view or on words, and at least one changes with the sliders. Where numbers make the picture
   misleading, add `"min"`, `"max"` or `"is"` and `"why"`: `{"label": ..., "max": 0.05, "why": "cut flat at its limit; lower gain"}`.
 - `main`: 1 to 3 parameters worth moving first (numbers, choices, switches). `ghost`: `[]`, unless the box draws `self.versus`.
 - A number's label may name a text parameter: `"{load_name}, kg"` becomes "pressure, kg".

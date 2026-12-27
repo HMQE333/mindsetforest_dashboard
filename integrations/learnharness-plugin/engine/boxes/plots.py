@@ -3,7 +3,7 @@
 import numpy as np
 
 from box import *
-from boxes.common import CurveNames, ghost_curve, other_side, same_scale
+from boxes.common import CurveNames, ghost_curve, other_side, plate, same_scale
 
 
 def _span(p):
@@ -20,6 +20,23 @@ X_MAX = number(-100, 100, 6, "To x", "Do x", 0.5)
 def _known(value, places=4):
     """A number for facts, or None where the formula has none."""
     return round(float(value), places) if np.isfinite(value) else None
+
+
+def _meets(f, a, b):
+    """Does f really pass zero between a and b, where it has different signs? At a pole (1/x) it does not: it grows on the way."""
+    at_a, at_b = (float(f(np.array([v]))[0]) for v in (a, b))
+    if not (np.isfinite(at_a) and np.isfinite(at_b)):
+        return False
+    start = max(abs(at_a), abs(at_b))
+    for _ in range(40):
+        middle = (a + b) / 2
+        here = float(f(np.array([middle]))[0])
+        if not np.isfinite(here):
+            return False
+        if here == 0:
+            return True
+        a, b, at_a, at_b = (middle, b, here, at_b) if here * at_a > 0 else (a, middle, at_a, here)
+    return max(abs(at_a), abs(at_b)) <= start * (1 + 1e-9)
 
 
 def _row(area):
@@ -47,7 +64,8 @@ class FunctionPlot(Box):
             "x_label": words("x", "Horizontal axis", "Oś pozioma"), "y_label": words("y", "Vertical axis", "Oś pionowa"),
         },
         "facts": {
-            "lowest": fact("lowest value shown", "najmniejsza wartość na obrazie"), "highest": fact("highest value shown", "największa wartość na obrazie"),
+            "lowest": fact("lowest value (never = it runs out of the picture below)", "najmniejsza wartość (nigdy = ucieka z obrazu dołem)"),
+            "highest": fact("highest value (never = it runs out of the picture above)", "największa wartość (nigdy = ucieka z obrazu górą)"),
             "lowest_at": fact("x of the lowest value", "x najmniejszej wartości"), "highest_at": fact("x of the highest value", "x największej wartości"),
             "zeros": fact("how many times it crosses zero", "ile razy przecina zero"),
         },
@@ -66,19 +84,26 @@ class FunctionPlot(Box):
         if np.isnan(seen).all():
             return dict.fromkeys(self.manifest["facts"])
         low, high = int(np.nanargmin(seen)), int(np.nanargmax(seen))
-        sign = np.sign(np.round(seen[~np.isnan(seen)], 9))
-        sign = sign[sign != 0]
-        jumps = np.abs(np.diff(seen[~np.isnan(seen)])) > 50 * max(np.nanpercentile(np.abs(np.diff(seen)), 50), 1e-9)   # 1/x does not cross zero
-        plain = not jumps.any()
-        return {"lowest": _known(seen[low]), "highest": _known(seen[high]), "lowest_at": _known(self.xs[low], 3), "highest_at": _known(self.xs[high], 3),
-                "zeros": int((np.diff(sign) != 0).sum()) if plain else None}
+        # The place of every value that is not zero: a crossing lies between two neighbours of different sign.
+        at = np.nonzero(np.abs(np.nan_to_num(seen)) > 1e-9)[0]
+        turns = [(i, j) for i, j in zip(at, at[1:]) if seen[i] * seen[j] < 0 and np.isfinite(ys[i:j + 1]).all()]
+        here = lambda x: self.f(x=x, a=float(p.a), b=float(p.b), c=float(p.c)) * np.ones(len(x))        # noqa: E731
+        zeros = int(sum(j > i + 1 or _meets(here, self.xs[i], self.xs[j]) for i, j in turns))
+        bottom, top = self._range([p])
+        inside = lambda k: bottom <= seen[k] <= top                                                     # noqa: E731
+        return {"lowest": _known(seen[low]) if inside(low) else None, "highest": _known(seen[high]) if inside(high) else None,
+                "lowest_at": _known(self.xs[low], 3) if inside(low) else None, "highest_at": _known(self.xs[high], 3) if inside(high) else None, "zeros": zeros}
+
+    def _range(self, sides):
+        """Lowest and highest place of the picture, with room for the sway of a."""
+        return steady_range(np.concatenate([v for q in sides for v in (self.values(q.a, q), self.values(1.6 * q.a, q))]), zero=True)
 
     def _setup(self, p):
         ys = self._formula(p)
         lo, hi = _span(p)
         if not np.isfinite(ys).any():
             raise ValueError("the formula has no value anywhere between these x")
-        y = steady_range(np.concatenate([v for q in same_scale(self, p) for v in (self.values(q.a, q), self.values(1.6 * q.a, q))]), zero=True)
+        y = self._range(same_scale(self, p))
         top, rest = body(p).cut("top", 1.2 if narrow() else 0.65, 0.05)
         self.plot = Plot(rest, (lo, hi), y, p.x_label, p.y_label)
         used = [n for n in "abc" if any(ch == n for ch in _names(p.expression))]
@@ -168,10 +193,12 @@ class CompareCurves(Box):
             "x_min": number(-100, 100, 0, "From x", "Od x", 0.5), "x_max": number(-100, 100, 5, "To x", "Do x", 0.5),
             "x_label": words("x", "Horizontal axis", "Oś pozioma"), "y_label": words("", "Vertical axis", "Oś pionowa"),
             "show_gap": switch(True, "Shade the gap", "Zacieniuj różnicę"),
+            "mark_x": items([], "x where both values are written", "x, przy którym zapisać obie wartości", 0, 1, item="number"),
         },
         "facts": {
-            "first_crossing": fact("where they first cross", "gdzie przecinają się pierwszy raz"), "crossings": fact("how many times they cross", "ile razy się przecinają"),
+            "first_crossing": fact("where they are first equal", "gdzie są pierwszy raz równe"), "crossings": fact("how many times they are equal", "ile razy są równe"),
             "first_end": fact("the first one at the end", "pierwsza na końcu"), "second_end": fact("the second one at the end", "druga na końcu"),
+            "first_marked": fact("the first one at the marked x", "pierwsza przy zaznaczonym x"), "second_marked": fact("the second one at the marked x", "druga przy zaznaczonym x"),
         },
         "main": ["x_max"], "ghost": [],
         "example": {"first": "20*x", "second": "8*1.5^x", "first_name": "steady work", "second_name": "compounding",
@@ -182,9 +209,11 @@ class CompareCurves(Box):
         """(x, first, second, places where they meet)."""
         xs = np.linspace(*_span(p), 401)
         first, second = curve_function(p.first)(xs), curve_function(p.second)(xs)
-        d, cross = first - second, []
+        size = np.nan_to_num(np.abs(first) + np.abs(second))
+        d, cross = np.where(np.abs(first - second) <= 1e-12 * size, 0.0, first - second), []
+        gap = lambda x: curve_function(p.first)(x) - curve_function(p.second)(x)        # noqa: E731
         for i in range(400):
-            if np.isfinite(d[i]) and np.isfinite(d[i + 1]) and (d[i] == 0 or d[i] * d[i + 1] < 0) and d[i] != d[i + 1]:
+            if np.isfinite(d[i]) and np.isfinite(d[i + 1]) and d[i] != d[i + 1] and (d[i] == 0 or d[i] * d[i + 1] < 0 and _meets(gap, xs[i], xs[i + 1])):
                 t = d[i] / (d[i] - d[i + 1])
                 cross.append((xs[i] + t * (xs[i + 1] - xs[i]), first[i] + t * (first[i + 1] - first[i])))
         if d[-1] == 0 and d[-2] != 0:
@@ -192,16 +221,62 @@ class CompareCurves(Box):
         return xs, first, second, cross
 
     def facts(self, p):
-        _, first, second, cross = self._both(p)
-        return {"first_crossing": _known(cross[0][0], 3) if cross else None, "crossings": len(cross), "first_end": _known(first[-1]), "second_end": _known(second[-1])}
+        xs, first, second, cross = self._both(p)
+        marked = self._marked(p) or (None, np.nan, np.nan)
+        there = np.isfinite(first) & np.isfinite(second)
+        same = there.any() and not (np.abs(first - second)[there] > 1e-9 * (1 + np.abs(first[there]))).any()
+        return {"first_crossing": "equal everywhere" if same else _known(cross[0][0], 3) if cross else None, "crossings": "equal everywhere" if same else len(cross),
+                "first_end": _known(first[-1]), "second_end": _known(second[-1]), "first_marked": _known(marked[1]), "second_marked": _known(marked[2])}
 
+    def _marked(self, p):
+        """(x, first, second) at the marked place, or None: nothing marked, or a place outside the picture."""
+        lo, hi = _span(p)
+        if not p.mark_x or not lo <= p.mark_x[0] <= hi:
+            return None
+        x = np.array([float(p.mark_x[0])])
+        return float(x[0]), float(curve_function(p.first)(x)[0]), float(curve_function(p.second)(x)[0])
+
+    def _mark(self, p):
+        """A line up from the marked x, and beside it what each curve is worth there."""
+        got, a = self._marked(p), self.plot.area
+        if got is None:
+            return []
+        parts, here = [], []
+        for value, color in zip(got[1:], (BLUE, YELLOW)):
+            if np.isfinite(value) and self.plot.y[0] <= value <= self.plot.y[1]:
+                here.append((self.plot.at(got[0], value), value, color))
+        if not here:
+            return []
+        parts.append(dashed((here[0][0][0], a.y0), max((at for at, _, _ in here), key=lambda at: at[1]), INK, 2.5, opacity=0.8))
+        parts += [dot(at, 0.13, color) for at, _, color in here]
+        words_ = [label(fmt(value), 0.36, color, weight="SemiBold") for _, value, color in here]
+        # Each number goes where the fewest lines run: around its dot, clear of the other one.
+        lines = np.concatenate([np.stack([self.plot.px(self.xs), np.nan_to_num(self.plot.py(ys), nan=1e6)], 1) for ys in (self.a, self.b)]
+                               + [[(here[0][0][0], y) for y in np.linspace(a.y0, max(at[1] for at, _, _ in here), 30)]])
+        taken = []
+        for (at, _, _), word in zip(here, words_):
+            half = np.array([word.get_width() / 2, word.get_height() / 2])
+            best = None
+            for across in (1, -1):
+                for up in (0.55, -0.55, 0, 0.95, -0.95, 1.35, -1.35, 1.75):
+                    spot = np.array(at) + (across * (0.3 + half[0]), up)
+                    if (spot - half < (a.x0, a.y0)).any() or (spot + half > (a.x1, a.y1)).any():
+                        continue
+                    cost = (np.abs(lines - spot) < half + 0.05).all(1).sum() + abs(up) + 100 * sum((np.abs(spot - o) < half + h + 0.08).all() for o, h in taken) + 100 * sum(
+                        (np.abs(np.array(dot_[0]) - spot) < half + 0.15).all() for dot_ in here)
+                    if best is None or cost < best[0]:
+                        best = cost, spot
+            if best:
+                taken.append((best[1], half))
+                parts += plate(word.shift(np.array([*best[1], 0.0])))
+        return parts
     def _setup(self, p):
         self.xs, self.a, self.b, cross = self._both(p)
         top, rest = body(p).cut("top", 1.1 if narrow() else 0.6, 0.05)
         everything = np.concatenate([v for q in same_scale(self, p) for v in self._both(q)[1:3]])
         self.plot = Plot(rest, _span(p), steady_range(everything, zero=True), p.x_label, p.y_label)
         self.base = [title(p.title), legend([(p.first_name, BLUE), (p.second_name, YELLOW)], top, 0.32), self.plot.mob]
-        self.cross = cross[:6]
+        self.cross, self.mark, self.mark_from = cross[:24], self._mark(p), (self._marked(p) or (np.inf,))[0]
 
     def _draw(self, p, u):
         n = max(2, int(u * 400) + 1)
@@ -217,7 +292,7 @@ class CompareCurves(Box):
             if x <= xs[-1]:
                 at = self.plot.at(x, y)
                 parts += [dashed(at, (at[0], self.plot.area.y0), MUTED), ring(at, 0.16, INK, 3.5)]
-        return parts
+        return parts + (self.mark if xs[-1] >= self.mark_from else [])
 
     def build(self, p):
         self._setup(p)
@@ -417,9 +492,9 @@ class WaveSum(Box):
         "title": {"en": "Two waves added", "pl": "Suma dwóch fal"},
         "says": {"en": "Two rhythms add up point by point: they strengthen, cancel or beat against each other.",
                  "pl": "Dwa rytmy dodają się punkt po punkcie: wzmacniają się, znoszą albo dudnią."},
-        "always": {"en": "both waves are at the same place at the same time, and their sum is always drawn",
+        "always": {"en": "both waves are at the same place at the same time",
                    "pl": "obie fale są w tym samym miejscu w tym samym czasie, a ich suma jest zawsze narysowana"},
-        "regime": "equal waves: phase 0 doubles, 180 cancels; nearly equal ones beat, as many beats on screen as the difference",
+        "regime": "equal waves: phase 0 doubles, 180 cancels; unequal ones beat as often as they differ",
         "good_for": ["interference", "superposition", "beats", "noise cancelling", "sound", "cycles in and out of phase", "guitar tuning",
                      "interferencja", "dudnienia", "dźwięk", "fale", "strojenie gitary", "wygłuszanie hałasu", "faza"],
         "shape": ["wave", "sum", "phase"],
@@ -430,13 +505,13 @@ class WaveSum(Box):
             "sum_name": words("A + B", "Name of the sum", "Nazwa sumy"),
             "height_a": number(0, 2, 1, "{first_name}: height", "{first_name}: wysokość", 0.05),
             "height_b": number(0, 2, 1, "{second_name}: height", "{second_name}: wysokość", 0.05),
-            "waves_a": number(0.5, 40, 4, "{first_name}: waves on screen", "{first_name}: ile fal na ekranie", 0.1),
-            "waves_b": number(0.5, 40, 4, "{second_name}: waves on screen", "{second_name}: ile fal na ekranie", 0.1),
+            "waves_a": number(0.5, 40, 4, "{first_name}: waves", "{first_name}: ile fal na ekranie", 0.1),
+            "waves_b": number(0.5, 40, 4, "{second_name}: waves", "{second_name}: ile fal na ekranie", 0.1),
             "phase": number(0, 360, 90, "{second_name}: shift, degrees", "{second_name}: przesunięcie, stopnie", 5),
         },
         "facts": {
             "beats": fact("times it swells on screen", "ile razy wzbiera na ekranie"), "strongest": fact("greatest height of the sum", "największa wysokość sumy"),
-            "weakest": fact("smallest height of the sum", "najmniejsza wysokość sumy"), "cancels": fact("somewhere they cancel out", "gdzieś się znoszą"),
+            "weakest": fact("height of the sum where it swells least", "wysokość sumy tam, gdzie wzbiera najmniej"), "cancels": fact("somewhere they cancel out", "gdzieś się znoszą"),
         },
         "main": ["waves_b", "phase", "height_b"], "ghost": [],
         "example": {"waves_a": 20, "waves_b": 23, "phase": 0, "sum_name": "what you hear"},
@@ -448,10 +523,15 @@ class WaveSum(Box):
         return np.sqrt(np.maximum(p.height_a ** 2 + p.height_b ** 2 + 2 * p.height_a * p.height_b * np.cos(turn), 0))
 
     def facts(self, p):
-        height = self._swell(p, np.linspace(0, 1, 4001))
-        low, high = float(height.min()), float(height.max())
+        u = np.linspace(0, 1, 12001)
+        height = self._swell(p, u)
+        both = np.abs(p.height_a * np.sin(2 * np.pi * p.waves_a * u) + p.height_b * np.sin(2 * np.pi * p.waves_b * u + np.radians(p.phase)))
+        low, high = float(height.min()), float(both.max())
+        # They cancel where the sum lies still for a whole wave, not where it only passes the middle.
+        near = np.abs(u - u[int(np.argmin(height))]) <= 0.5 / max(p.waves_a, p.waves_b)
+        still = both[near].max() < 0.35 * high
         return {"beats": round(abs(p.waves_a - p.waves_b), 2) if p.height_a and p.height_b else 0, "strongest": round(high, 3), "weakest": round(low, 3),
-                "cancels": bool(low < 0.05 * max(p.height_a, p.height_b) and high > 0) or bool(high < 0.05 and p.height_a > 0)}
+                "cancels": bool(low < 0.05 * max(p.height_a, p.height_b) and (still or high < 0.05))}
 
     def _setup(self, p):
         area = body(p)

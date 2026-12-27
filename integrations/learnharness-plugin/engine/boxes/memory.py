@@ -11,19 +11,19 @@ class MemoryPalace(Box):
     manifest = {
         "id": "memory_palace",
         "title": {"en": "Memory palace", "pl": "Pałac pamięci"},
-        "says": {"en": "A walk through places you know; in each one a vivid image holds one thing to remember.",
+        "says": {"en": "On a walk through places you know a vivid image in each holds one thing to remember.",
                  "pl": "Spacer po znanych miejscach; w każdym żywy obraz trzyma jedną rzecz do zapamiętania."},
-        "always": {"en": "a walk in one order; one image in each place stands for one fact",
+        "always": {"en": "a walk in one order; each image stands for one fact",
                    "pl": "spacer w jednej kolejności; jeden obraz w każdym miejscu oznacza jeden fakt"},
         "good_for": ["mnemonic", "memorising a list", "method of loci", "speech without notes", "vocabulary", "exam",
                      "pałac pamięci", "zapamiętać listę", "mnemotechnika", "nauka na pamięć", "egzamin", "słówka"],
         "shape": ["path", "place and image", "ordered list"],
         "params": {
             "title": TITLE,
-            "places": items(["front door", "hall mirror", "sofa", "fridge"], "Places on the walk", "Miejsca na trasie", 2, 8, max=16),
+            "places": items(["front door", "hall mirror", "sofa", "fridge"], "Places", "Miejsca na trasie", 2, 8, max=16),
             "images": items(["giant key", "crying clown", "sleeping bear", "singing milk"], "Image left in each place", "Obraz zostawiony w każdym miejscu", 2, 8, max=28),
-            "facts": items(["fact 1", "fact 2", "fact 3", "fact 4"], "What each image stands for", "Co oznacza każdy obraz", 2, 8, max=20),
-            "hide_facts": switch(False, "Hide the answers (quiz)", "Ukryj odpowiedzi (sprawdzian)"),
+            "facts": items(["fact 1", "fact 2", "fact 3", "fact 4"], "What it stands for", "Co oznacza każdy obraz", 2, 8, max=20),
+            "hide_facts": switch(False, "Hide the answers", "Ukryj odpowiedzi (sprawdzian)"),
         },
         "facts": {"places": fact("places on the walk", "miejsca na trasie"), "answers_hidden": fact("the answers are hidden", "odpowiedzi są ukryte")},
         "main": ["hide_facts"], "ghost": [],
@@ -115,20 +115,20 @@ class AnalogyBridge(Box):
         "title": {"en": "Analogy: the known carries the new", "pl": "Analogia: znane niesie nowe"},
         "says": {"en": "Part by part, something you know matches something new, up to the place where the likeness breaks.",
                  "pl": "Część po części coś znanego pasuje do nowego, aż do miejsca, w którym podobieństwo się kończy."},
-        "always": {"en": "each part on the left truly matches the part on its right; it compares two things and shows no process",
+        "always": {"en": "each part on the left truly matches the one on its right; a comparison, no process",
                    "pl": "każda część po lewej naprawdę odpowiada części po prawej; to porównanie, a nie przebieg"},
         "good_for": ["analogy", "metaphor", "transfer of knowledge", "explaining the new by the known", "limits of a comparison",
                      "analogia", "metafora", "porównanie do", "co jest jak co", "podobieństwo"],
         "shape": ["mapping", "correspondence", "comparison of structures"],
         "params": {
             "title": TITLE,
-            "known": words("water in pipes", "What you know", "To, co znasz", max=28),
-            "new": words("electric current", "What is new", "To, co nowe", max=28),
-            "known_parts": items(["pump", "pipe width", "flow"], "Parts of the known", "Części znanego", 2, 5, max=18),
-            "new_parts": items(["battery", "resistance", "current"], "Matching parts of the new", "Pasujące części nowego", 2, 5, max=18),
-            "links": items(["pushes", "limits", "moves"], "What each pair has in common", "Co łączy każdą parę", 0, 5, max=18),
-            "break_at": integer(0, 5, 0, "Pair where the likeness stops (0 = none)", "Para, przy której podobieństwo się kończy (0 = żadna)"),
-            "breaks": words("a cut pipe leaks, a cut wire does not", "Where the likeness stops and what is true there", "Gdzie podobieństwo się kończy i co jest prawdą", max=240),
+            "known": words("water in pipes", "What you know", "To, co znasz", max=60),
+            "new": words("electric current", "What is new", "To, co nowe", max=60),
+            "known_parts": items(["pump", "pipe width", "flow"], "Parts of the known", "Części znanego", 2, 4, max=40),
+            "new_parts": items(["battery", "resistance", "current"], "Matching parts of the new", "Pasujące części nowego", 2, 4, max=40),
+            "links": items(["pushes", "limits", "moves"], "What the pair shares", "Co łączy każdą parę", 0, 4, max=28),
+            "break_at": integer(0, 4, 0, "Pair where it stops (0 = none)", "Para, przy której podobieństwo się kończy (0 = żadna)"),
+            "breaks": words("a cut pipe leaks, a cut wire does not", "Where it stops and what is true there", "Gdzie podobieństwo się kończy i co jest prawdą", max=240),
         },
         "facts": {"pairs": fact("matched parts", "dopasowane części"), "stops_at": fact("the pair where it stops", "para, przy której się kończy")},
         "main": ["break_at"], "ghost": [],
@@ -145,44 +145,67 @@ class AnalogyBridge(Box):
         return {"pairs": n, "stops_at": p.known_parts[p.break_at - 1] if 0 < p.break_at <= n else None}
 
     def _setup(self, p):
-        rest, n = body(p), self._count(p)
-        self.end = []
-        if p.breaks:
-            # As high as the sentence needs: what is true instead is the half that must not be lost.
-            wide = rest.w - (1.05 if narrow() else 1.25)
-            words_ = label(p.breaks, 0.34, INK, width=wide, lines=8 if narrow() else 5, align="left")
-            foot, rest = rest.cut("bottom", max(words_.get_height() + 0.35, 0.8), 0.15)
-            words_.shift(np.array([rest.x0 + rest.w - wide - 0.15, foot.cy, 0.0]) - np.array([0.0, float(words_.get_center()[1]), 0.0]))
-            self.end = [card(foot, RED, RED, 0.1, 2, 0.12), _cross((foot.x0 + 0.45, foot.cy), 0.16, RED, 6), words_]
-        heads, rows = rest.cut("top", 0.95 if narrow() else 0.75, 0.05)
-        side = 3.4 if narrow() else 4.4
-        self.heads = [label(p.known, 0.4 if narrow() else 0.44, BLUE, at=(heads.x0 + side / 2, heads.cy), width=side, lines=2, weight="SemiBold"),
-                      label(p.new, 0.4 if narrow() else 0.44, YELLOW, at=(heads.x1 - side / 2, heads.cy), width=side, lines=2, weight="SemiBold")]
-        self.pairs = []
-        for k, strip in enumerate(rows.rows(n, 0.0)):
-            half = min(strip.h * 0.46, 0.52)
-            left = Area(strip.x0, strip.cy - half, strip.x0 + side, strip.cy + half)
-            right = Area(strip.x1 - side, strip.cy - half, strip.x1, strip.cy + half)
-            broken = p.break_at == k + 1
-            two = 2 if half > 0.4 * sized(0.34) / 0.34 else 1
-            word = label(p.links[k], 0.32, MUTED if broken else GREEN, width=right.x0 - left.x1 - 0.2, lines=2 if strip.h > 0.95 else 1) if k < len(p.links) and strip.h > 0.6 else None
-            if word and word.cut:       # rather no word than half of one: the two parts say most of it
-                word = None
-            # The arrow makes room for its word: under one line, or under two.
-            low = strip.cy - (0 if not word else min(strip.h / 2 - 0.1, 0.42) if word.get_height() > 0.5 and strip.h <= 1.2 else 0.24)
-            if word:
-                word.shift(np.array([strip.cx, low + 0.11 + word.get_height() / 2, 0.0]) - np.array([0.0, float(word.get_center()[1]), 0.0]))
-            a, b = (left.x1 + 0.12, low), (right.x0 - 0.12, low)
-            # Where the likeness stops both parts stay true, so nothing is crossed out: the pair only steps back.
-            known = [card(left, MUTED if broken else BLUE, PANEL, 1, 2.5, 0.12), label(p.known_parts[k], self._size(p.known_parts[k], side), INK, at=left.center, width=side - 0.14, lines=two)]
-            new = [card(right, MUTED if broken else YELLOW, PANEL, 1, 2.5, 0.12), label(p.new_parts[k], self._size(p.new_parts[k], side), INK, at=right.center, width=side - 0.14, lines=two)]
-            self.pairs.append((known, new, a, b, broken, word))
-        self.base = [title(p.title)]
+        n = self._count(p)
+        # Whole words come first: narrow cards with the common word over the arrow; when a part is too long for that, wide cards with
+        # the common word under them, then all a little smaller; the common word is left out only when there is no room for it at all.
+        tries = ([(3.4, "over", 1), (4.0, "under", 1), (4.1, "under", 0.85), (4.1, "none", 1), (4.15, "none", 0.7)] if narrow() else
+                 [(4.4, "over", 1), (5.0, "over", 1), (5.6, "over", 1), (6.0, "under", 1), (6.0, "under", 0.88), (6.2, "none", 0.88), (6.3, "none", 0.7)])
+        for side, how, scale in tries:
+            # In the tightest one the two headings are the title.
+            self.base = [title(p.title)] if scale > 0.7 else []
+            self.end, rest = self._foot(p, body(p) if self.base else Area(BODY.x0, BODY.y0, BODY.x1, 3.75), scale)
+            self.heads, self.pairs, whole = self._pairs(p, rest, n, side, how, scale)
+            if whole:
+                break
 
     @staticmethod
-    def _size(text, side):
-        """Words on two lines are a little smaller, to stay clear of the frame."""
-        return 0.31 if narrow() and text_width(text, 0.36) > side - 0.14 else 0.36
+    def _foot(p, area, scale):
+        """(where the likeness ends, the rest of the area). As high as the sentence needs: what is true instead must not be lost."""
+        if not p.breaks:
+            return [], area
+        side = 0.45 if scale > 0.7 or not narrow() else 0.3
+        wide = area.w - side - (0.6 if narrow() else 0.8)
+        words_ = label(p.breaks, 0.34 * scale, INK, width=wide, lines=8 if narrow() else 5, align="left")
+        foot, rest = area.cut("bottom", max(words_.get_height() + 0.35 * scale, 0.8), 0.15 * scale)
+        words_.shift(np.array([area.x0 + area.w - wide - 0.15, foot.cy, 0.0]) - np.array([0.0, float(words_.get_center()[1]), 0.0]))
+        return [card(foot, RED, RED, 0.1, 2, 0.12), _cross((foot.x0 + side, foot.cy), 0.16, RED, 6), words_], rest
+
+    def _pairs(self, p, area, n, side, how, scale):
+        """(the two headings, the pairs, whether every word is whole) with cards `side` wide and the common words `how` they stand."""
+        size = (0.4 if narrow() else 0.44) * scale
+        heads = [label(text, size, color, width=side, height=1.5, weight="SemiBold", smallest=0.3) for text, color in ((p.known, BLUE), (p.new, YELLOW))]
+        tall = max([m.get_height() for m in heads if len(m.submobjects)], default=0.4) + 0.25 * scale
+        top, rows = area.cut("top", max(tall, 0.7), 0.02)
+        for mob, x in zip(heads, (top.x0 + side / 2, top.x1 - side / 2)):
+            mob.shift(np.array([x, top.cy, 0.0]))
+        pairs, whole = [], not any(m.cut for m in heads)
+        for k, strip in enumerate(rows.rows(n, 0.0)):
+            text = p.links[k] if k < len(p.links) and clean(p.links[k]) else ""
+            foot = sized(0.32) * 1.3 if how == "under" and text else 0.0
+            half = min((strip.h - foot) / 2 - 0.04 * scale, 0.75 if how == "over" else 0.9)
+            if half < 0.2:
+                return heads, pairs, False
+            middle = strip.cy + foot / 2
+            left = Area(strip.x0, middle - half, strip.x0 + side, middle + half)
+            right = Area(strip.x1 - side, middle - half, strip.x1, middle + half)
+            broken, y, word = p.break_at == k + 1, middle, None
+            color = MUTED if broken else GREEN
+            if how == "over" and text:
+                # The arrow makes room for its word: under one line, or under two.
+                word = label(text, 0.32, color, width=right.x0 - left.x1 - 0.2, height=min(strip.h - 0.3, 1.1))
+                high = word.get_height()
+                y = middle - min(half - 0.05, high / 2 + 0.03)
+                word.shift(np.array([strip.cx, y + 0.13 + high / 2, 0.0]))
+                whole &= y + 0.13 + high < strip.y1
+            elif how == "under" and text:
+                word = label(text, 0.32, color, at=(strip.cx, middle - half - foot / 2), width=strip.w)
+            parts = [label(mine[k], 0.36, INK, at=card_.center, width=side - 0.2, height=2 * half + (0.08 if scale <= 0.7 else -0.05), smallest=0.28)
+                     for mine, card_ in ((p.known_parts, left), (p.new_parts, right))]
+            whole &= not any(m.cut for m in (*parts, *([word] if word else [])))
+            # Where the likeness stops both parts stay true, so nothing is crossed out: the pair only steps back.
+            known, new = ([card(place, MUTED if broken else color_, PANEL, 1, 2.5, 0.12), mob] for place, color_, mob in ((left, BLUE, parts[0]), (right, YELLOW, parts[1])))
+            pairs.append((known, new, (left.x1 + 0.12, y), (right.x0 - 0.12, y), broken, word))
+        return heads, pairs, whole
 
     def _link(self, pair, s):
         _, _, a, b, broken, _ = pair

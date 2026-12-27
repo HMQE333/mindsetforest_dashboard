@@ -306,8 +306,8 @@ class Bars(Box):
         "title": {"en": "Amounts compared", "pl": "Porównanie wielkości"},
         "says": {"en": "How much of each, side by side from the same line, and where the mean and the median lie.",
                  "pl": "Ile czego, obok siebie od tej samej linii, i gdzie leżą średnia i mediana."},
-        "always": {"en": "all amounts are of the same kind, in the same unit, and start at zero",
-                   "pl": "wszystkie wielkości są tego samego rodzaju, w tej samej jednostce i zaczynają się od zera"},
+        "always": {"en": "all amounts are in one unit and start at zero; portions may differ if the names say so",
+                   "pl": "wszystkie wielkości są w jednej jednostce i zaczynają się od zera; porcje mogą być różne, jeśli mówią o tym nazwy"},
         "good_for": ["comparison of amounts", "ranking", "budget", "survey results", "before and after", "average of a few amounts",
                      "porównanie wielkości", "budżet", "wydatki", "wyniki ankiety", "ile czego", "przed i po"],
         "shape": ["amounts", "comparison", "ranking"],
@@ -340,8 +340,9 @@ class Bars(Box):
         rows = self._rows(p)
         values = [r[1] for r in rows]
         stressed, together = next((r[1] for r in rows if r[2]), None), sum(values)
-        big, small = max(rows, key=lambda r: r[1]), min(rows, key=lambda r: r[1])
-        return {"largest": big[0], "smallest": small[0], "total": round(sum(values), 4), "mean": round(sum(values) / len(values), 4),
+        # All that are the same size are named; where all are, none is the largest.
+        big, small = (None if max(values) == min(values) and len(values) > 1 else ", ".join(r[0] for r in rows if r[1] == end) for end in (max(values), min(values)))
+        return {"largest": big, "smallest": small, "total": round(sum(values), 4), "mean": round(sum(values) / len(values), 4),
                 "median": round(float(np.median(values)), 4), "stressed_share": round(100 * stressed / together, 1) if stressed is not None and together > 0 and min(values) >= 0 else None}
 
     def _setup(self, p):
@@ -442,7 +443,7 @@ class Layers(Box):
         "title": {"en": "Signal through layers", "pl": "Sygnał przez warstwy"},
         "says": {"en": "Every layer reads the one before it and passes on something more digested.",
                  "pl": "Każda warstwa czyta poprzednią i przekazuje dalej coś bardziej przetworzonego."},
-        "always": {"en": "every layer reads only the layer just before it, and nothing goes back",
+        "always": {"en": "every layer reads only the one before it; nothing goes back",
                    "pl": "każda warstwa czyta tylko poprzednią i nic nie wraca"},
         "good_for": ["neural network", "layers of abstraction", "software stack", "from senses to decision", "chain of command",
                      "sieć neuronowa", "warstwy", "warstwy abstrakcji", "od zmysłów do decyzji", "sztuczna inteligencja"],
@@ -555,8 +556,13 @@ class SetsOverlap(Box):
                     "only_right": ["chance", "approach"], "overlap": 0.6},
     }
 
+    @staticmethod
+    def _share(p):
+        """How much the circles overlap: where words stand for what both have, there is a place that both have."""
+        return max(p.overlap, 0.15) if p.both else p.overlap
+
     def facts(self, p):
-        half = 2.1 * (1 - p.overlap) / 2        # half of the distance between the centres, in radii
+        half = 2.1 * (1 - self._share(p)) / 2        # half of the distance between the centres, in radii
         share = 0 if half >= 1 else 2 / math.pi * (math.acos(half) - half * math.sqrt(1 - half * half))
         return {"shared": len(p.both), "only_one": len(p.only_left) + len(p.only_right), "covered": round(100 * share, 1)}
 
@@ -593,14 +599,14 @@ class SetsOverlap(Box):
 
     def build(self, p):
         self._setup(p)
-        return [*self.base, *self._draw(p, p.overlap)]
+        return [*self.base, *self._draw(p, self._share(p))]
 
     def animate(self, scene, p):
         self._setup(p)
         live = Live(lambda s: self._draw(p, s), 0)
         scene.add(title(p.title))
         scene.play(FadeIn(live), run_time=0.7)
-        scene.play(live.to(p.overlap, 1.8))
+        scene.play(live.to(self._share(p), 1.8))
         rest = self.base[1:]
         if rest:
             scene.play(LaggedStart(*(FadeIn(m) for m in rest), lag_ratio=0.25), run_time=1.6)
@@ -828,7 +834,7 @@ class Quadrants(Box):
         "title": {"en": "Map with two axes", "pl": "Mapa z dwiema osiami"},
         "says": {"en": "Two questions at once: where each thing lands, and what the four corners mean.",
                  "pl": "Dwa pytania naraz: gdzie ląduje każda rzecz i co znaczą cztery rogi."},
-        "always": {"en": "two separate questions, each from little to much; places in the picture are true",
+        "always": {"en": "two separate questions, each from little to much",
                    "pl": "dwa osobne pytania, każde od mało do dużo; miejsca na obrazie są prawdziwe"},
         "good_for": ["Eisenhower matrix", "effort and value", "positioning", "risk map", "personality axes", "prioritising",
                      "macierz Eisenhowera", "pilne i ważne", "priorytety", "wysiłek i korzyść", "mapa ryzyka", "dwie osie"],
@@ -836,11 +842,11 @@ class Quadrants(Box):
         "params": {
             "title": TITLE,
             "x_name": words("urgent", "Horizontal question", "Pytanie poziome"), "y_name": words("important", "Vertical question", "Pytanie pionowe"),
-            "corners": items(["plan it", "do it now", "drop it", "delegate"], "Corners: top left, top right, bottom left, bottom right",
+            "corners": items(["plan it", "do it now", "drop it", "delegate"], "Top left, top right, bottom left, bottom right",
                              "Rogi: lewy górny, prawy górny, lewy dolny, prawy dolny", 4, 4, max=22),
             "things": items(["exam", "email"], "Things to place", "Rzeczy do umieszczenia", 0, 6, max=20),
-            "x": items([8, 7], "Their horizontal values, 0 to 10", "Ich wartości poziome, 0 do 10", 0, 6, item="number"),
-            "y": items([9, 3], "Their vertical values, 0 to 10", "Ich wartości pionowe, 0 do 10", 0, 6, item="number"),
+            "x": items([8, 7], "Horizontal, 0 to 10", "Ich wartości poziome, 0 do 10", 0, 6, item="number"),
+            "y": items([9, 3], "Vertical, 0 to 10", "Ich wartości pionowe, 0 do 10", 0, 6, item="number"),
         },
         "facts": {"top_left": fact("in the top left corner", "w lewym górnym rogu"), "top_right": fact("in the top right corner", "w prawym górnym rogu"),
                   "bottom_left": fact("in the bottom left corner", "w lewym dolnym rogu"), "bottom_right": fact("in the bottom right corner", "w prawym dolnym rogu")},
@@ -851,7 +857,8 @@ class Quadrants(Box):
     def facts(self, p):
         found = {"top_left": [], "top_right": [], "bottom_left": [], "bottom_right": []}
         for name, x, y in zip(p.things, p.x, p.y):
-            found[("top" if y >= 5 else "bottom") + ("_right" if x >= 5 else "_left")].append(name)
+            if x != 5 and y != 5:           # on a line it is in no corner
+                found[("top" if y > 5 else "bottom") + ("_right" if x > 5 else "_left")].append(name)
         return {k: ", ".join(v) or None for k, v in found.items()}
 
     def _setup(self, p):

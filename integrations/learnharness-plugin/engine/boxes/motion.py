@@ -27,7 +27,7 @@ class Oscillator(Box):
         "title": {"en": "Mass on a spring, with friction", "pl": "Ciężarek na sprężynie, z tarciem"},
         "says": {"en": "A push away from balance swings back; friction decides whether it rings, settles or creeps.",
                  "pl": "Wychylenie z równowagi wraca; tarcie decyduje, czy układ drga, uspokaja się czy pełznie."},
-        "always": {"en": "one push away from balance at the start, a pull back that grows with distance, and friction",
+        "always": {"en": "one push at the start, a pull back that grows with distance, and friction",
                    "pl": "jedno wychylenie na starcie, siła powrotna rosnąca z odległością i tarcie"},
         "regime": "damping 0 never stops, below 1 swings past, 1 and more creeps back; settles after about 0.5 / (damping x frequency)",
         "good_for": ["oscillation", "damping", "spring", "overshoot", "settling down after a shock", "suspension",
@@ -43,7 +43,8 @@ class Oscillator(Box):
         },
         "facts": {
             "overshoot": fact("how far it swings past the middle", "jak daleko przelatuje za środek", unit="% of the push"),
-            "settles_at": fact("time it settles, of 10", "kiedy się uspokaja, z 10"), "keeps_swinging": fact("it never stops", "nigdy się nie zatrzymuje"),
+            "settles_at": fact("time from which it is calm, within the 10 shown", "od kiedy jest spokój, w pokazanych 10"), "keeps_swinging": fact("it goes on swinging just as far", "waha się dalej tak samo mocno"),
+            "last_swing": fact("size of the swings at the end, against the push", "wielkość wahnięć na końcu względem wychylenia", unit="%"),
             "swings": fact("full swings before it settles or the picture ends", "pełne wahnięcia, nim się uspokoi lub skończy obraz"),
         },
         "main": ["damping", "frequency"], "ghost": ["damping", "frequency", "height"],
@@ -54,10 +55,13 @@ class Oscillator(Box):
     def facts(self, p):
         t = np.linspace(0, self.SECONDS, 4001)
         y = oscillation(t, p.damping, p.frequency)
-        settles = settled_from(t, y, 0.05)
+        later = np.linspace(0, 4 * self.SECONDS, 16001)
+        settles = settled_from(later, oscillation(later, p.damping, p.frequency), 0.05, self.SECONDS)
+        # What is left of a swing when the picture ends: friction too small to be seen there is none to the eye.
+        left = math.exp(-2 * math.pi * p.damping * p.frequency * self.SECONDS) if p.damping < 1 else 0.0
         turns = p.frequency * math.sqrt(1 - p.damping ** 2) * (self.SECONDS if settles is None else settles) if p.damping < 1 else 0
         return {"overshoot": round(100 * max(-float(y.min()), 0), 1), "settles_at": None if settles is None else round(settles, 1),
-                "keeps_swinging": p.damping == 0, "swings": round(turns, 1)}
+                "last_swing": round(100 * left, 1), "keeps_swinging": left > 0.93, "swings": round(turns, 1)}
 
     def _setup(self, p):
         left, right = body(p).cut("left", 1.75 if narrow() else 3.2, 0.1 if narrow() else 0.2)
@@ -110,9 +114,9 @@ class Pendulum(Box):
         "title": {"en": "Pendulum", "pl": "Wahadło"},
         "says": {"en": "Energy moves between height and speed; the period depends on length, not on mass.",
                  "pl": "Energia przepływa między wysokością a prędkością; okres zależy od długości, nie od masy."},
-        "always": {"en": "one weight on a rod, let go at rest; its energy only moves between height and speed, friction takes it away",
+        "always": {"en": "one weight on a rod, let go at rest; only friction takes energy away",
                    "pl": "jeden ciężar na pręcie, puszczony bez pchnięcia; energia przechodzi między wysokością a prędkością, tarcie ją zabiera"},
-        "regime": "small angles: period 2.0 s x sqrt(length); it grows slowly with the angle, twice as long near 160 degrees",
+        "regime": "small angles: period 2.0 s x sqrt(length), twice as long near 160 degrees",
         "good_for": ["pendulum", "energy conservation", "potential and kinetic energy", "swinging between extremes", "clock", "swing",
                      "wahadło", "huśtawka", "zachowanie energii", "energia kinetyczna", "energia potencjalna", "zegar"],
         "shape": ["swing", "exchange", "period"],
@@ -128,7 +132,7 @@ class Pendulum(Box):
         },
         "facts": {
             "period": fact("one full swing without friction", "jedno pełne wahnięcie bez tarcia", unit="s"),
-            "top_speed": fact("greatest speed", "największa prędkość", unit="m/s"), "energy_left": fact("energy left after 7 s", "energia po 7 s", unit="%"),
+            "top_speed": fact("greatest speed in the 7 s shown", "największa prędkość w pokazanych 7 s", unit="m/s"), "energy_left": fact("energy left after 7 s", "energia po 7 s", unit="%"),
         },
         "main": ["angle", "length", "damping"], "ghost": [],
         "example": {"angle": 70, "length": 2, "height_name": "potential energy", "speed_name": "kinetic energy"},
@@ -237,9 +241,9 @@ class FlowField(Box):
     manifest = {
         "id": "flow_field",
         "title": {"en": "Field with particles", "pl": "Pole z cząstkami"},
-        "says": {"en": "At every place there is a push; follow the particles to see where it all leads.",
+        "says": {"en": "Every place has a push; the particles show where it all leads.",
                  "pl": "W każdym miejscu coś popycha; podążaj za cząstkami, by zobaczyć, dokąd to prowadzi."},
-        "always": {"en": "the arrows never change in time; every particle only follows the arrow where it is",
+        "always": {"en": "the arrows never change; every particle only follows the arrow where it is",
                    "pl": "strzałki nie zmieniają się w czasie; każda cząstka idzie tylko za strzałką w swoim miejscu"},
         "good_for": ["vector field", "attractor", "differential equation", "flow of air or water", "forces", "incentives",
                      "pole wektorowe", "przepływ", "atraktor", "równanie różniczkowe", "wir", "portret fazowy"],
@@ -247,7 +251,7 @@ class FlowField(Box):
         "params": {
             "title": TITLE,
             "kind": choice([*FIELDS, "custom"], "spiral", "Kind of field", "Rodzaj pola"),
-            "u": words("y", "Own field: push along x, from x and y", "Własne pole: popchnięcie w x, od x i y", max=120),
+            "u": words("y", "Own field: push along x", "Własne pole: popchnięcie w x, od x i y", max=120),
             "v": words("-x - y/3", "Own field: push along y", "Własne pole: popchnięcie w y", max=120),
             "strength": number(0.1, 2, 0.7, "Strength", "Siła", 0.05),
             "particles": integer(5, 150, 60, "Particles", "Cząstki"),
@@ -451,7 +455,7 @@ class Orbit(Box):
                  "pl": "Bliżej znaczy silniejsze przyciąganie i większa prędkość: w równych czasach linia do środka zakreśla równe pola."},
         "always": {"en": "one light body on a closed path round one heavy centre; only gravity acts",
                    "pl": "jedno lekkie ciało na zamkniętej drodze wokół jednego ciężkiego środka; działa tylko grawitacja"},
-        "regime": "eccentricity 0 is a circle at one speed; at 0.5 it is 3 times faster near than far, at 0.8 it is 9 times",
+        "regime": "eccentricity 0 is a circle at one speed; at 0.5 it is 3 times faster near than far, at 0.8 9 times",
         "good_for": ["planet", "Kepler", "satellite", "angular momentum", "recurring close approach", "comet", "gravity",
                      "planeta", "kometa", "satelita", "grawitacja", "Słońce", "prawa Keplera", "księżyc"],
         "shape": ["orbit", "cycle with changing speed"],
@@ -491,7 +495,9 @@ class Orbit(Box):
         self.c = area.center
         self.focus = (self.c[0] + self.a * e, self.c[1])  # the near end is on the right
         near, far = (self.c[0] + self.a, self.c[1]), (self.c[0] - self.a, self.c[1])
-        if narrow():
+        if e < 0.03:            # on a circle no end is faster than the other
+            ends = []
+        elif narrow():
             ends = [label(p.fast_name, 0.32, YELLOW, **fast_at), label(p.slow_name, 0.32, YELLOW, **slow_at)]
         else:
             ends = [label(p.fast_name, 0.32, YELLOW, at=(near[0] + 0.25, near[1]), width=BODY.x1 - near[0] - 0.2, align="left", lines=3),
@@ -574,9 +580,9 @@ class Diffusion(Box):
         "title": {"en": "Particles spread out", "pl": "Cząstki się rozchodzą"},
         "says": {"en": "Nobody steers, yet random motion evens things out through the opening.",
                  "pl": "Nikt nie steruje, a jednak losowy ruch wyrównuje obie strony przez otwór."},
-        "always": {"en": "everybody starts on the left; each moves at random, and nobody is pushed towards the right",
+        "always": {"en": "all start on the left; each moves at random, nobody is pushed to the right",
                    "pl": "wszyscy zaczynają po lewej; każdy porusza się losowo i nikt nie jest popychany w prawo"},
-        "regime": "opening 0 keeps all on the left; anything from 0.1 up ends even, a smaller opening or less heat only takes longer",
+        "regime": "opening 0 keeps all on the left; from 0.1 up it ends even, a smaller one or less heat only takes longer",
         "good_for": ["diffusion", "entropy", "osmosis", "mixing", "concentration gradient", "spread of ideas or money",
                      "dyfuzja", "entropia", "osmoza", "mieszanie", "stężenie", "zapach w pokoju", "cząsteczki"],
         "shape": ["spreading", "evening out", "randomness"],
@@ -628,7 +634,7 @@ class Diffusion(Box):
             return path
         # By chance the crowd is sometimes 40 to 60. The picture stops, near the end, where it is as even as it says.
         left = (path[..., 0] < 0).mean(1)
-        late = int(len(path) * 0.85)
+        late = int(len(path) * 0.7)
         return path[:late + int(np.argmin(np.abs(left[late:] - 0.5))) + 1]
 
     WIDE = 1.6                # half of the room, in heights of the room
@@ -636,7 +642,7 @@ class Diffusion(Box):
     def facts(self, p):
         path = self._walk(p)
         left = 100 * float((path[-1, :, 0] < 0).mean())
-        return {"left_percent": round(left, 1), "even": abs(left - 50) <= 10, "time_times": round(self._time(p, path) * 2, 1)}
+        return {"left_percent": round(left, 1), "even": abs(left - 50) <= 5, "time_times": round(self._time(p, path) * 2, 1)}
 
     def _time(self, p, path):
         """How long the walk takes, in marks of the time axis."""

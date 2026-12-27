@@ -127,9 +127,19 @@ def two_words(area, first, second, size=0.34, side="top", gap=0.45, smallest=0.3
     return [dict(at=a.center, width=a.w), dict(at=b.center, width=b.w)], rest
 
 
-def settled_from(t, distance, near):
-    """The time from which `distance` stays within `near` for good, or None."""
+def settled_from(t, distance, near, shown=np.inf):
+    """The time from which `distance` stays within `near` for good, or None when that is after `shown`, the end of the picture.
+    Give a course that runs well past the end: a swing that is just passing the middle there has not settled."""
     outside = np.nonzero(np.abs(distance) > near)[0]
     if not len(outside):
         return float(t[0])
-    return None if outside[-1] >= len(t) - 1 else float(t[outside[-1] + 1])
+    if outside[-1] >= len(t) - 1 or t[outside[-1] + 1] > shown:
+        return None
+    return float(t[outside[-1] + 1])
+
+
+def swings_of(distance):
+    """How far each full swing past the middle goes, in order. The first approach is no swing, nor is one that is still under way."""
+    side = np.sign(distance)
+    cross = np.nonzero(side[1:] * side[:-1] < 0)[0] + 1
+    return [float(np.abs(distance[a:b]).max()) for a, b in zip(cross, cross[1:])]
