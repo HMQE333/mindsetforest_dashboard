@@ -80,7 +80,7 @@ test("this side reads parameters the way the engine does", { skip }, async () =>
 test("from an accepted plan to a frame and a film, and a box written, repaired and used", { skip }, async () => {
 	const broken = BOXES.plot.replace("def build(self, p):", "def build(self, p):\n        import os");
 	let written = 0;
-	const truth = (messages: unknown) => JSON.stringify(messages).includes("Read every sentence of the request");
+	const truth = (messages: unknown) => JSON.stringify(messages).includes("Read against these numbers");
 	const host = await boardHost({ python, ask: (r) => (r.context.systemPrompt!.includes("You write one new box") ? truth(r.context.messages) ? "OK" : `\`\`\`python\n${++written === 1 ? broken : BOXES.plot}\`\`\``
 		: plan({ fit: "none", missing: "two corrections, prompt and late", steps: [{ box: "feedback_loop", params: { steps: ["sugar", "pancreas", "insulin"], level_name: "sugar", target_name: "normal", x_label: "hours", gain: 0.8 }, caption: "" }] })) });
 	await host.call("board.boxes");

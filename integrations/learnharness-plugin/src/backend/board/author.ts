@@ -1,16 +1,20 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ProblemError } from "../../shared/problem.ts";
-import type { AuthorJob, FactRow, Lang, Manifest } from "../../shared/types.ts";
+import type { AuthorJob, FactRow, Lang, Manifest, PlanStep } from "../../shared/types.ts";
+import { isObject } from "../input.ts";
 import type { Services } from "../services/index.ts";
+import { jsonIn } from "../services/models.ts";
 import { authorSystem } from "./author-brief.ts";
+import { misleading, quoted } from "./check.ts";
 import type { Engine } from "./engine.ts";
+import { boxLine, checkPlan } from "./planner.ts";
 import { EngineGone, EngineRefusal } from "./worker-process.ts";
 
 /** Writes a box that did not exist: a stronger model writes it, the engine fences, loads, draws and
  * renders it, and the request is read against the numbers the box computes. Each failure goes back to the
  * model, up to three times. A box whose numbers contradict the request is not saved: a picture that teaches
- * the opposite is worse than none. */
+ * the opposite is worse than none. The box then opens with the setting that answers the question. */
 
 export const MAX_ATTEMPTS = 4;
 export interface Wanted { missing: string; asked: string; concept: string; nearest: string; lang: Lang; /** What the learner should notice, when the planner said it. */ see?: string }
@@ -29,7 +33,7 @@ export function freeId(source: string, id: string, taken: ReadonlySet<string>): 
 	return { source: source.replace(new RegExp(`(["']id["']\\s*:\\s*)(["'])${id}\\2`), `$1$2${next}$2`), id: next };
 }
 
-/** The numbers of a box as a small table: the example, then one parameter at a time at its ends. */
+/** The numbers of a box as a small table: the example, then one parameter at a time. */
 export function tableText(rows: readonly FactRow[], manifest: Manifest): string {
 	const base = rows[0]?.params ?? {}, facts = Object.keys(manifest.facts ?? {});
 	const line = (row: FactRow, i: number) => {
@@ -37,7 +41,9 @@ export function tableText(rows: readonly FactRow[], manifest: Manifest): string 
 		return `${i ? moved.join(", ") || "the example again" : "THE EXAMPLE"}: ${facts.map((name) => `${name} = ${JSON.stringify(row.facts[name])}`).join(", ")}${row.warnings.length ? `  WARNING ${row.warnings.join("; ")}` : ""}`;
 	};
 	const numbers = Object.entries(base).filter(([, value]) => typeof value !== "string" && !(Array.isArray(value) && typeof value[0] === "string"));
-	return `Numbers of the example: ${numbers.map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join(", ")}\n${rows.map(line).join("\n")}`;
+	// What happens, in words or yes and no: a case that is asked about and not in this list was never reached.
+	const cases = facts.filter((name) => rows.some((row) => typeof row.facts[name] === "string" || typeof row.facts[name] === "boolean")).map((name) => `${name}: ${[...new Set(rows.map((row) => JSON.stringify(row.facts[name])))].join(", ")}`);
+	return `Numbers of the example: ${numbers.map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join(", ")}\n${rows.map(line).join("\n")}${cases.length ? `\nAll that happened in these rows: ${cases.join("; ")}` : ""}`;
 }
 /** What the truth round said: undefined = every sentence holds; else a corrected source, or what is wrong. */
 export function verdictIn(answer: string): { source?: string; wrong?: string } | undefined {
@@ -46,28 +52,59 @@ export function verdictIn(answer: string): { source?: string; wrong?: string } |
 	return /^\W*OK\b/i.test(answer) ? undefined : { wrong: answer.trim().slice(0, 1500) };
 }
 
+/** A setting of a box that the model wrote, when it can be used: right names, no words of another subject, and nothing
+ * the box itself warns of. */
+async function opening(engine: Engine, box: Manifest, said: unknown, lang: Lang, signal: AbortSignal): Promise<{ step?: PlanStep; wrong?: string }> {
+	if (!isObject(said)) return {};
+	const { plan, problems } = checkPlan({ mode: "new", fit: "exact", steps: [{ box: box.id, params: isObject(said.params) ? said.params : {}, caption: said.caption, compare: said.compare ?? null }] }, [box], undefined, { text: "", lang });
+	const step = plan?.steps[0];
+	if (!step || problems.length) return { wrong: problems.join(" ") };
+	const rows = await engine.facts(box.id, [step.params, ...(step.compare ? [{ ...step.params, ...step.compare.params }] : [])], signal);
+	const bad = misleading([step], rows).flat();
+	return bad.length ? { wrong: bad.join(" ") } : { step };
+}
+const howToOpen = (step: PlanStep): Partial<AuthorJob> => ({ params: step.params, ...(step.compare ? { compare: step.compare } : {}), ...(step.caption ? { caption: step.caption } : {}) });
+
+/** The box, saved. `onState` also gets how to open it: `params`, `compare`, `caption`. */
 export async function writeBox(s: Services, engine: Engine, folder: string, wanted: Wanted, signal: AbortSignal, onState: (change: Partial<AuthorJob>) => void): Promise<Manifest> {
 	const shelf = await engine.catalog();
 	const nearest = shelf.find((m) => m.id === wanted.nearest);
-	const request = `WHAT THE BOX MUST SHOW:\n"""${wanted.missing}"""\n\nIT CAME UP WHEN SOMEONE ASKED:\n"""${wanted.asked}"""\n(concept: ${wanted.concept})\nWrite the words of "example" in ${wanted.lang === "pl" ? "Polish" : "English"}, unless the request is in another language.\n\n${nearest ? `THE NEAREST BOX THERE IS, which is not enough: ${nearest.id}, ${nearest.says.en}\n\n` : ""}IDS THAT ARE TAKEN: ${shelf.map((m) => m.id).join(", ")}`;
+	const request = `WHAT THE BOX MUST SHOW:\n${quoted(wanted.missing)}\n\nIT CAME UP WHEN SOMEONE ASKED:\n${quoted(wanted.asked)}\n(concept: ${wanted.concept})\nWrite the words of "example" in ${wanted.lang === "pl" ? "Polish" : "English"}, unless the request is in another language.\n\n${nearest ? `THE NEAREST BOX THERE IS, which was judged not to be enough:\n${boxLine(nearest)}\nIf it does show all of this once it has other words and numbers, write no code: answer only {"reuse": {"params": {every word and number}, "caption": ""}}.\n\n` : ""}IDS THAT ARE TAKEN: ${shelf.map((m) => m.id).join(", ")}`;
 	const system = authorSystem(fs.readFileSync(path.join(s.engineDirectory, "AUTHORING.md"), "utf8"));
 	const { spec } = await s.models.resolve("author");
 	const ask = (prompt: string) => s.models.ask({ use: "author", purpose: "background", system, prompt, signal, limits: { silent: 120_000, total: 420_000 }, options: { maxRetries: 1, cacheRetention: "short" } });
 	const claims = `${wanted.missing}${wanted.see ? `\n${wanted.see}` : ""}`;
+	const truth = (source: string, table: string) => `THEY ASKED:\n${quoted(wanted.asked)}\n\nWHAT THE BOX MUST SHOW:\n${quoted(claims)}\n\nYOUR BOX:\n\`\`\`python\n${source}\n\`\`\`\n\nIt can be drawn. These are its own numbers, computed by the program from facts():\n${table}\n\nRead against these numbers, in this order:
+1. The question. Does the picture of THE EXAMPLE answer it, so that its last moment shows the very thing they asked about? Each case they name must be reached by a slider or a choice: find the row that shows it. What no row shows, the box does not do.
+2. Every sentence of the request, and the box's own "says" and "always": what goes up, what ends empty, what happens at each end and in the middle of a slider. Does any sentence say something else than the numbers?
+3. Does facts() compute what the picture shows, or does it only repeat the parameters?
+If something is wrong, say in one or two sentences what the numbers contradict, find the cause in the rule or in the example, not in facts(), and write the whole corrected source in one Python code block. Matters of taste are no reason to change it.
+If everything holds, answer OK and then how the board opens the box for this question: {"params": {what differs from the example}, "compare": {"params": {what differs in the second case}, "name": "this case", "other": "the second case"}, "caption": "what to watch for"}. Leave "compare" out when they ask about one case.`;
 	let source = "", trouble = "", corrected: string | undefined;
 	for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
 		signal.throwIfAborted();
 		onState({ state: attempt === 1 ? "writing" : "repairing", attempt });
-		const prompt = attempt === 1 ? request : `${request}\n\nYOUR LAST VERSION:\n\`\`\`python\n${source}\n\`\`\`\n\nIT DID NOT PASS:\n${trouble}\n\nFind the cause, not only the line, and check that the same mistake is nowhere else. Write the whole corrected source in one code block.`;
+		const prompt = attempt === 1 ? request : `${request}\n\n${source ? `YOUR LAST VERSION:\n\`\`\`python\n${source}\n\`\`\`\n\n` : ""}IT DID NOT PASS:\n${trouble}\n\nFind the cause, not only the line, and check that the same mistake is nowhere else. Write the whole corrected source in one code block.`;
 		// A correction from the truth round is this attempt's version: no other call is needed to have one.
-		source = corrected ?? codeIn(await ask(prompt));
+		const written = corrected ?? await ask(prompt), again = !corrected && nearest && !/class\s+\w+\s*\(\s*Box\s*\)/.test(written) ? jsonIn(written, "reuse") : undefined;
 		corrected = undefined;
 		signal.throwIfAborted();
+		if (isObject(again)) {
+			const { step, wrong } = await opening(engine, nearest!, again.reuse, wanted.lang, signal);
+			if (step) { onState(howToOpen(step)); return nearest!; }
+			trouble = `The box ${nearest!.id} cannot be reused like this. ${wrong ?? ""}`;
+			s.log.info(`new box, attempt ${attempt}: ${trouble}`);
+			onState({ error: trouble.slice(0, 500) });
+			continue;
+		}
+		source = codeIn(written);
 		onState({ state: "checking", attempt });
 		try {
+			let open: unknown;
 			const { manifest, table } = await engine.check(source, signal);
 			if (table?.length) {
-				const verdict = verdictIn(await ask(`WHAT THE BOX MUST SHOW:\n"""${claims}"""\n\nIT CAME UP WHEN SOMEONE ASKED:\n"""${wanted.asked}"""\n\nYOUR BOX:\n\`\`\`python\n${source}\n\`\`\`\n\nIt can be drawn. These are its own numbers, computed by the program from facts():\n${tableText(table, manifest)}\n\nRead every sentence of the request, and the box's own "says" and "always", against these numbers: what goes up, what ends empty, what happens at each end of a slider, what a person learns by dragging it. Does any sentence say something else than the numbers? Also: does facts() compute what the picture shows, or does it only repeat the parameters?\nIf everything holds, answer with the one word OK. Otherwise say in one or two sentences which sentence the numbers contradict, find the cause in the rule, not in facts(), and write the whole corrected source in one Python code block. Matters of taste are no reason to change it.`));
+				const said = await ask(truth(source, tableText(table, manifest))), verdict = verdictIn(said);
+				if (!verdict) open = jsonIn(said, "params");
 				signal.throwIfAborted();
 				if (verdict) {
 					corrected = verdict.source;
@@ -87,6 +124,9 @@ export async function writeBox(s: Services, engine: Engine, folder: string, want
 			await engine.reload();
 			const saved = (await engine.catalog()).find((m) => m.id === free.id);
 			if (!saved) { fs.rmSync(file, { force: true }); throw new Error(`the saved box ${free.id} was not accepted by the engine`); }
+			// The example does when the setting for the question cannot be used.
+			const { step } = await opening(engine, saved, isObject(open) ? { ...open, params: { ...saved.example, ...(isObject(open.params) ? open.params : {}) } } : undefined, wanted.lang, signal).catch(() => { signal.throwIfAborted(); return { step: undefined }; });
+			if (step) onState(howToOpen(step));
 			return saved;
 		} catch (error) {
 			signal.throwIfAborted();
