@@ -254,3 +254,8 @@ def test_a_color_that_the_words_leave_open_is_drawn_nowhere(params, view):
 def test_a_color_that_the_words_do_tell_is_followed_to_the_end():
     b, _, _ = ready("process_steps", stages=["pick", "dry", "roast"], changes=["fresh", "żółknie", "turns brown"], start_name="green leaf")
     assert b.tints == [color_named(c) for c in ("green", "green", "yellow", "brown")] and b.end_tint == color_named("brown")
+
+
+def test_a_stage_named_after_a_color_is_written_in_it():
+    b, _, _ = ready("process_steps", stages=["wosk", "czerwone farbowanie", "suszenie", "green wash"], changes=["a", "b", "c", "d"])
+    assert b.colors[1] == kit.RED and b.colors[3] == kit.GREEN and b.colors[0] == kit.SERIES[0]

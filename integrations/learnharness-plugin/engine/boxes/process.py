@@ -429,7 +429,9 @@ class ProcessSteps(Box):
         self.tints, self.end_tint = colors_through(p.start_name, p.stages[:n], p.changes[:n], p.end_name, self.measured)
         self.base = [title(p.title)]
         self.gates, self.names, self.notes = [], [], []
-        colors = [SERIES[k % len(SERIES)] for k in range(n)]
+        # "Red dyeing" is not written in pink: a stage named after a color has that one.
+        roles = {"#4CA64C": GREEN, "#D94A44": RED, "#4A8FE0": BLUE, "#F0CB3C": YELLOW, "#EE8A32": ORANGE, "#9660C8": PURPLE, "#EE8FB4": PINK}
+        colors = [roles.get(color_named(p.stages[k]), SERIES[k % len(SERIES)]) for k in range(n)]
         self.colors = colors
         back = self._back(p)
         if self.measured:
