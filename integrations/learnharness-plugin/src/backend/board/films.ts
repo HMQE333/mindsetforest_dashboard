@@ -67,6 +67,8 @@ export function createFilms(host: FilmsHost) {
 		const content = contentKey(step);
 		const file = quality === "good" && explicit ? [media.film(board.id, content, view, "good")].find(media.has) : media.bestFilm(board.id, content, view);
 		if (file && lengths.has(file)) { set(step, view, playable(step, content, file)); return; }
+		// An older card in the lesson, not a board on a screen: its still is enough until it is opened.
+		if (!host.shown(board.id)) { const { state: _state, ...before } = step.films[view]; set(step, view, { ...before, state: "none" }); return; }
 		const same = (entry: Entry) => entry.boardId === board.id && entry.stepId === step.id && entry.view === view;
 		if (running && same(running.entry) && running.entry.content === content && running.entry.quality === quality && !running.stop.signal.aborted) return;
 		queue = queue.filter((entry) => !same(entry));

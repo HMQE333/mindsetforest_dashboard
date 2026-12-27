@@ -25,7 +25,7 @@ export class EngineGone extends Error {
 export interface Launch { command: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv }
 
 /** What a worker may see of our environment: enough to run, nothing that could be a key. */
-const PASS = /^(?:PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|HOME|HOMEDRIVE|HOMEPATH|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES.*|NUMBER_OF_PROCESSORS|PROCESSOR_.*|LANG|LC_.*|TZ|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_RUNTIME_DIR|LD_LIBRARY_PATH|DYLD_.*|LIBGL_.*|MESA_.*|GALLIUM_.*|LP_NUM_THREADS|__EGL_.*|__GLX_.*)$/i;
+const PASS = /^(?:PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|HOME|HOMEDRIVE|HOMEPATH|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES.*|NUMBER_OF_PROCESSORS|PROCESSOR_.*|LANG|LC_.*|TZ|DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_RUNTIME_DIR|LD_LIBRARY_PATH|DYLD_.*|LIBGL_.*|MESA_.*|GALLIUM_.*|LP_NUM_THREADS|LH_SOFTWARE_GL|__EGL_.*|__GLX_.*)$/i;
 export function workerEnv(from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
 	const env: NodeJS.ProcessEnv = {};
 	for (const [name, value] of Object.entries(from)) if (PASS.test(name)) env[name] = value;

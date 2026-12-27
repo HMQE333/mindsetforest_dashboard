@@ -436,7 +436,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			}
 			if (draft?.mode !== "change") {
 				const wordings = [...(draft?.also ?? []), ...(subjectText && !(about && subjectText === text) ? [subjectText] : [])];
-				await memory.record({ plan: { title: board.title, say: board.say, concept: board.concept, fit: board.fit, steps: board.steps.map(planStep) }, wordings, followUp: !!before });
+				// The picture is up: that it could not be remembered is no reason to call it failed.
+				await memory.record({ plan: { title: board.title, say: board.say, concept: board.concept, fit: board.fit, steps: board.steps.map(planStep) }, wordings, followUp: !!before }).catch((error) => s.log.warn("the picture could not be remembered", error));
 			}
 			if (draft?.plan.missing) newBoxes.missing(board, draft.plan.missing);
 		});

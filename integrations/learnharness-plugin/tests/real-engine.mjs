@@ -3,14 +3,14 @@
  *
  *   npm run build && node tests/real-engine.mjs --home <new folder that stands for the user's home> --out <folder>
  *
- * With MFC_TEST_OPENGL=<folder of DLLs> the first try must fail and say why in Polish (the machine
- * has no OpenGL 3.3); then the DLLs are lent and the button is pressed again. */
+ * With MFC_NO_OPENGL=1 the machine has no OpenGL 3.3 (GitHub's Windows): the first try must fail and say why in
+ * Polish; then the learner's other button fetches software drawing, and that must work. */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHost } from "./fake-host.ts";
-import { engines, envPython, files, lendOpenGL, megabytes } from "./platform.mjs";
+import { engines, envPython, files, megabytes } from "./platform.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const flag = (name) => { const at = process.argv.indexOf(`--${name}`); return at === -1 ? undefined : process.argv[at + 1]; };
@@ -52,9 +52,9 @@ fs.cpSync(path.join(root, "dist"), path.join(plugin, "dist"), { recursive: true 
 
 let host = await open(plugin);
 await host.call("settings.save", { patch: { language: "pl" } });
-async function press() {
+async function press(button = "setup.install") {
 	const began = Date.now(), steps = []; let bar = 0;
-	await host.call("setup.install", {});
+	await host.call(button, {});
 	const status = await until("the setup", async () => {
 		const s = await host.call("setup.status", {});
 		if (s.step && steps.at(-1)?.[0] !== s.step) steps.push([s.step, Date.now()]);
@@ -66,19 +66,23 @@ async function press() {
 	return status;
 }
 let status = await press();
-if (process.env.MFC_TEST_OPENGL) {
+if (process.env.MFC_NO_OPENGL) {
 	const p = status.problem;
 	console.log(`     without OpenGL: ${JSON.stringify(p)}`);
 	check("without OpenGL 3.3 the learner is told so in Polish, with something to do", status.state === "failed" && /OpenGL 3\.3/.test(p?.message ?? "") && /sterownik/.test(p?.fix ?? ""), p?.message);
 	const [a, b] = await Promise.all(["board.boxes", "board.show"].map((op) => host.call(op, op === "board.show" ? { scope: "home", steps: [{ box: "orbit" }] } : {}).then(() => "worked", (e) => e.problem?.message)));
 	console.log(`     asked for a picture all the same: ${a} / ${b}`);
-	console.log(`     software OpenGL lent to ${lendOpenGL(data)}`);
-	status = await press();
+	if (check("drawing without a graphics driver is offered, with its size and sources", status.softwareGl?.state === "offered" && status.softwareGl.megabytes > 0 && status.softwareGl.from.length === 2, JSON.stringify(status.softwareGl))) {
+		status = await press("setup.softwareGl");
+		check("software drawing works from the plugin's own folder", status.state === "ready" && status.softwareGl?.state === "on", status.problem?.message);
+		check("only the two files stay", fs.readdirSync(path.join(data, "engine", "gl")).sort().join() === "libgallium_wgl.dll,opengl32.dll" && !fs.existsSync(path.join(data, "engine", "gl.new")));
+	}
 }
 if (!check("the button leaves a working private engine", status.state === "ready" && status.python.origin === "private", status.problem?.message ?? `Python ${status.python.version} at ${status.python.path}, manimgl ${status.manim}, ${status.boxes} boxes`)) {
 	console.log(status.log.join("\n")); await host.close(); process.exit(1);
 }
 fs.writeFileSync(path.join(out, "python.txt"), envPython(data));
+if (status.softwareGl?.state === "on") fs.writeFileSync(path.join(out, "gl.txt"), path.join(data, "engine", "gl"));
 console.log(`     engine folder: ${Math.round(megabytes(path.join(data, "engine")))} MB`);
 
 const { boxes } = await host.call("board.boxes", {});

@@ -5,8 +5,8 @@ name: LearnHarness plugin
 # left behind, and then the walk through the real LearnHarness in Chrome.
 #
 # GitHub's Windows machines have no graphics driver with OpenGL 3.3. The first setup must therefore
-# fail and say so in Polish. Then Mesa's software OpenGL is put beside the private python.exe, here
-# in CI only: it is not part of the plugin.
+# fail, say so in Polish and offer software drawing; the job "engine" then takes that offer and proves that
+# it works. The job "app" puts Mesa beside the private python.exe, in CI only.
 
 on:
   push:
@@ -64,19 +64,6 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: ${{ env.PLUGIN }}
         run: npm run pack
-      - name: Software OpenGL for this machine
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
-        timeout-minutes: 3
-        run: |
-          set -euo pipefail
-          cd "$(cygpath -u "$RUNNER_TEMP")"
-          curl -fsSL --retry 3 --max-time 150 -o mesa.7z "https://github.com/pal1000/mesa-dist-win/releases/download/$MESA/mesa3d-$MESA-release-msvc.7z"
-          echo "$MESA_SHA256  mesa.7z" | sha256sum -c -
-          7z l mesa.7z x64 | grep -iE 'opengl32|gallium|glapi|dxil' || true
-          7z e -y -bso0 -omesa mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll x64/libglapi.dll
-          ls -l mesa
-          echo "MFC_TEST_OPENGL=$(cygpath -w "$PWD/mesa")" >> "$GITHUB_ENV"
-          echo "GALLIUM_DRIVER=llvmpipe" >> "$GITHUB_ENV"
       # A runner is better equipped than a learner's Windows. Hide its Pythons, so that the button
       # fetches one; put the limit of 260 characters for a path back; take the Visual C++ runtime away.
       # 20 characters, some of them Polish, are the longest user name there is.
@@ -102,6 +89,7 @@ jobs:
             /usr/bin/mkdir -p "/c/Users/Łukasz Żółć-Kowalski/AppData/Local/Temp"
             export TEMP="$home\\AppData\\Local\\Temp" TMP="$home\\AppData\\Local\\Temp"
             out="$RUNNER_TEMP\\engine"
+            export MFC_NO_OPENGL=1
           else
             PATH="/usr/bin:/bin:/usr/sbin:/sbin"
             home="$RUNNER_TEMP/Łukasz Żółć"
@@ -118,6 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           python="$(cat "$RUNNER_TEMP/engine/python.txt")"
+          if [ -f "$RUNNER_TEMP/engine/gl.txt" ]; then export LH_SOFTWARE_GL="$(cat "$RUNNER_TEMP/engine/gl.txt")" GALLIUM_DRIVER=llvmpipe; fi
           uv="$(dirname "$(dirname "$(dirname "$python")")")/uv/uv"
           "$uv" pip install --quiet --python "$python" pytest==8.4.2
           "$python" -m pytest -q -p no:cacheprovider -m "not slow" engine/tests
