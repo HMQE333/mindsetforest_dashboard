@@ -325,6 +325,11 @@ async function factsOf(request: PlanRequest, steps: PlanStep[]): Promise<FactRow
 		return await Promise.race([request.facts(steps), new Promise<FactRow[]>((resolve) => { timer = setTimeout(() => resolve([]), FACTS_MS); })]);
 	} catch { return []; } finally { clearTimeout(timer); }
 }
+/** What a picture shows apart from its words: the numbers it computes and those it is set to. */
+const figures = (steps: readonly PlanStep[], rows: readonly FactRow[]): string => brief([
+	rows.map((row) => Object.values(row.facts).filter((value) => typeof value !== "string")),
+	steps.map(({ params, compare }) => [params, compare?.params ?? {}].map((all) => Object.entries(all).filter(([, value]) => typeof value !== "string" && typeof (value as unknown[])[0] !== "string"))),
+]);
 /** Rounds of reading: one, and a second one when it changed the numbers or the boxes. */
 const ROUNDS = 2;
 
@@ -380,12 +385,13 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 			}
 			const next = JSON.stringify(fixed(now.said as Record<string, unknown>, verdict.fix)), changed = read(next);
 			if (!changed.plan || changed.problems.length > now.problems.length) return giveUp(verdict.why);
-			const redrawn = changed.plan.steps.some((step, i) => !sameValue([step.params, step.compare ?? null], [plan.steps[i]!.params, plan.steps[i]!.compare ?? null]));
-			// New words were written beside the numbers they are about. New numbers have to be read once more.
-			if (redrawn && round >= ROUNDS) return giveUp(verdict.why);
 			if (sameValue(changed.plan, plan) && !touched && !bad.length) return undefined;
+			// New words were written beside the numbers they are about. New numbers have to be read once more.
+			const later = await factsOf(request, changed.plan.steps), moved = figures(changed.plan.steps, later) !== figures(plan.steps, rows);
+			request.signal.throwIfAborted();
+			if (moved && round >= ROUNDS) return giveUp(verdict.why);
 			[now, text, touched] = [changed, next, true];
-			if (!redrawn) return bad.length ? giveUp(bad.join(" ")) : done(draftOf(text, now, true));
+			if (!moved) { const still = misleading(changed.plan.steps, later).flat(); return still.length ? giveUp(still.join(" ")) : done(draftOf(text, now, true)); }
 		}
 	}
 

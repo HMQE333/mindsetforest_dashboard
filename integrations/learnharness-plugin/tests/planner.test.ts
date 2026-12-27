@@ -122,6 +122,10 @@ test("numbers that are changed are read once more; what still does not fit is ne
 	assert.equal(stubborn.read.length, 2);
 	assert.deepEqual([plain!.plan.title, plain!.plan.say, plain!.plan.steps[0]!.caption, plain!.plan.fit], ["Pętla", "Skutek osłabia swoją przyczynę.", "", "stretch"]);
 });
+test("other names in the same picture need no second reading", async () => {
+	const { draft, read } = await planned([answer()], { facts: real }, [{ wrong: "level_name is about something else", fix: { steps: [{ params: { level_name: "glukoza" } }] } }]);
+	assert.deepEqual([(await draft.check())!.changed, read.length], [[["level_name"]], 1]);
+});
 test("a picture that answers something else is planned again, once", async () => {
 	const other = answer({ title: "Ile czego", steps: [{ box: "bars", params: { names: ["rano", "wieczór"], values: [2, 3] }, caption: "Wieczorem więcej" }] });
 	const { draft, asked, read } = await planned([answer(), other], {}, [{ wrong: "they asked how much, not how it returns", other: "two amounts side by side" }]);
