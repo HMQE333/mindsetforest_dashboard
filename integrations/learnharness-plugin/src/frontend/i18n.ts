@@ -336,7 +336,7 @@ const words = {
 	tutorDraws: { en: "The tutor may draw", pl: "Nauczyciel może rysować" },
 	tutorDrawsWhat: { en: "It puts a picture on the board when that explains more than words.", pl: "Pokazuje obraz na tablicy, gdy wyjaśnia on więcej niż słowa." },
 	growLibrary: { en: "Make new boxes", pl: "Twórz nowe klocki" },
-	growLibraryWhat: { en: "When nothing fits, the app's Strong model writes a new box in the background. That is usually two longer calls, up to eight when it has to correct itself.", pl: "Gdy nic nie pasuje, model Strong z aplikacji pisze w tle nowy klocek. To zwykle dwa dłuższe zapytania, a gdy musi się poprawiać, nawet osiem." },
+	growLibraryWhat: { en: "When nothing fits, the app's Strong model writes a new box in the background. That is usually two longer calls and a short one, up to nine when it has to correct itself.", pl: "Gdy nic nie pasuje, model Strong z aplikacji pisze w tle nowy klocek. To zwykle dwa dłuższe zapytania i jedno krótkie, a gdy musi się poprawiać, nawet dziewięć." },
 	authoredToday: { en: "Made by itself today: {n} of {limit}.", pl: "Dziś powstało samo: {n} z {limit}." },
 	quality: { en: "Always in high quality", pl: "Zawsze w wysokiej jakości" },
 	qualityWhat: { en: "Animations take longer to appear. Without this, one picture can still be rendered sharper.", pl: "Animacje pojawiają się później. Bez tego nadal można wyostrzyć pojedynczy obraz." },
