@@ -215,7 +215,7 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 		actions.hidden = !board; earlier.hidden = place === "page"; // there it is a shelf below
 		 for (const node of [keep, again, menu]) node.hidden = !done; for (const node of [keep, again]) node.set({ disabled: working });
 		keep.set({ pressed: board?.verdict === "kept", label: t(board?.verdict === "kept" ? "kept" : "good") });
-		const seconds = thinking ? waited(board?.since) : 0, near = seconds >= 15 ? board?.nearby ?? [] : [], nearNow = JSON.stringify([near, thinking && !done]);
+		const seconds = thinking ? waited(board?.since) : 0, near = seconds >= 25 ? board?.nearby ?? [] : [], nearNow = JSON.stringify([near, thinking && !done]);
 		ticking(); if (thinking) ticking = life.after(1000, paint);
 		if (nearNow !== nearShape) {
 			nearShape = nearNow;

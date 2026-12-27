@@ -10,7 +10,7 @@ import { bridge, FITS, shortened } from "../../src/frontend/panel.ts";
 import { onGrid, readList, showNumber, spanOf } from "../../src/frontend/params.ts";
 import { createPump, createReader } from "../../src/frontend/pump.ts";
 import { keyAndAddress, rights } from "../../src/frontend/settings-page.ts";
-import { viewIn, waited } from "../../src/frontend/stage.ts";
+import { thinkingText, viewIn, waited } from "../../src/frontend/stage.ts";
 import { createSilence, talkKeys, voiceTrouble } from "../../src/frontend/voice.ts";
 import { widthFor } from "../../src/frontend/wide-panel.ts";
 import { WIDE_FROM } from "../../src/shared/picture.ts";
@@ -18,6 +18,10 @@ import { WIDE_FROM } from "../../src/shared/picture.ts";
 const later = () => { let done!: (value: string) => void; const promise = new Promise<string>((r) => { done = r; }); return { promise, done }; };
 const settle = () => new Promise((r) => setImmediate(r));
 
+test("a plan that takes long does not look like one that got stuck", () => {
+	assert.deepEqual([0, 7, 8, 24, 25, 90].map((seconds) => thinkingText(seconds, false)), ["thinking", "thinking", "thinkingOn", "thinkingOn", "thinkingLong", "thinkingLong"]);
+	assert.equal(thinkingText(60, true), "thinkingChange"); // one line beside the buttons: the seconds must not be cut off
+});
 test("a drag keeps one request in flight and only the newest wish behind it", async () => {
 	const sent: number[] = [], shown: string[] = [], gates: ReturnType<typeof later>[] = [];
 	const pump = createPump((n: number) => { sent.push(n); const gate = later(); gates.push(gate); return gate.promise; }, (out) => shown.push(out), () => {});

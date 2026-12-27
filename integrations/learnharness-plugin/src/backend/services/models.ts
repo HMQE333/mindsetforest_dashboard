@@ -5,10 +5,12 @@ import type { Speaker } from "./i18n.ts";
 import { redact } from "./redact.ts";
 import { MODEL_USES, type SettingsService } from "./settings.ts";
 
-/** Which of the host's slots serves a use without an own choice. Writing Python needs the strong
- * one; the rest are short, frequent calls. When the preferred slot is empty the other is used:
- * both are models the learner configured, and settings.get shows which one it is. */
-const SLOT: Record<ModelUse, "strong" | "cheap"> = { planner: "cheap", author: "strong", digest: "cheap", byproduct: "cheap" };
+/** Which of the host's slots serves a use without an own choice. Writing Python needs the strong one, and so does
+ * planning: choosing what must be seen is the hard part, and in our exams it decided whether a picture was worth
+ * showing. The words are read by the model that planned them: a weak reader passes the faults of a weak planner.
+ * Digests and finds are frequent and nobody waits for them. When the preferred slot is empty the other is
+ * used: both are models the learner configured, and settings.get shows which one it is. */
+const SLOT: Record<Exclude<ModelUse, "planner">, "strong" | "cheap"> = { author: "strong", digest: "cheap", byproduct: "cheap" };
 
 /** The context a model needs for each use, in tokens: our longest prompt, the answer, and what the app holds back. */
 const NEEDS: Record<ModelUse, number> = { planner: 16_000, author: 24_000, digest: 12_000, byproduct: 12_000 };
@@ -23,14 +25,18 @@ export interface AskOptions {
 	purpose: PluginCallPurpose;
 	options?: PluginInferenceOptions;
 	signal?: AbortSignal;
+	/** Ask the app's Strong model, whatever the learner chose for this use. Only when `stronger` says that it is another one. */
+	strong?: boolean;
 	/** How long to wait, in ms: `silent` without any sign of life (the answer is streamed, each piece is a
 	 * sign), `total` in all. Over either: a `model-failed` Problem that says so, never "cancelled". */
 	limits?: { silent?: number; total?: number };
 }
 export interface Models {
 	/** The model for a use, in the shape workers and inference take. Throws `no-model`. */
-	resolve(use: ModelUse): Promise<ResolvedModel & { spec: { provider: string; id: string; thinkingLevel?: ResolvedModel["thinkingLevel"] } }>;
+	resolve(use: ModelUse, strong?: boolean): Promise<ResolvedModel & { spec: { provider: string; id: string; thinkingLevel?: ResolvedModel["thinkingLevel"] } }>;
 	all(): Promise<Record<ModelUse, ResolvedModel | null>>;
+	/** The app's Strong model is there and is another one than this use has. */
+	stronger(use: ModelUse): Promise<boolean>;
 	/** Models that will not work well as they are set up in the app. */
 	notes(): Promise<Partial<Record<ModelUse, Problem>>>;
 	/** One request, no tools: the text of the answer. Throws `no-model`, `model-failed` or
@@ -45,15 +51,18 @@ export function createModels(inference: PluginInference, settings: SettingsServi
 		for (const use of MODEL_USES) {
 			const own = settings.get().models[use];
 			if (own) { out[use] = { ...own, from: "settings" }; continue; }
-			const order = SLOT[use] === "strong" ? (["strong", "cheap"] as const) : (["cheap", "strong"] as const);
+			const order = (use === "planner" ? (settings.get().board.pictures === "faster" ? "cheap" : "strong") : SLOT[use]) === "strong" ? (["strong", "cheap"] as const) : (["cheap", "strong"] as const);
 			const slot = order.find((name) => catalog.slots[name]?.model);
-			const pin = slot && catalog.slots[slot];
-			out[use] = pin && slot ? { provider: pin.model.provider, id: pin.model.id, ...(pin.thinkingLevel ? { thinkingLevel: pin.thinkingLevel } : {}), from: slot } : null;
+			out[use] = slot ? inSlot(catalog, slot) : null;
 		}
 		return out;
 	}
-	async function resolve(use: ModelUse) {
-		const found = (await all())[use];
+	const inSlot = (catalog: Awaited<ReturnType<PluginInference["catalog"]>>, slot: "strong" | "cheap"): ResolvedModel | null => {
+		const pin = catalog.slots[slot];
+		return pin?.model ? { provider: pin.model.provider, id: pin.model.id, ...(pin.thinkingLevel ? { thinkingLevel: pin.thinkingLevel } : {}), from: slot } : null;
+	};
+	async function resolve(use: ModelUse, strong = false) {
+		const found = (strong ? inSlot(await inference.catalog(), "strong") : null) ?? (await all())[use];
 		if (!found) throw speaker.problem("no-model",
 			{ en: "No model is connected.", pl: "Żaden model nie jest podłączony." },
 			{ fix: { en: "Choose the Strong and Cheap models in the app's Settings, or a model in this plugin's settings.", pl: "Wybierz modele Strong i Cheap w ustawieniach aplikacji albo model w ustawieniach tej wtyczki." }, goTo: "models" });
@@ -66,6 +75,10 @@ export function createModels(inference: PluginInference, settings: SettingsServi
 	};
 	return {
 		resolve, all,
+		async stronger(use) {
+			const [now, best] = await Promise.all([all(), inference.catalog().then((catalog) => inSlot(catalog, "strong"))]), mine = now[use];
+			return !!best && !!mine && (best.provider !== mine.provider || best.id !== mine.id);
+		},
 		async notes() {
 			const [chosen, { models }] = await Promise.all([all(), inference.catalog()]);
 			const out: Partial<Record<ModelUse, Problem>> = {};
@@ -77,8 +90,8 @@ export function createModels(inference: PluginInference, settings: SettingsServi
 			}
 			return out;
 		},
-		async ask({ use, system, prompt, purpose, options, signal: caller, limits }) {
-			const { spec } = await resolve(use);
+		async ask({ use, strong, system, prompt, purpose, options, signal: caller, limits }) {
+			const { spec } = await resolve(use, strong);
 			const late = new AbortController(), outer = caller ? AbortSignal.any([signal, caller]) : signal, both = AbortSignal.any([outer, late.signal]);
 			const silent = limits?.silent ?? LIMITS.silent, total = limits?.total ?? LIMITS.total;
 			let waited = 0;

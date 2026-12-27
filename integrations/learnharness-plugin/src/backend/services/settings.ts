@@ -7,7 +7,7 @@ const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 export const defaults = (): Settings => ({
 	language: "auto", models: {},
-	board: { quality: "draft", tutorDraws: true, growLibrary: true },
+	board: { quality: "draft", pictures: "better", tutorDraws: true, growLibrary: true },
 	obsidian: { vault: "", folder: "LearnHarness" },
 	python: "",
 });
@@ -30,6 +30,7 @@ export function mergeSettings(base: Settings, value: unknown): Settings {
 		models: chosen,
 		board: {
 			quality: board.quality === "good" || board.quality === "draft" ? board.quality : base.board.quality,
+			pictures: board.pictures === "better" || board.pictures === "faster" ? board.pictures : base.board.pictures,
 			tutorDraws: flag(board.tutorDraws, base.board.tutorDraws),
 			growLibrary: flag(board.growLibrary, base.board.growLibrary),
 		},

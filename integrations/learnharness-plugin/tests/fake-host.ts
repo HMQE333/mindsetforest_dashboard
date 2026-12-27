@@ -24,6 +24,8 @@ export interface HostOptions {
 	window?: number | null;
 	/** Answers ctx.workers: the value given to submit_result. Throw to fail the task. */
 	work?: (definition: PluginWorkerDefinition, options: PluginWorkerStartOptions) => unknown;
+	/** Another model in the app's Cheap slot than in Strong, which is "fake-model". */
+	cheap?: string;
 	/** false = no model configured. */
 	model?: boolean;
 	sessions?: Record<string, Partial<ChatRecord>>;
@@ -92,7 +94,7 @@ export async function createHost(options: HostOptions = {}) {
 			getSession: (id: string) => (options.sessions?.[id] ? json({ id, ...options.sessions[id] }) : null),
 		},
 		inference: {
-			catalog: async () => ({ models: slot ? [{ ...slot.model, contextWindow: options.window === undefined ? 200_000 : options.window, maxTokens: 32_000 }] : [], defaults: null, providers: [], rolePins: {}, slots: { strong: slot, cheap: slot, vision: null } }),
+			catalog: async () => ({ models: slot ? [{ ...slot.model, contextWindow: options.window === undefined ? 200_000 : options.window, maxTokens: 32_000 }] : [], defaults: null, providers: [], rolePins: {}, slots: { strong: slot, cheap: slot && options.cheap ? { model: { provider: "fake", id: options.cheap } } : slot, vision: null } }),
 			/** Like the app: ends the wait at once when the signal aborts, whatever `ask` is doing. */
 			async *stream(request: PluginInferenceRequest) {
 				requests.push(request);

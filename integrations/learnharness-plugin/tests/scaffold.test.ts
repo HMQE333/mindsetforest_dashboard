@@ -19,7 +19,7 @@ test("every op of the contract is served and answers in an envelope", async () =
 	const view = await host.call("settings.get", { browserLang: "pl-PL" });
 	assert.equal(view.lang, "pl");
 	assert.equal(view.models.author?.from, "strong");
-	assert.equal(view.models.planner?.from, "cheap");
+	assert.equal(view.models.planner?.from, "strong");
 	await host.close();
 });
 
@@ -38,7 +38,7 @@ test("settings: saved, kept over a restart, wrong values ignored", async () => {
 		assert.equal(settings.board.tutorDraws, true);
 		assert.equal(settings.python, "");
 		assert.deepEqual(models.planner, { provider: "p", id: "m", from: "settings" });
-		assert.equal((await second.call("settings.save", { clearModels: ["planner"] })).models.planner?.from, "cheap");
+		assert.equal((await second.call("settings.save", { clearModels: ["planner"] })).models.planner?.from, "strong");
 		await second.close();
 	} finally { fs.rmSync(dataDirectory, { recursive: true, force: true }); }
 });

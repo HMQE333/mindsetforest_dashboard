@@ -53,7 +53,7 @@ const scenes = {
 	"board-box-failed": { where: "panel", s: { startWithBoard: true, fit: "none", author: "failed" }, do: [pause(400)] },
 	"board-stretch": { where: "panel", s: { startWithBoard: true, fit: "stretch" }, do: [pause(400)] },
 	"board-changing": { where: "panel", s: { startWithBoard: true, thinksFor: 7 }, do: [pause(400)] },
-	"board-changing-long": { where: "panel", s: { startWithBoard: true, thinksFor: 21 }, do: [pause(400)] },
+	"board-changing-long": { where: "panel", s: { startWithBoard: true, thinksFor: 31 }, do: [pause(400)] },
 	"board-change-failed": { where: "panel", s: { startWithBoard: true, changeFailed: true }, do: [pause(400), click(".mfc-failed-ask summary")] },
 	"board-undo": { where: "panel", s: { startWithBoard: true }, do: [pause(400), type("a gdyby trzustka spóźniała się bardziej"), pause(2600)] },
 	"board-compare-wide": { where: "panel", s: { startWithBoard: true }, do: [pause(400), type("a gdyby trzustka spóźniała się bardziej"), pause(2600), click('[data-id="compare"]'), click('[data-id="bigger"]'), pause(700)] },

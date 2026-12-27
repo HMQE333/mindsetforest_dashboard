@@ -236,6 +236,9 @@ export interface AuthorJob {
 	params?: Params;
 	compare?: Compare;
 	caption?: string;
+	/** The words beside the new picture, and the request they answer: another request for the same idea keeps its own answer. */
+	say?: string;
+	asked?: string;
 	error?: string;
 }
 export interface Board {
@@ -476,6 +479,9 @@ export interface Settings {
 		quality: Quality;
 		/** The tutor may put pictures on the board by itself. */
 		tutorDraws: boolean;
+		/** Which of the app's models plans the pictures and reads their words, unless one is chosen for "planner":
+		 * "better" = Strong, "faster" = Cheap, helped by Strong when its picture only half fits. */
+		pictures: "better" | "faster";
 		/** Write a new box in the background when nothing fits. Costs a strong-model call. */
 		growLibrary: boolean;
 	};

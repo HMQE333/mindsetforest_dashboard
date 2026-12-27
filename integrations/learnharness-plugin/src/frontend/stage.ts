@@ -11,6 +11,9 @@ export const speedText = (speed: number): string => `${String(speed).replace("."
 let speed: Speed = 1;
 const speedListeners = new Set<() => void>();
 const halvesOf = (step: BoardStep | undefined) => !!step && compareMode(step.manifest, step.compare) === "halves";
+/** What stands there while the model thinks. A picture that takes half a minute must not look like one that got stuck. Beside a picture that is
+ * already there is room for one word and the seconds. */
+export const thinkingText = (seconds: number, change: boolean) => (change ? "thinkingChange" : seconds >= 25 ? "thinkingLong" : seconds >= 8 ? "thinkingOn" : "thinking");
 /** Seconds since the plan was asked for; both clocks are of one computer, but never trust that. */
 export const waited = (since: string | undefined, now = Date.now()): number => { const s = since ? Math.floor((now - Date.parse(since)) / 1000) : 0; return s > 0 && s < 600 ? s : 0; };
 
@@ -155,7 +158,7 @@ export function mountStage(root: HTMLElement, store: BoardStore, life: Life, opt
 		play.set({ disabled: !has }); line.disabled = !has; paintBegin();
 		const seconds = thinking ? waited(board?.since) : 0;
 		ticking(); if (thinking) ticking = life.after(1000, paint);
-		const waiting = `${t(now ? "thinkingChange" : "thinking")}${seconds > 5 ? ` ${t("seconds", { n: seconds })}` : ""}`;
+		const waiting = `${t(thinkingText(seconds, !!now))}${seconds > 5 ? ` ${t("seconds", { n: seconds })}` : ""}`;
 		note.textContent = !board ? "" : thinking && !now ? waiting : now && !media.still && !live && !over ? t("drawing") : "";
 		// Below the picture, not over it: the picture is already there to be read.
 		progress.textContent = !now || !media.still ? "" : thinking ? waiting : state === "queued" || state === "rendering" ? t("animating") : state === "failed" ? t("filmFailed") : "";

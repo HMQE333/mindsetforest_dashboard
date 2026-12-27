@@ -52,8 +52,10 @@ export function mountSettings(root: HTMLElement, deps: { api: Api; ui: PluginUi;
 	sections.byproduct = section(t("byproduct"), t("byproductWhat"), wishSlot);
 	void mountWishes(wishSlot, { api, shell }, life).read();
 
-	const modelSlot = h("div", { class: "mfc-models" });
+	const pictureWhat = h("div", { class: "mfc-hint" }), pictureBad = h("div"), modelSlot = h("div", { class: "mfc-models" });
 	sections.models = section(t("models"), t("modelsWhat"), modelSlot);
+	const choice = (["better", "faster"] as const).map((pictures) => ({ pictures, node: button({ label: t(pictures === "better" ? "picturesBetter" : "picturesFaster"), kind: "plain", id: `pictures-${pictures}`, async run() { try { await save({ board: { pictures } }); fill(pictureBad); } catch (error) { fill(pictureBad, problemCard(shell, asProblem(error))); } } }) }));
+	modelSlot.append(h("div", { class: "mfc-model" }, h("div", {}, h("span", { class: "mfc-model-name" }, t("pictures")), pictureWhat), h("div", { class: "mfc-row", role: "group", aria: { label: t("pictures") } }, ...choice.map(({ node }) => node)), pictureBad));
 
 	const languageRows = h("div");
 	section(t("language"), "", languageRows);
@@ -72,6 +74,8 @@ export function mountSettings(root: HTMLElement, deps: { api: Api; ui: PluginUi;
 			{ key: "quality", type: "toggle", label: t("quality"), description: t("qualityWhat"), value: s.board.quality === "good", onChange: (high) => save({ board: { quality: high ? "good" : "draft" } }) },
 			{ key: "python", type: "text", label: t("python"), description: t("pythonWhat"), value: s.python, onChange: (python) => save({ python }) },
 		]);
+		pictureWhat.textContent = t(s.models.planner ? "picturesOwnWhat" : s.board.pictures === "faster" ? "picturesFasterWhat" : "picturesBetterWhat");
+		for (const { pictures, node } of choice) node.set({ pressed: s.board.pictures === pictures });
 		showLanguage([{ key: "language", type: "dropdown", label: t("languageOurs"), value: s.language, options: [{ value: "auto", label: t("auto") }, { value: "pl", label: "Polski" }, { value: "en", label: "English" }], onChange: (language) => save({ language: language as "auto" | "pl" | "en" }) }]);
 		if (vaultFor === undefined) { vaultFor = s.obsidian.vault; void paintVault(); }
 		for (const use of USES) { let row = models.get(use); if (!row) models.set(use, row = modelRow(use)); row.paint(); }
