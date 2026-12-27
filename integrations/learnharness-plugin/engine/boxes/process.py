@@ -282,6 +282,21 @@ class TemplateCopy(Box):
         scene.play(live.to(max(self.end, 0.0), 4.4, linear))
 
 
+# What a thing is called says its color, where it says one. Whole words only: "białko" and "szarpie" name no color.
+_COLORS = [(re.compile(rf"\b(?:{words_})\b", re.I), hex_) for words_, hex_ in (
+    (r"zielon\w*|zieleń|green", "#4CA64C"), (r"czerwon\w*|czerwień|red", "#D94A44"), (r"niebiesk\w*|blue", "#4A8FE0"), (r"żółt\w*|yellow", "#F0CB3C"),
+    (r"pomarańczow\w*|orange", "#EE8A32"), (r"fiolet\w*|purple|violet", "#9660C8"), (r"różow\w*|pink", "#EE8FB4"), (r"brązow\w*|brown", "#8C5E3A"),
+    (r"czarn(?:y|a|e|ego|ej|ą|ym|ych|o)|czerń|black", "#0B0B0D"), (r"biał(?:y|a|e|ego|ej|ą|ym|ych)|biel|biało|white", "#F6F6F2"), (r"szar(?:y|a|e|ego|ej|ą|ym|ych|ość|o)|grey|gray", "#8E9299"))]
+_NEUTRAL = "#8391A5"
+
+
+def color_named(text):
+    """The one color that these words give a thing, or None: none is named, several are, or one is denied or lost."""
+    found = [hex_ for pattern, hex_ in _COLORS if pattern.search(clean(text))]
+    denied = re.search(r"\b(?:nie|bez|już|traci|z|od|ze|not|no|never|without|loses|from|than)\b", clean(text).lower())
+    return found[0] if len(found) == 1 and not denied else None
+
+
 class ProcessSteps(Box):
     manifest = {
         "id": "process_steps",
@@ -290,7 +305,7 @@ class ProcessSteps(Box):
                  "pl": "Jedna rzecz przechodzi kolejne etapy; za każdym widać, co z niej zostało i co się w niej zmieniło."},
         "always": {"en": "one thing in this order; back only where a way back is drawn",
                    "pl": "jedna rzecz przechodzi etapy w tej kolejności; wraca tylko tam, gdzie narysowano drogę powrotną"},
-        "regime": "for offices, procedures, data; a stretch where shape or place changes. Each change at its own stage; say which of two alike parts",
+        "regime": "for offices, procedures, data; a stretch where shape or place changes. Each change at its own stage; say which of two alike parts. moment k holds it after stage k",
         "good_for": ["process", "stages", "how it is made", "digestion", "signal path", "recipe", "from raw to finished", "law making", "procedure", "appeal",
                      "proces", "etapy", "jak powstaje", "trawienie", "krok po kroku", "przetwarzanie", "droga ustawy", "procedura", "odwołanie", "ile zostaje"],
         "shape": ["sequence", "transformation step by step", "one way"],
@@ -298,13 +313,13 @@ class ProcessSteps(Box):
             "title": TITLE,
             "stages": items(["cut", "cook", "serve"], "Stages", "Etapy, po kolei", 2, 6, max=20),
             "changes": items(["smaller", "soft", "on the plate"], "What it does to the thing", "Co każdy etap z tym robi", 2, 6, max=24),
-            "left": items([], "Left after each, % (empty = all)", "Ile zostaje po każdym etapie, % początku (puste = wszystko)", 0, 6, item="number"),
+            "left": items([], "Left after each, % (empty = all); one more in front = start", "Ile zostaje po każdym etapie, % (puste = wszystko); jedna liczba więcej z przodu = na początku", 0, 7, item="number"),
             "left_name": words("", "Word for what is left", "Słowo na to, co zostało", max=24),
             "start_name": words("", "What goes in", "Co wchodzi", max=28), "end_name": words("", "Result of the last", "Co daje ostatni etap", max=28),
             "back_from": integer(0, 6, 0, "Back from stage (0 = none)", "Etap, z którego może wrócić (0 = żaden)"),
             "back_to": integer(1, 6, 1, "Back to", "Etap, do którego wraca"),
             "back_name": words("again", "Name of the way back", "Nazwa drogi powrotnej", max=24, used_when={"back_from": [1, 2, 3, 4, 5, 6]}),
-            "moment": integer(0, 6, 6, "Stages passed", "Ile etapów za nim"),
+            "moment": integer(0, 6, 6, "Hold after stage", "Zatrzymaj po etapie"),
         },
         "facts": {"stages": fact("stages in all", "ile jest etapów"), "passed": fact("stages passed", "ile etapów za nim"),
                   "finished": fact("it has passed them all", "przeszło wszystkie"),
@@ -330,10 +345,11 @@ class ProcessSteps(Box):
         return "" if end and end <= before and not end & last else p.end_name
 
     def _left(self, p):
-        """How much there is at the start and after every stage, in %."""
+        """How much there is at the start and after every stage, in %. A list longer than the stages begins with the start itself."""
         given = [min(max(float(v), 0.0), 100.0) for v in p.left]
         n = self._count(p)[0]
-        return [100.0, *(given[k] if k < len(given) else given[-1] if given else 100.0 for k in range(n))]
+        start = given.pop(0) if len(given) > n else 100.0
+        return [start, *(given[k] if k < len(given) else given[-1] if given else 100.0 for k in range(n))]
 
     def _back(self, p):
         """(stage it may leave, stage it returns to), counted from 0, or None."""
@@ -347,10 +363,22 @@ class ProcessSteps(Box):
         return {"stages": n, "passed": passed, "finished": passed == n, "left_now": round(left[passed], 2) if p.left else None,
                 "largest_loss_at": p.stages[lost.index(max(lost))] if max(lost) > 0 else None, "goes_back_to": p.stages[back[1]] if back else None}
 
+    def remarks(self, p):
+        """Nothing after the very first stage: has it been taken away, or was there never any? Only a number for the start says it."""
+        n, left = self._count(p)[0], self._left(p)
+        if 0 < len(p.left) <= n and left[1] == 0:
+            return [f"left is 0 after the first stage and nothing says how much there was before: put one more number in front, {[0, *(f'{v:g}' for v in left[1:])]} if there never was any, 100 instead of the first 0 if that stage takes it all".replace("'", "")]
+        return []
+
     def _setup(self, p):
         area = body(p)
         n, self.now = self._count(p)
         self.n, self.left, self.measured = n, self._left(p), bool(p.left)
+        self.known = len(p.left) > n                 # is it said how much there is before the first stage?
+        self.tints = [color_named(p.start_name)]     # of the thing, at the start and after every stage; it keeps one until another is named
+        for k, text in enumerate(p.changes[:n]):    # an amount (light, water) does not inherit the color of what it is in
+            self.tints.append(color_named(text) or (None if self.measured and k == 0 else self.tints[-1]))
+        self.end_tint = color_named(p.end_name) or self.tints[-1]
         self.base = [title(p.title)]
         self.gates, self.names, self.notes = [], [], []
         colors = [SERIES[k % len(SERIES)] for k in range(n)]
@@ -358,9 +386,9 @@ class ProcessSteps(Box):
         back = self._back(p)
         if self.measured:
             under, area = area.cut("bottom", 0.55, 0.05)
-            self.measure = lambda v: [reading(p.left_name, f"{fmt(v)}%", 0.38, YELLOW, at=under.center, width=under.w)]
+            self.measure = lambda passed: [reading(p.left_name, f"{fmt(self.left[passed])}%", 0.38, INK, at=under.center, width=under.w)] if passed or self.known else []
         else:
-            self.measure = lambda v: []
+            self.measure = lambda passed: []
         if narrow():
             # Downwards: the road on the left, the stage across it, what it does on the right.
             side = 1.0 if back else 0.0          # for the way back
@@ -377,7 +405,7 @@ class ProcessSteps(Box):
                 self.names.append(label(p.stages[k], 0.36, colors[k], at=(road + 0.75, s.cy), width=half - 0.12, height=strips[0].h, align="left", weight="SemiBold"))
                 self.notes.append(label(p.changes[k], 0.34, INK, at=(road + 0.78 + half, s.cy), width=area.x1 - road - 0.78 - half, height=strips[0].h, align="left"))
             self.ends = [label(p.start_name, 0.36, MUTED, at=(road + 0.75, head.cy), width=area.x1 - road - 0.75, align="left"),
-                         label(self._end(p), 0.4, YELLOW, at=(road + 0.75, foot.cy), width=area.x1 - road - 0.75, align="left", weight="SemiBold")]
+                         label(self._end(p), 0.4, INK, at=(road + 0.75, foot.cy), width=area.x1 - road - 0.75, align="left", weight="SemiBold")]
         else:
             side = 1.8
             over, area = area.cut("top", 1.0, 0.0) if back else (None, area)
@@ -397,7 +425,9 @@ class ProcessSteps(Box):
                 note = label(p.changes[k], 0.34, INK, width=c.w - 0.06, height=y - tall - 0.15 - area.y0)
                 self.notes.append(note.shift(np.array([c.cx, y - tall - 0.2 - note.get_height() / 2, 0.0])))
             self.ends = [label(p.start_name, 0.34, MUTED, at=(first.cx, y - tall - 0.7), width=side, height=1.8),
-                         label(self._end(p), 0.36, YELLOW, at=(last.cx, y - tall - 0.7), width=side, height=1.8, weight="SemiBold")]
+                         label(self._end(p), 0.36, INK, at=(last.cx, y - tall - 0.7), width=side, height=1.8, weight="SemiBold")]
+        for name in self.names[self.now:]:           # where the film holds, the stages after it stay faint
+            name.set_fill(MUTED)
         if back:
             a, b = (self.gates[k] for k in back)
             if narrow():
@@ -411,17 +441,19 @@ class ProcessSteps(Box):
                 name = label(p.back_name, 0.34, ORANGE, at=((x0 + x1) / 2, y1 + 0.3), width=6)
             self.base += [arrow_on(path, ORANGE, 4, 0.2), name]
 
-    def _thing(self, at, passed, r=None, opacity=1.0):
-        """The thing itself: a disc as large as what is left of it, on its way from the color of the first word to that of the
-        last one. Where something is gone, a thin ring keeps the size it had at the start. No slices: they would look like shares."""
-        whole = r or self.r
-        r = whole * max(self.left[passed] / 100, 0.0) ** 0.5
-        parts = [ring(at, whole, MUTED, 1.5, 0.8)] if self.left[passed] < 99.9 else []
-        if r < 0.03:
-            return parts
+    def _thing(self, at, passed, r=None, opacity=1.0, tint=None):
+        """The thing itself: a disc as large as what is left of it, in the color its words name, else in none that means anything.
+        Where something is gone, a thin ring keeps the size it had at the start. No slices: they would look like shares.
+        A rest above nothing is always seen, and nothing at all has a 0 in its ring."""
+        whole, left = r or self.r, self.left[passed]
+        turn = np.linspace(0, 2 * np.pi, 41)
+        parts = [polygon(np.stack([at[0] + whole * np.cos(turn), at[1] + whole * np.sin(turn)], 1), BG, 1, 1.5, MUTED)] if left < 99.9 else []        # the way does not shine through
+        if left <= 0:
+            return [*parts, label("0", 0.3, MUTED, at=at, width=2 * whole)]
+        r = max(whole * (left / 100) ** 0.5, min(0.12, 0.45 * whole))
         if opacity < 1:
             parts.append(dot(at, r, BG))     # the way does not shine through
-        parts.append(dot(at, r, mix("#5B6675", YELLOW, passed / max(self.n, 1)), opacity))
+        parts.append(dot(at, r, real(tint or self.tints[passed] or _NEUTRAL), opacity))
         return [*parts, ring(at, r, INK, 3, opacity)]
 
     def _draw(self, p, t):
@@ -464,8 +496,8 @@ class ProcessSteps(Box):
         if t < n - 1e-9 or n == 0:
             moving = self._thing(tuple(at), passed, size)
         else:
-            moving = self._thing(tuple(stops[-1]), n)
-        return [*parts, *moving, *self.measure(self.left[passed])]
+            moving = self._thing(tuple(stops[-1]), n, tint=self.end_tint)
+        return [*parts, *moving, *self.measure(passed)]
 
     def build(self, p):
         self._setup(p)
