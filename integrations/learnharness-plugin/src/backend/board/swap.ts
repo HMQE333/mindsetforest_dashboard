@@ -1,5 +1,5 @@
 import { wordsOnly } from "../../shared/picture.ts";
-import type { Lang, PlanStep } from "../../shared/types.ts";
+import { MAX_STEPS, type Lang, type PlanStep } from "../../shared/types.ts";
 import { isObject } from "../input.ts";
 import { jsonIn, NO_IMAGE } from "../services/models.ts";
 import { copied, found, pictureText, quoted, type Reading } from "./check.ts";
@@ -42,10 +42,11 @@ export function wordsStay(say: string, point = "", anew: ReadonlyMap<string, str
 	const kept = sentences(say).flatMap((part) => (anew.has(part) ? [anew.get(part)!] : holds.has(part) ? [part] : goes.has(part) || pointsAtPicture(part) || disclaims(part) ? [] : [part])).filter(Boolean);
 	return [...kept, ...(point.trim() && !kept.some((part) => pointsAtPicture(part)) ? [point.trim()] : [])].join(" ");
 }
-/** Which pictures of the board the new one stands in for. Unsaid: the first, which came nearest, and words in frames, which are no picture. */
+/** Which pictures of the board the new one stands in for. None at all when each still answers something: then it comes first, as long as there is room. Unsaid: the first,
+ * which came nearest, and words in frames, which are no picture. */
 export function goesFrom(steps: readonly Pick<PlanStep, "box" | "params">[], instead?: readonly number[]): number[] {
 	const said = [...new Set(instead ?? [])].filter((i) => Number.isInteger(i) && i >= 0 && i < steps.length).sort((a, b) => a - b);
-	return said.length ? said : steps.flatMap((step, i) => (i === 0 || wordsOnly([step]) ? [i] : []));
+	return said.length || (instead && !instead.length && steps.length < MAX_STEPS) ? said : steps.flatMap((step, i) => (i === 0 || wordsOnly([step]) ? [i] : []));
 }
 
 // ---------------------------------------------------------------- both boards
@@ -55,7 +56,7 @@ Answer with one JSON object and nothing else, keys in this order:
 {"sees": "one line, from the first image alone: what happens, from first to last. If no image reached you: ${NO_IMAGE}",
 "words": {"each sentence of THE WORDS, copied": "HOLDS beside the new picture, also when it is not drawn; or POINTS: speaks of something that only an old picture has; or DENIED: what the new picture shows instead"},
 "adds": {"each thing that the new CAPTION and POINT say and THE WORDS do not": "TRUE of all that it is said of; or FALSE: what is so"},
-"old": {"1": "for each old picture by its number: what of their question only it answers; or NOTHING"},
+"old": {"1": "for each old picture by its number: what of their question, or of a comparison they made, only it still answers; or NOTHING, also when it is untrue"},
 "wrong": "",
 "fix": {"words": {"a sentence that POINTS, copied": "the same statement without the old picture"}, "caption": "", "point": ""},
 "differs": ""}
@@ -98,10 +99,10 @@ export function swapIn(answer: string, before: Standing, point: string, lang: La
 	// Only a sentence that speaks of the old picture is written again: the others were checked, and nobody checks these.
 	for (const [old, now] of Object.entries(isObject(fix.words) ? fix.words : {})) { const part = parts.find((one) => copied(one, old)); if (part && (goes.has(part) || pointsAtPicture(part)) && sayable(now)) anew.set(part, sayable(now)); }
 	const caption = sayable(fix.caption), better = sayable(fix.point), untrue = noted(said.adds, /^\W*FALSE\b/).map(([claim, why]) => `${claim}: ${why}`);
-	// "NOTHING" that only it answers: its place is free. An old one that nobody spoke of stays, unless none is named at all.
+	// "NOTHING" that only it answers: its place is free. An old one that nobody spoke of stays, unless not all of them were spoken of and none is free.
 	const nothing = noted(said.old, /^\W*NOTHING\b/).map(([n]) => Number(/\d+/.exec(n)?.[0]) - 1);
 	return {
 		wrong: [text(said.wrong), ...(untrue.length && !caption && !better ? untrue : [])].filter(Boolean).join(" ").slice(0, 900), denied: denied.map(([one, why]) => `${brief(one)}: ${why}`.slice(0, 400)), differs: denied.length ? sayable(said.differs) : "",
-		say: wordsStay(before.say, better || (untrue.length ? "" : point), anew, marked(/^\W*HOLDS\b/), goes), ...(caption || untrue.length ? { caption } : {}), instead: goesFrom(before.steps, nothing),
+		say: wordsStay(before.say, better || (untrue.length ? "" : point), anew, marked(/^\W*HOLDS\b/), goes), ...(caption || untrue.length ? { caption } : {}), instead: goesFrom(before.steps, nothing.length || before.steps.every((_, i) => noted(said.old, /[\p{L}\d]/u).some(([n]) => Number(/\d+/.exec(n)?.[0]) === i + 1)) ? nothing : undefined),
 	};
 }

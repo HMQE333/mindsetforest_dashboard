@@ -145,7 +145,7 @@ const words = {
 	onlyWords: { en: "Only a description for now. The picture is being drawn.", pl: "Na razie opis. Obraz powstaje." },
 	onlyWordsGone: { en: "The picture is ready and has taken the place of the description.", pl: "Obraz jest gotowy i zajął miejsce opisu." },
 	stopgap: { en: "A drawing of the thing itself is being made. In a few minutes it takes the place of this description, by itself.", pl: "Powstaje rysunek samej rzeczy. Za kilka minut sam zajmie miejsce tego opisu." },
-	stopgapGone: { en: "This picture was drawn for your question. It took the place of the one that only came close.", pl: "Ten obraz powstał do Twojego pytania. Zajął miejsce poprzedniego, który był tylko zbliżony." },
+	stopgapGone: { en: "The new picture was drawn for your question. What stood here before is one step back.", pl: "Nowy obraz powstał do Twojego pytania. To, co stało tu wcześniej, jest o krok wstecz." },
 	showStopgap: { en: "Show the earlier one", pl: "Pokaż poprzedni" },
 	understood: { en: "All right", pl: "W porządku" },
 	"box-writing": { en: "Writing it. You can keep working with this picture.", pl: "Piszę go. Możesz dalej używać tego obrazu." },

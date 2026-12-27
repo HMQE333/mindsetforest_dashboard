@@ -569,7 +569,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		const version = beginVersion(board, pastOf(board), "box", board.asked, board.source);
 		// The answer to the question stays. Only what was said about the old picture goes with it.
 		const job = board.author?.box?.id === step.box ? board.author : undefined, mine = job?.asked === board.asked && (job.over === undefined || job.over === board.say), goes = goesFrom(board.steps, mine ? job?.instead : undefined);
-		const steps = board.steps.flatMap((old, i) => (i === goes[0] ? [step] : goes.includes(i) ? [] : [old]));
+		const first = goes[0] ?? 0, steps = board.steps.flatMap((old, i) => [...(i === first ? [step] : []), ...(goes.includes(i) ? [] : [old])]);
 		Object.assign(board, { steps, say: (mine && job?.say) || wordsStay(board.say, job?.point) || box.says[board.author?.lang ?? s.lang()], fit: "exact", timing: {} });
 		if (author) board.author = author; else delete board.author;
 		delete board.problem;

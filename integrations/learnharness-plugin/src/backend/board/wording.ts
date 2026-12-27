@@ -53,7 +53,7 @@ export function saysNothing(text: string, old = ""): boolean {
 	return !bare || AS_IT_WAS.test(bare) || NO_WORD.test(bare) || IN_BRACKETS.test(text) || (count(old) > 2 && count(text) < 2);
 }
 /** Sends the eye to the picture: a word for looking, a place, a part of a drawing. */
-const POINTS = /\b(?:patrz\w*|popatrz\w*|spojrz\w*|zobacz\w*|zauwaz\w*|widac|widzisz|widzimy|porownaj\w*|sledz\w*|obraz(?:ek|ku|ie|u)?|rysun\w+|wykres\w*|animacj\w+|slup(?:ek|k\w+)|krzyw(?:a|ej|e|ych)|strzalk\w+|po (?:lewej|prawej)|na (?:gorze|dole)|look|watch|see|notice|follow|compare|picture|drawing|chart|graph|animation|bars?|curves?|arrows?|on the (?:left|right)|at the (?:top|bottom))\b/;
+const POINTS = /\b(?:patrz\w*|popatrz\w*|spojrz\w*|zobacz\w*|zauwaz\w*|widac|widzisz|widzimy|porownaj\w*|(?:prze)?sledz\w*|obraz(?:ek|ku|ie|u)?|rysun\w+|wykres\w*|animacj\w+|slup(?:ek|k\w+)|krzyw(?:a|ej|e|ych)|strzalk\w+|po (?:lewej|prawej)|na (?:gorze|dole)|look|watch|see|notice|follow|compare|picture|drawing|chart|graph|animation|bars?|curves?|arrows?|on the (?:left|right)|at the (?:top|bottom))\b/;
 /** A colour is a thing of the world (a leaf, a light, a wine) unless it stands at something drawn. */
 const COLOUR = "(?:czerwon|zielon|niebiesk|zolt|szar|pomaranczow|fioletow)\\w+|red|green|blue|yellow|orange|purple|gr[ae]y", DRAWN = "lini\\w+|kresk\\w+|pol(?:e|a|u|em)|krop(?:k\\w+|ek)|punk\\w+|kol(?:ko|ka|ku|kiem|ek)|kul(?:a|e|i|ka|ki|ke)|obszar\\w*|kwadra\\w+|pierscie\\w+|ramk\\w+|lines?|dots?|areas?|fields?|circles?|balls?|squares?|rings?|frames?|half|halves";
 const DRAWN_COLOUR = new RegExp(`\\b(?:(?:${COLOUR}) (?:${DRAWN})|(?:${DRAWN}) (?:${COLOUR}))\\b`);

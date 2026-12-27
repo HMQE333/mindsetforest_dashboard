@@ -599,6 +599,10 @@ test("a new picture takes only the place it was made for: what else answers some
 		assert.deepEqual([now.steps.map((step) => step.box), now.steps[1]!.caption, now.author!.shown], [["pin_lock", "feedback_loop"], "Co dalej", true]);
 		assert.deepEqual((await host.call("board.back", { boardId: now.id })).steps.map((step) => step.box), ["tree", "feedback_loop"]);
 	} finally { await host.close(); }
+	for (const [old, boxes] of [[{ "1": "what it is made of" }, ["pin_lock", "tree"]], [{ "1": "" }, ["pin_lock"]], [{}, ["pin_lock"]]] as const) {
+		const one = await stopgap({ n: 0 }, 0, {}, "", swapSays({ old }), true);
+		try { assert.deepEqual((await landed(one)).steps.map((step) => step.box), boxes, JSON.stringify(old)); } finally { await one.close(); }
+	}
 	const both = await stopgap({ n: 0 }, 0, two, "", swapSays({ old: { "1": "NOTHING", "2": "NOTHING, it shows the same" } }), true);
 	try { assert.deepEqual((await landed(both)).steps.map((step) => step.box), ["pin_lock"]); } finally { await both.close(); }
 });
