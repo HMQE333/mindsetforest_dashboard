@@ -238,6 +238,7 @@ class TwoWays(Box):
         scale = (lambda v: np.log(np.maximum(v, 1e-300))) if p.times else (lambda v: np.asarray(v, dtype=float))
         low = min(float(scale(w).min()) for w in ways)
         high = max(float(scale(w).max()) for w in ways)
+        low, high = one_axis(f"{p.unit} {p.times}", low, high)
         row = sized(0.36) * 1.45
         self.near = abs(float(scale(self.ends[0]) - scale(self.ends[1]))) < 0.2 * (high - low)
         lens, track = area.cut("bottom", area.h * 0.32 if self.near else row, 0.25)

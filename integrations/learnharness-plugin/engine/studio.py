@@ -249,6 +249,44 @@ def _titled_once(manifest, *sides) -> list:
     return [kit.Params({**p, "title": ""}) for p in sides]
 
 
+OTHER_SCALE = {"en": "other scale", "pl": "inna skala"}
+
+
+@contextlib.contextmanager
+def _one_scale(cls, halves):
+    """The same quantity has one scale in both halves of a comparison, or the names over them say that it has not: two different heights must not
+    look alike. Boxes that see to it by themselves are left as they are. Gives the halves, renamed where the scales stay apart."""
+    seen, apart, shared = [], False, {}
+    for side, other, *_ in halves:
+        kit.Plot.asked = []
+        try:
+            with seen_in(cls, "compact"):
+                _parts(cls, side, other)
+        except (headless.Cancelled, fence.FenceTimeout):
+            raise
+        except Exception:           # the picture itself will say what is wrong
+            pass
+        finally:
+            seen.append(kit.Plot.asked)
+            kit.Plot.asked = None
+    if len(seen[0]) == len(seen[1]):
+        for axes in zip(*seen):
+            for one, two in zip(*axes):
+                if one == two or one[:2] != two[:2]:        # alike, or not the same quantity
+                    continue
+                low, high = min(one[2], two[2]), max(one[3], two[3])
+                if min(one[3] - one[2], two[3] - two[2]) < 0.2 * (high - low):      # on one scale the smaller one could not be read
+                    apart = True
+                else:
+                    shared[one] = shared[two] = (low, high)
+    word = OTHER_SCALE[kit._type.language()]
+    try:
+        kit.Plot.shared = shared
+        yield [(side, other, f"{name} ({word})" if apart and k else name, strong) for k, (side, other, name, strong) in enumerate(halves)]
+    finally:
+        kit.Plot.shared = {}
+
+
 def _check_compare(compare):
     if compare is not None and not (isinstance(compare, dict) and isinstance(compare.get("params"), dict)):
         raise ValueError("compare needs params, name and other")
@@ -323,9 +361,10 @@ def picture(cls, params, width=854, generated=False, strict=False, on_kill=None,
             return _still(cls, p, versus, view, width, height, generated, strict, whole), p
         half = _even(width / 2 if view == "wide" else width)
         half = half, _even(half * _H / _W)
-        page, places, rule = _page(view, half, halves)
-        for (side, other, *_), place in zip(halves, places):
-            page.paste(_still(cls, side, other, "compact", *half, generated, strict, whole), place)
+        with _one_scale(cls, halves) as halves:
+            page, places, rule = _page(view, half, halves)
+            for (side, other, *_), place in zip(halves, places):
+                page.paste(_still(cls, side, other, "compact", *half, generated, strict, whole), place)
         page.paste(kit.shown(kit.FAINT), rule)
         return page, p
 
@@ -477,6 +516,122 @@ def moves(cls, params, generated=False, on_kill=None) -> tuple[list, list]:
     return out[:16], said[:12]
 
 
+HANGS = 0.12             # units of air under a thing that lay on something
+LEAPS = 0.3              # units between two neighbouring pictures
+
+
+def course_of(cls, params, generated=False, on_kill=None, versus=None) -> tuple[list, list]:
+    """What only a close look at the film shows. ([what is wrong in it, a sentence each], [(second, how much changes there)]): a thing that lay on something
+    and later hangs in the air, a thing that is somewhere else in the next picture; and the moments at which words, contacts or parts come or go."""
+    pictures: list = []
+
+    class Near(headless.BoardScene):
+        def update_frame(self, dt=0, force_draw=False):
+            headless.check_wanted()
+            self.increment_time(dt)
+            if self.time > MAX_FILM:
+                raise RuntimeError(f"the animation is longer than {MAX_FILM:.0f} s")
+            self.update_mobjects(dt)
+            self.look()
+
+        def look(self):
+            family = [m for one in self.mobjects for m in one.get_family()]
+            places: dict = {}
+            for m in family:
+                if hasattr(m, "part") and (seen := kit._drawn([m])):
+                    places[m.part] = [((np.min([lo for lo, *_ in seen], 0) + np.max([hi for _, hi, *_ in seen], 0)) / 2, None)]
+            for lo, hi, color, _, only_lines in kit._drawn(self.mobjects):       # without a name: known by its color, its size and its place in the order
+                places.setdefault((color_word(color), only_lines), []).append(((lo + hi) / 2, float(np.hypot(*(hi - lo)))))
+            free = {m.in_the_air for m in family if hasattr(m, "in_the_air")}
+            # Whoever lay on something in the first picture is looked at in every later one.
+            under = kit.resting(self.mobjects, None if not pictures else self.lay) if not pictures or self.lay else {}
+            if not pictures:
+                self.lay = {name for name, room in under.items() if room <= kit.TOUCHES}
+            words = frozenset(re.sub(r"[-−\d.,]+", "#", m.text) for m in family if isinstance(m, kit.Label) and m.text and m.get_fill_opacity() > 0.5)
+            holds = frozenset(m.must_touch for m in family if hasattr(m, "must_touch"))
+            pictures.append((float(self.time), places, {n: room for n, room in under.items() if n in self.lay and n not in free}, words, holds))
+
+        def emit_frame(self):
+            pass
+
+        def wait(self, duration=None, *_, **__):
+            self.update_frame(0)
+            self.increment_time(self.default_wait_time if duration is None else float(duration))
+
+    p = params if isinstance(params, kit.Params) else kit.normalize(manifest_of(cls), params)
+    with _Guarded(generated, GENERATED_SECONDS["render"], on_kill), seen_in(cls, "wide"):
+        scene = Near(160, 90, 12, kit.BG, None, SHAPES["wide"])
+        try:
+            _box(cls, versus).animate(fence.Stage(scene), p)
+            scene.clear()
+            scene.add(*_parts(cls, p, versus))
+            scene.look()
+        finally:
+            scene.camera.release()
+    wrong, changes = [], []
+    for name in pictures[0][2]:
+        gaps = [(room, at) for at, _, under, *_ in pictures if (room := under.get(name)) is not None]
+        room, at = max(gaps)
+        if room > HANGS and sum(one > HANGS for one, _ in gaps) > 1:
+            wrong.append(f'"{name}" lies on something at the start, and at {at:.1f} s it hangs in the air' + (f", {room:.2f} units above what is under it" if math.isfinite(room) else " with nothing under it")
+                         + f': let it slide or roll along what carries it, or, if it is meant to fly, float or fall, add in_air("{name}") to the pictures in which it does')
+    leaps: list = []
+    for key in dict.fromkeys(key for _, places, *_ in pictures for key in places):
+        rows = [places.get(key, []) for _, places, *_ in pictures]
+        for k in range(max(map(len, rows))):
+            way = [float(np.hypot(*(b[k][0] - a[k][0]))) if len(a) == len(b) > k and (a[k][1] is None or abs(a[k][1] - b[k][1]) <= 0.1 * b[k][1] + 0.02) else 0.0 for a, b in zip(rows, rows[1:])]
+            if not isinstance(key, str) and sum(0.005 < far < LEAPS for far in way) < 6:      # a mark that only goes from place to place
+                continue
+            for i, far in enumerate(way):
+                beside = max(way[i - 1] if i else 0.0, way[i + 1] if i + 1 < len(way) else 0.0)
+                if far > LEAPS and far > 4 * max(beside, 0.02):
+                    leaps.append((pictures[i][0], pictures[i + 1][0], far, f'"{key}"' if isinstance(key, str) else f"{'an' if key[0] == 'orange' else 'a'} {key[0]} {'line' if key[1] else 'shape'}", isinstance(key, str), _place(rows[i][k][0], rows[i][k][0])))
+    # Named ones first, and of many things that leap together one.
+    said: set = set()
+    for a, b, far, name, _, (x, y) in sorted(leaps, key=lambda one: (not one[4], -one[2])):
+        if a not in said:
+            said.add(a)
+            wrong.append(f"{name} (at {x}/{y} % from the left / from below) leaps {far:.1f} units from the picture at {a:.1f} s to the next at {b:.1f} s: nobody sees how it gets there. If it moves, let that take at least 0.3 s, by a law of its own "
+                         "that begins when the thing does; a mark that only goes to the next place may leap")
+    for (_, before, _, words, holds), (at, after, _, words2, holds2) in zip(pictures, pictures[1:]):
+        named = {n for n in before if isinstance(n, str)} ^ {n for n in after if isinstance(n, str)}
+        much = 3 * len(holds ^ holds2) + 2 * min(len(words ^ words2), 3) + len(named) + (3 if any(at == b for _, b, *_ in leaps) else 0)
+        if much:
+            changes.append((at, much))
+    return wrong[:5], changes
+
+
+def turning_points(changes, seconds, most=2) -> list[float]:
+    """The moments of the greatest changes, half a second and more apart, in the order of the film. What comes in evenly all along has none."""
+    chosen: list = []
+    for at, much in sorted(changes, key=lambda one: (-one[1], one[0])):
+        if much >= 2 and 0.05 < at < seconds - 0.02 and all(abs(at - other) >= 0.5 for other in chosen):
+            chosen.append(at)
+    return sorted(chosen[:most])
+
+
+def side_faults(cls, on_kill=None) -> list[str]:
+    """`course_of` for the example and for each main parameter at its other ends: what goes wrong only when somebody brakes is not in the example."""
+    m, out = manifest_of(cls), {}
+    ways = [("", {})]
+    for name in complete_main(m)[:3]:
+        spec, now = m["params"][name], kit.normalize(m, m["example"])[name]
+        values = spec["options"] if spec["type"] == "choice" else (False, True) if spec["type"] == "bool" else [int(v) if spec["type"] == "int" else v for v in _ends(spec, now)]
+        ways += [(f"with {name} = {value}: ", {name: value}) for value in values if value != now][:3]
+    start = time.perf_counter()
+    for said, other in ways:
+        if time.perf_counter() - start > 12:      # a slow box: the example has been looked at
+            break
+        try:
+            for fault in course_of(cls, {**m["example"], **other}, True, on_kill)[0]:
+                out.setdefault(re.sub(r"[\d.]+", "#", fault), said + fault)
+        except fence.FenceTimeout:
+            break
+        except (ValueError, ArithmeticError, IndexError, KeyError, TypeError):       # the stills at the ends have been checked before
+            continue
+    return list(out.values())[:6]
+
+
 def film_size(manifest, quality="draft", view="wide", compare=None) -> tuple:
     if kit.compare_mode(manifest, compare) != "halves":
         return headless.SIZES[quality][_view(view)]
@@ -500,8 +655,8 @@ def film(cls, params, out, quality="draft", generated=False, on_kill=None, view=
         if not halves:
             return _play(cls, p, versus, view, out, headless.SIZES[quality][view], encode, generated), p
         half = HALF[quality]
-        page, places, rule = _page(view, half, halves)
-        with tempfile.TemporaryDirectory(prefix="lh-halves-") as folder:
+        with _one_scale(cls, halves) as halves, tempfile.TemporaryDirectory(prefix="lh-halves-") as folder:
+            page, places, rule = _page(view, half, halves)
             films = [os.path.join(folder, f"{i}.mp4") for i in range(2)]
             # Encoded twice, so the first time almost without loss.
             seconds = max(_play(cls, side, other, "compact", path, half, (fps, "ultrafast", 8), generated)
@@ -513,29 +668,43 @@ def film(cls, params, out, quality="draft", generated=False, on_kill=None, view=
 def contact_sheet(cls, params, path=None, view="wide", compare=None, theme="dark", lang=None, many=3, ends=False, generated=False, on_kill=None):
     """(JPEG as base64, width, height, [{"at": second, "what": ...}]): a finished film as one picture to look at. `path` is a film that is
     there already; without one a draft is made. `ends` adds the last picture with the first main slider at its lowest and at its
-    highest, and the narrow view."""
+    highest, and the narrow view. A new box also gets four pictures right around each great change of its film, and always the narrow view: what
+    hangs in the air for a moment, or leaps, is not in pictures that are a second apart."""
     import sheet
     many = min(max(int(many or 3), 2), 7)
     with tempfile.TemporaryDirectory(prefix="lh-sheet-") as folder:
         if not path:
             path = os.path.join(folder, "film.mp4")
             film(cls, params, path, "draft", generated, on_kill, view, compare, theme, lang)
-        found, _ = sheet.moments(path, [k / (many - 1) for k in range(many)], HOLD)
+        found, seconds = sheet.moments(path, [k / (many - 1) for k in range(many)], HOLD)
+        near = []
+        if generated:
+            moving = max(seconds - HOLD, 1e-6)
+            try:
+                p, versus, halves = _sides(manifest_of(cls), params, compare)
+                changes = [one for side, other, *_ in halves or [(p, versus)] for one in course_of(cls, side, True, on_kill, other)[1]]
+            except (ValueError, ArithmeticError, IndexError, KeyError, TypeError):
+                changes = []
+            for at in turning_points(changes, moving):
+                around = [min(max(at + off, 0), moving) for off in (-0.25, -0.05, 0.08, 0.3)]
+                near.append(sheet.moments(path, [t / moving for t in around], HOLD)[0])
     named = ["start", *(["middle"] if many == 3 else [f"{k}/{many - 1} of the way" for k in range(1, many - 1)]), "end"]
     shots, extra, beside = [(f"{what}, {at:.1f} s", image) for what, (at, image) in zip(named, found)], [], None
     told = [{"at": round(at, 2), "what": what} for what, (at, _) in zip(named, found)]
     m = manifest_of(cls)
+    close = [[(f"close, {at:.2f} s", image) for at, image in row] for row in near]
+    told += [{"at": round(at, 2), "what": "close"} for row in near for at, _ in row]
     slider = next((n for n in complete_main(m) if m["params"][n]["type"] in ("number", "int")), None)
+    look = dict(generated=generated, on_kill=on_kill, theme=theme, lang=lang)
+    given = params if isinstance(params, dict) else {}
     if ends and not compare:
-        look = dict(generated=generated, on_kill=on_kill, theme=theme, lang=lang)
-        given = params if isinstance(params, dict) else {}
         for at in _ends(m["params"][slider], kit.normalize(m, given)[slider]) if slider else ():
             extra.append((f"last picture with {slider} = {at:g}", picture(cls, {**given, slider: at}, 854, **look)[0]))
             told.append({"what": f"{slider} = {at:g}"})
-        if view != "compact":
-            beside = ("the same, narrow view", picture(cls, given, 640, view="compact", **look)[0])
-            told.append({"what": "narrow view"})
-    page = sheet.compose(shots, extra, beside)
+    if (ends and not compare or generated) and view != "compact":
+        beside = ("the same, narrow view", picture(cls, given, 640, view="compact", compare=compare, **look)[0])
+        told.append({"what": "narrow view"})
+    page = sheet.compose(shots, extra, beside, close)
     data = sheet.packed(page)
     return base64.b64encode(data).decode("ascii"), page.width, page.height, told
 
@@ -556,7 +725,7 @@ def complete_main(manifest) -> list:
 
 def fact_rows(cls, many, generated=False, on_kill=None, strict=False, words=False, course=False, lang=None) -> list[dict]:
     """What the box computes for each set of parameters, with a warning where its own bounds are left. With `words` also
-    which texts a view cuts, with `course` also what each curve does."""
+    which texts a view cuts, with `course` also what each curve does. "turned": side by side in the wide view, one under the other in the narrow one."""
     m = kit.complete_manifest(manifest_of(cls))
     rows = []
     with _Guarded(generated, GENERATED_SECONDS["facts"], on_kill):
@@ -575,6 +744,7 @@ def fact_rows(cls, many, generated=False, on_kill=None, strict=False, words=Fals
             with speaking(lang, p):
                 if words:
                     rows[-1]["cuts"] = cuts(cls, p)
+                    rows[-1]["turned"] = turned(cls, p)
                 if course and (seen := curves(cls, p)):
                     rows[-1]["course"] = seen
             if words and generated:         # a built-in box is known; one that a model wrote was seen by nobody
@@ -761,9 +931,41 @@ def example_remarks(cls, lang=None, moving=None) -> list[str]:
             for text in kit.drawing_remarks(_parts(cls, p)):
                 out.setdefault(re.sub(r"[\d.]+", "#", text)[-60:], f"in the {view} view: {text}")
     travel, said = moving or moves(cls, manifest_of(cls)["example"])
+    words_of_place = place_words(cls, p, lang)
     with speaking(lang, p):
         sums = false_sums(texts_of(cls, p, lang), kit._type.language() == "en")
-    return [*out.values(), *sums, *same_beginnings(cls), *against_the_stream(travel), *([] if said else untold_contacts(cls))]
+    return [*out.values(), *words_of_place, *sums, *same_beginnings(cls), *against_the_stream(travel), *([] if said else untold_contacts(cls))]
+
+
+_SIDES = re.compile(r"\b(?:po (?:prawej|lewej)(?: stronie)?|z (?:prawej|lewej)(?: strony)?|(?:prawa|lewa) (?:strona|połowa)|(?:na|u) (?:górze|dole)|on the (?:right|left)|(?:right|left)[- ]hand|"
+                    r"(?:left|right) (?:side|half|panel|picture)|at the (?:top|bottom)|(?:upper|lower) (?:half|panel|picture))\b", re.I)
+
+
+def turned(cls, p) -> bool:
+    """Whether things that stand side by side in the wide view stand one under the other in the narrow one: "on the right" is then untrue in one of them."""
+    spots = []
+    for view in ("wide", "compact"):
+        with seen_in(cls, view):
+            try:
+                labels = [m for part in _parts(cls, p) for m in part.get_family() if isinstance(m, kit.Label) and m.asked and len(m.submobjects)]
+            except Exception:       # the picture itself will say what is wrong
+                return False
+        asked = [m.asked for m in labels]
+        spots.append({m.asked: m.get_center()[:2] for m in labels if asked.count(m.asked) == 1})
+    both = [k for k in spots[0] if k in spots[1]]
+    for a in both:
+        for b in both:
+            (x, y), (u, v) = spots[0][b] - spots[0][a], spots[1][b] - spots[1][a]
+            if x > 2.5 and abs(y) < 0.6 * x and v < -1 and u < 0.5 * abs(v):
+                return True
+    return False
+
+
+def place_words(cls, p, lang=None) -> list[str]:
+    m = manifest_of(cls)
+    said = [t for text in (m["says"], m.get("always") or {}) for t in text.values()] + [t for _, t in _asks(m, p)] + texts_of(cls, p, lang)
+    found = next((hit.group() for text in said if (hit := _SIDES.search(text))), None)
+    return [f'the words say "{found}", but in the narrow view the parts stand one under the other: name the thing itself (its name, its color), in the caption and in what is said too'] if found and turned(cls, p) else []
 
 
 def against_the_stream(travel) -> list[str]:

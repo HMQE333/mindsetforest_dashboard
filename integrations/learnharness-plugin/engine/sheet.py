@@ -76,16 +76,17 @@ def lay(rows) -> "Image":       # noqa: F821
     return page
 
 
-def compose(shots, extra=(), beside=None):
+def compose(shots, extra=(), beside=None, close=()):
     """`shots`: [(caption, image)] in the order of the film; the last one, which carries the meaning, is drawn largest. `extra`:
-    pictures that belong to other numbers. `beside`: the same picture in the narrow view."""
+    pictures that belong to other numbers. `beside`: the same picture in the narrow view. `close`: rows of neighbouring pictures, four at most in each."""
     inner = WIDTH - 2 * GAP
     third = (inner - 2 * GAP) // 3
     big = inner - third - GAP
     *early, (caption, end) = shots
     if end.width < 1.2 * end.height:        # narrow: all in one row
-        each = (inner - GAP * (len(shots) - 1)) // max(len(shots), 3)
-        rows = [[[(c, image, each)] for c, image in shots]]
+        many = len(shots) + bool(beside)
+        each = (inner - GAP * (many - 1)) // max(many, 3)
+        rows = [[[(c, image, each)] for c, image in [*shots, *([beside] if beside else [])]]]
     else:
         above, left = early[:-2] if len(early) > 2 else [], early[-2:]
         if len(early) > 3:
@@ -96,6 +97,9 @@ def compose(shots, extra=(), beside=None):
             small = min(third, round(third * end.height / end.width * beside[1].width / beside[1].height))
             column.append((beside[0], beside[1], small))
         rows.append([column, [(caption, end, big)]])
+    for near in close:
+        each = min((inner - GAP * 3) // 4, inner // max(len(near), 1))
+        rows.append([[(c, image, each)] for c, image in near])
     if extra:
         each = min((inner - GAP * (len(extra) - 1)) // len(extra), (inner - GAP) // 2)
         rows.append([[(c, image, each)] for c, image in extra])

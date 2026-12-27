@@ -233,8 +233,10 @@ class CutOpen(Box):
         names, area = area.cut("right", column if narrow() else column - 0.4, 0.45)
         self.reach, self.names, self.area = reach, names, area
         self.base = [title(p.title)]
+        share = total / one_axis(p.unit, 0, total)[1]        # in a comparison a thinner body is drawn thinner
+        self.area = area if p.ball else Area(area.x0, area.y1 - area.h * share, area.x1, area.y1)
         if p.ball:
-            self.r = min(area.h / 2, area.w * (0.98 if not narrow() else 1.0))
+            self.r = min(area.h / 2, area.w * (0.98 if not narrow() else 1.0)) * share
             self.o = (area.x0 + max((area.w - self.r) * 0.35, 0), area.cy)
         self.bright = [not p.highlight or p.highlight > len(sizes) or p.highlight == k + 1 for k in range(len(sizes))]
 

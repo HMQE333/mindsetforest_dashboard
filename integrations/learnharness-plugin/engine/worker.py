@@ -227,6 +227,7 @@ def main() -> int:
             with fence.limits(studio.GENERATED_SECONDS["frame"], on_kill):
                 table[0]["moves"], table[0]["touching"] = studio.moves(cls, cls.manifest["example"])
                 table[0]["warnings"] += studio.example_remarks(cls, request_lang, (table[0]["moves"], table[0]["touching"]))
+            table[0]["warnings"] += studio.side_faults(cls, on_kill)
             with tempfile.TemporaryDirectory(prefix="lh-check-") as folder:
                 made = os.path.join(folder, "check.mp4")
                 seconds, _ = studio.film(cls, cls.manifest["example"], made, "draft", True, on_kill, lang=request_lang)

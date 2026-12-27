@@ -1,7 +1,7 @@
 """Boxes about what a whole is made of."""
 
 from box import *
-from boxes.common import SKETCH, ease, said_a_sketch, same_scale
+from boxes.common import SKETCH, ease, no_unit, said_a_sketch, same_scale, scale_head
 
 
 class PartsOfWhole(Box):
@@ -51,6 +51,9 @@ class PartsOfWhole(Box):
                 "stressed_share": None if at is None else name(lambda r: f"{100 * r[at] / sum(r):.3g}" if sum(r) > 0 else "-"),
                 "missing": max(n * len(p.wholes) - len(p["values"]), 0) + sum(v < 0 for v in p["values"])}
 
+    def remarks(self, p):
+        return [] if p.as_share else no_unit(p, p.parts)
+
     def _setup(self, p):
         said, area = said_a_sketch(p, body(p))
         self.rows = self._rows(p)
@@ -71,6 +74,7 @@ class PartsOfWhole(Box):
             names, field = area.cut("left", 3.6, 0.2)
             room = max((text_width(t, 0.36) for t in totals), default=0) + 0.25
             field = field.cut("right", room)[1] if any(totals) else field
+        self.base += scale_head(p, field.x0, body(p), "" if p.as_share else None)
         self.bars = []
         for row, total, whole, place in zip(self.rows, totals, p.wholes, area.rows(len(self.rows), 0.12)):
             size = sum(row)

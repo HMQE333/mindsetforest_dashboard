@@ -110,6 +110,31 @@ def sketch_word(p) -> str:
     return p.sketch_name if p.sketch else ""
 
 
+def with_unit(name, unit):
+    """"water, l": the name of a scale without numbers, which says once what it measures."""
+    name, unit = clean(name), clean(unit)
+    if not unit or re.search(rf"(?<!\w){re.escape(unit)}(?!\w)", name):
+        return name
+    return f"{name}, {unit}" if name else unit
+
+
+def no_unit(p, names) -> list:
+    """For `remarks` of bars with numbers: a bar called "cheese" with a 2 beside it reads as two cheeses, whatever the 2 counts."""
+    named = any(re.search(r"[^\W\d_]{3,}", n) for n in names)
+    if p.sketch or clean(p.unit) or clean(p.title) or not named:
+        return []
+    return ["unit is empty, and numbers stand at the bars: they read as so many of the things in the names. Write what is counted or measured there in unit (loaves, zł, minutes)"]
+
+
+def scale_head(p, x, area, unit=None):
+    """In a sketch without a Plot: what its bars measure, once, at the foot under the place where they begin."""
+    unit = clean(p.unit if unit is None else unit)
+    if not (p.sketch and unit):
+        return []
+    foot = area.cut("bottom", sized(0.32) * 1.4, 0.05)[0]
+    return [label(f"{unit} →", 0.32, MUTED, at=(x, foot.cy), width=max(foot.x1 - x - text_width(clean(p.sketch_name), 0.32) - 0.3, 0.5), align="left")]
+
+
 def said_a_sketch(p, area):
     """(the word, the rest of the area) for a box without a Plot: a line at the foot."""
     if not p.sketch:

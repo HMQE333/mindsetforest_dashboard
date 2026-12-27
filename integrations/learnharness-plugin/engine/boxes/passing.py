@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import SKETCH, CurveNames, ease, ghost_curve, other_side, same_scale
+from boxes.common import SKETCH, CurveNames, ease, ghost_curve, other_side, same_scale, with_unit
 
 
 class FlowPath(Box):
@@ -76,7 +76,7 @@ class FlowPath(Box):
             word, foot = foot.cut("right", min(text_width(p.sketch_name, 0.32) + 0.05, foot.w * 0.3), 0.1)
             self.base.append(label(p.sketch_name, 0.32, MUTED, at=(word.x1, word.cy), width=word.w, align="right"))
         if self.carried.max() > 1e-9:
-            self.base.append(legend([(p.carried_name, ORANGE)], foot, 0.34))
+            self.base.append(legend([(with_unit(p.carried_name, p.unit) if p.sketch else p.carried_name, ORANGE)], foot, 0.34))
         self.places, self.arrows = [], []
         if p.closed:
             self._ring(p, area, n)

@@ -6,7 +6,7 @@ import numpy as np
 
 from box import *
 from units import after_number
-from boxes.common import SKETCH, ease, said_a_sketch, same_scale, two_words
+from boxes.common import SKETCH, ease, no_unit, said_a_sketch, same_scale, scale_head, two_words
 
 
 class Cycle(Box):
@@ -134,7 +134,8 @@ class Timeline(Box):
     def _setup(self, p):
         area = body(p)
         n, values = self._when(p)
-        share = np.linspace(0, 1, n) if values is None else [(v - min(values)) / (max(values) - min(values)) for v in values]
+        first, last = one_axis("dates", min(values), max(values)) if values else (0, 1)
+        share = np.linspace(0, 1, n) if values is None else [(v - first) / (last - first) for v in values]
         self.down = narrow()
         if self.down:                       # time runs down the left edge, so that every event has a whole line
             x, y0, y1 = area.x0 + 0.3, area.y1 - 0.35, area.y0 + 0.45
@@ -400,6 +401,9 @@ class Bars(Box):
         return {"apart": apart, "times": times, "largest": big, "smallest": small, "total": round(sum(values), 4), "mean": round(sum(values) / len(values), 4),
                 "median": round(float(np.median(values)), 4), "stressed_share": round(100 * stressed / together, 1) if stressed is not None and together > 0 and min(values) >= 0 else None}
 
+    def remarks(self, p):
+        return no_unit(p, p.names)
+
     def _zoom(self, p, rows, area):
         """Bars that nobody can tell apart: their ends once more, as if through a magnifier. (picture, the rest of the area)."""
         seen = [v for q in same_scale(self, p) for _, v, _ in self._rows(q)]
@@ -442,6 +446,7 @@ class Bars(Box):
         self.means = p.marks in ("mean", "both")
         self.medians = p.marks in ("median", "both")
         self.by = self._by(p)
+        foot = area
         self.sketch, area = said_a_sketch(p, area)
         strip = sized(0.34) * 1.4
         if self.medians:
@@ -482,7 +487,7 @@ class Bars(Box):
             self.rows.append((y, value, color, thick, word))
         # In the compact view the line of zero stands only beside the bars: it would cross the names.
         zero_line = [[(zero, y - t / 2 - 0.04), (zero, y + t / 2 + 0.04)] for y, _, _, t, _ in self.rows] if above else [[(zero, area.y0), (zero, area.y1)]]
-        self.base = [title(p.title), segments(zero_line, MUTED, 3), *words_, *self.sketch]
+        self.base = [title(p.title), segments(zero_line, MUTED, 3), *words_, *self.sketch, *scale_head(p, zero, foot)]
 
     def _number(self, p, name, value, room):
         """What stands at the end of a bar: its value, and how many times the measuring bar it is."""
@@ -1068,6 +1073,7 @@ class ScaleLadder(Box):
         lo, hi = math.floor(logs[0] - 1e-9), math.ceil(logs[-1] + 1e-9)
         if hi - lo < 1:
             hi = lo + 1
+        lo, hi = (int(v) for v in one_axis(p.unit, lo, hi))
         self.span, self.down = (lo, hi), narrow()
         if self.down:                       # the ruler stands up, and every thing has a line of its own
             x, y0, y1, n = area.x0 + 1.35, area.y0 + 0.4, area.y1 - 0.45, len(pairs)

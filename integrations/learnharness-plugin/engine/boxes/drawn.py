@@ -77,7 +77,7 @@ class TrueSize(Box):
         foot, place = stage.cut("bottom", 1.75 if max(len(clean(n)) for n, _ in things) > 9 and narrow() else 1.2, 0.15)
         gap = 0.7 if len(sizes) == 2 else 0.5
         least = min(2.5 if len(sizes) == 3 else 2.9, (place.w - gap * (len(sizes) - 1)) / len(sizes))
-        k = self.k = self._scale(p, place, gap, least)
+        k = self.k = 1 / one_axis(p.unit, 0, 1 / self._scale(p, place, gap, least))[1]
         self.wide = [1.3 if p.form == "post" else max(s * k, 0.05) for s in sizes]
         self.high = [max(s * k, 0.05) for s in sizes]
         slots = [max(w, least) for w in self.wide]

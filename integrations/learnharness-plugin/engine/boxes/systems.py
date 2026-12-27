@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import SKETCH, CurveNames, frame_of, ghost_curve, level_line, named_amount, other_side, reference_words, plate, same_scale, settled_from, sketch_word, swings_of, two_words
+from boxes.common import SKETCH, CurveNames, frame_of, ghost_curve, level_line, named_amount, other_side, reference_words, plate, same_scale, settled_from, sketch_word, swings_of, two_words, with_unit
 
 
 class FeedbackLoop(Box):
@@ -235,7 +235,7 @@ class Bottleneck(Box):
                       line([(x - w, y + half), (x + w, y + half)], color, 4), line([(x - w, y - half), (x + w, y - half)], color, 4),
                       name.shift(np.array([slot.cx, rest.y0 + 0.5 + tall / 2, 0.0])),
                       label(fmt(speeds[k], within=slot.w * 0.74, size=0.32), 0.32, color, at=(slot.cx, rest.y0 + 0.2), width=slot.w * 0.74)][:5 if p.sketch else 6]
-        self.base = [title(p.title), *parts, label(p.result_name, 0.42, YELLOW, at=foot.center, width=foot.w * 0.6), label(p.sketch_name, 0.32, MUTED, at=(foot.x1, foot.cy), width=foot.w * 0.18, align="right")
+        self.base = [title(p.title), *parts, label(with_unit(p.result_name, p.unit), 0.42, YELLOW, at=foot.center, width=foot.w * 0.6), label(p.sketch_name, 0.32, MUTED, at=(foot.x1, foot.cy), width=foot.w * 0.18, align="right")
                      ] if p.sketch else [title(p.title), *parts,
                      reading(p.result_name, amount(flow[-1], p.unit), 0.42, YELLOW, at=foot.center, width=foot.w)]
         self.y = (gate + rest.y1) / 2 - 0.15
@@ -377,8 +377,7 @@ class StockAndFlow(Box):
             left, right = area.split(0.5, 0.25)
         else:
             left, right = area.cut("left", 5.4, 0.3)
-        unit = f", {p.unit}" if p.unit and not p.sketch else ""
-        self.plot = Plot(right, (0, p.steps), (0, self.top), p.x_label, p.stock_name + unit, y_ticks=not p.sketch, corner=sketch_word(p))
+        self.plot = Plot(right, (0, p.steps), (0, self.top), p.x_label, with_unit(p.stock_name, p.unit), y_ticks=not p.sketch, corner=sketch_word(p))
         half = 1.35
         room = 0.72 if narrow() else 1.15
         cx = left.x0 + (2.0 if narrow() else 1.6)

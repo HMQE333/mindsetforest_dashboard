@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import GIVEN, SKETCH, same_scale, sketch_word, frame_of
+from boxes.common import GIVEN, SKETCH, same_scale, sketch_word, frame_of, with_unit
 from boxes.placing import along, beside, eye
 
 
@@ -246,7 +246,7 @@ class TakingOver(Box):
         side = 2.7 if narrow() else 3.0
         low_plot, self.side = Area(low.x0, low.y0, low.x1 - side, low.y1), Area(low.x1 - side + 0.1, low.y0, low.x1, low.y1)
         y = steady_range([v for q in same_scale(self, p) for v in (*self._course(q)[1], q.normal, q.normal + 0.3 * max(q.sag, 0.004 * q.normal, 1e-2))])
-        self.plot = Plot(Area(high.x0, high.y0, high.x1 - side, high.y1), x, y, "", p.level_name, x_ticks=False, y_ticks=not p.sketch, margin=1.2, corner=sketch_word(p))
+        self.plot = Plot(Area(high.x0, high.y0, high.x1 - side, high.y1), x, y, "", with_unit(p.level_name, p.unit) if p.sketch else p.level_name, x_ticks=False, y_ticks=not p.sketch, margin=1.2, corner=sketch_word(p))
         m = self.plot.margin
         whole = max(float(self.loads.sum()), 1e-9)
         self.whole = whole

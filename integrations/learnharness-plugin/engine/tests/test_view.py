@@ -225,7 +225,7 @@ def test_both_halves_know_each_other(shelf, monkeypatch):
         monkeypatch.setitem(cls.manifest, "ghost", ghost)
         seen.clear()
         studio.picture(cls, {"damping": 0.5}, 320, compare=COMPARE)
-        got = [(own, v.p["damping"], v.name, v.other, v.halves) for own, v in seen]
+        got = [(own, v.p["damping"], v.name, v.other, v.halves) for own, v in seen[-2:]]       # before them each was looked at for its axes
         assert got == ([(0.5, 0, "z tarciem", "bez tarcia", False)] if ghost else
                        [(0, 0.5, "bez tarcia", "z tarciem", True), (0.5, 0, "z tarciem", "bez tarcia", True)])
 

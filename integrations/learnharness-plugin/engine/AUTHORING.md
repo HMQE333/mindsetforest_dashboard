@@ -60,6 +60,7 @@ picture for any moment, `Live(draw, start)` and `.to(end, seconds, rate_func)`.
 Rules for a good box: one idea; motion that carries the meaning; correct mathematics; every word a
 `text` or `list` parameter; numbers with ranges in which the picture stays readable, because each one
 becomes a slider. All numbers at their minimum and at their maximum must draw without overlap, in both views.
+Never write "on the right" or "at the top" (po prawej, na górze), neither in the box nor in a caption: in the other view it stands elsewhere. Name the thing.
 In compact give the picture the top two thirds and at most one small plot, at least 1.2 high. No solid disc may hide another.
 The place that answers the question fills at least a third of the picture, in a comparison of each half: choose the scale for these numbers,
 not for the largest ones. Many lines within half a unit are refused. A part has its name right at it, not in a list beside the drawing, and every number that the rule uses is written.
@@ -158,6 +159,10 @@ if held:
 ```
 
 It draws nothing. A gap of more than 0.06 units in any picture of the film, in either view, or with any slider at its end is refused.
+What lies on something in the first picture has to stay on something: a ball rolls along its cup, a foot follows the stair. Where it is meant to be in the air (thrown,
+falling, afloat), add `in_air("ball")` to the pictures in which it is. The check looks at the film of the example and of every main parameter at its ends, and reports a named part that hangs
+over nothing, and anything that is suddenly somewhere else.
+What lags, leads or overtakes has its own law of motion: compute its place for itself, let the two part at the moment the words say, and only then show what comes of it.
 A line that is fastened at both ends has a `touching` for both. Paths for "from above" and "from below" are one path and its mirror image: compute it for a positive number and
 change the sign of the picture's y, not of the number in the formula; all that look alike must come from the side the words say.
 

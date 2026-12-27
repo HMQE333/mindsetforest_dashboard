@@ -888,6 +888,13 @@ def touching(one: str, other: str) -> VMobject:
     return mob
 
 
+def in_air(name: str) -> VMobject:
+    """Draws nothing. A part that lay on something at the start is in the air in this picture, and is meant to be: thrown, falling, afloat."""
+    mob = VMobject()
+    mob.in_the_air = str(name)
+    return mob
+
+
 TOUCHES = 0.06            # units: a gap that nobody sees
 
 
@@ -958,6 +965,57 @@ def contact_problems(mobjects) -> list[str]:
     return [f'touching("{a}", "{b}"): ' + ("one of them is not in the picture: give both a name_part of that name" if gap is None else
             f"there is a gap of {gap:.2f} units between them: compute the place of the one from the place of the other, starting at the point where they meet")
             for a, b, gap in contacts(mobjects) if gap is None or gap > TOUCHES]
+
+
+def _solids(mobjects) -> list:
+    """(its name or None, everything that is drawn of it) of the parts of a picture, without words. What is inside a named part belongs to it."""
+    out = []
+
+    def walk(mob, name):
+        name = getattr(mob, "part", name)
+        if isinstance(mob, Label) or getattr(mob, "text", None) and mob.submobjects:
+            return
+        if isinstance(mob, VMobject) and len(mob.data):
+            lines, filled = _outlines(mob) if not mob.submobjects else _outlines(mob.copy().set_submobjects([]))
+            out.extend([(name, lines, filled)] if lines else [])
+        for sub in mob.submobjects:
+            walk(sub, name)
+
+    for one in mobjects:
+        walk(one, None)
+    return out
+
+
+def _below(points, half, others) -> float:
+    """The room between the lower side of an outline and what is drawn there, in units."""
+    low, high = points.min(0), points.max(0)
+    under = _dense(points)
+    under = under[under[:, 1] < low[1] + 0.35 * (high[1] - low[1])]
+    least = math.inf
+    for lines, filled in others:
+        for area in filled:          # it stands in front of a card or a sky: no support, unless its lower edge reaches into it from above
+            if _inside(((low[0] + high[0]) / 2, low[1]), area) and not _inside(((low[0] + high[0]) / 2, high[1]), area):
+                return 0.0
+        for points2, half2 in lines:
+            if points2[:, 0].max() < low[0] - half2 or points2[:, 0].min() > high[0] + half2 or points2[:, 1].min() - half2 > low[1] + 0.35 * (high[1] - low[1]) or points2[:, 1].max() + half2 < low[1] - least:
+                continue
+            b = _dense(points2)
+            b = b[(b[:, 0] > low[0] - 0.1) & (b[:, 0] < high[0] + 0.1)]
+            if len(b):
+                least = min(least, float(np.sqrt(((under[:, None] - b[None]) ** 2).sum(2).min())) - half - half2)
+    return max(least, 0.0)
+
+
+def resting(mobjects, only=None) -> dict:
+    """{name: the room under it, in units} of every named part that is filled and no larger than a third of the picture; `only`: these alone. What lies
+    on something has 0; what stands alone in the air has the way down to the next thing, or infinity."""
+    solids, out = _solids(mobjects), {}
+    for name in dict.fromkeys(n for n, _, filled in solids if n and filled and (only is None or n in only)):
+        mine = [points for n, _, filled in solids if n == name for points in filled]
+        body_ = max(mine, key=lambda p: float(np.prod(np.ptp(p, 0))))
+        if max(np.ptp(body_, 0)) < 2 * FRAME_Y / 3:
+            out[name] = _below(body_, max(h for n, lines, _ in solids if n == name for _, h in lines), [(lines, filled) for n, lines, filled in solids if n != name])
+    return out
 
 
 # --- Plots -------------------------------------------------------------------------------------
@@ -1056,15 +1114,30 @@ def steady_range(values, zero=False) -> tuple[float, float]:
 _WHEN = re.compile(r"\b(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?|sekund\w*|minut\w*|godzin\w*|dni|dzień|dnia|tydzień|tygodni\w*|miesiąc\w*|miesięcy|rok|roku|lata|lat)\b", re.I)
 
 
+def one_axis(name: str, low: float, high: float) -> tuple[float, float]:
+    """The ends of a scale that a box draws without a Plot. In a comparison both halves get the same ones for the same name (studio._one_scale),
+    so that two sizes are never drawn alike that are not."""
+    own = ("own", clean(name), float(low), float(high))
+    if Plot.asked is not None:
+        Plot.asked.append((own,))
+    return Plot.shared.get(own, own[2:])
+
+
 class Plot:
     """Axes with tick numbers in their own margins. `mob` is the drawing, `at` maps numbers to places."""
 
     noted = None      # a list while somebody wants to know which curves a picture has: studio.course
+    asked = None      # a list while the axes of the two halves of a comparison are being compared: studio._one_scale
+    shared: dict = {}     # {(name, from, to): (from, to)}: axes that both halves of a comparison have in common
 
     def __init__(self, area: Area, x, y, x_label="", y_label="", ticks=True, grid=True, x_ticks=True, y_ticks=True, margin=0.0, corner=""):
         """`corner`: a word at the right end of the line of `y_label`, such as "sketch"; or several, of which the first is taken that
         leaves the name of the axis whole."""
         self.x, self.y = (float(x[0]), float(x[1])), (float(y[0]), float(y[1]))
+        asked = ("x", clean(x_label), *self.x), ("y", clean(y_label), *self.y)
+        if Plot.asked is not None:
+            Plot.asked.append(asked)
+        self.x, self.y = Plot.shared.get(asked[0], self.x), Plot.shared.get(asked[1], self.y)
         x_ticks, y_ticks = ticks and x_ticks, ticks and y_ticks
         small, named = sized(0.25), sized(0.3)      # heights of a tick number and of an axis name
         across, up = (1.5, 0.95) if narrow() else (1.1, 0.7)    # room for one tick number
@@ -1452,4 +1525,4 @@ def _covered(apart, small, big) -> float:
     return (small ** 2 * (a - math.sin(2 * a) / 2) + big ** 2 * (b - math.sin(2 * b) / 2)) / (math.pi * small ** 2)
 
 
-__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "lru_cache", "rgb_to_hex", "hex_to_rgb", "Any", "Callable", "Iterable", "after_number", "is_counted", "axis_problems", "pile_problems", "drawing_remarks", "contacts", "contact_problems", "gap_between", "TOUCHES")]
+__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "lru_cache", "rgb_to_hex", "hex_to_rgb", "Any", "Callable", "Iterable", "after_number", "is_counted", "axis_problems", "pile_problems", "drawing_remarks", "contacts", "contact_problems", "gap_between", "TOUCHES", "resting")]
