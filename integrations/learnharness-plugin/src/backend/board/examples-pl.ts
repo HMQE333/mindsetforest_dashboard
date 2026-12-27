@@ -57,6 +57,20 @@ export const EXAMPLES_PL: Record<string, Params> = {
 	two_ways: { first_name: "lata po 12 księżyców", second_name: "lata słoneczne", gap_name: "spóźnienie", unit: "dni" },
 	same_recipe: { first_text: "faktura: 900", second_text: "faktura: 900", added: "", then_name: "tak wysłano", now_name: "tak doszło", recipe_name: "młynek", same_name: "nietknięta", other_name: "ktoś ją zmienił" },
 	samples: { motion_name: "szprycha koła", still_name: "klatki filmu", x_label: "sekundy" },
+	meshing_rows: { joined_name: "garbek w dołku", slider_name: "ścianki ściskają", wedge_name: "klin rozchyla", apart_name: "jeszcze osobno", pull_name: "szarpanie" },
+	lever_balance: { left_name: "tata", right_name: "córka", pivot_name: "oś huśtawki" },
+	turning_wheels: { first_name: "przy pedałach", second_name: "przy kole", turns_name: "obroty na min", force_name: "siła obrotu" },
+	sieve_by_size: { names: ["woda", "cukier", "białko", "krwinka"], wall_name: "sito nerki", stays_name: "zostaje we krwi", passes_name: "idzie dalej" },
+	lens_focus: { thing_name: "gazeta", lens_name: "soczewka oka", screen_name: "siatkówka", helper_name: "okulary do czytania", sharp_name: "ostro", blurred_name: "rozmazane" },
+	bent_sight: { thing_name: "błękit nieba", seen_name: "wygląda jak woda", eye_name: "kierowca", low_name: "gorące powietrze", high_name: "chłodniejsze powietrze", ground_name: "szosa" },
+	spreading_out: { source_name: "lampa", near_name: "30 cm od lampy", far_name: "60 cm od lampy" },
+	scaled_solid: { small_name: "mysz", big_name: "królik", edge_name: "długość", surface_name: "skóra", inside_name: "ciepłe wnętrze", each_name: "skóra na cząstkę" },
+	cut_open: { layers: ["naskórek", "skóra właściwa", "tłuszcz", "mięsień"], reach_name: "igła szczepionki" },
+	floating_body: { body_name: "statek ze stali", liquid_name: "woda morska", down_name: "ciężar", up_name: "wyporność" },
+	rising_parcel: { parcel_name: "powietrze nad zboczem", around_name: "powietrze obok", cloud_name: "tu powstaje chmura", larger_name: "większe" },
+	shifted_rows: { parts: ["wers 1", "wers 2", "wers 3", "wers 4"], rows: ["Ania", "Bartek", "Celina", "Darek"], now_name: "teraz", x_label: "wersy piosenki" },
+	taking_over: { names: ["Ewa", "Marek", "Zosia"], event_name: "na zwolnieniu", level_name: "zamówienia na czas, %", load_name: "kto wykonuje pracę", x_label: "dni" },
+	time_view: { sentence: "She had cooked before we came", event_name: "she cooks", seen_name: "we come", now_name: "teraz" },
 };
 /** General words that boxes come with. They fit any subject, so nobody is asked to write them. */
 const GENERAL: Record<string, string> = {

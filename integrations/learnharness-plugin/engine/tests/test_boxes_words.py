@@ -377,7 +377,10 @@ CHECKS = {"lifted_parts": lifted, "two_ways": ways, "same_recipe": recipe, "part
           "analogy_bridge": bridge, "flow_path": flow, "generations": generations, "linked_records": linked, "samples": samples}
 # Facts of these are counts and measures that test_boxes*.py compute a second time, or repeat a word or a switch of the learner's own.
 NO_CLAIM = {"area_under_curve", "balance_point", "cycle", "exchange", "flow_field", "layers", "memory_palace", "pendulum", "route", "sampling_bell", "scale_ladder", "stack_or_queue",
-            "places_on_map", "sun_height", "tangent_slope", "thrown_body", "timeline", "tree", "values_mean_median"}
+            "places_on_map", "sun_height", "tangent_slope", "thrown_body", "timeline", "tree", "values_mean_median",
+            # test_boxes_shelf.py reads these a second time from their own laws and from the drawing
+            "bent_sight", "cut_open", "floating_body", "lens_focus", "lever_balance", "meshing_rows", "rising_parcel", "scaled_solid", "shifted_rows", "sieve_by_size", "spreading_out",
+            "taking_over", "time_view", "turning_wheels"}
 
 
 def test_no_box_is_forgotten():
