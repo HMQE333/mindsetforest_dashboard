@@ -43,6 +43,8 @@ export function mountPlayer(root: HTMLElement, deps: {
 		tell(undefined);
 		try { await store.change(run); } catch (error) { tell(asProblem(error)); }
 	}
+	/** The comparison is the picture that was asked for; there is no picture without it. */
+	const comparedByPlan = () => stage.step?.comparedBy === "plan" || !!stage.step?.compare && !stage.step.comparedBy;
 	async function toggleCompare() {
 		const board = store.board, step = stage.step;
 		if (board && step) await change(() => api.call("board.compare", { boardId: board.id, stepId: step.id, with: step.compare ? "nothing" : "before", view: store.view }));
@@ -100,7 +102,7 @@ export function mountPlayer(root: HTMLElement, deps: {
 			if (!sliders.params.touched && step.still > sliders.still && store.media(step.id).still?.n === step.still && !pump.busy) { sliders.still = step.still; stage.settleLive(); }
 		}
 		back.hidden = !board?.back || !!deps.oneBoard && (board.version ?? 1) < 2; forward.hidden = !board?.forward;
-		const byPlan = step?.comparedBy === "plan" || !!step?.compare && !step.comparedBy;
+		const byPlan = comparedByPlan();
 		compare.hidden = byPlan || !step?.compare && !step?.comparable;
 		forward.set({ iconOnly: !compare.hidden && !back.hidden });
 		compare.set({ pressed: !!step?.compare, label: t(step?.compare ? "compareOff" : "compareBefore") });
@@ -143,7 +145,7 @@ export function mountPlayer(root: HTMLElement, deps: {
 				case "back": if (!board?.back) return t("nothingBefore"); await change(() => api.call("board.back", { boardId: board.id, view: store.view })); return "";
 				case "forward": if (!board?.forward) return t("nothingAfter"); await change(() => api.call("board.forward", { boardId: board.id, view: store.view })); return "";
 				case "compare": if (stage.step?.compare) return ""; if (!stage.step?.comparable) return t("nothingToCompare"); await toggleCompare(); return "";
-				case "uncompare": if (stage.step?.compare) await toggleCompare(); return "";
+				case "uncompare": if (comparedByPlan()) return t("comparisonStays"); if (stage.step?.compare) await toggleCompare(); return "";
 				case "smaller": if (document.fullscreenElement) await document.exitFullscreen(); else if (wide?.on) await wide.toggle(); return "";
 				case "fullscreen": if (!document.fullscreenElement) await fullScreen().catch(() => {}); return "";
 				case "bigger": if (wide && !wide.on) await resize(); else if (!document.fullscreenElement) await fullScreen().catch(() => {}); return "";
