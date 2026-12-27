@@ -43,5 +43,12 @@ export const EXAMPLES_PL: Record<string, Params> = {
 	moving_source: { source_name: "karetka", front_name: "z przodu wyższy ton", behind_name: "z tyłu niższy ton" },
 	network_spread: { reached_name: "słyszeli plotkę" },
 };
+/** General words that boxes come with. They fit any subject, so nobody is asked to write them. */
+const GENERAL: Record<string, string> = {
+	time: "czas", mean: "średnia", median: "mediana", waiting: "czeka", returns: "oddaje", fast: "szybko", slow: "wolno", pull: "przyciąganie", period: "okres",
+	threshold: "próg", "area ×": "pole ×", comparisons: "porównania", height: "wysokość", speed: "prędkość", value: "wartość", slope: "nachylenie", strips: "suma pasków", exact: "dokładnie", share: "część",
+};
+/** The box's own word in the language of the picture, when it is a general one. */
+export const generalWord = (word: string, lang: Lang): string | undefined => (Object.hasOwn(GENERAL, word) ? lang === "en" ? word : GENERAL[word] : undefined);
 export const exampleOf = (box: Manifest, lang: Lang): Params =>
 	lang === "pl" && box.origin === "builtin" ? { ...box.example, ...EXAMPLES_PL[box.id] } : box.example;

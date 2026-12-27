@@ -1,8 +1,8 @@
-import type { Compare, Control, Expect } from "../../shared/types.ts";
+import type { Compare, Control } from "../../shared/types.ts";
 
 /** Worked answers for the planner's prompt. Each teaches one decision. tests/board-engine.test.ts
  * checks every answer against the real boxes and their numbers, so they cannot go stale unnoticed. */
-interface Step { box: string; params: Record<string, unknown>; caption: string; controls?: Control[]; compare?: Compare; expect?: Expect }
+interface Step { box: string; params: Record<string, unknown>; caption: string; controls?: Control[]; compare?: Compare }
 export interface Example { teaches: string; says: string; board?: string; onBoard?: { box: string; params: Record<string, unknown> }[]; answer: Record<string, unknown> & { steps: Step[] } }
 
 export const EXAMPLES: Example[] = [

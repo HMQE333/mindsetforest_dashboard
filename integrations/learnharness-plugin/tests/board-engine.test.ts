@@ -9,7 +9,8 @@ import test, { after, before } from "node:test";
 import type { FactRow, Manifest } from "../src/shared/types.ts";
 import { EXAMPLES as BOXES } from "../src/backend/board/author-brief.ts";
 import { Engine } from "../src/backend/board/engine.ts";
-import { againstFacts, checkPlan, systemPrompt } from "../src/backend/board/planner.ts";
+import { found, misleading } from "../src/backend/board/check.ts";
+import { boxLine, checkPlan, holdsContrast, systemPrompt } from "../src/backend/board/planner.ts";
 import { EXAMPLES as PLANS } from "../src/backend/board/planner-examples.ts";
 import { carriesWords, complete } from "../src/backend/board/params.ts";
 import { EXAMPLES_PL, exampleOf } from "../src/backend/board/examples-pl.ts";
@@ -29,17 +30,19 @@ after(async () => { await engine.stop(); fs.rmSync(work, { recursive: true, forc
 test("the planner's worked examples are valid answers and can be drawn", { skip }, async () => {
 	for (const { says, answer, board, onBoard } of PLANS) {
 		const now = onBoard && { title: board!, concept: "x", steps: onBoard.map((step, i) => ({ id: `s${i}`, ...step, params: complete(boxes.find((m) => m.id === step.box)!, step.params), caption: "", manifest: boxes.find((m) => m.id === step.box)!, still: 1, films: { wide: { state: "none" as const }, compact: { state: "none" as const } } })) };
-		const { problems, remarks, expects, plan: read, mode } = checkPlan(answer, boxes, now, { text: says, lang: languageOf(says) });
-		assert.deepEqual([...problems, ...remarks], [], says);
+		const { problems, remarks, doubts, plan: read, mode } = checkPlan(answer, boxes, now, { text: says, lang: languageOf(says) });
+		assert.deepEqual([...problems, ...remarks, ...doubts], [], says);
 		assert.equal(mode, answer.mode);
 		const rows: FactRow[] = [];
 		for (const { box, params, compare } of read!.steps) rows.push(...(await engine.facts(box, compare ? [params, { ...params, ...compare.params }] : [params])));
-		assert.deepEqual(againstFacts(read!.steps, expects, rows).flat(), [], says);
+		assert.deepEqual(misleading(read!.steps, rows).flat(), [], says);
+		// What we teach passes the reading that every answer goes through.
+		assert.deepEqual(found({ text: says, about: "", lang: languageOf(says), plan: read!, manifests: read!.steps.map((step) => boxes.find((m) => m.id === step.box)!), rows, line: boxLine, contrast: holdsContrast(says), remarks, doubts }), { found: [], look: [] }, says);
 		for (const step of read!.steps) assert.ok((await engine.frame(step.box, step.params, 320)).jpeg.length > 1000);
 	}
 	const prompt = systemPrompt(boxes);
 	assert.match(prompt, /# Decisions, worked out/);
-	// Three quarters of it is the shelf: what each box claims, where it changes and which numbers can be checked.
+	// Three quarters of it is the shelf: what each box claims, where it changes and what can be set.
 	assert.ok(prompt.length <= 28_000, `${prompt.length} characters for ${boxes.length} boxes`);
 	assert.ok(boxes.length >= 20);
 });
