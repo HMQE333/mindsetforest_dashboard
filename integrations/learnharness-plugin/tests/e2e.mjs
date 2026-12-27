@@ -471,7 +471,9 @@ async function walk() {
 
 		await app.forget();
 		const shown = JSON.stringify((await now()).steps.map((s) => [s.box, s.params]));
-		await say(ASKS.slow); await until("the board to think", async () => (await now()).phase === "thinking"); await wait(6500);
+		await say(ASKS.slow); await until("the board to think", async () => (await now()).phase === "thinking");
+		// From the sixth second on, painted anew every second: it may be the seventh before a six is seen.
+		await until("the seconds to be counted", () => page.$eval(PANEL, (n) => /\d+ s/.test(n.innerText)), 9000);
 		await shot("11d-thinking");
 		check("O14", "while the model thinks the picture and its sliders stay, and the seconds are counted", await page.$eval(PANEL, (n) => /\d+ s/.test(n.innerText) && n.querySelector(".mfc-still").naturalWidth > 100 && !!n.querySelector(".mfc-front input[type=range]")));
 		const pressed = Date.now(); await click(`${PANEL} .mfc-composer-shell button[aria-label*="top" i]`);
