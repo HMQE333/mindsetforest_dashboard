@@ -185,6 +185,8 @@ label.mfc-param-name { display: flex; flex-direction: column; gap: 4px; }
 .mfc-notice { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px dashed var(--border); border-radius: 8px; font-family: var(--font-prose); font-size: 14px; }
 .mfc-notice.mfc-working { animation: none; }
 .mfc-notice.mfc-working p:first-child::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--lh-accent); vertical-align: middle; animation: mfc-breathe 1.4s ease-in-out infinite; }
+.mfc-stopgap { margin: 0; padding: 4px 10px; border-left: 3px solid var(--lh-accent); font-size: 14px; color: var(--foreground); }
+.mfc-stopgap.mfc-working { animation: none; }
 .mfc-notice-ready { border-style: solid; border-color: var(--lh-line-strong); }
 .mfc-facts { display: flex; flex-wrap: wrap; gap: 4px; }
 

@@ -1,4 +1,4 @@
-import type { Compare, Control, Lang, Manifest, Params, PlanStep, ShortWords, View } from "./types.ts";
+import type { Board, Compare, Control, Lang, Manifest, Params, PlanStep, ShortWords, View } from "./types.ts";
 
 /** Rules about a picture that the page, the backend and the tests must agree on. Pure functions.
  * The engine has the same numbers in engine/box.py (FRAMES); tests compare them. */
@@ -38,6 +38,10 @@ const WORD_BOXES = new Set(["analogy_bridge", "cycle", "tree", "timeline", "proc
  * is begun at once and takes its place. Something that shrinks from stage to stage is drawn. */
 export const wordsOnly = (steps: readonly Pick<PlanStep, "box" | "params">[]): boolean =>
 	steps.length > 0 && steps.every(({ box, params }) => WORD_BOXES.has(box) && !(Array.isArray(params.left) && typeof params.left[0] === "number"));
+
+/** What stands there is a description, and the picture itself is being drawn: said right at the picture, wherever it is looked at. */
+export const isStopgap = (board: Pick<Board, "steps" | "author"> | null | undefined): boolean =>
+	!!board && wordsOnly(board.steps) && ["waiting", "writing", "checking", "repairing"].includes(board.author?.state ?? "");
 
 const plain = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 /** The name of a control: the plan's own words, else the box's label with {text_param} filled in. */

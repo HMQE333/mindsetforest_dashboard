@@ -33,6 +33,18 @@ async function open(where, scenario, run, { width = 1440, height = 900, calm = f
 	} finally { await close(); }
 }
 const tests = {
+	async stopgap() {
+		const said = (page) => page.$$eval(".mfc-stopgap", (all) => all.filter((n) => n.checkVisibility()).map((n) => `${n.getAttribute("role")}: ${n.textContent}`).join());
+		await open("panel", { startWithBoard: true, words: true, author: "writing" }, async (page) => {
+			check("words in frames are marked as a description while the picture is drawn", await said(page) === "status: Na razie opis. Obraz powstaje.", await said(page));
+			const near = await page.evaluate(() => document.querySelector(".mfc-stopgap").getBoundingClientRect().top - document.querySelector(".mfc-stage").getBoundingClientRect().bottom);
+			check("right under the picture", near >= 0 && near < 24, `${near} px`);
+			await page.evaluate(() => window.__mfc.arrive()); await wait(300);
+			const notice = await page.$eval(".mfc-notice-ready", (n) => n.textContent);
+			check("the picture that came says so once, quietly, and the mark is gone", await said(page) === "" && notice.includes("Zajął miejsce opisu.") && !!(await page.$('[data-id="show-stopgap"]')), notice);
+		});
+		await open("panel", { startWithBoard: true, author: "writing" }, async (page) => check("a drawn picture that only comes close is not called a description", await said(page) === "", await said(page)));
+	},
 	async keys() {
 		await open("panel", { startWithBoard: true }, async (page) => {
 			await page.focus('.mfc-panel [data-tab="board"]');

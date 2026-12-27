@@ -49,6 +49,7 @@ const scenes = {
 	"board-drag": { where: "panel", s: { startWithBoard: true }, do: [pause(400), drag(1, 0)] },
 	"board-after-drag": { where: "panel", s: { startWithBoard: true }, do: [pause(400), drag(1, 700)] },
 	"board-making-box": { where: "panel", s: { startWithBoard: true, fit: "stretch", author: "repairing" }, do: [pause(400)] },
+	"board-stopgap": { where: "panel", s: { startWithBoard: true, words: true, author: "writing" }, do: [pause(400)] },
 	"board-box-ready": { where: "panel", s: { startWithBoard: true, fit: "none", author: "ready" }, do: [pause(400)] },
 	"board-box-failed": { where: "panel", s: { startWithBoard: true, fit: "none", author: "failed" }, do: [pause(400)] },
 	"board-stretch": { where: "panel", s: { startWithBoard: true, fit: "stretch" }, do: [pause(400)] },

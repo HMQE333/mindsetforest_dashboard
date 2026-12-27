@@ -37,10 +37,12 @@ export interface Scenario {
 	corrects?: number;
 	/** The question failed: before this page was opened, or just now. */
 	failedAsk?: "before" | "now";
+	/** All that is on the board are words in frames. */
+	words?: boolean;
 	/** The briefing found nothing that fits. */
 	emptyBriefing?: boolean;
 }
-declare global { interface Window { __mfcScenario?: Scenario; __mfc?: { emit<K extends TopicName>(topic: K, data: Topics[K]): void; calls: { op: string; input: unknown; at: number }[]; addFind(): void; author(state: AuthorJob["state"]): void } } }
+declare global { interface Window { __mfcScenario?: Scenario; __mfc?: { emit<K extends TopicName>(topic: K, data: Topics[K]): void; calls: { op: string; input: unknown; at: number }[]; addFind(): void; author(state: AuthorJob["state"]): void; /** The drawing takes the place of the words. */ arrive(): void } } }
 
 const s: Scenario = window.__mfcScenario ?? {}, pl = s.lang !== "en";
 const say = (en: string, polish: string) => pl ? polish : en;
@@ -118,7 +120,7 @@ function plan(scope: string, asked: string, source: Board["source"]): Board {
 	return newBoard(scope, asked, source, all, say("Insulin keeps sugar near its target", "Insulina trzyma cukier blisko celu"), say("When sugar rises above the target, the pancreas answers with insulin, and cells take sugar in.", "Gdy cukier rośnie ponad cel, trzustka odpowiada insuliną, a komórki wciągają cukier."));
 }
 async function think(id: string) { await wait(speed.plan); if (board?.id !== id) return; if (s.boardFails) { board.phase = "failed"; board.problem = s.boardFails; board.steps = []; bump(); return; } board.phase = "drawing"; bump(); void pictureFlow(id); }
-function finished(scope: string): Board { const b = plan(scope, say("how insulin works", "jak działa insulina"), "typed"); b.phase = "ready"; for (const x of b.steps) { x.still = 1; film(x, { state: "ready", params: x.params, seconds: 3 }); pictures.set(x.id, draw(x.manifest, x.params)); } if (s.author) b.author = jobOf(s.author); return b; }
+function finished(scope: string): Board { const b = plan(scope, say("how insulin works", "jak działa insulina"), "typed"); b.phase = "ready"; for (const x of b.steps) { x.still = 1; film(x, { state: "ready", params: x.params, seconds: 3 }); pictures.set(x.id, draw(x.manifest, x.params)); } if (s.author) b.author = jobOf(s.author); if (s.words) { b.fit = "stretch"; for (const x of b.steps) x.box = "process_steps"; } return b; }
 
 const pack = (over: Partial<Pack>): Pack => ({ id: "p1", name: say("Trading and health", "Trading i zdrowie"), goal: say("Understand my body well enough to stop guessing about food", "Rozumieć swoje ciało na tyle, żeby przestać zgadywać, co jeść"), becoming: say("A calm trader who explains things simply", "Spokojny trader, który prosto tłumaczy"), knows: "Trading: stop loss", sources: [{ id: "x1", kind: "obsidian", folder: "C:\\Users\\ja\\Obsidian\\Trading" }], on: true, digestState: "ready", updatedAt: now(),
 	digest: { goal: say("Stop guessing about food", "Przestać zgadywać, co jeść"), becoming: say("A calm trader", "Spokojny trader"), season: say("Preparing for a funded account", "Przygotowania do konta z finansowaniem"), by: "model", contentHash: "h", madeAt: now(), anchors: [{ id: "a1", name: "Stop loss", what: say("A limit set before the trade that cuts a loss without a decision in the moment.", "Granica ustalona przed transakcją, która ucina stratę bez decyzji w emocjach."), from: "Trading/Ryzyko.md" }, { id: "a2", name: say("Thickening a sauce", "Zagęszczanie sosu"), what: say("Slow at first, then suddenly thick.", "Najpierw powoli, potem nagle gęsto."), from: "typed" }], skipped: [{ name: "Hasła.md", why: "looks-secret" }] }, ...over });
@@ -225,4 +227,4 @@ window.fetch = async (where, init) => {
 	try { result = { ok: true, value: await ops[operation](input) }; } catch (error) { if (!(error instanceof Refused)) return new Response(JSON.stringify({ error: String(error) }), { status: 500, headers: { "content-type": "application/json" } }); result = { ok: false, problem: error.problem }; }
 	return new Response(JSON.stringify({ result }), { headers: { "content-type": "application/json" } });
 };
-window.__mfc = { emit, calls, addFind() { finds = [find(finds.length + 3, finds[0]?.chatId ?? ""), ...finds]; emit("byproduct.changed", { chatId: finds[1]?.chatId ?? "", fresh: finds.filter((f) => f.state === "new").length, working: false }); }, author(state) { if (board) { board.author = jobOf(state); bump(); } } };
+window.__mfc = { emit, calls, addFind() { finds = [find(finds.length + 3, finds[0]?.chatId ?? ""), ...finds]; emit("byproduct.changed", { chatId: finds[1]?.chatId ?? "", fresh: finds.filter((f) => f.state === "new").length, working: false }); }, author(state) { if (board) { board.author = jobOf(state); bump(); } }, arrive() { if (board) { remember(); for (const x of board.steps) x.box = "feedback_loop"; board.fit = "exact"; board.author = { ...jobOf("writing"), state: "ready", shown: true }; now2(board); bump(); } } };

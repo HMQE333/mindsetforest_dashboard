@@ -1,5 +1,6 @@
 import type { PluginUi } from "learnharness-plugin-api";
 import type { Command } from "../shared/commands.ts";
+import { isStopgap } from "../shared/picture.ts";
 import type { Board, Params, Problem } from "../shared/types.ts";
 import { mediaUrl, type Api } from "./api.ts";
 import { asProblem, type BoardStore } from "./board-store.ts";
@@ -34,7 +35,10 @@ export function mountPlayer(root: HTMLElement, deps: {
 	const forward = button({ label: t("redoPicture"), icon: "redo", iconOnly: true, kind: "quiet", id: "forward", run: () => { const b = store.board; if (b) return change(() => api.call("board.forward", { boardId: b.id, view: store.view })); } });
 	const compare = button({ label: t("compareBefore"), icon: "compare", kind: "quiet", id: "compare", run: toggleCompare });
 	const changes = h("div", { class: "mfc-row mfc-changes" }, back, forward, compare);
-	const under = h("div", { class: "mfc-under" }, controls, changes);
+	/** Right under the picture: that this is only a description so far. In a lesson card also that the picture has come; elsewhere the board says so itself. */
+	const mark = h("p", { class: "mfc-hint mfc-stopgap", role: "status", hidden: true });
+	let wasStopgap = "";
+	const under = h("div", { class: "mfc-under" }, mark, controls, changes);
 	const frame = h("div", { class: "mfc-player" }, stageSlot, under);
 	root.append(frame); life.own(() => frame.remove());
 
@@ -101,6 +105,11 @@ export function mountPlayer(root: HTMLElement, deps: {
 			// The saved still has caught up with the values: the live frame can go.
 			if (!sliders.params.touched && step.still > sliders.still && store.media(step.id).still?.n === step.still && !pump.busy) { sliders.still = step.still; stage.settleLive(); }
 		}
+		const stopgap = isStopgap(board), came = !!deps.oneBoard && !!board?.author?.shown && wasStopgap === board.id;
+		if (stopgap) wasStopgap = board!.id;
+		const said = stopgap ? t("onlyWords") : came ? t("onlyWordsGone") : "";
+		if (mark.textContent !== said) mark.textContent = said;
+		mark.hidden = !said; mark.classList.toggle("mfc-working", stopgap);
 		back.hidden = !board?.back || !!deps.oneBoard && (board.version ?? 1) < 2; forward.hidden = !board?.forward;
 		const byPlan = comparedByPlan();
 		compare.hidden = byPlan || !step?.compare && !step?.comparable;

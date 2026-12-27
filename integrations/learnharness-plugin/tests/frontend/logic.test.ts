@@ -13,11 +13,18 @@ import { keyAndAddress, rights } from "../../src/frontend/settings-page.ts";
 import { thinkingText, viewIn, waited } from "../../src/frontend/stage.ts";
 import { createSilence, talkKeys, voiceTrouble } from "../../src/frontend/voice.ts";
 import { widthFor } from "../../src/frontend/wide-panel.ts";
-import { WIDE_FROM } from "../../src/shared/picture.ts";
+import { isStopgap, WIDE_FROM } from "../../src/shared/picture.ts";
 
 const later = () => { let done!: (value: string) => void; const promise = new Promise<string>((r) => { done = r; }); return { promise, done }; };
 const settle = () => new Promise((r) => setImmediate(r));
 
+test("words in frames count as a description only while the picture is being drawn", () => {
+	const board = (box: string, state?: string) => ({ steps: [{ box, params: {} }], ...(state ? { author: { missing: "x", state, attempt: 1 } } : {}) }) as never;
+	assert.deepEqual(["waiting", "writing", "checking", "repairing", "ready", "failed", "cancelled", undefined].map((state) => isStopgap(board("process_steps", state))), [true, true, true, true, false, false, false, false]);
+	assert.equal(isStopgap(board("bars", "writing")), false);
+	assert.equal(isStopgap(null), false);
+	assert.deepEqual([allWords.onlyWords!.pl, allWords.onlyWords!.en], ["Na razie opis. Obraz powstaje.", "Only a description for now. The picture is being drawn."]);
+});
 test("a plan that takes long does not look like one that got stuck", () => {
 	assert.deepEqual([0, 7, 8, 24, 25, 90].map((seconds) => thinkingText(seconds, false)), ["thinking", "thinking", "thinkingOn", "thinkingOn", "thinkingLong", "thinkingLong"]);
 	assert.equal(thinkingText(60, true), "thinkingChange"); // one line beside the buttons: the seconds must not be cut off
