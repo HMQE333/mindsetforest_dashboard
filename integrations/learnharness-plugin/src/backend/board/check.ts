@@ -198,7 +198,7 @@ export function cutWhenNarrow(r: Pick<Reading, "plan" | "rows">): Set<string>[] 
 		return new Set([...named(/compact/)].filter((name) => !wide.has(name)));
 	});
 }
-/** Two letters that stand for themselves: small words, units, places. */
+/** Two letters that stand for themselves also when nothing else is there: small words, units, places. */
 const TELLS_ITSELF = new Set("ze we na do od po za to co in on of or by at up no nr ok kg mg ml dl mm cm km ha ms kw kv mv ma kj mj hz db pa ph kb mb gb tb zl gr eu ue uk us un vs np st tv pc".split(" "));
 /** A single letter is a word ("w zimie", "I see") or a unit behind a number; anything else stands for something that is not said. */
 const loneLetters = (text: string): string[] => [...text.matchAll(/(?<![\p{L}\d])\p{L}(?![\p{L}\d])/gu)].filter((m) => !/[\d/·]\s?$/.test(text.slice(0, m.index)) && !(/[aiouwz]/i.test(m[0]) && /^\s+\p{L}{2}/u.test(text.slice(m.index + 1)))).map((m) => flat(m[0]));
@@ -215,7 +215,7 @@ export function shrunkToSign(asked: string, was: unknown, now: unknown): string 
 	const lost = pairs.flatMap(([one, other]) => missing(one, other)), keyed = (sign: string) => has.some((text) => [...flat(text).matchAll(/([\p{L}\d]+)\s*[:=(–-]\s*([\p{L}\d]+)/gu)].some(([, a, b]) => (a === sign && lost.some((word) => alike(b!, word))) || (b === sign && lost.some((word) => alike(a!, word)))));
 	for (const [one, other] of pairs) {
 		const gone = missing(one, other);
-		const sign = !gone.length ? undefined : [...loneLetters(other), ...words(other).filter((word) => (/\p{L}/u.test(word) && word.length === 2 && !TELLS_ITSELF.has(word)) || (/^\p{L}{3,}$/u.test(word) && gone.some((long) => long.startsWith(word) && long.length - word.length > 2)))].find((word) => !words(one).includes(word) && !theirs.has(word) && !(before.has(word) && word.length > 2) && !keyed(word));
+		const sign = !gone.length ? undefined : [...loneLetters(other), ...words(other).filter((word) => (/\p{L}/u.test(word) && word.length === 2 && !TELLS_ITSELF.has(word) && !/\p{L}{3}/u.test(other)) || (/^\p{L}{3,}$/u.test(word) && gone.some((long) => long.startsWith(word) && long.length - word.length > 2)))].find((word) => !words(one).includes(word) && !theirs.has(word) && !(before.has(word) && word.length > 2) && !keyed(word));
 		if (sign) return sign;
 	}
 	return undefined;

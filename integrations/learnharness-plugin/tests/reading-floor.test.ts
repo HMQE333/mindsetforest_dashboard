@@ -132,7 +132,7 @@ test("a cut word never gives way to a letter or a cut-off word, with or without 
 		assert.match(logged.join(), /in place of a word says nothing/);
 	}
 	const gone = (now: string, was = "sprężanie powietrza", asked = "") => shrunkToSign(asked, [was], [now]);
-	for (const fine of ["ścisk", "ścisk w tłoku", "5 g pary", "80 km/h", "I etap", "z tłoka", "sprężenie"]) assert.equal(gone(fine), undefined, fine);
+	for (const fine of ["ścisk", "ścisk w tłoku", "5 g pary", "80 km/h", "I etap", "z tłoka", "sprężenie", "ruch ku górze"]) assert.equal(gone(fine), undefined, fine);
 	assert.equal(gone("sprężanie: S", "sprężanie"), undefined); // the picture has the key itself
 	// The word still stands elsewhere in the list: that is no key.
 	assert.equal(shrunkToSign("", ["krok > 1: czarna > 2: biała", "krok > 1: biała > 2: czarna"], ["krok > 1: C > 2: biała", "krok > 1: biała > 2: czarna"]), "c");
