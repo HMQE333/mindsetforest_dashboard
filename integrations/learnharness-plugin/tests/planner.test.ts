@@ -235,3 +235,12 @@ test("a picture about something else is not drawn, however often the model leave
 		assert.equal((await draft.check())!.plan.steps[0]!.params.level_name, "cukier"); // the first picture stays, in the box's own sentence
 	}
 });
+
+test("a text longer than its place is told to the reader, and until then cut between words", async () => {
+	const long = { type: "list" as const, item: "text" as const, minItems: 2, maxItems: 5, max: 20, default: ["a", "b"], label: both("Stages") };
+	const box: Manifest = { ...bars, id: "stages", params: { stages: long } };
+	const read = checkPlan(answer({ steps: [{ box: "stages", params: { stages: ["wniosek trafia do sądu rejonowego", "wyrok"] }, caption: "" }] }), [box], undefined, { text: "", lang: "pl" });
+	assert.deepEqual([read.problems, read.plan!.steps[0]!.params.stages], [[], ["wniosek trafia do", "wyrok"]]);
+	assert.match(read.remarks.join(), /stages: at most 20 characters each, and "wniosek trafia do sądu rejonowego" is cut/);
+	assert.match(boxLine({ ...box, params: { a: { ...long, max: 14 }, b: long, c: { ...long, max: 38 } } }), /\| a\[2\.\.5\]<=14.*; b\[2\.\.5\] .*; c\[2\.\.5\]<=38/);
+});
