@@ -88,19 +88,21 @@ Formulas go through `formula.py` (matplotlib mathtext -> SVG), never LaTeX.
 ### Extra packs
 
 `engine/packs/<name>/` may hold more boxes under a licence of their own (`extras.py`): `boxes/*.py` written like ours, `LICENSE`,
-`NOTICE.md` (whose work, from where, what was changed) and `pack.json` = `{licence, examples_pl: {box: {param: words}}, options:
-{choice: {en, pl}}}`, the words that `examples-pl.ts` and `i18n.ts` hold for our own boxes. In the catalogue such a box has `origin:
-"pack"`, `pack`, `example_pl` and `option_names`; it stands after ours and before the learner's, so the prompt only grows at that place.
+`NOTICE.md` (whose work, from where, what was changed) and `pack.json` = `{licence, credit: {author, work, url, licence_url?}, examples_pl: {box: {param: words}}, options:
+{choice: {en, pl}}, hints: {box: {param: shorter word for the planner}}}`, the words that `examples-pl.ts` and `i18n.ts` hold for our own boxes. In the catalogue such a box has `origin:
+"pack"`, `pack`, `credit`, `example_pl` and `option_names`; it stands after ours and before the learner's, so the prompt only grows at that place.
 
 - The plugin is whole without a pack, and nothing of one is in this repository: the folder is git-ignored and `build.mjs` leaves it out.
   `npm run pack -- --personal` makes a second ZIP, `...-personal.zip`, that holds it with its licence and notice. That one is
   for whoever made it: a pack under a non-commercial licence cannot be passed on together with this AGPL plugin.
-- A pack is trusted like our own files, not fenced. Without licence, notice or a readable `pack.json` it is left out whole; a file that does not load
+- `credit` is required and shown wherever the box is: on its card in the gallery, beside the picture on the board and in the lesson (`src/frontend/credit.ts`).
+  `tests/e2e.mjs --personal` looks at both and at every box of the packs.
+- A pack is trusted like our own files, not fenced. Without licence, notice, credit or a readable `pack.json` it is left out whole; a file that does not load
   (15 s at most) or a box with the name of one we have is left out alone. If the learner already has a box of that name, theirs is shown.
   The reply to `catalog` names all of it in `problems`, the worker on stderr and the app in its log; the board starts all the same.
 - Every test over the whole shelf also takes the boxes of a pack: `BOARD_PACKS=1 python -m pytest tests -k "one_box or another_box"`
   (a run without `-k` also meets the lists of what our own shelf holds, and fails there). `tests/board-engine.test.ts` reads those that are there: at most 600
-  characters for a line in the prompt, at most 49,000 for all of it (43,000 without packs).
+  characters for a line in the prompt, at most 44,000 for all of it (38,500 without packs).
 
 ### Views
 
@@ -151,6 +153,11 @@ why?}`: outside `min`/`max`/`is` the picture misleads whatever it is about, and 
 A fact in words (settles, grows, equal, largest) says what the picture shows, not what the equation would do later: `tests/test_boxes_words.py` reads each a second time from the drawing. Facts do not depend on the view or the words. `check` refuses a box whose `facts` raises, returns other
 names, or gives the same facts in every row. The table: the example, then each number param alone at its min and at its max, a main one also in the middle, and a row for each value of a word or yes-no fact that some place of a main slider gives; at most 16.
 No shipped example, English or Polish, may give a warning.
+
+**What the program sees by itself.** `check` runs the film of the example and of each main slider at its ends and warns of a named part (`name_part`) that lay on something and then hangs in the air (unless `in_air`),
+of a thing that leaps between neighbouring frames, and of words of place that do not hold in both views (`turned` in a row of `facts` says that the views differ). Its sheet ends with neighbouring moments around the greatest changes. They are warnings, not refusals.
+Two halves of a comparison share the scale of the same quantity; where one side would be under a fifth of it, each keeps its own and the second is named "(inna skala)" / "(other scale)". A sketch writes its unit once; bars with numbers and no unit give a warning.
+A thing in stages (`process_steps`) keeps a color only when every stage tells it; a color that the words leave open is not guessed.
 
 ### Cancel
 
@@ -252,7 +259,7 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
    A picture that denies a sentence goes back to its author; if it still does after the last try, it is only offered, with the reason in one line (`AuthorJob.differs`). It stands in for the pictures that tell nothing of their own any more; the others stay beside it. Its author writes no new answer, only one sentence that says what to look at.
 5. Record concept -> box -> params with uses / kept / rejected in `graph.json`.
 
-**The prompt.** One system prompt of at most 43,000 characters with 87 boxes (10,250 at most without the shelf; tests hold both, so another box fits only if other lines get shorter; what makes it long is `always` and
+**The prompt.** One system prompt of at most 38,500 characters with 87 boxes, in nine groups by what somebody wants to see (`engine/shelf.py`: groups, order, shorter words for the planner) (10,250 at most without the shelf; tests hold both, so another box fits only if other lines get shorter; what makes it long is `always` and
 `regime`, which keep the pictures true; it is the same every time and stands in front of the request, so providers can cache it; no two boxes may claim the same, a test compares their lines), byte-stable, built-in boxes first, user
 boxes by date after them; everything about the moment is in the user message. One box is two lines: `id - says. ALWAYS always. (regime) | param min..max=default "label"; ...`. Facts do not stand there: the reading computes and shows them. User boxes past
 the 20 most used are id and says only; the correction round sends the full line of one that was picked. A hint line of

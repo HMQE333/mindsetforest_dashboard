@@ -3,11 +3,12 @@
  * and a scripted model (tests/e2e/model.mjs). What pictures that model was sent is kept beside the screenshots (sent-*.jpg). Prints one line per objective of DESIGN.md.
  *
  *   LEARNHARNESS_DIR=<built checkout> node tests/e2e.mjs [--profile <new folder>] [--port 3141]
- *        [--shots <folder>] [--python <interpreter with manimgl>] [--no-install] [--quick]
+ *        [--shots <folder>] [--python <interpreter with manimgl>] [--no-install] [--quick] [--personal]
  *
  * --python      use this engine for most of the walk. The private one is still installed once, by the button.
  * --no-install  skip that installation (needs --python, and O15 then counts as not checked).
  * --quick       time 6 boxes instead of all.
+ * --personal    the ZIP with the extra packs of engine/packs, whose boxes and credits are then walked too.
  * Needs: Chrome (CHROME_PATH), network for the installation. Six to nine minutes; five with --quick.
  * MFC_TEST_OPENGL=<folder of DLLs>  this machine has no OpenGL 3.3: check what the learner is told, then lend one. */
 import { execFileSync, spawn } from "node:child_process";
@@ -17,7 +18,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { allWords } from "../src/frontend/i18n.ts";
 import { connect, press } from "./app-client.mjs";
-import { ASKS, BECOMING, BOX_SAY, CORRECTED, DNA_CONCEPT, FACTS, FINDS, GOAL, READING, rules, SECRET_LINE, SIDES_SAY, VAULT } from "./e2e/model.mjs";
+import { ASKS, BECOMING, BOX_SAY, CORRECTED, DNA_CONCEPT, DNA_FACT, FACTS, FINDS, GOAL, READING, rules, SECRET_LINE, SIDES_SAY, VAULT } from "./e2e/model.mjs";
 import { DEMO_NOTES } from "./fixtures/forest-notes.ts";
 import { startMockForest } from "./mock-forest.ts";
 import { engines, envPython, files, lendOpenGL, megabytes } from "./platform.mjs";
@@ -32,7 +33,7 @@ const profile = path.resolve(flag("profile") ?? fs.mkdtempSync(path.join(os.tmpd
 const shots = path.resolve(flag("shots") ?? path.join(profile, "shots"));
 fs.mkdirSync(profile, { recursive: true }); fs.mkdirSync(shots, { recursive: true });
 const { id, version } = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
-const zip = path.join(root, "release", `${id}-${version}.zip`);
+const zip = path.join(root, "release", `${id}-${version}${has("personal") ? "-personal" : ""}.zip`);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const began = Date.now();
 
@@ -207,7 +208,7 @@ fs.mkdirSync(path.join(exportVault, ".obsidian"), { recursive: true });
 
 async function begin() {
 	execFileSync(process.execPath, [path.join(root, "scripts/build.mjs")], { stdio: "inherit" });
-	execFileSync(process.execPath, [path.join(root, "scripts/pack.mjs")], { stdio: "inherit" });
+	execFileSync(process.execPath, [path.join(root, "scripts/pack.mjs"), ...(has("personal") ? ["--personal"] : [])], { stdio: "inherit" });
 	forest = await startMockForest({ notes: DEMO_NOTES, context: { notes: "Prowadzi małe studio.", lenses: "Myśli pętlami.", season: "Seria filmów do wiosny." } });
 	const rulesFile = path.join(profile, "rules.json");
 	fs.writeFileSync(rulesFile, JSON.stringify({ rules: rules() }));
@@ -613,10 +614,11 @@ async function walk() {
 		const repair = (await app.requests()).find((r) => r.system.includes("You write one new box") && r.user.includes("IT DID NOT PASS:"));
 		check("O11", "the fence refuses an import and the model is told why", /IT DID NOT PASS:[\s\S]*import/.test(repair?.user ?? ""), /IT DID NOT PASS:\n(.{0,90})/.exec(repair?.user ?? "")?.[1]);
 		check("O18", "before it is offered, its own numbers are read against the request", (await app.requests()).some((r) => r.system.includes("You write one new box") && r.user.includes("It can be drawn.")));
-		const box = (await app.requests()).filter((r) => r.images.length && !r.user.includes("Z jednej nici powstają dwie")), looks = box.filter((r) => r.system.includes("A program has just learned to draw this one")), told = box.filter((r) => r.system.includes("You write one new box"));
-		check("O18", "a new box is looked at before anybody sees it, by its reader, by its author and once more as it opens", looks.length === 1 && told.length === 1 && box.length === 3 && box.every((r) => r.images.length === 1 && soundPicture(r.images[0])), box.map((r) => `${r.matched}: ${sizes(r)}`).join("; "));
-		await keepPictures("new-box", looks[0]); await keepPictures("new-box-as-it-opens", box.at(-1));
-		check("O18", "its author's words stand beside it, because somebody has looked at both", done.say === BOX_SAY && done.steps[0].params.opened === 0.8, done.say);
+		const all = await app.requests(), by = (words) => all.filter((r) => r.system.includes(words)), looks = by("A program has just learned to draw this one"), told = by("You write one new box").filter((r) => r.images.length), swap = by("take a place on the board"), order = by("This one is not drawn yet");
+		check("O10", "its order is held against the words of the board before anybody writes it", order.length === 1 && order[0].user.includes(board.say) && all.indexOf(order[0]) < all.findIndex((r) => r.system.includes("You write one new box")));
+		check("O18", "a new box is looked at before anybody sees it: by its reader, by its author, and beside the old picture whose place it takes", looks.length === 1 && told.length === 1 && swap.length === 1 && [...looks, ...told].every((r) => r.images.length === 1 && soundPicture(r.images[0])) && swap[0].images.length === 2 && swap[0].images.every(soundPicture), [...looks, ...told, ...swap].map((r) => `${r.matched}: ${sizes(r)}`).join("; "));
+		await keepPictures("new-box", looks[0]); await keepPictures("new-box-and-old", swap[0]);
+		check("O18", "the words that were checked stay beside it; only what pointed at the old picture gives way to a sentence on the new one", done.say === `${DNA_FACT} ${BOX_SAY}` && done.steps[0].params.opened === 0.8, done.say);
 		await visible('[data-id="show-stopgap"]'); await shot("13-new-box-in-place");
 		await click('[data-id="show-stopgap"]');
 		await visible('[data-id="author-accept"]'); await shot("13b-new-box-offered"); await wait(500);
@@ -803,8 +805,8 @@ async function walk() {
 	});
 
 	await chapter(`Every box, timed`, ["O7", "O8", "O9"], async () => {
-		const { boxes } = await app.op("board.boxes"), builtin = boxes.filter((b) => b.origin === "builtin");
-		check("O9", "at least 20 built-in boxes", builtin.length >= 20, `${builtin.length}`);
+		const { boxes } = await app.op("board.boxes"), builtin = boxes.filter((b) => b.origin !== "user");
+		check("O9", "at least 20 built-in boxes", builtin.filter((b) => b.origin === "builtin").length >= 20, `${builtin.length}`);
 		// Something that never stood on the board: the still and the film are really made.
 		const some = has("quick") ? builtin.filter((b) => ["compound_growth", "flow_field", "cycle", "diffusion", "orbit", "tree"].includes(b.id)) : builtin;
 		const first = [], film = [], drags = [], bad = [];
@@ -827,6 +829,25 @@ async function walk() {
 		check("O8", "slider frames p50 at most 150 ms over all boxes", quantile(drags, 0.5) <= 150, `p50 ${Math.round(quantile(drags, 0.5))} ms, p95 ${Math.round(quantile(drags, 0.95))} ms, ${drags.length} frames`);
 		note("O7", `${some.length} boxes: frame p50 ${quantile(first, 0.5)} / max ${Math.max(...first)} ms, film p50 ${quantile(ms, 0.5)} / max ${slowest[0]} ms`);
 		note("O8", `${drags.length} frames over ${some.length} boxes: p50 ${Math.round(quantile(drags, 0.5))} ms, p95 ${Math.round(quantile(drags, 0.95))} ms`);
+	});
+
+	if (has("personal")) await chapter("Boxes of an extra pack", ["O9", "O16"], async () => {
+		const { boxes } = await app.op("board.boxes"), extra = boxes.filter((b) => b.origin === "pack"), credited = (selector) => page.$$eval(selector, (all) => all.map((n) => ({ text: n.innerText, links: [...n.querySelectorAll("a")].map((a) => a.href) })));
+		check("O9", "the boxes of the pack stand on the shelf, each with whose work it is, and ours without", extra.length > 0 && extra.every((b) => b.pack && b.credit?.author && b.credit.licence) && !boxes.some((b) => b.origin !== "pack" && b.credit), `${boxes.filter((b) => b.origin === "builtin").length} + ${extra.length}`);
+		await openPage(`/plugins/${id}/board`, "pl-PL", { width: 1400, height: 1500 }); await visible(".mfc-card");
+		await click(".mfc-shelves input[type=search]"); await page.keyboard.type(extra[0].credit.author.slice(0, 8)); await wait(400);
+		const cards = await credited(".mfc-card .mfc-credit"), shown = await page.$$eval(".mfc-card", (all) => all.length);
+		check("O16", "in the gallery each card of the pack names author and licence, with links", shown === extra.length && cards.length === shown && cards.every((c) => c.text.includes(extra[0].credit.author) && c.text.includes(extra[0].credit.licence) && c.links.includes(extra[0].credit.url)), cards[0]?.text);
+		await page.$eval(".mfc-home .mfc-tabs", (n) => n.scrollIntoView({ block: "start" })); await wait(6000); await shot("28-pack-gallery");
+		for (const box of has("quick") ? extra.slice(0, 3) : extra) {
+			await page.$eval(`[data-box="${box.id}"] .mfc-card-main`, (n) => n.click());
+			await until(`${box.id} and its film`, async () => { const b = await app.op("board.get", { scope: "home" }); if (b?.phase === "failed") throw new Error(b.problem?.message); return b?.steps[0]?.box === box.id && b.steps.every(filmed); }, 40_000, 100);
+			await until("the film in the page", () => page.$eval(".mfc-home-board .mfc-film", (n) => !n.hidden && n.currentTime > 0.2), 20_000);
+			await page.$eval(".mfc-home-board .mfc-film", (n) => { n.pause(); n.currentTime = Math.max(0, n.duration - 0.05); }); await wait(500);
+			const [line] = await credited(".mfc-home-board .mfc-credit");
+			check("O16", `${box.id}: picture, film, and beside them whose work it is`, !!line?.text.includes(box.credit.author) && line.links.length === 2, line?.text);
+			await shot(`29-pack-${box.id}`);
+		}
 	});
 
 	await chapter("In English", ["O16"], async () => {

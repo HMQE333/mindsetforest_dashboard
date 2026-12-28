@@ -43,7 +43,9 @@ export const ASKS = {
 /** The answer to it: a true reason that no box draws. */
 export const SIDES_SAY = "Popchnięta lekko szafa wraca na miejsce, a popchnięta mocno się przewraca. Rozstrzyga to, czy środek ciężaru minie jej krawędź.";
 /** What the author of the new box writes beside it. */
-export const BOX_SAY = "Podwójna nić otwiera się z jednego końca, a do każdej starej połowy dobudowuje się nowa. Popatrz, jak z jednej robią się dwie.";
+export const BOX_SAY = "Popatrz, jak podwójna nić otwiera się z jednego końca, a z jednej robią się dwie.";
+/** What stands on that board already and stays. */
+export const DNA_FACT = "Każda połowa starej nici jest wzorem dla nowej.";
 /** How long the reader takes over a new picture. Nobody may wait for it. */
 export const READING = 3000;
 /** The reader of the finished picture finds a heading that says too little of what the numbers show. */
@@ -108,7 +110,7 @@ export function rules({ think = 1500 } = {}) {
 		(({ reply, ...rule }) => ({ ...rule, replies: [reply, { json: plan("break-even point", press(1600), { title: "Prasa zwraca się od 500 koszulek", say: "Prasa kosztuje na starcie 9000 zł, ale każda koszulka jest potem o 18 zł tańsza. Po 500 koszulkach wychodzi na zero." }) }] }))(planner("break-even", "własna prasa", plan("break-even point", press(200), { title: "Prasa zwraca się od 500 koszulek" }))),
 		planner("nothing fits", "robi swoją kopię", plan(DNA_CONCEPT, [{ box: "tree", params: { title: "", paths: ["DNA > stara nić A > nowa nić B", "DNA > stara nić B > nowa nić A"] }, caption: "Z jednej nici powstają dwie" }], {
 			fit: "none", missing: "A double chain that opens from one end like a zip; each opened half gets new partners, so that two double chains stand where one was. Parameters: number of pairs, how far it is open, names of the old and the new half.",
-			title: "Z jednej nici dwie", say: "Każda połowa starej nici jest wzorem dla nowej. Ten obraz pokazuje tylko, że z jednej robią się dwie.", also: ["replikacja DNA", "kopiowanie DNA"],
+			title: "Z jednej nici dwie", say: `${DNA_FACT} Ten obraz pokazuje tylko, że z jednej robią się dwie.`, also: ["replikacja DNA", "kopiowanie DNA"],
 		})),
 		// Three ideas of their own, so that no known one answers without the model.
 		planner("a radiator", "kaloryfer grzeje", plan("heat left in a radiator", [{ box: "feedback_loop", params: { ...feedback, steps: ["ciepło w pokoju", "termostat", "grzanie"], level_name: "ciepło w pokoju", target_name: "ustawione", delay: 2 }, caption: "Grzanie kończy się po chwili" }], { title: "Kaloryfer stygnie powoli", say: "Woda w kaloryferze jest jeszcze gorąca." })),

@@ -11,6 +11,8 @@ import studio
 
 KIND = '"kind": {"type": "choice", "options": ["near", "far"], "default": "near", "label": {"en": "Kind", "pl": "Rodzaj"}}, "word": {"type": "text", "max": 20, "default": "stone", "label": {"en": "Word", "pl": "Słowo"}}'
 
+CREDIT = {"credit": {"author": "Somebody", "work": "tiny things", "url": "https://example.org/tiny"}}
+
 
 def box(name, **more):
     more = {"params": KIND, "facts": 'return {"size": 1 if p.kind == "near" else 2}', **more}
@@ -20,7 +22,7 @@ def box(name, **more):
 def make(folder, name="tiny", files=None, words=None, drop=()):
     home = folder / name
     (home / "boxes").mkdir(parents=True)
-    said = {"licence": "CC0-1.0", "examples_pl": {"tiny_box": {"word": "kamień"}}, "options": {"near": {"en": "near", "pl": "blisko"}, "far": {"en": "far off", "pl": "daleko"}, "other": {"en": "o", "pl": "i"}}}
+    said = {"licence": "CC0-1.0", **CREDIT, "examples_pl": {"tiny_box": {"word": "kamień"}}, "options": {"near": {"en": "near", "pl": "blisko"}, "far": {"en": "far off", "pl": "daleko"}, "other": {"en": "o", "pl": "i"}}}
     for file, text in {"LICENSE": "Public domain", "NOTICE.md": "Ours", "pack.json": json.dumps(said if words is None else words)}.items():
         if file not in drop:
             (home / file).write_text(text, encoding="utf-8")
@@ -48,7 +50,8 @@ def test_a_pack_stands_behind_the_built_in_boxes_with_its_words(tmp_path):
 
 @pytest.mark.parametrize("broken, why", [
     (dict(drop=("LICENSE",)), "LICENSE is missing"), (dict(drop=("NOTICE.md",)), "NOTICE.md is missing"), (dict(drop=("pack.json",)), "pack.json"),
-    (dict(words=[]), "names the licence"), (dict(words={"licence": "x", "options": {"near": "blisko"}}), "options must be"),
+    (dict(words=[]), "names the licence"), (dict(words={"licence": "x"}), "whose work"), (dict(words={"licence": "x", "credit": {**CREDIT["credit"], "url": "javascript:0"}}), "whose work"),
+    (dict(words={"licence": "x", **CREDIT, "options": {"near": "blisko"}}), "options must be"),
     (dict(files={"notes.txt": "x"}), "no boxes"), (dict(name="Bad Name"), "lowercase"),
 ])
 def test_a_broken_pack_is_told_and_left_out_whole_and_the_next_one_stays(tmp_path, broken, why):
@@ -70,7 +73,7 @@ def test_a_file_that_does_not_load_and_a_name_that_is_taken(tmp_path, monkeypatc
 
 
 def test_words_must_be_for_its_own_texts(tmp_path):
-    shelf = studio.Shelf(None, str(make(tmp_path, words={"licence": "x", "examples_pl": {"tiny_box": {"kind": "blisko"}}})))
+    shelf = studio.Shelf(None, str(make(tmp_path, words={"licence": "x", **CREDIT, "examples_pl": {"tiny_box": {"kind": "blisko"}}})))
     assert not shelf.packs and "tiny_box.kind" in str(shelf.problems)
 
 

@@ -118,7 +118,7 @@ test("a box of an extra pack stands behind ours in the prompt, with its own Poli
 	const pack = path.join(work, "packs", "tiny"), choice = '"kind": {"type": "choice", "options": ["near", "far"], "default": "near", "label": {"en": "Kind", "pl": "Rodzaj"}}, "word": {"type": "text", "max": 20, "default": "stone", "label": {"en": "Word", "pl": "S\u0142owo"}}';
 	const source = (id: string) => `from box import *\n\nclass Tiny(Box):\n    manifest = {"id": "${id}", "title": {"en": "Tiny", "pl": "Ma\u0142y"}, "says": {"en": "A dot near or far.", "pl": "Kropka."}, "always": {"en": "one dot", "pl": "jedna kropka"}, "good_for": ["dot"], "shape": ["dot"], "params": {${choice}},\n                "facts": {"size": {"label": {"en": "size", "pl": "rozmiar"}}}, "main": ["kind"], "example": {"word": "pebble"}}\n\n    def facts(self, p):\n        return {"size": 1 if p.kind == "near" else 2}\n\n    def build(self, p):\n        return [dot((0, 0), 1 if p.kind == "near" else 0.5, BLUE), label(p.word, at=(0, 2), width=5)]\n`;
 	fs.mkdirSync(path.join(pack, "boxes"), { recursive: true });
-	for (const [file, text] of Object.entries({ LICENSE: "Public domain", "NOTICE.md": "Ours", "pack.json": JSON.stringify({ licence: "CC0-1.0", examples_pl: { tiny_box: { word: "kamyk" } }, options: { near: { en: "near", pl: "blisko" }, far: { en: "far off", pl: "daleko" } } }), "boxes/tiny.py": source("tiny_box"), "boxes/taken.py": source("orbit") })) fs.writeFileSync(path.join(pack, file), text);
+	for (const [file, text] of Object.entries({ LICENSE: "Public domain", "NOTICE.md": "Ours", "pack.json": JSON.stringify({ licence: "CC0-1.0", credit: { author: "Somebody", work: "tiny things", url: "https://example.org/tiny" }, examples_pl: { tiny_box: { word: "kamyk" } }, options: { near: { en: "near", pl: "blisko" }, far: { en: "far off", pl: "daleko" } } }), "boxes/tiny.py": source("tiny_box"), "boxes/taken.py": source("orbit") })) fs.writeFileSync(path.join(pack, file), text);
 	const second = new Engine(() => ({ command: python, args: [path.join(import.meta.dirname, "../engine/worker.py"), "--packs", path.dirname(pack)], cwd: work, env: workerEnv() })), told: string[] = [];
 	second.onLeftOut = (problems) => told.push(...Object.entries(problems).map((entry) => entry.join(": ")));
 	try {
@@ -127,6 +127,7 @@ test("a box of an extra pack stands behind ours in the prompt, with its own Poli
 		assert.equal(systemPrompt(all), `${systemPrompt(shelf)}\n## MORE, OF ALL KINDS\n${boxLine(tiny)}`);
 		assert.deepEqual([exampleOf(tiny, "pl"), exampleOf(tiny, "en")], [{ word: "kamyk" }, { word: "pebble" }]);
 		assert.equal(optionName("far", tiny.option_names), "far off");
+		assert.deepEqual([tiny.credit, shelf.filter((m) => m.credit).length], [{ author: "Somebody", work: "tiny things", url: "https://example.org/tiny", licence: "CC0-1.0" }, 0]);
 		assert.ok(told.length === 1 && /taken\.py: Tiny: there is already a box called orbit/.test(told[0]!), told.join("\n"));
 		assert.equal((await second.frame("tiny_box", { kind: "far" }, 320)).params.kind, "far");
 	} finally { await second.stop(); }

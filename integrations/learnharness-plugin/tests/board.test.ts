@@ -152,6 +152,10 @@ test("nothing fits: the nearest box now, a new one written behind, repaired, sav
 	assert.equal(host.requests.length, calls);
 	await host.call("board.removeBox", { box: "kidney_filter" });
 	assert.ok(!(await host.call("board.boxes")).boxes.some((b) => b.id === "kidney_filter"));
+	// What was drawn with it is kept, and says why it cannot be drawn anew: here deleted, elsewhere from an extra pack that is not there.
+	const left = (await host.board("chat_2"))!;
+	assert.equal(left.steps[0]!.box, "kidney_filter");
+	await assert.rejects(host.call("board.frame", { boardId: left.id, stepId: left.steps[0]!.id, params: { speed: 7 }, width: 480, view: "wide" }), (e) => isProblem(e, "engine-failed") && /no longer on the shelf/.test((e as Error).message));
 	await assert.rejects(host.call("board.removeBox", { box: "feedback_loop" }), (e) => isProblem(e, "not-found"));
 	await host.close();
 });

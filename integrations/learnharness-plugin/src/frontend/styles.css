@@ -308,6 +308,7 @@ label.mfc-param-name { display: flex; flex-direction: column; gap: 4px; }
 .mfc-card-main > strong { padding: 6px 10px 0; font-family: var(--font-prose); font-size: 14px; font-weight: 600; }
 .mfc-card-says { padding: 0 10px; font-family: var(--font-prose); font-size: 13px; color: var(--mfc-quiet); }
 .mfc-card-foot { padding: 0 10px 8px; }
+.mfc-credit { font-size: 12px; overflow-wrap: anywhere; } .mfc-credit a { text-decoration: underline; } .mfc-credit a:hover { color: var(--foreground); } .mfc-card > .mfc-credit { padding: 0 10px 8px; }
 .mfc-thumb { aspect-ratio: 16 / 9; width: 100%; background: #101318; color: #8fa3b5; display: grid; place-items: center; overflow: hidden; }
 .mfc-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mfc-glyph svg { width: 52px; height: 52px; display: block; }

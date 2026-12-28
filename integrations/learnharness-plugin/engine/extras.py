@@ -3,9 +3,11 @@
     packs/<name>/boxes/*.py     boxes, written like the ones in ../boxes
     packs/<name>/LICENSE        the text of the licence the pack is under
     packs/<name>/NOTICE.md      whose work it holds, where that is from and what was changed
-    packs/<name>/pack.json      {"licence": "...", "examples_pl": {box: {param: words}}, "options": {choice: {"en": ..., "pl": ...}},
+    packs/<name>/pack.json      {"licence": "...", "credit": {"author": "...", "work": "...", "url": "https://...", "licence_url": "https://..."},
+                                 "examples_pl": {box: {param: words}}, "options": {choice: {"en": ..., "pl": ...}},
                                  "hints": {box: {param: a shorter word for the planner than the label, or ""}}}
 
+`credit` stands beside every picture and card of the pack's boxes: whose work was adapted, what it is called and where it is.
 A pack is trusted code that whoever installed the engine put there. It is refused whole without its licence and notice;
 a file of it that does not load, or a box with the name of one we have, is left out and the rest stays. Nothing here
 raises: what was left out, and why, is in `problems`.
@@ -26,14 +28,14 @@ _SAFE = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 
 class Pack:
     def __init__(self, name: str):
-        self.name, self.boxes, self.examples_pl, self.options, self.hints = name, {}, {}, {}, {}
+        self.name, self.boxes, self.examples_pl, self.options, self.hints, self.credit = name, {}, {}, {}, {}, {}
 
     def manifest(self, box_id: str) -> dict:
         """The manifest for the catalogue, with the words that the plugin holds itself for the built-in boxes."""
         m = kit.complete_manifest(self.boxes[box_id].manifest)
         chosen = {o for s in m["params"].values() if s["type"] == "choice" for o in s["options"]}
         hints = self.hints.get(box_id, {})
-        return {**m, "params": {name: {**spec, "hint": hints[name]} if name in hints else spec for name, spec in m["params"].items()}, "origin": "pack", "pack": self.name, "example_pl": self.examples_pl.get(box_id, {}),
+        return {**m, "params": {name: {**spec, "hint": hints[name]} if name in hints else spec for name, spec in m["params"].items()}, "origin": "pack", "pack": self.name, "credit": self.credit, "example_pl": self.examples_pl.get(box_id, {}),
                 "option_names": {o: names for o, names in self.options.items() if o in chosen}}
 
 
@@ -100,6 +102,11 @@ def _open(home: str, name: str) -> Pack:
         said = json.load(f)
     if not isinstance(said, dict) or not isinstance(said.get("licence"), str) or not said["licence"].strip():
         raise ValueError("pack.json must be an object that names the licence")
+    credit = said.get("credit")
+    if not isinstance(credit, dict) or not all(isinstance(credit.get(k), str) and credit[k].strip() for k in ("author", "work", "url")) or not all(
+            str(credit.get(k, "https://")).startswith("https://") for k in ("url", "licence_url")):
+        raise ValueError("pack.json must say in credit whose work the boxes are adapted from: author, work, url (https)")
+    pack.credit = {k: credit[k] for k in ("author", "work", "url", "licence_url") if k in credit} | {"licence": said["licence"]}
     pack.examples_pl, pack.options = said.get("examples_pl", {}), said.get("options", {})
     if not isinstance(pack.examples_pl, dict) or not all(isinstance(v, dict) for v in pack.examples_pl.values()):
         raise ValueError("examples_pl must be {box: {parameter: words}}")

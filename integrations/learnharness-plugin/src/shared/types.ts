@@ -93,6 +93,8 @@ export interface Manifest {
 	origin: "builtin" | "pack" | "user";
 	/** Only of a pack: its name, the words of the example in Polish, and what its choices are called. */
 	pack?: string; example_pl?: Params; option_names?: Record<string, Bilingual>;
+	/** And whose work it is adapted from, shown wherever the box is. */
+	credit?: { author: string; work: string; url: string; licence: string; licence_url?: string };
 	// The rest is required of every built-in box and every new one. It is optional here only because
 	// boxes and boards saved before it existed do not have it.
 	/** What the fixed parts of the picture claim whatever the words are: "always shows the sum of both

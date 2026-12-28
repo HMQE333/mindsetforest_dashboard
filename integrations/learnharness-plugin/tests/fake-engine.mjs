@@ -76,6 +76,7 @@ while (!ended || queue.length) {
 	if (stopped()) continue;
 	if (title === "refuse late") await pause(150);
 	if (title === "refuse" || title === "refuse late") { say({ id, ok: false, error: "the formula is not understood" }); continue; }
+	if (r.box && ![...boxes, ...user()].some((b) => b.id === r.box)) { say({ id, ok: false, error: `no box called '${r.box}'` }); continue; }
 	if (op === "catalog") say({ id, ok: true, boxes: [...boxes, ...user()] });
 	else if (op === "reload") say({ id, ok: true, boxes: boxes.length });
 	else if (op === "frame") say({ id, ok: true, jpeg: title === "big" ? JPEG.repeat(10_000) : drawn(r), params: r.params, width: r.width, height: 100, ms: 1 });

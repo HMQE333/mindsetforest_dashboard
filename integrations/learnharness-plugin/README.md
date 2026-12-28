@@ -13,8 +13,8 @@ its sliders stands beside the lesson and covers none of it. The board thinks in 
 and numbers can be anything. A model picks the box, or a chain of up to three, and dresses it as your subject. The
 program computes what the picture really shows, and while you already look at it, the model looks at the finished picture
 too, reads the words beside it, and corrects what does not fit: a sentence, a number, or the choice of picture. Sizes that are only made up are drawn as
-a sketch, without numbers. What it has shown once it remembers, and draws again without a model. When nothing fits you get the nearest box now, while a new one is written, looked at, and put
-in its place by itself; one Undo brings the old one back. If you have already moved a slider or rated the picture, the new one is only offered. With a model
+a sketch, without numbers. Two sides of a comparison share one scale, or say that they do not. What it has shown once it remembers, and draws again without a model. When nothing fits you get the nearest box now, while a new one is written, looked at, and put
+in its place by itself; one Undo brings the old one back. The words beside it stay. When the new picture denies them, it is only offered, with a line on what differs. If you have already moved a slider or rated the picture, the new one is only offered. With a model
 that takes no images it takes the place only of words in frames, which the board calls a description for now. The tutor can
 use the board too, and the picture then stands in the lesson.
 
@@ -44,6 +44,11 @@ Everything of ours is in Polish and English. The app around it is in English.
 3. Unpack the ZIP there into `mindsetforest-companion/dist/`, so that `mindsetforest-companion/dist/manifest.json`
    exists.
 4. Press **Refresh plugins** and switch it on.
+
+**Extra packs.** Somebody may add more boxes under a licence of their own, each pack a folder in `engine/packs/`. They stand on the shelf after ours, and
+beside each of their pictures and cards you read whose work it is and under which licence. This repository and its downloads hold none.
+`npm run pack -- --personal` makes a second ZIP with the packs you have. If their licence is non-commercial, that ZIP is for yourself: do not pass it on or
+publish it. Updating with the ordinary ZIP takes those boxes away; saved boards keep them by name and draw again once the personal ZIP is back.
 
 For a newer version replace `dist/` and restart LearnHarness. `data/` next to it holds everything of yours.
 
@@ -87,10 +92,10 @@ MindsetForest key lies unencrypted in `data/credentials.json`, readable by your 
 
 | Model call | When | Size |
 |---|---|---|
-| Plan of a picture, Strong model (Cheap when you choose "Faster and cheaper") | a request the board does not remember; you wait for it, with a strong model perhaps half a minute | about 10,000 tokens in, 1,000 out, of which most are the same each time and can come from the provider's cache; a second call if the answer cannot be used. The page's own three examples cost nothing |
+| Plan of a picture, Strong model (Cheap when you choose "Faster and cheaper") | a request the board does not remember; you wait for it, with a strong model perhaps half a minute | about 10,500 tokens in (12,000 with an extra pack), 1,000 out. Nearly all of what goes in is the same each time and can come from the provider's cache; the first request of a sitting has to read it all, and not every provider has a cache; a second call if the answer cannot be used. The page's own three examples cost nothing |
 | Second plan, Strong model | only when another model plans your pictures and its picture half fits, with words in frames or made-up amounts; it takes the place while you look | the same once more |
-| Looking at the picture, by the model that planned it | beside every new or changed picture, after its film is ready; the picture is on the board before, and you do not wait | about 2,500 tokens of words in, and for a model that takes images one image per picture (about 1400 x 850 pixels, 60 to 170 kB, mostly 1,000 to 2,000 tokens); 300 out. Once more when it changed the picture, and at most three short questions. A model that takes no images reads only the words and numbers |
-| New box, Strong model | nothing fits, at most 5 a day by itself; can be switched off | usually four calls: written, looked at, held against its numbers, looked at once more as it opens; at most sixteen when it has to be corrected three times. Each look sends one image of up to 300 kB |
+| Looking at the picture, by the model that planned it | beside every new or changed picture, after its film is ready; the picture is on the board before, and you do not wait | about 2,500 tokens of words in, and for a model that takes images one image per picture (about 1400 x 850 pixels, 60 to 170 kB, mostly 1,000 to 2,000 tokens); 400 to 500 out. Once more when it changed the picture or when a repair could not be made, and at most three short questions. A model that takes no images reads only the words and numbers |
+| New box, Strong model | nothing fits, at most 5 a day by itself; can be switched off | usually five calls: its order is read against the words of the board, then it is written, looked at, held against its numbers, and both boards are looked at before it takes a place; at most seventeen. A look sends one image of up to 300 kB, the last one the new picture and the old ones, up to four images |
 | Profile, note at the side | a pack is switched on or changed; a new lesson | one call each, sometimes a second |
 | Byproduct | off until you say what to collect; after about 3,000 characters of new lesson text and 5 minutes, or a pause of 3 minutes with at least 900 | one call, sometimes a second, at most 3 finds; the panel shows what an hour costs; pauses while 12 are unread |
 
@@ -141,6 +146,7 @@ node tests/e2e.mjs                                     # the whole walk, 6 to 9 
 pass or fail with measured numbers for each objective O1 to O19. Licence: AGPL-3.0-only; the font in `engine/fonts`
 is under the OFL, and the coastlines in `engine/coast.json` are from Natural Earth (public domain).
 Four MIT works lent their computing to six boxes; their notices are in `engine/THIRD_PARTY.md` and go along in the ZIP.
+`node tests/e2e.mjs --personal` walks the personal ZIP, its extra boxes and their credits.
 
 ## Po polsku
 
@@ -185,6 +191,11 @@ Nie potrzebujesz terminala ani Pythona. Zajmie to kilka minut, najdłużej trwa 
 Nowsza wersja: zamknij LearnHarness, usuń zawartość folderu `dist`, rozpakuj tam nowy ZIP i uruchom program. Folderu `data` obok
 nie ruszaj, są w nim twoje obrazy i konteksty. Na Macu robi się to tak samo.
 
+**Dodatkowe klocki.** Do wtyczki można dołożyć paczkę klocków, która ma własną licencję. Pod każdym takim obrazem i na każdej takiej karcie stoi,
+czyja to praca i na jakiej licencji. Zwykły ZIP nie ma żadnej paczki; ZIP z dopiskiem `-personal` ma i jest tylko dla ciebie: jeśli licencja paczki
+nie pozwala na użytek komercyjny, nie publikuj go i nikomu nie przekazuj. Instaluje się go tak samo. Gdy zainstalujesz potem zwykły ZIP, te klocki
+znikną, a zapisane obrazy, które z nich korzystają, narysują się znowu dopiero po powrocie do osobistego.
+
 **Mówienie.** Mowę na tekst zamienia sam LearnHarness. Naciśnij **Mów** na tablicy: jeśli dyktowanie nie jest włączone,
 przycisk otworzy właściwe miejsce w ustawieniach. Wybierz Parakeet (on-device) i naciśnij Download. Jest za darmo, działa
 na tym komputerze i sam rozpoznaje polski. Potem wystarczy nacisnąć raz, powiedzieć i zamilknąć.
@@ -196,8 +207,8 @@ jak przyciski. Wszystkie poza ostatnim nic nie kosztują. Gdy model długo myśl
 Z tym drugim idzie do modelu po jednym zrzucie każdego obrazu. Jeśli model nie przyjmuje obrazów, sprawdza same słowa i liczby.
 Na pierwsze czekasz czasem pół minuty. Jeśli wolisz szybciej i taniej, wybierz to w ustawieniach wtyczki, w części Modele: wtedy
 układa je model Cheap, a Strong pomaga tylko wtedy, gdy obraz pasuje do pytania w połowie. Kontekstami i znaleziskami zajmuje się model Cheap.
-Gdy nic nie pasuje dokładnie, powstaje nowy obraz: to zwykle cztery zapytania, najwyżej szesnaście. Gotowy sam zajmuje miejsce
-poprzedniego. Jeśli ruszyłeś już suwak albo oceniłeś obraz, dostaniesz tylko propozycję; tak samo zwykle wtedy, gdy model nie przyjmuje obrazów. Można to wyłączyć w ustawieniach.
+Gdy nic nie pasuje dokładnie, powstaje nowy obraz: to zwykle pięć zapytań, najwyżej siedemnaście. Gotowy sam zajmuje miejsce tego obrazu,
+który miał zastąpić. Słowa obok zostają. Jeśli nowy obraz im przeczy, dostaniesz tylko propozycję z wyjaśnieniem, co pokazuje inaczej. Jeśli ruszyłeś już suwak albo oceniłeś obraz, dostaniesz tylko propozycję; tak samo zwykle wtedy, gdy model nie przyjmuje obrazów. Można to wyłączyć w ustawieniach.
 Obraz pokazany wcześniej i trzy przykłady z pustej tablicy nie kosztują nic. Zbieranie „przy
 okazji” jest wyłączone, dopóki nie napiszesz, czego szukać; panel pokazuje wtedy, ile kosztuje godzina.
 
