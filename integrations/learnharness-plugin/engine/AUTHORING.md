@@ -44,6 +44,7 @@ class SpringLoad(Box):
             card(Area(left.cx - 0.5, y - 0.8, left.cx + 0.5, y), BLUE, BLUE, 0.8),
             reading(p.load_name, fmt(load), 0.36, YELLOW, at=(left.cx, left.y0 + 0.3), width=left.w),
             plot.curve(x, self.stretch(x), BLUE), dot(plot.at(load, self.stretch(load)), 0.12, YELLOW),
+            shows_state(load=load),
         ]
 
     def build(self, p):
@@ -70,6 +71,13 @@ no "100%" before the first step. A small rest above zero is visibly more than no
 The box is also shown twice, side by side, with one setting changed: what is chosen (a kind, a viewpoint, a switch) shows from the first picture of the film, and only what both sides share moves.
 A half that begins as the other one tells the wrong story for as long as it does.
 The whole film is checked, not only its end: words must not run over words on the way. Start the film before the event it explains. Never write a number that is true only at the end while something still grows.
+
+## One moment, one value
+
+Whoever stops the film anywhere reads what stands there. So all numbers of a moment, and the drawing, come from ONE value: with `now = round(t)` write the clock, the count and
+the sum from `now` and draw the step `now` too, or let all of them run smoothly. Never `round(t)` in one place and `int(t)` in another. Stepped words change together, and the drawing rests there for a moment.
+Put `shows_state(load=load)` into the list: this picture is the one for that value of the parameter. The check then compares, at ten moments, every number that is written with what `facts` gives for it.
+A read-out stands beside the thing it measures, in its half or its row, and names it ("hybrid: goes back 33 %"); of two things that are compared each has its own number, 0 too. If words say "nothing", the number there is 0.
 
 ## Manifest
 
@@ -124,6 +132,9 @@ between two. Only what is bright or dark by nature (sunlight, a shadow) is `real
 - `line(points, color, width=4, opacity=1)`, `segments([points, points], ...)`, `dashed(a, b, color, width)`
 - `arrow(a, b, color, width, bend=0, buff=0, tip=0.2)`, `arrow_on(points, color, width)`, `brace(a, b)`
 - `dot(at, r, color)`, `dots(points, r, color)` for many, `ring(at, r, color, width)`, `ellipse(at, rx, ry, color, opacity, stroke)`
+- `named_colors([names], others=())` a color for each named part: "red light" is red, "darkness" nearly black, what is gone or missing is `EMPTY`, the others follow the palette. `part_fill(points, color)` draws it: `EMPTY`
+  as a dashed outline, black with an edge. `ink_on(color)` for words on it. A part named after a color never has another one; the same thing has the same color everywhere; a color in the legend means only that,
+  so before the first step and after the last one things are `MUTED`, not one of its colors.
 - `polygon(points, color, opacity, stroke)`, `polygons([points, ...], color, opacity)`, `band(top, bottom, color, opacity)`
 - `card(area, stroke_color, fill=PANEL, opacity=1, stroke=2.5, radius=0.16)` a rounded box
 - These give points, to be drawn with `line` or `arrow_on`. `first_share(points, share)` the first share (0..1) of a line: a thread, a road or a curve
@@ -162,6 +173,8 @@ It draws nothing. A gap of more than 0.06 units in any picture of the film, in e
 What lies on something in the first picture has to stay on something: a ball rolls along its cup, a foot follows the stair. Where it is meant to be in the air (thrown,
 falling, afloat), add `in_air("ball")` to the pictures in which it is. The check looks at the film of the example and of every main parameter at its ends, and reports a named part that hangs
 over nothing, and anything that is suddenly somewhere else.
+Solid things do not go through each other or through a wall: `*keep_apart("can", "bottle")` and `keep_inside("grain", "pot")` (named parts) in the pictures are measured in the whole film, and the check
+reports unnamed ones that do. Give things that pass each other ways of their own, one above the other or one after the other; to stay inside, a middle keeps its own half size away from the wall.
 What lags, leads or overtakes has its own law of motion: compute its place for itself, let the two part at the moment the words say, and only then show what comes of it.
 A line that is fastened at both ends has a `touching` for both. Paths for "from above" and "from below" are one path and its mirror image: compute it for a positive number and
 change the sign of the picture's y, not of the number in the formula; all that look alike must come from the side the words say.
