@@ -103,3 +103,9 @@ def test_names_stand_at_their_places_or_have_a_number(view):
     assert all(name in words for name in CROWD["places"])
     if view == "compact":
         assert b.listed and "1 = " in words
+
+
+def test_a_ship_to_nowhere_is_told():
+    told = lambda **more: studio.fact_rows(CLS, [{**SPICE, **more}])[0]["warnings"]        # noqa: E731
+    assert told() == []
+    assert len(told(sea=[1])) == 1 and len(told(sea=[2, 7])) == 1 and "7" in told(sea=[2, 7])[0] and "real map" in told(earth=False)[0]

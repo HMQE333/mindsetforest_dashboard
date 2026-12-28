@@ -295,6 +295,7 @@ class RayAtBorder(Box):
 
 
 class ThrownBody(Box):
+    sides = {"body_name": YELLOW}
     manifest = {
         "id": "thrown_body",
         "title": {"en": "Where a thrown thing lands", "pl": "Gdzie spadnie rzucony przedmiot"},

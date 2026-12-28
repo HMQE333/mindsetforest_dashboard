@@ -2,6 +2,7 @@
 
 import pytest
 from conftest import SHELF, source
+from test_worker import worker  # noqa: F401
 
 import fence
 import studio
@@ -17,7 +18,7 @@ def told(picture, animate=PLAY, **more):
     return studio.moments_of(cls, {"hours": 3})
 
 
-CLOCK = 'now, steps = {}, {}\nreturn [dot((-3 + t, 0), 0.3), label(f"{{12 + now}}:00", 0.5, at=(0, 2), width=4), label(f"{{steps}} x 15 = {{15 * steps}}", 0.5, at=(0, -2), width=6)]'
+CLOCK = 'now, steps = {}, {}\nreturn [dot((-3 + 0.7 * t, 0), 0.3), label(f"{{12 + now}}:00", 0.5, at=(0, 2), width=4), label(f"{{steps}} x 15 = {{15 * steps}}", 0.5, at=(0, -2), width=6)]'
 
 
 def test_two_numbers_that_run_on_different_clocks_are_told():
@@ -67,7 +68,14 @@ def test_what_the_box_itself_says_is_measured():
     assert any("said to stay apart" in one for one in said)
 
 
-def test_the_check_of_a_new_box_brings_it_and_ours_have_none_of_it():
+def test_the_check_of_a_new_box_brings_it(worker):  # noqa: F811
+    picture = CLOCK.format("int(t + 0.5)", "int(t + 0.001)").replace("\n", "\n    ")
+    reply = worker.ask(op="check", source=source("return self.picture(p, p.hours)", PLAY.replace("live.to(3", "live.to(p.hours"), HEAD, facts=FACTS, spec=SPEC, extra="def picture(self, p, t):\n    " + picture, name="two_clocks").replace('"main": []', '"main": ["hours"]'))
+    assert reply["ok"], reply
+    assert any("change at different moments" in w for w in reply["table"][0]["warnings"])
+
+
+def test_ours_have_none_of_it():
     for box_id in ("valve_by_itself", "shared_cost", "piano_keys", "stock_and_flow", "exchange"):
         cls = SHELF.builtin[box_id]
         assert not [one for one in studio.moments_of(cls, cls.manifest["example"]) if "different moments" in one], box_id

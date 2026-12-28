@@ -168,6 +168,16 @@ class PlacesOnMap(Box):
         return {"reached": now, "last": p.places[now - 1] if now else None, "heads": heads, "straight_km": float(f"{sum(leg[0] for leg in legs):.3g}") if p.earth else None,
                 "longest_leg": f"{p.places[longest[1]]} - {p.places[longest[2]]}" if longest and longest[0] > 0 else None, "without_spot": len(p.places) - n}
 
+    def remarks(self, p):
+        n, spots = self._spots(p)
+        if not p.sea:
+            return []
+        if not p.earth:
+            return ["sea is for the real map (earth): on a plan of your own every line is straight"]
+        reached = {k + 1 for k, a in enumerate(self._from(p, n)) if a is not None}
+        lost = [f"{v:g}" for v in p.sea if round(v) not in reached]
+        return [f"sea names place {', '.join(lost)}, to which no line leads: give the numbers of places that were reached by ship, counted from 1; the first one is a start"] if lost else []
+
     def _setup(self, p):
         self.n, spots = self._spots(p)
         self.now, self.origin = min(p.moment, self.n), self._from(p, self.n)
