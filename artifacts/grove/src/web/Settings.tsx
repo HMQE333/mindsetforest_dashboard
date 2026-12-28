@@ -4,17 +4,13 @@ import { cardOf } from "../core/card";
 import type { Index } from "../core/find";
 import type { Note } from "../core/types";
 import type { Videos } from "./videos";
+import Copy from "./Copy";
 import { installed, useInstall } from "./install";
 import { backend, forgetPictures, local, LOCAL, lookAt } from "./client";
 
 interface Status { notes: number; waiting: number; pictures: number; here: number; seen: number; online: boolean; eye: "off" | "installing" | "on" | "failed"; eyeProblem: string }
 interface Agents { port: number; token: string; command: string; script: string; home: string; actions: { id: number; at: string; tool: string; summary: string; undone: number }[] }
 const DID: Record<string, string> = { save_note: "Saved a note", save_picture: "Saved a picture", add_tags: "Added tags" };
-
-function Copy({ text }: { text: string }) {
-  const [done, set] = useState(false);
-  return <div className="copy"><code>{text}</code><button onClick={() => { void navigator.clipboard.writeText(text).then(() => { set(true); setTimeout(() => set(false), 1500); }); }}>{done ? "Copied" : "Copy"}</button></div>;
-}
 
 export default function Settings({ videos, email, notes, ix, onClose, onSignOut, refresh }: { videos: Videos; email: string; notes: Note[]; ix: Index; onClose: () => void; onSignOut: () => void; refresh: () => void }) {
   const [st, setSt] = useState<Status | null>(null), [ag, setAg] = useState<Agents | null>(null), [problem, setProblem] = useState(""), [left, setLeft] = useState<number | null>(null);
@@ -42,15 +38,15 @@ export default function Settings({ videos, email, notes, ix, onClose, onSignOut,
           {installed() ? <p>Grove is installed. In any app choose Share, then Grove: links, text and pictures are saved at once.</p>
             : <><p>On Android install Grove once; then it is in the Share menu of every app, for links, text and pictures.{!install && " In Chrome open the ⋮ menu, then Add to Home screen, then Install."}</p>{install && <button className="solid" onClick={install}>Install Grove</button>}</>}
         </>}
-        <h3>Agents</h3>
-        {LOCAL && ag ? <>
+        {LOCAL && ag && <>
+          <h3>Agents</h3>
           <p>Your agents can search this board, look at the pictures, use them in their work and save new things. These tools cannot delete or rewrite, and they leave out notes that look like they hold a password. An agent you let run commands on this computer can still open the files of the copy.</p>
           <p>Claude Code, once, in a terminal:</p>
           <Copy text={`claude mcp add grove --scope user -- ${q(ag.command)} ${q(ag.script)} mcp`} />
           <p>Any other agent (Codex, Cursor, Claude Desktop):</p>
           <Copy text={JSON.stringify({ mcpServers: { grove: { command: ag.command, args: [ag.script, "mcp"] } } })} />
           {ag.actions.length > 0 && <><h3>What agents did</h3><ul className="did">{ag.actions.slice(0, 12).map((a) => <li key={a.id}><span>{DID[a.tool] ?? a.tool}: {a.summary}</span>{a.undone ? <i>undone</i> : <button className="quiet" onClick={() => void local("undo", { id: a.id }).then(() => { load(); refresh(); }, (e: Error) => setProblem(e.message))}>Undo</button>}</li>)}</ul></>}
-        </> : <p>Agents on your computer use the local version of this board. Agents elsewhere use your MindsetForest agent key (Settings → Agents in the dashboard).</p>}
+        </>}
         <h3>Pictures</h3>
         <p>{unread.length ? `AI has not read ${unread.length} of your pictures yet, so words and colours cannot find them.` : "AI has read every picture that has an address."}</p>
         {(unread.length > 0 || left !== null) && <button className="solid" disabled={left !== null} onClick={() => void readAll()}>{left !== null ? `${left} left…` : `Read ${unread.length} pictures`}</button>}

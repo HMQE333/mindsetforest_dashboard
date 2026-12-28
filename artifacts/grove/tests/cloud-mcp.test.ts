@@ -1,39 +1,28 @@
 import { createHash } from "node:crypto";
-import { readFileSync, realpathSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
-import { build } from "esbuild";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { edgeFunction } from "./edge";
 import { fakeSupabase, OWNER } from "./fake-supabase";
 
 /** The real edge function (supabase/functions/mcp) with its three Archive tools, run here with Deno's two globals stood in for. */
 let sb: Awaited<ReturnType<typeof fakeSupabase>>, handler: (r: Request) => Promise<Response>;
-const key = `mfa_${"a1".repeat(24)}`, real = globalThis.fetch, out = path.join(import.meta.dirname, `.fake-edge-${process.pid}.mjs`);
+const key = `mfa_${"a1".repeat(24)}`, real = globalThis.fetch;
 let asked: string[] = [];
 beforeAll(async () => {
   sb = await fakeSupabase();
   sb.tables.agent_keys.push({ id: "k", user_id: OWNER, name: "Test", scopes: ["read", "notes"], revoked_at: null, last_used_at: null, key_hash: createHash("sha256").update(key).digest("hex") });
-  await build({
-    entryPoints: [path.join(import.meta.dirname, "../../../supabase/functions/mcp/index.ts")], outfile: out, bundle: true, platform: "node", format: "esm", logLevel: "error",
-    plugins: [{ name: "deno", setup(b) {
-      b.onResolve({ filter: /^https:\/\/esm\.sh\/@supabase/ }, () => ({ path: realpathSync(path.join(import.meta.dirname, "../node_modules/@supabase/supabase-js/dist/index.mjs")) }));
-      b.onResolve({ filter: /^https:\/\/deno\.land/ }, () => ({ path: "serve", namespace: "deno" }));
-      b.onLoad({ filter: /.*/, namespace: "deno" }, () => ({ contents: "export const serve = (f) => { globalThis.__edge = f; };" }));
-    } }],
-  });
   // Pictures are on http in the test database; the function takes https only, so the address is changed and the path stays.
   for (const b of sb.tables.archive_blocks) b.content = String(b.content).replace("[image] http://", "[image] https://");
   for (const m of sb.tables.archive_image_meta) m.url = String(m.url).replace("http://", "https://");
-  const env: Record<string, string> = { SUPABASE_URL: sb.url, SUPABASE_SERVICE_ROLE_KEY: sb.token, OPENROUTER_API_KEY: "x" };
-  Object.assign(globalThis, { Deno: { env: { get: (k: string) => env[k] } } });
   globalThis.fetch = (async (u: RequestInfo | URL, i?: RequestInit) => {
     if (!String(u).startsWith("https://openrouter.ai/")) return real(u, i);
     const q = (JSON.parse(String(i?.body)) as { input: string }).input; asked.push(q);
     return Response.json({ data: [{ embedding: sb.embed(q) }] });
   }) as typeof fetch;
-  await import(out);
-  handler = (globalThis as unknown as { __edge: typeof handler }).__edge;
+  handler = await edgeFunction("mcp", { SUPABASE_URL: sb.url, SUPABASE_SERVICE_ROLE_KEY: sb.token, OPENROUTER_API_KEY: "x" });
 });
-afterAll(async () => { globalThis.fetch = real; rmSync(out, { force: true }); await sb.stop(); });
+afterAll(async () => { globalThis.fetch = real; await sb.stop(); });
 const tool = async (name: string, args: object) => {
   const r = await handler(new Request("http://x", { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }));
   return ((await r.json()) as { result: { isError?: boolean; content: { type: string; text: string; data: string; mimeType: string }[]; structuredContent: Record<string, never> } }).result;

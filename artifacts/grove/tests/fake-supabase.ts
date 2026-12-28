@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import path from "node:path";
 import { noteText } from "../../../supabase/functions/video-read/note.ts";
@@ -16,6 +17,8 @@ export async function fakeSupabase(port = 0) {
   const t: Record<string, Row[]> = { archive_blocks: [], archive_image_meta: [], archive_tag_feedback: [], archive_trash: [], agent_keys: [], agent_actions: [], link_summaries: [], ai_usage_log: [] };
   const calls: string[] = [], looked: Row[] = [];
   const state = { down: false, refuse: "" };
+  /** Real edge functions, put here by a test (tests/edge.ts); they check their own keys. */
+  const edge: Record<string, (r: Request) => Promise<Response>> = {};
   const token = `${b64({ alg: "none" })}.${b64({ sub: OWNER, exp: 4102444800, role: "authenticated" })}.eHh4`;
 
   const vec = (topic: string) => { const v = new Array(1536).fill(0.001); for (const w of topic.toLowerCase().match(/[a-ząćęłńóśźż]{4,}/g) ?? []) { let h = 7; for (const c of w.slice(0, 5)) h = (h * 31 + c.charCodeAt(0)) >>> 0; v[h % 1536] += 1; } return v; };
@@ -90,6 +93,8 @@ export async function fakeSupabase(port = 0) {
     if (pub) { const o = objects.get(decodeURIComponent(pub[1])); if (!o) return send(404, {}); res.writeHead(200, { "Content-Type": o.type, ...cors }); return res.end(o.bytes); }
     const signed = /^\/storage\/v1\/object\/sign\/(.+)$/.exec(u.pathname);
     if (signed && req.method === "GET") { const o = u.searchParams.get("token") === "t" ? objects.get(decodeURIComponent(signed[1])) : null; if (!o) return send(404, {}); res.writeHead(200, { "Content-Type": o.type, "Content-Length": o.bytes.length, ...cors }); return res.end(o.bytes); }
+    const real = edge[u.pathname.replace("/functions/v1/", "")];
+    if (real) { const r = await real(new Request(u, { method: req.method, headers: Object.entries(req.headers).filter((h): h is [string, string] => typeof h[1] === "string"), body: raw.length ? new Uint8Array(raw) : undefined })); res.writeHead(r.status, Object.fromEntries(r.headers)); return res.end(Buffer.from(await r.arrayBuffer())); }
     if (req.headers.authorization !== `Bearer ${token}`) return send(401, { message: "JWT required" });
     if (signed) return objects.has(decodeURIComponent(signed[1])) ? send(200, { signedURL: `/object/sign/${signed[1]}?token=t` }) : send(400, { statusCode: "404", error: "not_found", message: "Object not found" });
     const obj = /^\/storage\/v1\/object\/(.+)$/.exec(u.pathname);
@@ -108,8 +113,9 @@ export async function fakeSupabase(port = 0) {
       const a = body();
       if (rpc === "trash_archive_blocks") { const go = t.archive_blocks.filter((b) => mine(b) && a.ids.includes(b.id)); t.archive_trash.push(...go); t.archive_blocks = t.archive_blocks.filter((b) => !go.includes(b)); return send(200, go.length); }
       if (rpc === "restore_archive_blocks") { const go = t.archive_trash.filter((b) => a.ids.includes(b.id)); t.archive_blocks.push(...go); t.archive_trash = t.archive_trash.filter((b) => !go.includes(b)); return send(200, go.length); }
-      if (rpc === "related_archive_blocks") { const s = t.archive_blocks.find((b) => b.id === a.p_block)!; const v = JSON.parse(String(s.embedding)); return send(200, t.archive_blocks.filter((b) => mine(b) && b !== s && b.embedding).map((b) => ({ id: b.id, similarity: cos(v, JSON.parse(String(b.embedding))) })).sort((x, y) => y.similarity - x.similarity).slice(0, a.p_k)); }
+      if (rpc === "related_archive_blocks") { const s = t.archive_blocks.find((b) => b.id === a.p_block)!; if (!s.embedding) return send(200, []); const v = JSON.parse(String(s.embedding)); return send(200, t.archive_blocks.filter((b) => mine(b) && b !== s && b.embedding).map((b) => ({ id: b.id, similarity: cos(v, JSON.parse(String(b.embedding))) })).sort((x, y) => y.similarity - x.similarity).slice(0, a.p_k)); }
       if (rpc === "search_archive_blocks" || rpc === "search_archive_images") { const v = JSON.parse(a.query_embedding); return send(200, t[rpc === "search_archive_blocks" ? "archive_blocks" : "archive_image_meta"].filter((b) => b.user_id === a.match_user_id && b.embedding).map((b) => ({ id: b.id, block_id: b.block_id, similarity: cos(v, JSON.parse(String(b.embedding))) })).filter((h) => h.similarity > 0.1).sort((x, y) => y.similarity - x.similarity)); }
+      if (rpc === "create_agent_key") { const key = `mfa_${randomBytes(24).toString("hex")}`, row = { id: crypto.randomUUID(), user_id: OWNER, name: a.p_name, kind: a.p_kind, scopes: a.p_scopes, key_prefix: key.slice(0, 10), key_hash: createHash("sha256").update(key).digest("hex"), created_at: new Date().toISOString(), last_used_at: null, revoked_at: null }; t.agent_keys.push(row); return send(200, [{ id: row.id, key }]); }
       return send(404, { message: "no function" });
     }
     const fn = /^\/functions\/v1\/([\w-]+)$/.exec(u.pathname)?.[1];
@@ -158,7 +164,7 @@ export async function fakeSupabase(port = 0) {
       else return send(400, { message: `fake: ${k}=${v}` });
     }
     if (req.method === "POST") {
-      const add = [body()].flat().map((r: Row): Row => { const now = new Date().toISOString(); return { id: crypto.randomUUID(), pillars: [], is_pinned: false, is_starred: false, smart: null, embedding: null, created_at: now, updated_at: now, ...r }; });
+      const add = [body()].flat().map((r: Row): Row => { const now = new Date().toISOString(); return { id: crypto.randomUUID(), pillars: [], is_pinned: false, is_starred: false, smart: null, embedding: null, created_at: now, updated_at: now, ...(table === "agent_actions" ? { status: "done" } : {}), ...r }; });
       if (state.refuse === table || add.some((r) => String(r.content ?? "").startsWith("REFUSE"))) return send(400, { code: "22P05", message: "refused by the database" });
       if (add.some((r) => !mine(r))) return send(403, { message: "row rules" });
       const on = u.searchParams.get("on_conflict")?.split(",");
@@ -178,5 +184,5 @@ export async function fakeSupabase(port = 0) {
   await new Promise<void>((ok) => server.listen(port, "127.0.0.1", ok));
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   seed();
-  return { url: base, token, embed: (s: string) => vec(mean(s)), tables: t, objects, calls, looked, state, seed, stop: () => new Promise<void>((ok) => { server.close(() => ok()); server.closeAllConnections(); }) };
+  return { url: base, token, embed: (s: string) => vec(mean(s)), tables: t, objects, calls, looked, state, edge, seed, stop: () => new Promise<void>((ok) => { server.close(() => ok()); server.closeAllConnections(); }) };
 }

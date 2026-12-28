@@ -12,6 +12,8 @@ export const LOCAL = __GROVE_LOCAL__;
 const URL_ = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || "https://ozmephoezqjlblamwrnk.supabase.co";
 const KEY = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) || "sb_publishable_WEOezHCeFNm1WhAKniVyzQ_Y0Y8jFyL";
 
+/** Where agents reach the board (supabase/functions/grove-mcp). */
+export const MCP_URL = `${URL_}/functions/v1/grove-mcp`;
 export async function local<T>(path: string, body: unknown = {}): Promise<T> {
   const raw = body instanceof Blob;
   const r = await fetch(`/api/${path}`, { method: "POST", headers: { "X-Grove": "1", ...(raw ? {} : { "Content-Type": "application/json" }) }, body: raw ? body : JSON.stringify(body) })

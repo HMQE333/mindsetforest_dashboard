@@ -3,7 +3,7 @@
  * node tests/walk.mjs [folder for screenshots] [local|web|phone]   (after pack:local; all parts when none is named)
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -210,9 +210,37 @@ async function webPart() {
   const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
   const site = createServer((q, r) => { const f = path.join(web, q.url.split("?")[0] === "/" ? "index.html" : q.url.split("?")[0]); if (!existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { "Content-Type": types[path.extname(f)] ?? "application/octet-stream" }); r.end(readFileSync(f)); });
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
-  if (part !== "phone") await common(await open(`http://127.0.0.1:${site.address().port}/`), "web");
+  if (part !== "phone") { const p = await open(`http://127.0.0.1:${site.address().port}/`); await common(p, "web"); await agents(p); }
   if (part !== "web") await phone(`http://127.0.0.1:${site.address().port}/`, web);
   site.closeAllConnections(); site.close();
+}
+/** The MCP tab, with the real server function behind it and the real Claude Code command when it is installed. */
+async function agents(p) {
+  const file = path.join(root, `tests/.fake-tool-${process.pid}.mjs`);
+  await build({ entryPoints: [path.join(root, "tests/edge.ts")], outfile: file, bundle: true, packages: "external", platform: "node", format: "esm", logLevel: "error" });
+  const { edgeFunction } = await import(file); rmSync(file);
+  sb.edge["grove-mcp"] = await edgeFunction("grove-mcp", { SUPABASE_URL: sb.url, SUPABASE_SERVICE_ROLE_KEY: sb.token });
+  await p.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await p.keyboard.press("Escape"); await p.getByRole("button", { name: "MCP", exact: true }).click(); await p.getByText("No agent yet.").waitFor(); await shot(p, "web-30-mcp");
+  await p.getByLabel("Name of the agent").fill("Claude"); await p.getByRole("button", { name: "Make a key" }).click(); await p.getByText("Waiting for the agent's first visit").waitFor(); await shot(p, "web-31-mcp-key");
+  await p.locator(".fresh").getByRole("button", { name: "Copy" }).click(); await p.getByText("Copied", { exact: true }).waitFor();
+  const command = await p.evaluate(() => navigator.clipboard.readText()), key = /mfa_[0-9a-f]{48}/.exec(command)[0];
+  await p.getByRole("button", { name: "Cursor" }).click(); assert.equal(JSON.parse(await p.locator(".fresh code").innerText()).mcpServers.grove.headers.Authorization, `Bearer ${key}`); ok("MCP: a key is made and is ready to paste");
+  let out = "";
+  if (spawnSync("claude", ["--version"]).status === 0) { // its own empty settings folder, so nothing here changes the real ones
+    const run = (c) => new Promise((done) => { const x = spawn("bash", ["-c", c], { cwd: tmp, env: { PATH: process.env.PATH, HOME: tmp, CLAUDE_CONFIG_DIR: path.join(tmp, "claude") } }); let o = ""; x.stdout.on("data", (d) => (o += d)); x.stderr.on("data", (d) => (o += d)); const t = setTimeout(() => x.kill(), 30000); x.on("close", () => { clearTimeout(t); done(o); }); });
+    out = await run(command); out += await run("claude mcp list"); assert.match(out, /grove.*Connected/, out);
+  }
+  const call = async (name, args) => (await (await fetch(`${sb.url}/functions/v1/grove-mcp`, { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) })).json()).result.content[0].text;
+  assert.match(await call("search", { query: "leverage" }), /Marketing/); await call("save_note", { title: "Three lamps", content: "Paper, brass, oak" });
+  await p.getByText("Connected: the agent has used its key.").waitFor({ timeout: 15000 }); await p.getByRole("button", { name: "Done" }).click(); await p.getByText("Three lamps").waitFor({ timeout: 15000 }); await shot(p, "web-32-mcp-did");
+  ok(`MCP: ${out ? "Claude Code connects with the pasted command, " : ""}the tab shows who was here and what they did`);
+  await p.getByRole("button", { name: "Three lamps" }).click(); await p.getByRole("dialog").waitFor(); await p.keyboard.press("Escape");
+  await p.locator(".did").getByRole("button", { name: "Undo" }).click(); await p.getByText("undone").waitFor(); assert.ok(!sb.tables.archive_blocks.some((b) => b.title === "Three lamps"));
+  await p.getByRole("button", { name: "Disconnect Claude" }).click(); await p.getByRole("button", { name: "Yes, disconnect" }).click(); await p.getByText("No agent yet.").waitFor();
+  assert.equal((await fetch(`${sb.url}/functions/v1/grove-mcp`, { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: "{}" })).status, 401); ok("MCP: undo and disconnect work");
+  await p.setViewportSize({ width: 390, height: 844 }); await shot(p, "web-33-mcp-phone"); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await p.getByLabel("Search my grove").fill("chair"); await p.locator(".card").first().waitFor(); await p.goBack(); ok("MCP: fits a phone, searching leaves it");
 }
 /** "Share → Grove" on a phone: the system posts a form to the installed app. */
 async function phone(url, web) {

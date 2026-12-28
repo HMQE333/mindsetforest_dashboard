@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { flushSync } from "react-dom";
-import { ArrowLeft, LayoutGrid, Map as MapIcon, Moon, Search, Settings as Gear, SlidersHorizontal, Sun, X } from "lucide-react";
+import { ArrowLeft, Bot, LayoutGrid, Map as MapIcon, Moon, Search, Settings as Gear, SlidersHorizontal, Sun, X } from "lucide-react";
 import { cardOf, readablePreview } from "../core/card";
 import { mergeTags, removeTags } from "@app/archive-tags";
 import { isSecret } from "../core/cloud";
@@ -8,6 +8,7 @@ import { buildIndex, findWords, mergeMeaning, NO_FILTERS, readQuery, spacesOf, t
 import { autoTitle } from "../core/card";
 import { justSaved, PICTURE_TYPES } from "../core/save";
 import type { LinkPreview, MeaningResult, NewNote, Note, NotePatch, PictureMeta, TagSource } from "../core/types";
+import Agents from "./Agents";
 import Card, { faceText, Picture as PictureIn } from "./Card";
 import { backend, local, LOCAL, lookAt } from "./client";
 import Detail from "./Detail";
@@ -16,9 +17,9 @@ import MapView from "./MapView";
 import { useVideos } from "./videos";
 import Settings from "./Settings";
 
-type View = "all" | "spaces" | "map";
+type View = "all" | "spaces" | "map" | "mcp";
 const PAGE = 60;
-const viewNow = (): View => (location.hash === "#spaces" ? "spaces" : location.hash === "#map" ? "map" : "all");
+const viewNow = (): View => (location.hash === "#spaces" ? "spaces" : location.hash === "#map" ? "map" : location.hash === "#mcp" && !LOCAL ? "mcp" : "all");
 const remembered = (): Filters => { try { return { ...NO_FILTERS, ...(JSON.parse(localStorage.getItem("grove.filters") ?? "{}") as Partial<Filters>) }; } catch { return NO_FILTERS; } };
 const message = (e: unknown) => (e instanceof Error ? e.message : "That did not work");
 
@@ -207,6 +208,7 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
   const spaces = useMemo(() => (view === "spaces" ? spacesOf(notes ?? [], ix, filters.tagsFrom, inside) : []), [view, notes, ix, filters.tagsFrom, inside]);
   const openSpace = (tag: string, deeper: boolean) => { if (deeper) { setInside(tag); return; } set({ tags: [tag] }); setText(""); go("all"); };
   const current = openId ? byId.get(openId) : undefined;
+  const page = view === "spaces" || view === "mcp"; // something other than the cards
   const filtering = !!q.plain || !!only || JSON.stringify(q.filters) !== JSON.stringify(NO_FILTERS);
 
   return (
@@ -217,22 +219,24 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
           <button aria-label={theme === "dark" ? "Light" : "Dark"} title={theme === "dark" ? "Light" : "Dark"} onClick={flip}>{theme === "dark" ? <Sun /> : <Moon />}</button>
           <button aria-label="Map" title="Map" aria-current={view === "map"} onClick={() => go(view === "map" ? "all" : "map")}><MapIcon /></button>
           <button aria-label="Spaces" title="Spaces" aria-current={view === "spaces"} onClick={() => go(view === "spaces" ? "all" : "spaces")}><LayoutGrid /></button>
+          {!LOCAL && <button aria-label="MCP" title="MCP: connect your agents" aria-current={view === "mcp"} onClick={() => go(view === "mcp" ? "all" : "mcp")}><Bot /></button>}
           <button aria-label="Settings" title="Settings" onClick={() => setSettings(true)}><Gear /></button>
         </div>
       </nav>
       <main>
         <header>
-          <form role="search" onSubmit={(e) => { e.preventDefault(); if (view === "spaces") go("all"); setOnly(null); if (!q.filters.exact) void deep(text); }}>
-            <input ref={search} value={text} onChange={(e) => { setText(e.target.value); setOnly(null); if (view === "spaces" && e.target.value) go("all"); }} placeholder="Search my grove…" aria-label="Search my grove" spellCheck={false} />
+          <form role="search" onSubmit={(e) => { e.preventDefault(); if (page) go("all"); setOnly(null); if (!q.filters.exact) void deep(text); }}>
+            <input ref={search} value={text} onChange={(e) => { setText(e.target.value); setOnly(null); if (page && e.target.value) go("all"); }} placeholder="Search my grove…" aria-label="Search my grove" spellCheck={false} />
             {text && <button type="button" aria-label="Clear" onClick={() => { setText(""); search.current?.focus(); }}><X /></button>}
-            <button type="button" className={showFilters ? "on" : ""} aria-label="Filters" title="Filters" aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}><SlidersHorizontal /></button>
+            {view !== "mcp" && <button type="button" className={showFilters ? "on" : ""} aria-label="Filters" title="Filters" aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}><SlidersHorizontal /></button>}
             <button aria-label="Search by meaning" title="Search by meaning (Enter)"><Search /></button>
           </form>
-          {showFilters && <FilterLine f={filters} set={set} areas={areas} hues={hues} anySmart={(notes ?? []).some((n) => n.smart)} />}
-          <Active f={q.filters} set={(p) => { set(p); setText(q.plain); }} />
-          {(text || only) && view !== "spaces" && <p className="tip" role="status">{thinking ? "Looking for the meaning…" : only ? <>{list.length} your agent wants to show you. <button className="quiet" onClick={() => setOnly(null)}>Show everything</button></> : found?.q === q.plain && list.length > words.length ? `${words.length} with these words, ${list.length - words.length} close in meaning` : <>{list.length} found{!q.filters.exact && q.plain && found?.q !== q.plain ? <>. Press <kbd>Enter</kbd> to search by meaning</> : ""}</>}</p>}
+          {showFilters && view !== "mcp" && <FilterLine f={filters} set={set} areas={areas} hues={hues} anySmart={(notes ?? []).some((n) => n.smart)} />}
+          {view !== "mcp" && <Active f={q.filters} set={(p) => { set(p); setText(q.plain); }} />}
+          {(text || only) && !page && <p className="tip" role="status">{thinking ? "Looking for the meaning…" : only ? <>{list.length} your agent wants to show you. <button className="quiet" onClick={() => setOnly(null)}>Show everything</button></> : found?.q === q.plain && list.length > words.length ? `${words.length} with these words, ${list.length - words.length} close in meaning` : <>{list.length} found{!q.filters.exact && q.plain && found?.q !== q.plain ? <>. Press <kbd>Enter</kbd> to search by meaning</> : ""}</>}</p>}
         </header>
         {notes === null ? <p className="empty" role="status">Opening your grove…</p>
+          : view === "mcp" ? <Agents onOpen={open} refresh={reload} />
           : view === "map" ? <MapView notes={list} ix={ix} previews={previews} from={filters.tagsFrom} onOpen={open} />
           : view === "spaces" ? (
             <section className="spaces" aria-label="Spaces">

@@ -152,3 +152,8 @@ h3 { font-size: 12.5px; color: var(--soft); font-weight: 700; margin: 22px 0 8px
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 .clash { background: var(--bg); border-radius: 8px; padding: 12px 14px; margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; } .clash p { margin: 0; flex-basis: 100%; }
 .stage.note .strip { padding: 14px 14px 0; align-self: flex-start; }
+.agents { max-width: 720px; padding-top: 26px; } .agents h2 { font: 600 28px var(--serif); margin: 0 0 6px; } .agents p { margin: 0 0 12px; } .agents small, .agents .soft { color: var(--soft); font-size: 13px; }
+.agents .row { display: flex; gap: 10px; margin: 0 0 10px; padding: 0; } .agents .row input { flex: 1; min-width: 0; background: var(--paper); border-radius: 6px; padding: 9px 12px; box-shadow: var(--shadow); } .agents label { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; } .agents label input { width: 16px; height: 16px; accent-color: var(--accent-text); }
+.agents .fresh { background: var(--paper); border-radius: 12px; box-shadow: var(--shadow); padding: 4px 22px 22px; margin-top: 18px; } .agents .copy code { white-space: pre-wrap; }
+.ways { display: flex; gap: 6px; margin-bottom: 12px; } .ways button { padding: 5px 13px; border-radius: 6px; background: var(--bg); color: var(--soft); } .ways [aria-pressed="true"] { color: var(--accent-text); font-weight: 700; }
+.agents .did li { align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); } .agents .did .quiet { flex: none; } .agents .name { text-align: left; } .agents .name:hover { color: var(--accent-text); } .agents .did small { display: block; }
