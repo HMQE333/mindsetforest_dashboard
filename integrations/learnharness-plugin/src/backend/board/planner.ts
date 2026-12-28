@@ -403,9 +403,11 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 	const missing = text(answer.missing, 2000) || (mode === "new" ? text(answer.see, 500) : "");
 	let say = spokenIn(answer.say, 500);
 	// Written behind the answer all the same: with one picture it is known which one it speaks of. With more it stays there, and goes when any of them does (swap.ts).
-	if (steps.length === 1 && !steps[0]!.look) {
-		const parts = sentences(say), looks = parts.filter(sendsTheEye), rest = parts.filter((part) => !looks.includes(part));
-		if (looks.length && rest.length) { steps[0]!.look = looks.join(" "); say = rest.join(" "); }
+	// A look that a change only takes over from the picture before gives way to it; one that this answer wrote itself stays, and is not said twice.
+	if (steps.length === 1) {
+		const written = (Array.isArray(answer.steps) ? answer.steps : []).some((one) => isObject(one) && one.look !== undefined) ? steps[0]!.look : undefined;
+		const parts = sentences(say), looks = parts.filter((part) => (written ? written.includes(part) : sendsTheEye(part))), rest = parts.filter((part) => !looks.includes(part));
+		if (looks.length && rest.length) { steps[0]!.look = written ?? looks.join(" "); say = rest.join(" "); }
 	}
 	if (asked.lang) for (const [at, value] of [["title", title], ["say", say], ...steps.flatMap((step, i) => [[`steps[${i}].caption`, step.caption], [`steps[${i}].look`, step.look ?? ""], ...Object.entries(step.params).flatMap(([name, value]) => (typeof value === "string" ? [[`steps[${i}].params.${name}`, value]] : Array.isArray(value) ? [[`steps[${i}].params.${name}`, value.join(" ")]] : []))])] as [string, string][])
 		if (wrongLanguage(value, asked.lang)) remarks.push(`${at} is in ${NAMES[asked.lang === "pl" ? "en" : "pl"]}; write it in ${NAMES[asked.lang]}, like the request.`);

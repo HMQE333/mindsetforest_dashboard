@@ -30,6 +30,7 @@ test("what to look at in a picture stands with that picture", () => {
 	const one = { caption: "Długo nic", look: "Porównaj oba słupki." }, two = { caption: "Potem nagle!", look: "" };
 	assert.deepEqual(besideBoard({ say: "Zbiera się powoli", steps: [one] }), { text: "Zbiera się powoli. Porównaj oba słupki.", more: "Długo nic" });
 	assert.deepEqual(besideBoard({ say: "", steps: [one] }), { text: "Długo nic. Porównaj oba słupki.", more: "" });
+	assert.equal(besideBoard({ say: "Zbiera się. Porównaj oba słupki.", steps: [one] }).text, "Zbiera się. Porównaj oba słupki.");
 	// In a chain each has its own under it, and the words of the board speak of none.
 	assert.deepEqual(besideBoard({ say: "Zbiera się powoli.", steps: [one, two] }), { text: "Zbiera się powoli.", more: "" });
 	assert.deepEqual([one, two].map((step) => underPicture([one, two], step)), ["Długo nic. Porównaj oba słupki.", "Potem nagle!"]);

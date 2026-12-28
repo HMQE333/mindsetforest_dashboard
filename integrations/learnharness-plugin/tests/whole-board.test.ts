@@ -40,6 +40,13 @@ test("what sends the eye to a picture is its own, and stands nowhere else", () =
 	// Written behind the answer all the same: it goes to the one picture there is.
 	const old = checkPlan(answer([step()], { say: "W mieście mieszka więcej ludzi. Porównaj oba słupki." }), shelf, undefined, pl).plan!;
 	assert.deepEqual([old.say, old.steps[0]!.look], ["W mieście mieszka więcej ludzi.", "Porównaj oba słupki."]);
+	// A change that writes it again does not say it twice: neither beside the one it takes over nor beside its own.
+	const board = { id: "b", title: old.title, say: old.say, concept: old.concept, steps: old.steps.map((one, i) => ({ id: `s${i}`, ...one })) } as unknown as Parameters<typeof checkPlan>[2];
+	for (const [look, now] of [[undefined, "Zobacz różnicę na słupkach."], ["Porównaj oba słupki.", "Porównaj oba słupki."]]) {
+		const next = checkPlan(answer([{ box: "bars", params: { values: [5, 1] }, ...(look ? { look } : {}) }], { mode: "change", say: `W mieście mieszka więcej ludzi. ${now}` }), shelf, board, pl).plan!;
+		assert.deepEqual([next.say, next.steps[0]!.look], ["W mieście mieszka więcej ludzi.", now]);
+	}
+	assert.equal(checkPlan(answer([{ box: "bars", params: { values: [5, 1] } }], { mode: "change" }), shelf, board, pl).plan!.steps[0]!.look, "Porównaj oba słupki.");
 	// It is all of the answer: then it stays, for an empty answer is worse.
 	assert.equal(checkPlan(answer([step()], { say: "Porównaj słupki." }), shelf, undefined, pl).plan!.say, "Porównaj słupki.");
 	assert.match(systemPrompt(shelf), /"look": "one sentence: what to look at in this picture"/);

@@ -413,6 +413,8 @@ async function walk() {
 
 		const words = await until("the corrected heading", () => page.evaluate((s) => { const own = document.querySelector(s), title = own.querySelector(".mfc-title-small"), told = own.querySelector(".mfc-corrected"); return getComputedStyle(title).opacity === "1" && { title: title.textContent, told: told.getClientRects().length ? told.innerText : "" }; }, PANEL).then((w) => w && w.title === CORRECTED && w), 10_000);
 		check("O18", "words that say something else than the picture are corrected on the board, and it is said", words.told === T("wordsCorrected") && (await app.op("board.get", { scope: chat })).version === change.board.version, words.title);
+		const beside = (await page.$eval(`${PANEL} .mfc-say`, (n) => n.innerText)).split(/(?<=[.!?])\s+/);
+		check("O18", "no sentence stands twice beside a changed picture", beside.length > 1 && new Set(beside).size === beside.length, beside.join(" / "));
 		await click(`${PANEL} [data-id="compare"]`);
 		await until("the comparison", async () => { const b = await app.op("board.get", { scope: chat }); return b.steps[0].compare && b.steps.every(filmed); }); await wait(600); await shot("09b-compare");
 		check("O19", "a change can be compared with what was before, in one picture", (await app.op("board.get", { scope: chat })).steps[0].compare.params.delay !== 2.4);

@@ -7,7 +7,7 @@ const ended = (text: string) => (/[.!?…]["”)]?$/.test(text) ? text : `${text
 /** The sentences beside the board. With one picture, what to look at in it follows the answer, and its caption stands by itself (`more`);
  * in a chain every picture has its own under it (`underPicture`), so nothing here speaks of one that is not on the screen. */
 export function besideBoard({ say, steps }: Said): { text: string; more: string } {
-	const { caption = "", look = "" } = steps.length === 1 ? steps[0]! : {}, first = say || caption;
+	const { caption = "", look: own = "" } = steps.length === 1 ? steps[0]! : {}, first = say || caption, look = first.includes(own) ? "" : own; // never the same sentence twice
 	return { text: look ? [first && ended(first), look].filter(Boolean).join(" ") : first, more: say && caption !== say ? caption : "" };
 }
 export const underPicture = (steps: Said["steps"], now: Said["steps"][number] | undefined): string => (steps.length > 1 && now ? (now.look ? [now.caption && ended(now.caption), now.look].filter(Boolean).join(" ") : now.caption) : "");
