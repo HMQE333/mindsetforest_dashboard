@@ -383,6 +383,7 @@ NO_CLAIM = {"area_under_curve", "balance_point", "cycle", "exchange", "flow_fiel
             "taking_over", "time_view", "turning_wheels",
             "circle_to_wave", "circle_drawing", "complex_turn", "signal_winding", "eigen_directions", "arrows_agree", "series_fit",      # computed a second time in test_boxes_turning.py
             "neural_votes", "gradient_descent", "word_attention", "sliding_filter", "halving_search", "close_starts", "ripples_meet",      # computed a second time in test_boxes_learning.py
+            "valve_by_itself", "color_mixing", "piano_keys", "shared_cost",      # computed a second time in test_boxes_everyday.py
             "true_size", "stream_past", "pushed_divider", "wheel_and_catch"}      # read off the drawing in test_boxes_drawn.py
 
 

@@ -88,10 +88,15 @@ export const EXAMPLES_PL: Record<string, Params> = {
 	sliding_filter: { picture_name: "zdjęcie", filter_name: "szukacz krawędzi", result_name: "znalezione" },
 	halving_search: { names: ["Adam", "Anna", "Beata", "Celina", "Dawid", "Ela", "Feliks", "Greta", "Hugo", "Ida", "Jonasz"], sought_name: "szukane imię", left_name: "zostało imion", halving_name: "od środka", single_name: "po kolei" },
 	close_starts: { gap_name: "odległość prognoz", x_label: "czas w modelu" },
+	valve_by_itself: { level_name: "woda w spłuczce", set_name: "pełna", feeler_name: "pływak", flow_name: "świeża woda", open_name: "płynie", closed_name: "zamknięte" },
+	color_mixing: { light_name: "reflektory", paint_name: "farby plakatowe" },
+	piano_keys: { together: "d-moll", step_name: "półtony" },
+	shared_cost: { stay_name: "współlokatorzy", go_name: "wyprowadzają się", share_name: "każdy płaci", bill_name: "czynsz" },
 	ripples_meet: { source_name: "głośnik", strong_name: "głośno", still_name: "cisza" },
 };
 /** General words that boxes come with. They fit any subject, so nobody is asked to write them. */
 const GENERAL: Record<string, string> = {
+	"brings it back": "sprowadza z powrotem", "by sea": "morzem", flows: "płynie", shut: "zamknięte", "half steps": "półtony", "each pays": "każdy płaci", "whole bill": "cały rachunek", "they stay": "zostają", "they leave": "odchodzą", feeler: "czujnik", "set to": "nastawa", light: "światło", paint: "farba",
 	"": "", // a text that the program fills by itself, such as `given`
 	sketch: "szkic", "ends, magnified": "końce w powiększeniu", before: "przed", after: "po", target: "cel", steps: "kroki", seconds: "sekundy", stills: "zdjęcia", amount: "ilość", "real motion": "prawdziwy ruch", "drives it": "napędza", "others hold": "inni mają", mark: "znak", blocked: "odpadli", "new ones": "nowi",
 	enlarged: "powiększenie", "almost straight": "prawie prosto", "turned aside": "odchylone", "sent back": "zawracają", stopped: "zatrzymane", "go past": "mijają ją", held: "trzyma", falls: "spada", "comes out": "wychodzi", "settles here": "tu się ustala",
