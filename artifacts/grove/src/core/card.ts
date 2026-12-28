@@ -88,7 +88,8 @@ function read(n: Note): Card {
   if (pictures.length && words.length < LONG_NOTE) return { ...base, kind: "picture", text: words };
   const file = /^📎 (.+)$/m.exec(text)?.[1]?.trim();
   if (file && words.length < LONG_NOTE) return { ...base, kind: "file", fileName: file.replace(LINK, "").trim(), caption: title.replace(/^📎\s*/, "") };
-  if (link && words.length < 25 && links.length <= 1) {
+  // A link the words were only taken from (source_url) does not make them a link card.
+  if (link && links.length === 1 && words.length < 25) {
     const yt = youtubeId(link);
     return { ...base, kind: yt ? "video" : "link", text: words, thumb: yt ? `https://i.ytimg.com/vi/${yt}/hqdefault.jpg` : null };
   }

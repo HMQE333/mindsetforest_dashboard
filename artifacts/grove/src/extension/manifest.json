@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Save to Grove",
+  "short_name": "Grove",
+  "description": "Save pages, pictures, links, text and quick notes to your grove.",
+  "minimum_chrome_version": "116",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "action": { "default_title": "Save this page to Grove", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
+  "background": { "service_worker": "worker.js" },
+  "options_page": "panel.html",
+  "permissions": ["activeTab", "alarms", "contextMenus", "scripting", "storage", "unlimitedStorage"],
+  "host_permissions": ["<all_urls>"],
+  "web_accessible_resources": [{ "resources": ["panel.html"], "matches": ["<all_urls>"] }],
+  "commands": {
+    "_execute_action": { "suggested_key": { "default": "Alt+G" } },
+    "note": { "suggested_key": { "default": "Alt+N" }, "description": "Write a quick note" }
+  }
+}

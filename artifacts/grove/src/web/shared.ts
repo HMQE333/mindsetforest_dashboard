@@ -1,10 +1,8 @@
-import { parseInlineTags, mergeTags } from "@app/archive-tags";
 import { cardOf } from "../core/card";
-import { CONFLICT } from "../core/cloud";
 import { PICTURE_TYPES } from "../core/save";
 import type { Note } from "../core/types";
+import { addWords as add } from "../core/words";
 import { parseVideo } from "../../../../supabase/functions/video-read/note.ts";
-import { withBody, splitBody } from "./body";
 import { backend, cloudStore, lookAt } from "./client";
 
 export interface Shared { id: string; at: number; title: string; text: string; url: string; files: number }
@@ -47,17 +45,4 @@ export async function saveShare(s: Shared): Promise<{ note: Note; after: Promise
   return { note, after: after.catch(() => undefined) };
 }
 
-/** Adds a few words and tags to a note just saved, over whatever AI has written into it meanwhile. */
-export async function addWords(id: string, words: string, tags: string[]): Promise<void> {
-  for (let i = 0; ; i++) {
-    const [n] = await cloudStore().notesById([id]);
-    if (!n) throw new Error("This note is no longer there");
-    // Words that are nothing but #tags leave the text alone.
-    const said = words.replace(/(^|\s)#[\p{L}\p{N}_/-]+/gu, " ").trim() ? words.trim() : "";
-    const all = mergeTags(n.tags, [...parseInlineTags(words), ...tags]);
-    try {
-      await cloudStore().update(id, { tags: all, ...(said ? { content: withBody(n.content, [splitBody(n.content).body, said].filter(Boolean).join("\n\n")) } : {}) }, n);
-      return;
-    } catch (e) { if (i > 2 || !(e instanceof Error && e.message === CONFLICT)) throw e; }
-  }
-}
+export const addWords = (id: string, words: string, tags: string[]) => add(cloudStore(), id, words, tags);

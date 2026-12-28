@@ -14,7 +14,7 @@ export async function fakeSupabase(port = 0) {
   let base = "";
   const objects = new Map<string, { type: string; bytes: Buffer }>();
   const t: Record<string, Row[]> = { archive_blocks: [], archive_image_meta: [], archive_tag_feedback: [], archive_trash: [], agent_keys: [], agent_actions: [], link_summaries: [], ai_usage_log: [] };
-  const calls: string[] = [];
+  const calls: string[] = [], looked: Row[] = [];
   const state = { down: false, refuse: "" };
   const token = `${b64({ alg: "none" })}.${b64({ sub: OWNER, exp: 4102444800, role: "authenticated" })}.eHh4`;
 
@@ -133,6 +133,7 @@ export async function fakeSupabase(port = 0) {
         }, 900);
         return send(200, { status: "started" });
       }
+      if (fn === "ai-image-analyze") { looked.push(a); return send(200, { meta: null }); }
       if (fn === "ai-suggest-tags") return send(200, { suggestions: { [a.blockIds[0]]: [{ tag: "idea", source: "ai", reason: "Pomysł" }, { tag: "dom", source: "neighbours", reason: "Podobne notatki" }, { tag: "pillar:home", source: "ai" }] } });
       if (fn === "link-preview") return send(200, { previews: Object.fromEntries(a.urls.map((x: string) => [x, x.includes("nytimes") ? { title: "The Journalists' Changing Roles", description: "How reporting moved home.", image: `${base}/storage/v1/object/public/archive-images/${OWNER}/mountains.webp`, site: "New York Times" } : x.includes("facebook") ? { title: "1.2K views &#xb7; 40 reactions | Chair&#xa0;joinery", description: null, image: null, site: "Facebook" } : x.includes("youtu") ? { title: "Never Gonna Give You Up", description: null, image: null, site: "YouTube" } : null])) });
       return send(404, {});
@@ -177,5 +178,5 @@ export async function fakeSupabase(port = 0) {
   await new Promise<void>((ok) => server.listen(port, "127.0.0.1", ok));
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   seed();
-  return { url: base, token, embed: (s: string) => vec(mean(s)), tables: t, objects, calls, state, seed, stop: () => new Promise<void>((ok) => { server.close(() => ok()); server.closeAllConnections(); }) };
+  return { url: base, token, embed: (s: string) => vec(mean(s)), tables: t, objects, calls, looked, state, seed, stop: () => new Promise<void>((ok) => { server.close(() => ok()); server.closeAllConnections(); }) };
 }

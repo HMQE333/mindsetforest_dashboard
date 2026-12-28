@@ -1,3 +1,4 @@
 
 tests/.fake-*.mjs
 dist-local/
+dist-extension/

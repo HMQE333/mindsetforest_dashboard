@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { plainLink } from "../src/extension/links";
 import { captionOf, cardOf, picturesOf } from "../src/core/card";
 import { buildIndex, findWords, mergeMeaning, NO_FILTERS, readQuery, spacesOf, type Filters } from "../src/core/find";
 import { arrange, byColour, byGroup } from "../src/core/layout";
@@ -130,4 +131,18 @@ describe("videos", () => {
     expect(readAnswer("sorry").points).toEqual([]);
   });
   it("odd characters in titles become readable", () => { expect(readablePreview({ title: "1&#xa0;K &#xb7; a &amp; b &#x110000; &zzz;", description: null, image: null, site: null })!.title).toBe("1 K · a & b &#x110000; &zzz;"); });
+});
+
+describe("the Chrome extension's links", () => {
+  it("leaves tracking and leaving-pages out, and everything else as it was", () => {
+    expect(plainLink("https://shop.pl/fotel?id=7&utm_source=fb&fbclid=x")).toBe("https://shop.pl/fotel?id=7");
+    expect(plainLink("https://l.facebook.com/l.php?u=https%3A%2F%2Fshop.pl%2Fa%3Fb%3D1%26fbclid%3Dq&h=z")).toBe("https://shop.pl/a?b=1");
+    expect(plainLink("https://www.google.com/url?q=https://a.pl/x&sa=D")).toBe("https://a.pl/x");
+    expect(plainLink("https://a.pl/?q=a%20b+c&x")).toBe("https://a.pl/?q=a%20b+c&x");
+    expect(plainLink("https://l.facebook.com/l.php?u=javascript%3Aalert(1)")).toContain("l.facebook.com");
+  });
+  it("shows words taken from a page as words, not as a link card", () => {
+    const c = cardOf(note("Measure twice, cut once.", { source_url: "https://oak.shop/tips" }));
+    expect(c.kind).toBe("note"); expect(c.host).toBe("oak.shop");
+  });
 });
