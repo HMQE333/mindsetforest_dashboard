@@ -3,13 +3,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { atTheEnds, BOX_SYSTEM, declared, drawnWrong, measured, otherNumbers, ownNumbers, sketched, tableText, verdictIn, writeBox } from "../src/backend/board/author.ts";
+import { atTheEnds, BOX_SYSTEM, declared, drawnWrong, measured, MOST_CALLS, otherNumbers, ownNumbers, sketched, tableText, verdictIn, writeBox } from "../src/backend/board/author.ts";
 import { authorSystem } from "../src/backend/board/author-brief.ts";
 import type { Engine } from "../src/backend/board/engine.ts";
 import type { Services } from "../src/backend/services/index.ts";
 import type { AuthorJob, FactRow, Manifest } from "../src/shared/types.ts";
 import type { Standing } from "../src/backend/board/swap.ts";
 import { EngineRefusal } from "../src/backend/board/worker-process.ts";
+import { allWords } from "../src/frontend/i18n.ts";
 import { FRAMES_WELL, WELL } from "./board-kit.ts";
 
 const both = (en: string) => ({ en, pl: en });
@@ -254,4 +255,8 @@ test("a model that stops answering does not cost a version that somebody found r
 	const none = [source("right one"), saw({ wrong: "a gap" })] as string[];
 	Object.defineProperty(none, "shift", { value: () => (none.length ? none.splice(0, 1)[0] : broken(3)) });
 	assert.match((await write(none, { eyes: true })).error!.message, /no answer/);
+});
+test("the learner is told how many calls a new box takes at most", () => {
+	const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8"), told = allWords.growLibraryWhat!;
+	for (const text of [told.en, told.pl, readme.split("## Po polsku")[0]!, readme.split("## Po polsku")[1]!]) assert.match(text, new RegExp(`(?:up to|at most|nawet|najwyżej) ${MOST_CALLS}\\b`));
 });

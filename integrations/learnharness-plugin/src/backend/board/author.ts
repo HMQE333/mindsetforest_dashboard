@@ -25,6 +25,9 @@ import { alike, disclaims, isSketch, sendsTheEye, sentences } from "./wording.ts
 export const MAX_ATTEMPTS = 4;
 /** Rounds after the last attempt: for a correction that is written already, or a drawing that only failed by its measures (a word cut, a plot too flat). */
 const MORE_ROUNDS = 1;
+/** Model calls for one box at worst, as the settings and the README tell the learner: its order; rounds of writing, the look at its film, its numbers, and the last look, twice when it cannot be read;
+ * the last of them without that look, because its correction goes one round further, which nobody has to write any more. */
+export const MOST_CALLS = 1 + (MAX_ATTEMPTS - 1) * 5 + 3 + MORE_ROUNDS * 4;
 export interface Wanted { missing: string; asked: string; concept: string; nearest: string; /** Of the lesson or the setting, not of the request: the tutor asks in English in a Polish lesson. */ lang: Lang; /** What stands on the board, as it is by now. Its words were checked, and they stay beside the new picture. */ now?: (() => Standing) | undefined; /** What the learner should notice, when the planner said it. */ see?: string }
 
 /** The code in an answer: the last block that has a box in it, or the whole answer. */
