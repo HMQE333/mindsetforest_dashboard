@@ -56,6 +56,13 @@ def test_shadows_meet_only_on_one_line():
     assert facts("light_and_view", place=180, passes_above=0)["source_covered"] == 0 == facts("light_and_view", place=0, passes_above=0)["body_in_shadow"]
 
 
+def test_a_moon_in_the_shadow_is_not_called_lit():
+    assert facts("light_and_view", place=180, passes_above=0)["lit_part_seen"] == 0
+    assert facts("light_and_view", place=180, passes_above=3)["lit_part_seen"] == 100
+    written = lambda above: " ".join(texts("light_and_view", place=180, passes_above=above))        # noqa: E731
+    assert "%" not in written(0) and "100%" in written(3)
+
+
 # --- A ray ---
 
 def test_snell_and_the_last_angle():

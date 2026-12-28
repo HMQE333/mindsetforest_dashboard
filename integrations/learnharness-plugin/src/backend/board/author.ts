@@ -376,7 +376,8 @@ If everything holds, answer OK and then how the board opens the box for this que
 	if (best) {
 		s.log.info(`new box: the last version did not hold (${trouble.slice(0, 200)}), and the best one before it is offered`);
 		const { saved } = await shelve(best.source, best.id), words = best.words ?? await opened(saved, best.open, best.own, true);
-		hand(words, best.doubt);
+		// Something was still held against it, be it only its size, and no other version followed: that is for the learner to take, not for the program to put in place.
+		hand(words, true);
 		return saved;
 	}
 	throw new ProblemError({ code: "bad-plan", message: s.say({ en: "A new box could not be written in {n} attempts. The last reason: {why}", pl: "Nie udało się napisać nowej wizualizacji w {n} próbach. Ostatni powód: {why}" }, { n: MAX_ATTEMPTS, why: trouble.slice(0, 300) }) });

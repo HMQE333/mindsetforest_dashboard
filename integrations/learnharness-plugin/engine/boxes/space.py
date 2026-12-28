@@ -76,7 +76,7 @@ class LightAndView(Box):
 
     def facts(self, p):
         d, lit, side, hidden, shadow = self._geometry(p, p.place)
-        return {"lit_part_seen": round(100 * lit, 1), "lit_side": None if abs(side) < 0.02 else "right" if side > 0 else "left",
+        return {"lit_part_seen": round(100 * lit * (1 - shadow), 1), "lit_side": None if abs(side) < 0.02 else "right" if side > 0 else "left",
                 "growing": 0 < p.place % 360 < 180, "body_in_shadow": round(100 * shadow, 1), "source_covered": round(100 * hidden, 1)}
 
     def _setup(self, p):
@@ -151,7 +151,9 @@ class LightAndView(Box):
             parts.append(band(*((shape[n:][::-1], shape[:n]) if way > 0 else (shape[:n], shape[n:][::-1])), LIT, 1))
         if shadow > 0.02:
             parts.append(dot(o, big, SHADE, 0.35 + 0.6 * shadow))
-        parts += [ring(o, big, ORANGE, 3), label(f"{round(100 * lit)}%", 0.38, YELLOW, at=self.foot.center, width=self.foot.w, weight="SemiBold")]
+        parts.append(ring(o, big, ORANGE, 3))
+        if shadow <= 0.02:       # "100 %" beside a dark red disc would say that it is lit
+            parts.append(label(f"{round(100 * lit)}%", 0.38, YELLOW, at=self.foot.center, width=self.foot.w, weight="SemiBold"))
         return parts
 
     def _inside(self, sun, r):

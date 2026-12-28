@@ -199,10 +199,10 @@ test("when the last version fails, the best one that somebody saw and found righ
 	const kept = await write([...wrongFilm, ...wrongFilm, ...wrongFilm, source("right four"), saw(), source("right five")], { eyes: true, refuse: undrawable });
 	assert.match(kept.saved[0]!, /right four/); // its author gave no reason for the change
 	assert.deepEqual([kept.saved.length, kept.opens.doubt, kept.opens.seen], [1, "", undefined]);
-	// Nothing untrue, only its size: no doubt is left by that.
+	// Nothing untrue, only its size: it is offered, for the round after it did not hold.
 	const small = await write([...wrongFilm, ...wrongFilm, ...wrongFilm, source("right four"), saw(), `SIZE: the plot is flat.\n${source("right five")}`], { eyes: true, refuse: undrawable });
 	assert.match(small.prompts.join(), /only too small, too tight or far from its name, begin with the word SIZE/);
-	assert.deepEqual([/right four/.test(small.saved[0]!), small.opens.doubt, small.opens.seen], [true, undefined, true]);
+	assert.deepEqual([/right four/.test(small.saved[0]!), small.opens.doubt, small.opens.seen], [true, "", undefined]);
 	// Its numbers deny the request: seen or not, that one is never offered.
 	const denied = await write([...wrongFilm, ...wrongFilm, ...wrongFilm, source("right four"), saw(), `The field ends full.\n${source("right five")}`], { eyes: true, refuse: undrawable });
 	assert.deepEqual([denied.box, denied.saved], [undefined, []]);

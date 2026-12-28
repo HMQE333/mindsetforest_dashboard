@@ -1,6 +1,8 @@
 """Boxes about how things are arranged: order, levels, membership, amounts side by side."""
 
+import calendar
 import math
+import re
 
 import numpy as np
 
@@ -99,8 +101,8 @@ class Timeline(Box):
         "title": {"en": "Timeline", "pl": "Oś czasu"},
         "says": {"en": "What came after what.",
                  "pl": "Co było po czym."},
-        "always": {"en": "with numbers as dates the gaps are true",
-                   "pl": "wydarzenia stoją w kolejności; gdy daty to liczby, odstępy są prawdziwe"},
+        "always": {"en": "with years or days as dates the gaps are true",
+                   "pl": "wydarzenia stoją w kolejności; gdy daty to lata, dni albo inne liczby, odstępy są prawdziwe"},
         "good_for": ["history", "order of events", "plan", "stages of a project", "biography", "evolution",
                      "historia", "kolejność wydarzeń", "oś czasu", "biografia", "ewolucja", "harmonogram", "daty"],
         "shape": ["sequence", "time", "distance between events"],
@@ -123,7 +125,7 @@ class Timeline(Box):
     def _when(self, p):
         """(how many events, their dates as numbers or None when the gaps cannot be true)."""
         n = min(len(p.dates), len(p.events))
-        values = [_year(d) for d in p.dates[:n]]
+        values = date_numbers(p.dates[:n])
         return n, values if p.to_scale and all(v is not None for v in values) and max(values) > min(values) else None
 
     def facts(self, p):
@@ -204,15 +206,69 @@ class Timeline(Box):
         scene.play(Live(draw, 0).to(1, 1.6 + 0.4 * len(self.order), linear))
 
 
-def _year(text):
-    """The number in a date: 1905, 44 BC, 3.5 bn is left alone."""
-    import re
-    found = re.findall(r"\d+(?:[.,]\d+)?", str(text))
-    if len(found) != 1:
+MONTHS = ("sty jan", "lut feb", "mar", "kwi apr", "maj may", "cze jun", "lip jul", "sie aug", "wrz sep", "paź paz oct", "lis nov", "gru dec")
+# Words beside a number that do not change what it counts, and the ways to write one unit.
+ASIDE = {"r", "rok", "roku", "lat", "lata", "year", "years", "ad", "ce", "n", "e", "ne", "ok", "około", "c", "ca", "circa", "about", "around", "in", "w"}
+BEFORE = r"\b(?:bc|bce|p\.?\s?n\.?\s?e|pne|ago|temu)\b"
+UNITS = {"day": "dzień dzien dnia dni day days doba doby dób", "week": "tydzień tygodnia tygodnie tygodni tyg week weeks", "month": "miesiąc miesiąca miesiące miesięcy mies month months",
+         "hour": "h godz godzina godziny godzin hour hours", "minute": "min minuta minuty minut minute minutes", "second": "s sek sekunda sekundy sekund sec second seconds"}
+UNIT_OF = {word: unit for unit, words in UNITS.items() for word in words.split()}
+
+
+def _month(word):
+    """1..12 for the name of a month in either language, whole or cut."""
+    full = {"march": 3, "marzec": 3, "marca": 3, "mar": 3, "maj": 5, "maja": 5, "maju": 5, "may": 5}
+    if word in full:
+        return full[word]
+    tail = r"(?:\w*(?:nia|nie|eń|en|ego|ty|tym|iec|ca|cu|ień|iu|ik|ika|iku|pad|pada|padzie|ary|il|e|y|st|ber|zień)|t)?"
+    return next((k + 1 for k, stems in enumerate(MONTHS) if k not in (2, 4) for stem in stems.split() if re.fullmatch(stem + tail, word)), None)
+
+
+def _read_date(text):
+    """(year, month, day, plain number, what it counts) of one date, or None when something in it is not understood."""
+    low = str(text).strip().lower().replace("−", "-")
+    dotted = re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.(\d{4})\s*r?\.?", low)
+    if dotted:
+        day, month, year = map(int, dotted.groups())
+        return (year, month, day, None, "") if 1 <= month <= 12 and 1 <= day <= 31 else None
+    before = bool(re.search(BEFORE, low)) or low.startswith("-")
+    low = re.sub(BEFORE, " ", low)
+    numbers, words = re.findall(r"\d+(?:[.,]\d+)?", low), re.findall(r"[^\W\d_]+", low)
+    months = [m for m in map(_month, words) if m]
+    if months:
+        rest = [w for w in words if not _month(w) and w not in ASIDE and w not in ("st", "nd", "rd", "th")]
+        if len(months) > 1 or rest or before or len(numbers) > 2 or any(not n.isdigit() for n in numbers):
+            return None
+        days, years = [int(n) for n in numbers if int(n) <= 31], [int(n) for n in numbers if int(n) > 31]
+        if len(days) > 1 or len(years) > 1:
+            return None
+        return years[0] if years else None, months[0], days[0] if days else None, None, ""
+    if len(numbers) != 1 or re.fullmatch(r"\d{1,2}\.(?:0[1-9]|1[0-2])\.?", low):      # "22.04" may be a day in April
         return None
-    value = float(found[0].replace(",", "."))
-    before = re.search(r"\b(bc|bce|p\.?\s?n\.?\s?e|pne|ago|temu)\b", str(text).lower()) or str(text).strip().startswith(("-", "−"))
-    return -value if before else value
+    value = float(numbers[0].replace(",", "."))
+    return None, None, None, -value if before else value, " ".join(sorted(UNIT_OF.get(w, w) for w in words if w not in ASIDE))
+
+
+def date_numbers(texts):
+    """Dates as numbers whose differences are true, or None for every one of them. A day of a month is never a bare number: "22 April" to "29 May" is 37 days, not 7."""
+    read, none = [_read_date(t) for t in texts], [None] * len(texts)
+    if any(r is None for r in read):
+        return none
+    if not any(month for _, month, *_ in read):
+        return [r[3] for r in read] if len({r[4] for r in read}) == 1 else none
+    if any(r[4] for r in read):
+        return none
+    years, days = {r[0] for r in read if r[0]}, {bool(r[2]) for r in read if r[1]}
+    if len(days) > 1:                    # "April" and "29 May": nobody knows how far apart
+        return none
+    def in_year(month, day, year):
+        return sum(calendar.monthrange(year, m)[1] for m in range(1, month)) + (day or 1)
+    if len(years) < 2 and all(r[1] for r in read):
+        out = [float(in_year(month, day, next(iter(years), 2001))) for _, month, day, *_ in read]
+        return out if years and all(r[0] for r in read) or out == sorted(out) else none      # without a year, a step back is another year
+    if not all(r[0] or r[3] is not None for r in read):
+        return none
+    return [r[3] if r[1] is None else r[0] + (in_year(r[1], r[2], r[0]) - 1) / 365.25 for r in read]
 
 
 class Tree(Box):

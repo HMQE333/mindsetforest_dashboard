@@ -282,6 +282,30 @@ def test_timeline_distances():
     assert (b.spots[2] - b.spots[1]) == pytest.approx(2 * (b.spots[1] - b.spots[0]))
 
 
+@pytest.mark.parametrize("dates, gaps", [
+    (["6 kwietnia", "12 kwietnia", "22 kwietnia", "29 maja"], [6, 10, 37]),
+    (["22 April 1453", "29 May"], [37]),
+    (["1 września 1939", "17 września", "6 października"], [16, 19]),
+    (["22.04.1453", "29.05.1453"], [37]),
+    (["Jan 3", "March 1st"], [57]),
+    (["maj", "czerwiec", "sierpień"], [31, 61]),
+    (["ok. 1900 r.", "1950", "2000 roku"], [50, 50]),
+    (["1 dzień", "3 dni", "10 dni"], [2, 7]),
+    (["May 1915", "1918"], [2.67]),
+    (["44 BC", "14 AD"], [58]),
+])
+def test_dates_are_read_whole(dates, gaps):
+    import sys
+    values = sys.modules["board_boxes_structure"].date_numbers(dates)
+    assert [round(b - a, 2) for a, b in zip(values, values[1:])] == gaps
+
+
+@pytest.mark.parametrize("dates", [["22.04", "29.05"], ["zima 1944", "1945"], ["3 dni", "2 tygodnie"], ["20 grudnia", "3 stycznia"], ["kwiecień", "29 maja"], ["29 maja", "50"], ["rano", "8"]])
+def test_a_date_that_is_not_understood_has_no_scale(dates):
+    b, p = ready("timeline", dates=dates, events=["a", "b"])
+    assert b.facts(p)["to_scale"] is False
+
+
 def test_a_lost_label_is_seen_and_an_edge_between_two_pixels_is_no_loss(shelf):
     cls = shelf.builtin["color_mixing"]
     whole = np.asarray(studio.picture(cls, cls.manifest["example"], 720, view="compact")[0]).astype(int)
