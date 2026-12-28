@@ -153,9 +153,18 @@ test("a box of mathematics for something else is used only when its axes and mar
 	assert.match(ship({ means: { "the turning arrow": "the ship" } }), /picture of mathematics/); // one of them only
 	assert.match(ship({ means: { "the turning arrow": "the ship", "axis with i": "NONE" } }), /draws "axis with i" in any case/);
 	assert.equal(ship({ means: { "the turning arrow": "the Earth", "the axes": "noon and midnight" } }), "");
+	// Asked twice and not told: the other pictures stand without it; alone it is the nearest at best, and one of its own is written.
+	const stubborn = { box: "plane_turn", params: { start_name: "port" }, caption: "Statek skręca" }, of = (steps: unknown[]) => checkPlan(answer(steps, { concept: "ship and clock", see: "the Earth turns" }), shelf, undefined, { text: "gdzie jest statek", lang: "pl" }).plan!;
+	assert.deepEqual([of([stubborn, step()]).steps.map((one) => one.box), of([stubborn, step()]).fit], [["bars"], "exact"]);
+	assert.deepEqual([of([stubborn]).fit, of([stubborn]).missing], ["none", "the Earth turns"]);
 	assert.equal(needsMeaning(plane, {}, "co to są liczby zespolone"), ""); // its own subject
 	assert.equal(needsMeaning(bars, {}, "gdzie jest statek"), "");
 	assert.match(systemPrompt(shelf), /each axis, fixed mark, moving part, drive and ending"/);
+});
+
+test("a correction reaches the picture that is left when one from another world went", async () => {
+	const { after } = await read(answer([{ box: "plane_turn", params: { start_name: "port" }, caption: "Statek skręca" }, step()]), [{ wrong: "a word is cut", kind: "wording", fix: { steps: [{ caption: "Miasto ma trzy razy więcej" }] } }]);
+	assert.deepEqual(after!.plan.steps.map((one) => [one.box, one.caption]), [["bars", "Miasto ma trzy razy więcej"]]);
 });
 
 // ---------------------------------------------------------------- captions, sketches, prices

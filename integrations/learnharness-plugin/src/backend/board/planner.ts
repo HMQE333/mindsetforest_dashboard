@@ -226,6 +226,8 @@ interface Checked {
 	/** Dropped without a loss in the picture; said only in another round. */
 	asides: string[];
 	named: string[][];
+	/** Places in the answer of steps that are left out: the plan has none in their place. */
+	left?: number[];
 }
 
 function readControls(raw: unknown, manifest: Manifest, at: string, asides: string[]): Control[] | undefined {
@@ -281,7 +283,7 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 	const listed = Array.isArray(answer.steps) ? answer.steps : [];
 	if (!listed.length) problems.push('"steps" must hold at least one box, also when the fit is "none".');
 	if (listed.length > MAX_STEPS) asides.push(`"steps" holds ${listed.length} boxes; at most ${MAX_STEPS}.`);
-	const steps: PlanStep[] = [];
+	const steps: PlanStep[] = [], /** Place among the steps, and in the answer. */ alien = new Map<number, number>();
 	const spoken = [answer.title, answer.say, ...listed.map((step) => (isObject(step) ? lifted(step).caption : "")), ...listed.map((step) => (isObject(step) ? lifted(step).look : ""))].filter((value): value is string => typeof value === "string");
 	const left = mode === "change" ? [...board!.steps] : [];
 	listed.slice(0, MAX_STEPS).forEach((written: unknown, i) => {
@@ -345,7 +347,7 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 		const nothing = !base && isObject(raw.means) ? Object.entries(raw.means).filter(([, value]) => typeof value === "string" && /^\W*NONE\b/.test(value)).map(([part]) => part) : [];
 		if (nothing.length) problems.push(`${at}: ${manifest.id} draws ${nothing.map(brief).join(", ")} in any case, and by "means" that is nothing here. Take a box of which all is true, or the other steps alone.`);
 		const strange = !base && needsMeaning(manifest, raw.means, `${asked.text} ${String(answer.concept)}`);
-		if (strange) problems.push(`${at}: ${strange}`);
+		if (strange) { problems.push(`${at}: ${strange}`); alien.set(steps.length, i); }
 		const general: Params = {};
 		if (!base) {
 			const bare: string[] = [];
@@ -382,6 +384,9 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 		const narrow = readShort(raw.short ?? old?.short, manifest, params);
 		steps.push({ box: manifest.id, params, caption: spokenIn(raw.caption, 200), ...lookOf(raw.look, old?.look), ...(controls ? { controls } : {}), ...(compare ? { compare } : {}), ...(narrow ? { short: narrow } : {}) });
 	});
+	// Said twice and still not told what it is here: the others stand without it, and alone it is no more than the nearest there is, so that one of its own is written.
+	const lost = steps.length > 0 && alien.size === steps.length;
+	if (alien.size && !lost) for (const i of [...alien.keys()].reverse()) { steps.splice(i, 1); named.splice(i, 1); }
 	const boxesNow = steps.map((x) => x.box).join(), boxesBefore = board?.steps.map((x) => x.box).join() ?? "";
 	if (mode === "change" && steps.length && boxesNow !== boxesBefore)
 		problems.push(`mode "change" keeps the boxes on the board (${boxesBefore.replaceAll(",", ", ")}) in their order; for other boxes use mode "new" with all their words.`);
@@ -406,8 +411,8 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 		if (wrongLanguage(value, asked.lang)) remarks.push(`${at} is in ${NAMES[asked.lang === "pl" ? "en" : "pl"]}; write it in ${NAMES[asked.lang]}, like the request.`);
 	const also = (Array.isArray(answer.also) ? answer.also : []).map((item) => text(item, 120)).filter(Boolean).slice(0, 6);
 	if (!steps.length) return { mode, also, problems, remarks, foreign, doubts, asides, named };
-	const plan: Plan = { title: title || asked.text.slice(0, 80), say, concept: concept || asked.text.slice(0, 80), fit: drawn ? "exact" : inside ? "stretch" : fit ?? "stretch", steps, ...(missing && (fit !== "exact" || inside) && !drawn ? { missing } : {}) };
-	return { plan, mode: mode === "change" && boxesNow !== boxesBefore ? "new" : mode, also, problems, remarks, foreign, doubts, asides, named };
+	const plan: Plan = { title: title || asked.text.slice(0, 80), say, concept: concept || asked.text.slice(0, 80), fit: lost ? "none" : drawn ? "exact" : inside ? "stretch" : fit ?? "stretch", steps, ...(missing && (fit !== "exact" || inside || lost) && !drawn ? { missing } : {}) };
+	return { plan, mode: mode === "change" && boxesNow !== boxesBefore ? "new" : mode, also, problems, remarks, foreign, doubts, asides, named, ...(alien.size && !lost ? { left: [...alien.values()] } : {}) };
 }
 /** What to look at in a picture; undefined text keeps what stood there, in a change. */
 function lookOf(raw: unknown, old: string | undefined): { look?: string } {
@@ -522,7 +527,9 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 		return [next, read(next)];
 	}
 	const read = (answer: string) => {
-		const written = jsonIn(answer, "steps"), checked = checkPlan(written, request.boxes, request.board, { text: request.text, about: request.about, lang: sure ? lang : undefined, another: request.another, full, earlier: request.board?.asked });
+		const answered = jsonIn(answer, "steps"), checked = checkPlan(answered, request.boxes, request.board, { text: request.text, about: request.about, lang: sure ? lang : undefined, another: request.another, full, earlier: request.board?.asked });
+		// A correction goes by the places of the plan.
+		const written = checked.left && isObject(answered) && Array.isArray(answered.steps) ? { ...answered, steps: (answered.steps as unknown[]).filter((_, i) => !checked.left!.includes(i)) } : answered;
 		// What was found to send the eye to the picture stands with the picture from here on, also for a correction that writes "say" anew.
 		const one = checked.plan?.steps.length === 1 ? checked.plan.steps[0]! : undefined, raw = isObject(written) && Array.isArray(written.steps) ? written.steps as unknown[] : [];
 		return { said: one?.look && raw.length === 1 && isObject(raw[0]) && isBlank(raw[0].look ?? "") ? { ...(written as object), say: checked.plan!.say, steps: [{ ...raw[0], look: one.look }] } : written, ...checked };
