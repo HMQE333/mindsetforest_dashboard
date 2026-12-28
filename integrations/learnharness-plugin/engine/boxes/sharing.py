@@ -111,9 +111,9 @@ class SharedCost(Box):
                 cuts = edges(a, b)
                 pad = min(0.035, 0.12 * w * self.one)
                 parts += [polygon([(f.x0 + w * u + pad, f.y0), (f.x0 + w * v - pad, f.y0), (f.x0 + w * v - pad, high), (f.x0 + w * u + pad, high)], color, 0.85) for u, v in zip(cuts, cuts[1:])]
-        if now > 0:             # who left: the empty places, as high as everybody was at first
+        if now > 0:             # who left: the empty places in the color of their name, as high as everybody was at first
             x0, x1 = f.x0 + w * (everybody - now), f.x0 + w * everybody
-            parts += [dashed((x + d, f.y0), (x + d, f.y0 + first * self.k), MUTED, 2.5, 0.1) for x, d in ((x0, 0.04), (x1, -0.04))]
+            parts += [dashed((x + d, f.y0), (x + d, f.y0 + first * self.k), BLUE, 2.5, 0.1) for x, d in ((x0, 0.04), (x1, -0.04))]
         level = f.y0 + first * self.k
         parts += [line([(f.x0, f.y0), (f.x0 + w * everybody, f.y0)], MUTED, 3), dashed((f.x0, level), (f.x0 + w * everybody, level), INK, 3)]
         gap = sized(0.4) * 0.75

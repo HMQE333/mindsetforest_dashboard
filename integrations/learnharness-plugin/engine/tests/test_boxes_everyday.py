@@ -142,6 +142,13 @@ def test_the_surface_is_the_bill(view):
         assert area == pytest.approx(3000 * b.w * b.k, rel=0.06)
 
 
+@VIEWS
+def test_the_places_of_those_who_left_have_the_color_of_their_name(view):
+    b, p = ready("shared_cost", view, stay=4, go=2, fixed=3000)
+    tones = lambda s: {str(q.get_stroke_color()).lower() for m in b._draw(p, s) for q in m.get_family() if isinstance(q, kit.VMobject) and len(q.data) and q.data["stroke_width"].max() > 0}      # noqa: E731
+    assert kit.BLUE.lower() in tones(1), "nobody of them is left in the last picture, and the key still names them"
+
+
 # --- What a box says by itself ---
 
 @VIEWS
