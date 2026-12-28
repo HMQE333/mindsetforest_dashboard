@@ -1,0 +1,151 @@
+/**
+ * The finished local app and the web build in a real browser, against the test database.
+ * node tests/walk.mjs [folder for screenshots] [local|web]   (after pack:local; both parts when none is named)
+ */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { build } from "esbuild";
+import { build as viteBuild } from "vite";
+
+const root = path.resolve(import.meta.dirname, ".."), shots = path.resolve(process.argv[2] ?? path.join(tmpdir(), "grove-shots"));
+const part = process.argv[3];
+mkdirSync(shots, { recursive: true });
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT ?? "playwright");
+const tmp = mkdtempSync(path.join(tmpdir(), "grove-walk-"));
+await build({ entryPoints: [path.join(root, "tests/fake-supabase.ts")], outfile: path.join(root, `tests/.fake-${process.pid}.mjs`), bundle: true, platform: "node", format: "esm", logLevel: "error" });
+const { fakeSupabase } = await import(`./.fake-${process.pid}.mjs`);
+const sb = await fakeSupabase(), port = 4800 + Math.floor(Math.random() * 900), home = path.join(tmp, "home");
+const env = { ...process.env, GROVE_HOME: home, GROVE_PORT: String(port), GROVE_NO_OPEN: "1", GROVE_SUPABASE_URL: sb.url, GROVE_SUPABASE_KEY: "anon", NODE_NO_WARNINGS: "1" };
+const app = spawn(process.execPath, [path.join(root, "dist-local/grove.mjs")], { env, stdio: "inherit" });
+const browser = await chromium.launch();
+let n = 0;
+const ok = (what) => console.log(`ok ${++n}  ${what}`);
+const problems = [];
+const open = async (url, o = {}) => {
+  const ctx = await browser.newContext({ viewport: { width: 1360, height: 860 }, deviceScaleFactor: 1, colorScheme: "light", permissions: ["clipboard-read", "clipboard-write"], ...o });
+  const p = await ctx.newPage(); p.setDefaultTimeout(8000);
+  p.on("pageerror", (e) => problems.push(`${url}: ${e.message}`));
+  p.on("console", (m) => { if (m.type() === "error" && !/ytimg|ERR_|Failed to load resource/.test(m.text())) problems.push(`${url}: ${m.text()}`); });
+  await p.goto(url);
+  return p;
+};
+const signIn = async (p) => { await p.getByLabel("Email").fill("owner@example.com"); await p.getByLabel("Password").fill("correct-horse"); await p.getByRole("button", { name: "Sign in" }).click(); await p.locator(".card.picture").first().waitFor(); };
+const search = (p) => p.getByLabel("Search my mind");
+const cards = (p) => p.locator(".grid .card:not(.new)");
+const shot = async (p, name) => { await p.waitForTimeout(500); await p.screenshot({ path: path.join(shots, `${name}.png`) }); };
+
+async function common(p, tag) {
+  await p.getByLabel("Email").fill("owner@example.com"); await p.getByLabel("Password").fill("wrong"); await p.getByRole("button", { name: "Sign in" }).click();
+  await p.getByRole("alert").filter({ hasText: "Invalid login" }).waitFor(); ok(`${tag}: a wrong password says so`);
+  await signIn(p);
+  await p.waitForFunction(() => document.querySelectorAll(".pic.in").length >= 8);
+  assert.equal(await cards(p).count(), 21); await shot(p, `${tag}-1-board`); ok(`${tag}: 21 cards, the private screenshot too`);
+  assert.equal(await p.locator(".card", { hasText: "Zrzut ekranu" }).locator("img.in").count(), 1);
+
+  await search(p).fill("krzesło"); await p.keyboard.press("Enter");
+  await p.locator(".card.picture", { hasText: "Chair for apartment" }).waitFor(); await shot(p, `${tag}-2-meaning`); ok(`${tag}: "krzesło" finds the armchair by meaning`);
+  await search(p).fill("#vintage"); await p.getByText("Nothing here matches").waitFor();
+  await p.getByRole("button", { name: "Filters", exact: true }).click(); await p.getByRole("button", { name: "+ AI tags" }).click();
+  await p.waitForFunction(() => document.querySelectorAll(".grid .card:not(.new)").length === 1); await shot(p, `${tag}-3-ai-tags`); ok(`${tag}: an AI tag counts only with "+ AI tags"`);
+  await p.getByRole("button", { name: "Clear all" }).click(); await p.waitForFunction(() => document.querySelectorAll(".grid .card:not(.new)").length === 21);
+  await p.getByRole("button", { name: "Colour", exact: true }).click(); await p.getByRole("button", { name: "teal" }).click(); await p.keyboard.press("Escape");
+  await p.waitForFunction(() => document.querySelectorAll(".grid .card:not(.new)").length === 1); await p.getByLabel("Remove filter teal").click(); ok(`${tag}: colour filter, taken off by its word`);
+  for (const [menu, row, count] of [["Type", "Insight", 2], ["Kind", "Colours", 2], ["Area", "Career", 1], ["More", "Starred only", 1], ["When", "Today", null]]) {
+    await p.getByRole("button", { name: menu, exact: true }).click(); if (menu === "Type" || menu === "Kind") await shot(p, `${tag}-4-menu-${menu}`);
+    await p.locator(".drop").getByRole("button", { name: row, exact: true }).click(); await p.keyboard.press("Escape");
+    if (count !== null) { await p.waitForTimeout(80); assert.equal(await cards(p).count(), count, menu); }
+    await p.locator(".active button").first().click();
+  }
+  ok(`${tag}: type, kind, area, when and more filter`);
+  await p.getByRole("button", { name: "Filters", exact: true }).click();
+
+  await p.locator("#new-note").fill("A thought about light #dom/swiatlo"); await shot(p, `${tag}-5-writing`); await p.keyboard.press("Control+Enter");
+  await p.locator(".card.note", { hasText: "A thought about light" }).waitFor();
+  assert.deepEqual(sb.tables.archive_blocks.find((b) => b.title.startsWith("A thought about light")).tags, ["dom/swiatlo"]); ok(`${tag}: a note is saved with its hashtag`);
+  await p.locator(".toast").getByRole("button", { name: "Undo" }).click(); await p.locator(".card.note", { hasText: "A thought about light" }).waitFor({ state: "detached" }); ok(`${tag}: and undone`);
+  const before = sb.tables.archive_blocks.length;
+  await p.evaluate(async (b64) => {
+    const f = new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], "paint.webp", { type: "image/webp" }), d = new DataTransfer(); d.items.add(f);
+    document.querySelector(".app").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
+  }, readFileSync(path.join(root, "tests/pictures/stairs.webp")).toString("base64"));
+  await p.locator(".card.picture", { hasText: "paint" }).locator("img.in").waitFor(); assert.equal(sb.tables.archive_blocks.length, before + 1); ok(`${tag}: a pasted picture is uploaded and shown`);
+
+  await p.getByRole("button", { name: "Open Chair for apartment" }).click(); await p.getByRole("dialog").waitFor();
+  await p.getByText("More like this").waitFor(); await shot(p, `${tag}-6-open`); ok(`${tag}: an open card shows what is like it`);
+  await p.getByRole("button", { name: "Make vintage mine" }).click(); await p.locator(".tags:not(.ai) .tag", { hasText: "vintage" }).waitFor(); ok(`${tag}: an AI tag is taken over`);
+  await p.getByRole("button", { name: "Suggest" }).click(); await p.locator(".idea", { hasText: "idea" }).waitFor(); await shot(p, `${tag}-7-ideas`);
+  await p.locator(".idea button", { hasText: "idea" }).click(); await p.locator(".ai .tag:not(.idea)", { hasText: "idea" }).waitFor(); ok(`${tag}: an accepted idea stays an AI tag`);
+  await p.locator(".title").fill("Chair for the flat"); await p.keyboard.press("Escape"); await p.getByRole("dialog").waitFor({ state: "detached" });
+  await p.waitForTimeout(300); assert.ok(sb.tables.archive_blocks.some((b) => b.title === "Chair for the flat")); ok(`${tag}: a change is saved on closing`);
+
+  await p.getByRole("button", { name: "Spaces", exact: true }).click(); await p.locator(".space").first().waitFor(); await shot(p, `${tag}-8-spaces`);
+  await p.locator(".space", { hasText: "dom" }).first().click(); await p.locator(".space", { hasText: "meble" }).click(); await p.waitForFunction(() => document.querySelectorAll(".grid .card:not(.new)").length === 2); ok(`${tag}: a space opens its sub-space and its cards`);
+  await p.locator(".active button").first().click();
+  await p.getByRole("button", { name: "Map", exact: true }).click(); await p.waitForTimeout(900); await shot(p, `${tag}-9-map-spaces`);
+  await p.getByRole("button", { name: "Meaning", exact: true }).click(); await p.waitForTimeout(900);
+  const box = await p.locator(".map canvas").boundingBox(); await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await shot(p, `${tag}-10-map-meaning`);
+  await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2); await p.getByRole("dialog").waitFor(); await p.keyboard.press("Escape"); ok(`${tag}: the map draws and opens a card`);
+  await p.locator(".map").getByRole("button", { name: "Colour" }).click(); await shot(p, `${tag}-11-map-colour`);
+  await p.getByRole("button", { name: "Everything" }).click();
+}
+
+try {
+  for (let i = 0; i < 60 && !(await fetch(`http://127.0.0.1:${port}/icon.svg`).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 200));
+  if (part !== "web") await localPart();
+  if (part !== "local") await webPart();
+  assert.deepEqual(problems, []); ok("no errors in the console");
+} catch (e) { console.error("FAILED", e); for (const c of browser.contexts()) for (const p of c.pages()) await p.screenshot({ path: path.join(shots, `failed-${part ?? "all"}.png`) }).catch(() => undefined); console.error(problems); process.exitCode = 1; }
+finally { await browser.close(); app.kill(); await sb.stop(); rmSync(path.join(root, `tests/.fake-${process.pid}.mjs`), { force: true }); await new Promise((r) => setTimeout(r, 300)); rmSync(tmp, { recursive: true, force: true }); }
+
+async function localPart() {
+  const p = await open(`http://127.0.0.1:${port}/`);
+  await common(p, "local");
+
+  // An agent that starts its own tools, as Claude Code does.
+  const agent = spawn(process.execPath, [path.join(root, "dist-local/grove.mjs"), "mcp"], { env, stdio: ["pipe", "pipe", "inherit"] });
+  const answers = new Map(); let buf = "";
+  agent.stdout.on("data", (d) => { buf += d; for (let i; (i = buf.indexOf("\n")) >= 0; buf = buf.slice(i + 1)) { const m = JSON.parse(buf.slice(0, i)); answers.get(m.id)?.(m); } });
+  let id = 0;
+  const ask = (method, params) => new Promise((r) => { const k = ++id; answers.set(k, r); agent.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: k, method, params })}\n`); });
+  const tool = async (name, args = {}) => (await ask("tools/call", { name, arguments: args })).result;
+  await ask("initialize", { protocolVersion: "2025-06-18" }); agent.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+  await p.locator(".card.picture", { hasText: "Saturn study" }).hover(); await p.locator(".card.picture", { hasText: "Saturn study" }).getByRole("button", { name: "Select" }).click(); await shot(p, "local-12-selected"); await p.waitForTimeout(200);
+  const picked = JSON.parse((await tool("get_selection")).content[0].text).selected; assert.equal(picked[0].title, "Saturn study");
+  const seen = await tool("see_pictures", { pictures: [picked[0].pictures[0].picture] }); assert.equal(seen.content[1].type, "image"); ok("agent: sees the picture the user selected");
+  await p.keyboard.press("Escape");
+  assert.equal(JSON.parse((await tool("show_on_board", { ids: [picked[0].id] })).content[0].text).shown, true); await p.getByText("your agent wants to show you").waitFor(); assert.equal(await cards(p).count(), 1); await shot(p, "local-13-shown"); ok("agent: shows a card on the open board");
+  await p.getByRole("button", { name: "Show everything" }).click();
+  await tool("save_note", { content: "Found three lamps that fit", tags: ["dom"] }); await p.locator(".card", { hasText: "Found three lamps" }).waitFor(); ok("agent: a saved note appears by itself");
+  await p.getByRole("button", { name: "Settings" }).click(); await p.getByText("claude mcp add grove").waitFor(); await shot(p, "local-14-settings");
+  await p.locator(".did").getByRole("button", { name: "Undo" }).first().click(); await p.getByText("undone").waitFor(); await p.keyboard.press("Escape"); await p.locator(".card", { hasText: "Found three lamps" }).waitFor({ state: "detached" }); ok("agent: the user undoes it in Settings");
+  agent.stdin.end();
+
+  sb.state.down = true;
+  await p.reload(); await p.locator(".card.picture img.in").first().waitFor();
+  await p.locator("#new-note").fill("Written on a train"); await p.keyboard.press("Control+Enter"); await p.getByText("waiting to be sent").first().waitFor(); await shot(p, "local-15-offline"); ok("offline: the board opens, a note waits");
+  sb.state.down = false;
+  await p.evaluate(() => window.dispatchEvent(new Event("focus"))); await p.getByText("waiting to be sent").first().waitFor({ state: "detached", timeout: 30_000 }); assert.equal(sb.tables.archive_blocks.filter((b) => b.title === "Written on a train").length, 1); ok("back online: it is sent once");
+  await p.getByRole("button", { name: "Dark", exact: true }).click(); await shot(p, "local-16-dark");
+  await p.setViewportSize({ width: 390, height: 844 }); await shot(p, "local-17-phone"); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); ok("phone width: nothing sticks out");
+  await p.setViewportSize({ width: 1360, height: 860 });
+  await p.getByRole("button", { name: "Settings" }).click(); await p.getByRole("button", { name: /Sign out/ }).click(); await p.getByLabel("Email").waitFor(); assert.ok(!existsSync(path.join(home, "session.json"))); ok("signing out removes the session");
+
+}
+
+async function webPart() {
+  // The web build: the same board straight from the database.
+  sb.seed();
+  process.env.VITE_SUPABASE_URL = sb.url; process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "anon"; delete process.env.GROVE_LOCAL;
+  const web = path.join(tmp, "web");
+  await viteBuild({ root, configFile: path.join(root, "vite.config.ts"), logLevel: "error", build: { outDir: web, emptyOutDir: true } });
+  const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
+  const site = createServer((q, r) => { const f = path.join(web, q.url.split("?")[0] === "/" ? "index.html" : q.url.split("?")[0]); if (!existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { "Content-Type": types[path.extname(f)] ?? "application/octet-stream" }); r.end(readFileSync(f)); });
+  await new Promise((r) => site.listen(0, "127.0.0.1", r));
+  await common(await open(`http://127.0.0.1:${site.address().port}/`), "web");
+  site.closeAllConnections(); site.close();
+}

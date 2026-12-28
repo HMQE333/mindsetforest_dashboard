@@ -1,0 +1,87 @@
+import { createClient } from "@supabase/supabase-js";
+import { useEffect, useState } from "react";
+import { extractPalette, huesOf } from "@app/image-palette";
+import { PRIVATE } from "../core/card";
+import { CloudStore } from "../core/cloud";
+import type { PictureMeta, Store } from "../core/types";
+
+declare const __GROVE_LOCAL__: boolean;
+export const LOCAL = __GROVE_LOCAL__;
+
+// Both are public by design: they are in every page of the dashboard too, and row rules guard the data.
+const URL_ = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || "https://ozmephoezqjlblamwrnk.supabase.co";
+const KEY = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) || "sb_publishable_WEOezHCeFNm1WhAKniVyzQ_Y0Y8jFyL";
+
+export async function local<T>(path: string, body: unknown = {}): Promise<T> {
+  const raw = body instanceof Blob;
+  const r = await fetch(`/api/${path}`, { method: "POST", headers: { "X-Grove": "1", ...(raw ? {} : { "Content-Type": "application/json" }) }, body: raw ? body : JSON.stringify(body) })
+    .catch(() => { throw new Error("Grove is not running on this computer. Start it again."); });
+  const j = (await r.json()) as { error?: string } & T;
+  if (!r.ok) throw new Error(j.error ?? "It did not work");
+  return j;
+}
+
+export interface Backend { store: Store; upload(f: Blob): Promise<string>; watch(changed: () => void, show: (v: { query?: string; ids?: string[] }) => void): () => void }
+
+function localBackend(): Backend {
+  const store = new Proxy({} as Store, { get: (_t, method: string) => (...args: unknown[]) => local<{ value: unknown }>("call", { method, args }).then((r) => r.value) });
+  return {
+    store,
+    upload: async (f) => (await local<{ url: string }>("upload", f)).url,
+    watch(changed, show) {
+      const es = new EventSource("/api/events");
+      es.addEventListener("changed", changed);
+      es.addEventListener("show", (e) => show(JSON.parse((e as MessageEvent<string>).data) as { query?: string; ids?: string[] }));
+      const wake = () => { if (!document.hidden) void local("sync").catch(() => null); };
+      window.addEventListener("focus", wake);
+      return () => { es.close(); window.removeEventListener("focus", wake); };
+    },
+  };
+}
+let cloud: CloudStore | null = null;
+function cloudBackend(): Backend {
+  const store = (cloud ??= new CloudStore(createClient(URL_, KEY, { auth: { storageKey: "grove-auth" } })));
+  return {
+    store,
+    upload: (f) => store.upload(f, f.type),
+    watch(changed) {
+      let last = "", timer = 0, stopped = false;
+      const look = async () => {
+        clearTimeout(timer);
+        if (!document.hidden) { const s = await store.stamp().catch(() => last); if (last && s !== last) changed(); last = s; }
+        if (!stopped) timer = window.setTimeout(look, document.hasFocus() ? 6000 : 20000);
+      };
+      void look();
+      window.addEventListener("focus", look);
+      return () => { stopped = true; clearTimeout(timer); window.removeEventListener("focus", look); };
+    },
+  };
+}
+export const backend: Backend = LOCAL ? localBackend() : cloudBackend();
+
+const blobs = new Map<string, Promise<string>>();
+/** Where the page loads a picture from: the copy on this computer, the web, or (a private screenshot) the signed-in session. */
+export function pictureSrc(url: string): string | Promise<string> {
+  if (LOCAL) return `/api/picture?u=${encodeURIComponent(url)}`;
+  if (!url.startsWith(PRIVATE)) return url;
+  let p = blobs.get(url);
+  if (!p) blobs.set(url, (p = cloud!.privatePicture(url).then((b) => URL.createObjectURL(new Blob([b], { type: url.endsWith(".png") ? "image/png" : "image/webp" })))));
+  return p;
+}
+export function usePicture(url: string | null | undefined): string {
+  const [src, set] = useState(() => { const s = url ? pictureSrc(url) : ""; return typeof s === "string" ? s : ""; });
+  useEffect(() => {
+    let on = true;
+    const s = url ? pictureSrc(url) : "";
+    if (typeof s === "string") set(s); else s.then((v) => on && set(v), () => undefined);
+    return () => { on = false; };
+  }, [url]);
+  return src;
+}
+/** The palette is measured here, exactly and free; the rest is read by the shared picture function. */
+export async function lookAt(blockId: string, url: string): Promise<PictureMeta | null> {
+  if (!url.startsWith("https://")) return null;
+  const colors = (await extractPalette(await pictureSrc(url))) ?? [];
+  return backend.store.look(blockId, url, colors, huesOf(colors));
+}
+export function forgetPictures() { for (const p of blobs.values()) void p.then((u) => URL.revokeObjectURL(u), () => undefined); blobs.clear(); }

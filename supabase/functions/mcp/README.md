@@ -36,6 +36,9 @@ checked in the function). Needs migrations `20261210120000_agents_mcp.sql`,
 | `get_capabilities` | read | Agent name, scopes, callable tools |
 | `get_context` | read | The user's notes / lenses / season |
 | `search_notes` | read | Search Archive notes |
+| `search_archive` | read | Notes and pictures by meaning and words (needs `OPENROUTER_API_KEY`, else words only); notes that look like they hold a password are left out |
+| `see_pictures` | read | The pictures of up to 4 notes as images, private screenshots too |
+| `save_picture` | notes | `{data (base64), title, text?, tags?, source_url?}`: a picture note tagged `agent-result` |
 | `get_note` | read | One note in full |
 | `list_smart_notes` | read | Notes with a smart setup: `id, title, smart, tags, updated_at` |
 | `get_dashboard_state` | read | Counts: open questions, tasks by status, reminders open today, active sessions, new feed items, open next actions |

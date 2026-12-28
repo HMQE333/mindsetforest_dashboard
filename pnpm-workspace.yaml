@@ -36,6 +36,7 @@ minimumReleaseAgeExclude:
 
 packages:
   - artifacts/app
+  - artifacts/grove
   - pie/apps/*
 
 catalog:
