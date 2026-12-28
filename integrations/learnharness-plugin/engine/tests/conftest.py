@@ -24,6 +24,19 @@ def shelf():
     return SHELF
 
 
+def lost_pixels(one, two):
+    """Where one picture has something that the other has nowhere within a pixel of it. An edge exactly between two pixels may fall to either side
+    (a Mac drew the left edge of a white field half as bright in one of the two), a piece that is missing is missing around it too."""
+    import numpy as np
+    one, two = (np.asarray(v).astype(int) for v in (one, two))
+    far = np.zeros(one.shape[:2], int)
+    for a, b in ((one, two), (two, one)):
+        room = np.pad(b, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        near = np.stack([room[y:y + a.shape[0], x:x + a.shape[1]] for y in range(3) for x in range(3)])
+        far = np.maximum(far, np.maximum(near.min(0) - a, a - near.max(0)).max(2))
+    return far
+
+
 def clipping_faults(monkeypatch, width, view):
     """Every box drawn as always, each pass only in the region it touches, and once more whole. Where they differ: how many pixels, by how much, and where.
     On a machine that nobody can look at, the pictures go into MFC_PICTURES."""
@@ -35,7 +48,7 @@ def clipping_faults(monkeypatch, width, view):
     faults = {}
     for i, c in SHELF.builtin.items():
         whole = draw(c)
-        off = np.abs(np.asarray(clipped[i]).astype(int) - np.asarray(whole)).max(2)
+        off = lost_pixels(clipped[i], whole)
         if (off > 90).sum() > 60:
             ys, xs = np.nonzero(off > 90)
             faults[i] = f"{len(xs)} pixels, by {off.max()} at most, in {xs.min()},{ys.min()},{xs.max()},{ys.max()}"

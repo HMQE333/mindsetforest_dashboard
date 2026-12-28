@@ -7,7 +7,7 @@ import subprocess
 
 import numpy as np
 import pytest
-from conftest import SHELF, clipping_faults
+from conftest import SHELF, clipping_faults, lost_pixels
 from PIL import Image
 
 import box as kit
@@ -280,6 +280,18 @@ def test_timeline_distances():
     assert b.spots[1] - b.spots[0] == pytest.approx(b.spots[2] - b.spots[1])
     b, _ = ready("timeline", dates=["500 BC", "0", "1000"], events=["a", "b", "c"])
     assert (b.spots[2] - b.spots[1]) == pytest.approx(2 * (b.spots[1] - b.spots[0]))
+
+
+def test_a_lost_label_is_seen_and_an_edge_between_two_pixels_is_no_loss(shelf):
+    cls = shelf.builtin["color_mixing"]
+    whole = np.asarray(studio.picture(cls, cls.manifest["example"], 720, view="compact")[0]).astype(int)
+    rows, columns = np.nonzero((np.abs(whole - whole[2, 2]).max(2) > 90))
+    x0 = columns[rows > 470].min()          # the left edge of the white field at the bottom
+    edge, field, words = whole.copy(), whole.copy(), whole.copy()
+    edge[465:570, x0] = 119
+    field[465:570, x0:x0 + 40] = whole[2, 2]
+    words[:70] = whole[2, 2]
+    assert [(lost_pixels(v, whole) > 90).sum() > 60 for v in (edge, field, words)] == [False, True, True]
 
 
 def test_clipping_a_pass_to_its_shapes_changes_nothing(monkeypatch):
