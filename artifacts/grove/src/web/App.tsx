@@ -1,7 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft, LayoutGrid, Map as MapIcon, Moon, Search, Settings as Gear, SlidersHorizontal, Sun, X } from "lucide-react";
-import { cardOf } from "../core/card";
+import { cardOf, readablePreview } from "../core/card";
 import { mergeTags, removeTags } from "@app/archive-tags";
 import { isSecret } from "../core/cloud";
 import { buildIndex, findWords, mergeMeaning, NO_FILTERS, readQuery, spacesOf, type Filters } from "../core/find";
@@ -13,6 +13,7 @@ import { backend, local, LOCAL, lookAt } from "./client";
 import Detail from "./Detail";
 import { Active, FilterLine, WhoseTags } from "./FilterLine";
 import MapView from "./MapView";
+import { useVideos } from "./videos";
 import Settings from "./Settings";
 
 type View = "all" | "spaces" | "map";
@@ -47,6 +48,8 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
   useEffect(() => { void load(); }, [load]);
   useEffect(() => backend.watch(() => void load(), (v) => { setView("all"); setSettings(false); setOpenId(null); if (v.ids) { setOnly(v.ids); setText(""); } else { setOnly(null); setText(v.query ?? ""); void deep(v.query ?? ""); } }), [load]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const pop = () => { setView(viewNow()); setInside(""); }; window.addEventListener("popstate", pop); return () => window.removeEventListener("popstate", pop); }, []);
+
+  const reload = useCallback(() => void load(), [load]), videos = useVideos(notes, reload, say);
 
   const ix = useMemo(() => buildIndex(notes ?? [], pictures, sources, previews), [notes, pictures, sources, previews]);
   const query = useDeferredValue(text);
@@ -83,7 +86,7 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
     if (!urls.length) return;
     urls.forEach((u) => askedLinks.current.add(u));
     backend.store.previews(urls).then((p) => {
-      if (Object.keys(p).length) setPreviews((o) => ({ ...o, ...p }));
+      if (Object.keys(p).length) setPreviews((o) => ({ ...o, ...Object.fromEntries(Object.entries(p).map(([u, x]) => [u, readablePreview(x)])) }));
       // The function reads a few pages per call; the rest are asked for again next time round.
       urls.filter((u) => !(u in p)).forEach((u) => setTimeout(() => askedLinks.current.delete(u), 3000));
     }, () => undefined);
@@ -98,10 +101,12 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
       const saved = await backend.store.add(n);
       setNotes((o) => [saved, ...(o ?? []).filter((x) => x.id !== saved.id)]);
       say(saved.waiting ? "Saved here. It is sent when you are online" : "Saved", () => void remove([saved.id], true));
+      const v = cardOf(saved).video;
+      if (v && !v.read && !saved.waiting) videos.watch([saved.id]);
       if (!saved.waiting) for (const u of cardOf(saved).pictures) void lookAt(saved.id, u).then((m) => m && setPictures((p) => [...p.filter((x) => x.url !== u), m]), () => undefined);
       return saved;
     } catch (e) { say(message(e)); return null; } finally { setSaving((s) => s - 1); }
-  }, [notes, say]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [notes, say, videos.watch]); // eslint-disable-line react-hooks/exhaustive-deps
   const addFiles = useCallback(async (files: File[]) => {
     const good = files.filter((f) => f.type in PICTURE_TYPES);
     if (good.length < files.length) say(`${files.length - good.length} left out: only PNG, JPG, WebP, GIF and AVIF pictures`);
@@ -181,7 +186,7 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
     for (const n of list.slice(0, limit)) {
       const c = cardOf(n), i = tall.indexOf(Math.min(...tall));
       out[i].push(n);
-      tall[i] += c.kind === "picture" ? 1.25 : c.kind === "colour" || c.kind === "palette" ? 0.75 : c.kind === "link" || c.kind === "video" ? 0.85 : 0.45 + Math.min(1.1, c.text.length / 330);
+      tall[i] += c.kind === "picture" ? 1.25 : c.video && c.pictures.length ? 1.5 : c.kind === "colour" || c.kind === "palette" ? 0.75 : c.kind === "link" || c.kind === "video" ? 0.85 : 0.45 + Math.min(1.1, c.text.length / 330);
     }
     return out;
   }, [list, limit, cols, only, q.words.length]);
@@ -216,7 +221,7 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
       <main>
         <header>
           <form role="search" onSubmit={(e) => { e.preventDefault(); if (view === "spaces") go("all"); setOnly(null); if (!q.filters.exact) void deep(text); }}>
-            <input ref={search} value={text} onChange={(e) => { setText(e.target.value); setOnly(null); if (view === "spaces" && e.target.value) go("all"); }} placeholder="Search my mind…" aria-label="Search my mind" spellCheck={false} />
+            <input ref={search} value={text} onChange={(e) => { setText(e.target.value); setOnly(null); if (view === "spaces" && e.target.value) go("all"); }} placeholder="Search my grove…" aria-label="Search my grove" spellCheck={false} />
             {text && <button type="button" aria-label="Clear" onClick={() => { setText(""); search.current?.focus(); }}><X /></button>}
             <button type="button" className={showFilters ? "on" : ""} aria-label="Filters" title="Filters" aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}><SlidersHorizontal /></button>
             <button aria-label="Search by meaning" title="Search by meaning (Enter)"><Search /></button>
@@ -225,7 +230,7 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
           <Active f={q.filters} set={(p) => { set(p); setText(q.plain); }} />
           {(text || only) && view !== "spaces" && <p className="tip" role="status">{thinking ? "Looking for the meaning…" : only ? <>{list.length} your agent wants to show you. <button className="quiet" onClick={() => setOnly(null)}>Show everything</button></> : found?.q === q.plain && list.length > words.length ? `${words.length} with these words, ${list.length - words.length} close in meaning` : <>{list.length} found{!q.filters.exact && q.plain && found?.q !== q.plain ? <>. Press <kbd>Enter</kbd> to search by meaning</> : ""}</>}</p>}
         </header>
-        {notes === null ? <p className="empty" role="status">Opening your mind…</p>
+        {notes === null ? <p className="empty" role="status">Opening your grove…</p>
           : view === "map" ? <MapView notes={list} ix={ix} previews={previews} from={filters.tagsFrom} onOpen={open} />
           : view === "spaces" ? (
             <section className="spaces" aria-label="Spaces">
@@ -248,10 +253,10 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
           )}
       </main>
       {selected.length > 0 && <div className="selbar" role="toolbar" aria-label="Selected cards"><span>{selected.length} selected</span><button onClick={forAgent}>Copy for agent</button><form onSubmit={async (e) => { e.preventDefault(); const i = e.currentTarget.elements.namedItem("t") as HTMLInputElement, t = i.value.trim().replace(/^#/, "").toLowerCase().replace(/\s+/g, "-"); if (!t) return; i.value = ""; let ok = 0; for (const id of selected) { if (await retag(id, [t], [])) { ok++; await answer(id, [{ tag: t, accepted: true, source: "manual" }]); } } say(`#${t} on ${ok}`); }}><input name="t" placeholder="Add a tag" aria-label="Add a tag to all" /></form><button onClick={() => void remove(selected)}>Delete</button><button aria-label="Unselect all" onClick={() => setSelected([])}><X /></button></div>}
-      {current && <Detail key={current.id} note={current} ix={ix} previews={previews} notes={byId} knownTags={tags} onClose={() => setOpenId(null)} onOpen={open} onStep={step} onTag={(t, ai) => { set({ tags: [t], ...(ai ? { tagsFrom: "all" as const } : {}) }); setText(""); setOpenId(null); go("all"); }} update={update} retag={retag} say={say} answer={answer} remove={(ids) => void remove(ids)} refresh={() => void load()} />}
-      {settings && <Settings email={email} notes={notes ?? []} ix={ix} onClose={() => setSettings(false)} onSignOut={onSignOut} refresh={() => void load()} />}
+      {current && <Detail key={current.id} note={current} videos={videos} ix={ix} previews={previews} notes={byId} knownTags={tags} onClose={() => setOpenId(null)} onOpen={open} onStep={step} onTag={(t, ai) => { set({ tags: [t], ...(ai ? { tagsFrom: "all" as const } : {}) }); setText(""); setOpenId(null); go("all"); }} update={update} retag={retag} say={say} answer={answer} remove={(ids) => void remove(ids)} refresh={() => void load()} />}
+      {settings && <Settings videos={videos} email={email} notes={notes ?? []} ix={ix} onClose={() => setSettings(false)} onSignOut={onSignOut} refresh={() => void load()} />}
       {toast && <div className="toast" role="status">{toast.text}{toast.undo && <button onClick={() => { toast.undo!(); setToast(null); }}>Undo</button>}</div>}
-      {drag && <div className="dropping">Drop it in your mind</div>}
+      {drag && <div className="dropping">Drop it in your grove</div>}
     </div>
   );
 }

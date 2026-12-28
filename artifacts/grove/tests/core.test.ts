@@ -3,7 +3,9 @@ import { captionOf, cardOf, picturesOf } from "../src/core/card";
 import { buildIndex, findWords, mergeMeaning, NO_FILTERS, readQuery, spacesOf, type Filters } from "../src/core/find";
 import { arrange, byColour, byGroup } from "../src/core/layout";
 import { justSaved, rowFor, sniffPicture } from "../src/core/save";
-import { joinBody, splitBody } from "../src/web/body";
+import { joinBody, splitBody, withBody } from "../src/web/body";
+import { noteText, parseVideo, readAnswer } from "../../../supabase/functions/video-read/note.ts";
+import { readablePreview } from "../src/core/card";
 import type { Note, PictureMeta, TagSource } from "../src/core/types";
 
 let k = 0;
@@ -98,4 +100,34 @@ describe("saving", () => {
   it("refuses nothing, and odd sources", () => { expect(() => rowFor({ content: "  " })).toThrow(); expect(() => rowFor({ content: "a", source_url: "javascript:1" })).toThrow(); });
   it("a double paste is one note", () => { const n = note("same", { created_at: new Date().toISOString() }); expect(justSaved([n], " same\n")).toBe(n); expect(justSaved([{ ...n, created_at: "2020-01-01" }], "same")).toBeNull(); });
   it("a picture is what its bytes say", () => { expect(sniffPicture(new TextEncoder().encode("<svg onload=x>"))).toBeNull(); expect(sniffPicture(new Uint8Array([0x89, 80, 78, 71]))).toBe("image/png"); });
+});
+
+describe("videos", () => {
+  const seen = { url: "https://fb.watch/x1/", title: "T", author: "Ann (A)", duration: 75, cover: "https://s.co/u/reel-1-ab.jpg", points: ["one", "two"], shown: "A **desk**.", transcript: "[0:00] Hi\n**Caption**\nthere", caption: "cap" };
+  it("a note written by the function reads back the same", () => {
+    const v = parseVideo(noteText({ ...seen, old: "look\nhttps://fb.watch/x1/" }))!;
+    expect(v).toMatchObject({ url: seen.url, comment: "look", points: ["one", "two"], shown: "A **desk**.", transcript: "[0:00] Hi\nCaption\nthere", caption: "cap", duration: "1:15", read: true });
+  });
+  it("keeps the owner's words, picture, source and workshop, and swaps only its own cover", () => {
+    const old = "mine\n\nhttps://fb.watch/x1/\n\n[image] https://s.co/u/reel-0-aa.jpg\n\n[image] https://s.co/u/photo.png\n\n**Key points**\n- old\n\n**Workshop**\nbuild it";
+    const t = noteText({ ...seen, old });
+    expect(t.startsWith("mine\n\nhttps://fb.watch/x1/ (Ann  A) · 1:15")).toBe(true);
+    expect(t).toContain("photo.png"); expect(t).not.toContain("reel-0"); expect(t).not.toContain("- old"); expect(t.endsWith("**Workshop**\nbuild it")).toBe(true);
+    expect(noteText({ ...seen, cover: null, old })).toContain("reel-0");
+  });
+  it("new words leave the rest letter for letter", () => {
+    const t = noteText({ ...seen, old: seen.url }), u = withBody(t, "hey");
+    expect(u).toBe(`hey\n\n${t}`); expect(withBody(u, "")).toBe(t); expect(splitBody(u).body).toBe("hey");
+    expect(withBody("https://youtu.be/dQw4w9WgXcQ", "why")).toBe("why\n\nhttps://youtu.be/dQw4w9WgXcQ");
+  });
+  it("a link inside a sentence stays there", () => { const t = noteText({ ...seen, old: "see https://fb.watch/x1/ now" }); expect(t.match(/fb\.watch/g)).toHaveLength(1); expect(parseVideo(t)!.comment).toBe("see https://fb.watch/x1/ now"); });
+  it("other notes are not videos", () => {
+    for (const c of ["https://facebook.com/some.page", "https://youtube.com/@channel", "https://a.b/video", `https://youtu.be/dQw4w9WgXcQ ${"word ".repeat(50)}`, "https://youtu.be/dQw4w9WgXcQ\nhttps://youtu.be/aaaaaaaaaaa"]) expect(parseVideo(c), c).toBeNull();
+    for (const c of ["https://www.facebook.com/share/r/1FcgshzfwA/", "https://www.instagram.com/reel/Ab_1/?igsh=x", "https://vm.tiktok.com/ZM1/", "https://x.com/a/status/12", "https://www.youtube.com/watch?app=desktop&v=dQw4w9WgXcQ&t=3s", "https://youtube.com/shorts/dQw4w9WgXcQ"]) expect(parseVideo(c)?.url, c).toBe(c);
+  });
+  it("the model's answer is read also when it is untidy", () => {
+    expect(readAnswer("```\nTITLE: **Fix a chair**\n## POINTS\n* a\n2. b\n### SHOWN\nX\n### TRANSCRIPT\nNONE\n```")).toEqual({ title: "Fix a chair", points: ["a", "b"], shown: "X", transcript: "" });
+    expect(readAnswer("sorry").points).toEqual([]);
+  });
+  it("odd characters in titles become readable", () => { expect(readablePreview({ title: "1&#xa0;K &#xb7; a &amp; b &#x110000; &zzz;", description: null, image: null, site: null })!.title).toBe("1 K · a & b &#x110000; &zzz;"); });
 });

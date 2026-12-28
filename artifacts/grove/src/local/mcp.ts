@@ -112,9 +112,9 @@ export const TOOLS: Tool[] = [
     },
   },
   {
-    name: "get_note", annotations: READ, description: "One note in full, with its tags (the user's and AI's apart), pictures and links.",
+    name: "get_note", annotations: READ, description: "One note in full, with its tags (the user's and AI's apart), pictures and links. A saved video comes with what AI saw and heard in it, and its file on this computer when there is one.",
     inputSchema: object({ id: { type: "string" } }, ["id"]),
-    async run(ctx, a) { const { n, ix } = await noteOf(ctx, a.id); return text({ ...brief(n, ix, 0), content: n.content.slice(0, 60_000), cut: n.content.length > 60_000 || undefined }); },
+    async run(ctx, a) { const { n, ix } = await noteOf(ctx, a.id); return text({ ...brief(n, ix, 0), video_file: ctx.store.videos.path(n.id) ?? undefined, content: n.content.slice(0, 60_000), cut: n.content.length > 60_000 || undefined }); },
   },
   {
     name: "see_pictures", annotations: READ,

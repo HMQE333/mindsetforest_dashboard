@@ -1,6 +1,6 @@
 import { memo, useState } from "react";
 import { Check, FileText, Pin, Play, Star } from "lucide-react";
-import { captionOf, cardOf, type Card as CardInfo } from "../core/card";
+import { captionOf, cardOf, maybeVideo, type Card as CardInfo } from "../core/card";
 import { isSecret } from "../core/cloud";
 import type { LinkPreview, Note, PictureMeta } from "../core/types";
 import { usePicture } from "./client";
@@ -30,7 +30,7 @@ export default memo(function Card({ note, preview, meta, selected, selecting, on
   else if (c.kind === "palette") face = <div className="face bare swatch">{c.colours.map((h) => <i key={h} style={{ background: h }} />)}</div>;
   else if (c.kind === "quote") face = <div className="face quote">“{c.text}”</div>;
   else if (c.kind === "file") face = <div className="face file"><FileText strokeWidth={1.2} /><b>{c.fileName || caption}</b></div>;
-  else if ((c.kind === "link" || c.kind === "video") && thumb) face = <div className="face bare link"><Picture url={thumb} alt="" onMissing={() => setNoThumb(true)} />{c.kind === "video" && <span className="play"><Play fill="currentColor" /></span>}</div>;
+  else if ((c.kind === "link" || c.kind === "video") && thumb) face = <div className="face bare link"><Picture url={thumb} alt="" onMissing={() => setNoThumb(true)} />{c.video && !maybeVideo(c.video) && <span className="play"><Play fill="currentColor" /></span>}{c.video?.duration && <span className="count">{c.video.duration}</span>}</div>;
   else if (c.kind === "link" || c.kind === "video") face = <div className="face site"><b>{preview?.title ?? c.host}</b>{preview?.description && <p>{preview.description}</p>}<small>{c.host}</small></div>;
   else face = <div className="face words"><div>{faceText(note, c).slice(0, 600)}</div></div>;
   return (

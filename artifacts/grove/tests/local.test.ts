@@ -181,6 +181,21 @@ it("a tag is not added when it could not be marked as AI's", async () => {
   sb.state.refuse = "";
   expect(sb.tables.archive_blocks.find((b) => b.id === n.id)!.tags).not.toContain("sneaky");
 });
+it("a video AI has watched is kept here, played in parts and given to agents", async () => {
+  const n = await g.store.add({ content: "https://www.facebook.com/reel/77" });
+  await g.store.readVideo(n.id);
+  for (let i = 0; i < 40 && (await g.store.videoStates())[0]?.state !== "ready"; i++) await new Promise((r) => setTimeout(r, 100));
+  await settle();
+  const got = (await tool("get_note", { id: n.id })).json;
+  expect(got.content).toContain("Glue only the long grain"); expect(statSync(got.video_file).size).toBeGreaterThan(1000);
+  expect(await g.store.videoUrl(n.id)).toBe(`/api/video?id=${n.id}`);
+  const part = await fetch(`${base()}/api/video?id=${n.id}`, { headers: { Cookie: cookie, Range: "bytes=4-7" } });
+  expect([part.status, await part.text()]).toEqual([206, "ftyp"]);
+  expect((await fetch(`${base()}/api/video?id=${n.id}`)).status).toBe(401);
+  expect((await fetch(`${base()}/api/video?id=..%2F..%2Fgrove.db`, { headers: { Cookie: cookie } })).status).toBe(404);
+  await g.store.trash([n.id]); await settle();
+  expect(readdirSync(path.join(home, "videos"))).toEqual([]);
+});
 it("signing out leaves nothing of the account here", async () => {
   await settle();
   sb.state.down = true; // also without a connection

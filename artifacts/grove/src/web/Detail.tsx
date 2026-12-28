@@ -1,21 +1,22 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ExternalLink, Pin, Sparkles, Star, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, Pin, Play, Sparkles, Star, Trash2, X } from "lucide-react";
 import { normaliseTag } from "@app/archive-tags";
-import { captionOf, cardOf } from "../core/card";
+import { captionOf, cardOf, youtubeId } from "../core/card";
 import type { Index } from "../core/find";
 import type { LinkPreview, Note, NotePatch, TagChip } from "../core/types";
-import { backend, lookAt } from "./client";
-import { joinBody, splitBody } from "./body";
+import { backend, lookAt, usePicture } from "./client";
+import type { Videos } from "./videos";
+import { splitBody, withBody } from "./body";
 import Card, { Picture } from "./Card";
 
 interface Base { title: string; content: string }
 interface Props {
-  note: Note; ix: Index; previews: Record<string, LinkPreview | null>; notes: Map<string, Note>; knownTags: string[];
+  videos: Videos;  note: Note; ix: Index; previews: Record<string, LinkPreview | null>; notes: Map<string, Note>; knownTags: string[];
   onClose: () => void; onOpen: (id: string) => void; onStep: (by: 1 | -1) => void; onTag: (tag: string, ai: boolean) => void;
   update: (id: string, p: NotePatch, was?: Base) => Promise<boolean>; retag: (id: string, add: string[], off: string[]) => Promise<boolean>; answer: (id: string, a: { tag: string; accepted: boolean; source: string }[]) => Promise<boolean>; say: (t: string) => void; remove: (ids: string[]) => void; refresh: () => void;
 }
 
-export default function Detail({ note, ix, previews, notes, knownTags, onClose, onOpen, onStep, onTag, update, retag, say, answer, remove, refresh }: Props) {
+export default function Detail({ videos, note, ix, previews, notes, knownTags, onClose, onOpen, onStep, onTag, update, retag, say, answer, remove, refresh }: Props) {
   const c = cardOf(note), tags = ix.tags.get(note.id)!, meta = c.pictures.map((u) => ix.metaByUrl.get(u)).find(Boolean);
   // What the card is stays as it was when opened: typing a long note under a picture must not turn it into something else.
   const [kind] = useState(c.kind);
@@ -45,7 +46,7 @@ export default function Detail({ note, ix, previews, notes, knownTags, onClose, 
     const d = now.current, from = over ?? d.base;
     if (!d.dirty && !over) return true;
     if ((d.moved && !over) || d.note.waiting) return false;
-    const next: Base = { title: (d.title !== d.base.title && d.title.trim()) || from.title, content: d.text !== d.body ? joinBody(splitBody(from.content).head, d.text) : from.content }, p: NotePatch = {};
+    const next: Base = { title: (d.title !== d.base.title && d.title.trim()) || from.title, content: d.text !== d.body ? withBody(from.content, d.text) : from.content }, p: NotePatch = {};
     if (next.title !== from.title) p.title = next.title;
     if (next.content !== from.content) p.content = next.content;
     setSaved("Saving…");
@@ -110,6 +111,7 @@ export default function Detail({ note, ix, previews, notes, knownTags, onClose, 
         <section className={`stage ${kind}`}>
           {kind === "picture" ? <><Picture key={c.pictures[shot]} url={c.pictures[shot]} alt={meta?.description ?? note.title} />{c.pictures.length > 1 && <div className="strip">{c.pictures.map((u, i) => <button key={u} aria-label={`Picture ${i + 1}`} aria-pressed={i === shot} onClick={() => setShot(i)}><Picture url={u} alt="" /></button>)}</div>}</>
             : c.colours.length ? <div className="swatch big">{c.colours.map((h) => <button key={h} style={{ background: h }} onClick={() => { void navigator.clipboard?.writeText(h); setSaved(`${h} copied`); }}>{h}</button>)}</div>
+            : kind === "video" && c.video ? <Player note={note} preview={previews[c.link!]} />
             : kind === "video" || kind === "link" ? <a className="linkface" href={c.link!} target="_blank" rel="noopener noreferrer">{(previews[c.link!]?.image ?? c.thumb) && <Picture url={previews[c.link!]?.image ?? c.thumb!} alt="" />}<b>{captionOf(c, previews[c.link!])}</b><p>{previews[c.link!]?.description}</p><small>{c.host} <ExternalLink /></small></a>
             
             : <>{c.pictures.length > 0 && <div className="strip">{c.pictures.map((u) => <button key={u} aria-label="Picture" aria-pressed="true"><Picture url={u} alt="" /></button>)}</div>}<textarea className="write" aria-label="Text" value={text} onChange={(e) => setText(e.target.value)} disabled={note.waiting} spellCheck={false} /></>}
@@ -138,6 +140,7 @@ export default function Detail({ note, ix, previews, notes, knownTags, onClose, 
 
           {kind === "picture" && (meta ? <><h3>What is in it</h3><p className="seen">{meta.description}</p>{meta.text_in_image && <details><summary>Text in the picture</summary><pre>{meta.text_in_image}</pre></details>}{meta.colors.length > 0 && <div className="swatch thin">{meta.colors.map((k) => <button key={k.hex} title={k.hex} aria-label={`Copy ${k.hex}`} style={{ background: k.hex, flexGrow: k.share }} onClick={() => { void navigator.clipboard?.writeText(k.hex); setSaved(`${k.hex} copied`); }} />)}</div>}</>
             : c.pictures[shot].startsWith("https://") && <button className="quiet" onClick={look} disabled={looking}><Sparkles />{looking ? "Looking…" : "Let AI look at it"}</button>)}
+          {kind === "video" && c.video && <Watched note={note} videos={videos} />}
           {kind !== "note" && kind !== "quote" && <><h3>Note</h3><textarea className="write small" aria-label="Text" placeholder="Add a few words" value={text} onChange={(e) => setText(e.target.value)} disabled={note.waiting} spellCheck={false} /></>}
 
           {like.some((id) => notes.has(id)) && <><h3>More like this</h3><div className="like">{like.map((id) => notes.get(id)).filter((n): n is Note => !!n).slice(0, 6).map((n) => <Card key={n.id} note={n} preview={previews[cardOf(n).link ?? ""]} meta={ix.metaByUrl.get(cardOf(n).pictures[0])} selected={false} selecting={false} onOpen={openOther} onSelect={openOther} />)}</div></>}
@@ -149,5 +152,38 @@ export default function Detail({ note, ix, previews, notes, knownTags, onClose, 
         </aside>
       </div>
     </div>
+  );
+}
+
+/** The film itself: the kept file, YouTube's own player once asked for, or the way to where it is. */
+function Player({ note, preview }: { note: Note; preview?: LinkPreview | null }) {
+  const c = cardOf(note), yt = youtubeId(c.link!), cover = c.thumb ?? preview?.image ?? null;
+  const [on, setOn] = useState(false), [file, setFile] = useState<string | null>(null), src = usePicture(cover);
+  useEffect(() => {
+    if (yt || !c.video?.read) return;
+    let live = true;
+    backend.store.videoUrl(note.id).then((u) => live && setFile(u), () => undefined);
+    return () => { live = false; };
+  }, [note.id, yt, c.video?.read]);
+  // YouTube refuses to play for a page that does not say which site it is.
+  if (yt && on) return <iframe className="film" title={note.title} src={`https://www.youtube-nocookie.com/embed/${yt}?autoplay=1`} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />;
+  if (file) return <video className="film" src={file} poster={src || undefined} controls playsInline preload="metadata" onError={() => setFile(null)} />;
+  if (yt) return <button className="cover" aria-label="Play" onClick={() => setOn(true)}><Picture url={cover!} alt="" /><span className="play"><Play fill="currentColor" /></span></button>;
+  return <a className="linkface" href={c.link!} target="_blank" rel="noopener noreferrer">{cover && <Picture url={cover} alt="" />}<b>{captionOf(c, preview)}</b>{!c.video?.read && <p>{preview?.description}</p>}<small>{c.host} <ExternalLink /></small></a>;
+}
+
+/** What AI saw and heard, or the button that has it look. */
+function Watched({ note, videos }: { note: Note; videos: Videos }) {
+  const v = cardOf(note).video!, state = videos.states.get(note.id);
+  if (!v.shown && videos.busy.has(note.id)) return <p className="problem" role="status">AI is watching. This takes a minute or two; you can close the card.</p>;
+  return (
+    <>
+      {v.points.length > 0 && <><h3>What it says</h3><ul className="points">{v.points.map((p, i) => <li key={i}>{p}</li>)}</ul></>}
+      {v.shown && <><h3>What is in it</h3><p className="seen">{v.shown}</p></>}
+      {v.transcript && <details><summary>Every word</summary><pre>{v.transcript}</pre></details>}
+      {v.caption && <details><summary>Its caption</summary><pre>{v.caption}</pre></details>}
+      {!v.shown && state?.state === "failed" && <p className="problem" role="status">{state.error}</p>}
+      {!v.read && !note.waiting && <button className="quiet" onClick={() => videos.watch([note.id])}><Sparkles />{state?.state === "failed" ? "Try again" : "Let AI watch it"}</button>}
+    </>
   );
 }

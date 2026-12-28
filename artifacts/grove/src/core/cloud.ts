@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { looksLikeCredential } from "@app/credential-check";
 import { PRIVATE } from "./card";
 import { MAX_PICTURE, PICTURE_TYPES, rowFor } from "./save";
-import type { LinkPreview, MeaningResult, NewNote, Note, NoteHit, NotePatch, PictureMeta, Store, TagChip, TagSource, Vec } from "./types";
+import type { LinkPreview, MeaningResult, NewNote, Note, NoteHit, NotePatch, PictureMeta, Store, TagChip, TagSource, Vec, VideoState } from "./types";
 
 export const COLUMNS = "id,title,content,tags,pillars,source_url,is_pinned,is_starred,created_at,updated_at,smart";
 const META = "block_id,url,kind,description,text_in_image,objects,tags,colors,hues";
@@ -223,6 +223,26 @@ export class CloudStore implements Store {
     for (const n of notes) { const v = readVector(n.embedding); if (v) out.push({ id: n.id, v: shorten(v) }); }
     for (const p of pics) { const v = readVector(p.embedding); if (v) out.push({ id: p.block_id, url: p.url, v: shorten(v) }); }
     return out;
+  }
+
+  async readVideo(id: string) {
+    const { error } = await this.db.functions.invoke("video-read", { body: { blockId: id } });
+    if (!error) return;
+    const answer = await (error as { context?: Response }).context?.json?.().catch(() => null) as { error?: string; code?: string } | null | undefined;
+    throw new Error(answer?.error ?? "AI could not start on this video");
+  }
+  async videoStates(): Promise<VideoState[]> {
+    const me = await this.uid();
+    const rows = await this.pages<{ video_id: string; status: string; error: string | null; updated_at: string }>((a, b) => this.db.from("link_summaries").select("video_id,status,error,updated_at").eq("user_id", me).like("video_id", "note:%").order("video_id", { ascending: true }).range(a, b));
+    return rows.map((r) => {
+      // The function was cut off: nothing will change this row any more.
+      const lost = /ing$/.test(r.status) && Date.now() - Date.parse(r.updated_at) > 12 * 60_000;
+      return { id: r.video_id.slice(5), state: r.status === "ready" ? "ready" : r.status === "error" || lost ? "failed" : "working", error: lost ? "It took too long and stopped" : r.error };
+    });
+  }
+  async videoUrl(id: string) {
+    const { data } = await this.db.storage.from("archive-library-private").createSignedUrl(`${await this.uid()}/video-${id}.mp4`, 6 * 3600);
+    return data?.signedUrl ?? null;
   }
 
   /** Into the Archive's own bucket and path, so every app on this database shows it. */

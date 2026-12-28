@@ -1,4 +1,5 @@
 import { detectType, typeOf } from "@app/archive-tags";
+import { parseVideo, type VideoNote } from "../../../../supabase/functions/video-read/note.ts";
 import type { LinkPreview, Note, PictureMeta } from "./types";
 
 /**
@@ -29,6 +30,8 @@ export interface Card {
   /** Quoted words and who said them. */
   by: string;
   fileName: string;
+  /** A saved video, taken apart: what AI saw in it, once it has watched. */
+  video: VideoNote | null;
 }
 
 export const hostOf = (url: string): string => {
@@ -70,7 +73,13 @@ function read(n: Note): Card {
   const link = links[0] ?? n.source_url;
   const title = clean(n.title);
   const words = text.replace(LINK, " ").replace(/(^|\s)#[\p{L}\p{N}_/-]+/gu, " ").replace(/\s+/g, " ").trim();
-  const base: Card = { kind: "note", pictures, text, caption: title, link, host: link ? hostOf(link) : "", thumb: null, colours: [], by: "", fileName: "" };
+  const base: Card = { kind: "note", pictures, text, caption: title, link, host: link ? hostOf(link) : "", thumb: null, colours: [], by: "", fileName: "", video: null };
+
+  const video = parseVideo(n.content);
+  if (video && (video.read || !pictures.length)) {
+    const yt = youtubeId(video.url);
+    return { ...base, kind: "video", video, link: video.url, host: hostOf(video.url), text: [video.comment, video.points.join("\n"), video.shown].filter(Boolean).join("\n\n"), thumb: pictures[0] ?? (yt ? `https://i.ytimg.com/vi/${yt}/hqdefault.jpg` : null) };
+  }
 
   const hexes = [...new Set((text.match(HEX) ?? []).map(full))];
   if (hexes.length && hexes.length <= 12 && !text.replace(HEX, "").replace(/[\s,;|/·-]+/g, "")) {
@@ -94,6 +103,7 @@ function read(n: Note): Card {
 
 /** The line under a card, with what is known of its link or picture when the note has no title of its own. */
 export function captionOf(card: Card, preview?: LinkPreview | null, meta?: PictureMeta): string {
+  if (card.video?.read && card.caption) return card.caption;
   if (card.kind === "link" || card.kind === "video") return preview?.title || card.caption || card.host;
   if (card.kind === "picture" && (!card.caption || /^(image|img|screenshot|screen ?shot|pasted|clipboard|photo|zrzut)[\s\w.:-]*$/i.test(card.caption))) {
     const d = meta?.description?.split(/(?<=[.!?])\s/)[0] ?? "";
@@ -104,3 +114,13 @@ export function captionOf(card: Card, preview?: LinkPreview | null, meta?: Pictu
 
 /** The title the Archive gives a note that has none: its first 60 characters, on one line. */
 export const autoTitle = (content: string) => content.replace(/^\[image\]\s*/, "").slice(0, 60).replace(/\n/g, " ").trim();
+
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", hellip: "…", middot: "·", bull: "•", ndash: "–", mdash: "—" };
+/** "&#xa0;" and the like, which some sites leave in their titles, as the characters they stand for. */
+const readable = (s: string | null) => s && s.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]+));/gi, (all, hex: string, dec: string, name: string) => {
+  const code = hex ? parseInt(hex, 16) : Number(dec);
+  return name ? NAMED[name.toLowerCase()] ?? all : code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+}).replace(/\s+/g, " ").trim();
+export const readablePreview = (p: LinkPreview | null): LinkPreview | null => p && { ...p, title: readable(p.title), description: readable(p.description), site: readable(p.site) };
+/** A post there may hold no video at all, so its card gets no play sign until AI has looked. */
+export const maybeVideo = (v: VideoNote) => !v.duration && !v.transcript && /\/\/(?:\w+\.)?(?:x|twitter)\.com\/|instagram\.com\/(?:[\w.]+\/)?p\//i.test(v.url);

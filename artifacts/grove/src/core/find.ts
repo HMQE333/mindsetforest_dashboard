@@ -146,7 +146,7 @@ export function passes(n: Note, f: Filters, ix: Index): boolean {
   if (f.pillar && !n.pillars.includes(f.pillar)) return false;
   if (f.kind && !KINDS[f.kind]?.includes(c.kind)) return false;
   if (f.type && (ix.tags.get(n.id)?.type ?? "none") !== f.type) return false;
-  if (f.hideBareLinks && (c.kind === "link" || c.kind === "video")) return false;
+  if (f.hideBareLinks && !c.video?.read && (c.kind === "link" || c.kind === "video")) return false;
   if (f.hideLinks && c.link) return false;
   const tags = f.tags.length || f.untagged ? tagsFor(ix, n.id, f.tagsFrom) : [];
   if (f.untagged && tags.length) return false;

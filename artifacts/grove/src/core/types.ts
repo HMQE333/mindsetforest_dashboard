@@ -44,6 +44,9 @@ export type NotePatch = Partial<Pick<Note, "title" | "content" | "tags" | "is_pi
 /** One vector of the map: of a picture (url set) or of a note's text. */
 export interface Vec { id: string; url?: string; v: number[] }
 
+/** Where AI is with a video: working on it, done, or why not. */
+export interface VideoState { id: string; state: "working" | "ready" | "failed"; error: string | null }
+
 export interface Store {
   user(): Promise<{ email: string } | null>;
   signIn(email: string, password: string): Promise<void>;
@@ -66,4 +69,9 @@ export interface Store {
   look(blockId: string, url: string, colors: PictureMeta["colors"], hues: string[]): Promise<PictureMeta | null>;
   previews(urls: string[]): Promise<Record<string, LinkPreview | null>>;
   vectors(): Promise<Vec[]>;
+  /** Has AI download and watch the video of a note. Comes back at once; videoStates says how it goes. */
+  readVideo(id: string): Promise<void>;
+  videoStates(): Promise<VideoState[]>;
+  /** Where the kept file plays from, or null when there is none (YouTube, or not downloaded). */
+  videoUrl(id: string): Promise<string | null>;
 }

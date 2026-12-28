@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { cardOf } from "../core/card";
 import type { Index } from "../core/find";
 import type { Note } from "../core/types";
+import type { Videos } from "./videos";
 import { backend, forgetPictures, local, LOCAL, lookAt } from "./client";
 
 interface Status { notes: number; waiting: number; pictures: number; here: number; seen: number; online: boolean; eye: "off" | "installing" | "on" | "failed"; eyeProblem: string }
@@ -14,12 +15,14 @@ function Copy({ text }: { text: string }) {
   return <div className="copy"><code>{text}</code><button onClick={() => { void navigator.clipboard.writeText(text).then(() => { set(true); setTimeout(() => set(false), 1500); }); }}>{done ? "Copied" : "Copy"}</button></div>;
 }
 
-export default function Settings({ email, notes, ix, onClose, onSignOut, refresh }: { email: string; notes: Note[]; ix: Index; onClose: () => void; onSignOut: () => void; refresh: () => void }) {
+export default function Settings({ videos, email, notes, ix, onClose, onSignOut, refresh }: { videos: Videos; email: string; notes: Note[]; ix: Index; onClose: () => void; onSignOut: () => void; refresh: () => void }) {
   const [st, setSt] = useState<Status | null>(null), [ag, setAg] = useState<Agents | null>(null), [problem, setProblem] = useState(""), [left, setLeft] = useState<number | null>(null);
   const load = useCallback(() => { if (LOCAL) { void local<Status>("status").then(setSt, () => undefined); void local<Agents>("agents").then(setAg, () => undefined); } }, []);
   useEffect(() => { load(); const t = setInterval(load, 3000); return () => clearInterval(t); }, [load]);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, [onClose]);
-  const unread = notes.flatMap((n) => cardOf(n).pictures.filter((u) => u.startsWith("https://") && !ix.metaByUrl.has(u)).map((u) => [n.id, u] as const));
+  const unread = notes.flatMap((n) => (cardOf(n).video ? [] : cardOf(n).pictures).filter((u) => u.startsWith("https://") && !ix.metaByUrl.has(u)).map((u) => [n.id, u] as const));
+  const unseen = notes.filter((n) => { const v = cardOf(n).video; return v && !v.read && !n.waiting && !videos.busy.has(n.id); }).map((n) => n.id);
+  const failed = unseen.filter((id) => videos.states.get(id)?.state === "failed"), fresh = unseen.filter((id) => !failed.includes(id));
   const readAll = async () => {
     const todo = [...unread]; let bad = 0; setLeft(todo.length);
     await Promise.all([0, 1].map(async () => { for (let x = todo.shift(); x; x = todo.shift()) { if (!(await lookAt(...x).catch(() => null))) bad++; setLeft(todo.length); } }));
@@ -44,6 +47,11 @@ export default function Settings({ email, notes, ix, onClose, onSignOut, refresh
         <h3>Pictures</h3>
         <p>{unread.length ? `AI has not read ${unread.length} of your pictures yet, so words and colours cannot find them.` : "AI has read every picture that has an address."}</p>
         {(unread.length > 0 || left !== null) && <button className="solid" disabled={left !== null} onClick={() => void readAll()}>{left !== null ? `${left} left…` : `Read ${unread.length} pictures`}</button>}
+        <h3>Videos</h3>
+        <p>{fresh.length ? `AI has not watched ${fresh.length} of your saved videos yet. It downloads them (YouTube it watches where it is), then writes the points, what can be seen and every word said into the note. A reel costs about 1 cent, a quarter of an hour about 10.` : videos.busy.size ? "AI is watching. Keep the board open until it is through." : "New videos you save here are watched by AI on their own."}</p>
+        {videos.busy.size > 0 && <p role="status">{videos.busy.size} left…</p>}
+        {fresh.length > 0 && <button className="solid" onClick={() => videos.watch(fresh)}>{`Watch ${fresh.length} ${fresh.length > 1 ? "videos" : "video"}`}</button>}
+        {failed.length > 0 && <p>{failed.length} could not be watched; the card says why. <button className="quiet" onClick={() => videos.watch(failed)}>Try again</button></p>}
         {LOCAL && st && <>
           <h3>This computer</h3>
           <p>{st.notes} notes and {st.here} of {st.pictures} pictures are in {ag?.home}{st.online ? "." : ". No connection right now; you see the copy."}{st.waiting ? ` ${st.waiting} waiting to be sent.` : ""}</p>

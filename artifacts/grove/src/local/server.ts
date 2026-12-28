@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -8,12 +8,12 @@ import { CloudStore } from "../core/cloud";
 import type { Store } from "../core/types";
 import { Mirror } from "./db";
 import { Eye, type EyeLike } from "./eye";
-import { Pictures, readPicture } from "./files";
+import { Pictures, readPicture, Videos } from "./files";
 import { handle, type Screen } from "./mcp";
 import { LocalStore, PENDING } from "./store";
 
 export const HOME = () => process.env.GROVE_HOME || path.join(homedir(), "Grove");
-const METHODS = new Set<keyof Store>(["user", "signIn", "signOut", "notes", "pictures", "tagSources", "stamp", "add", "update", "trash", "restore", "meaning", "related", "suggestTags", "answerTags", "look", "previews", "vectors"]);
+const METHODS = new Set<keyof Store>(["user", "signIn", "signOut", "notes", "pictures", "tagSources", "stamp", "add", "update", "trash", "restore", "meaning", "related", "suggestTags", "answerTags", "look", "previews", "vectors", "readVideo", "videoStates", "videoUrl"]);
 const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".woff": "font/woff", ".webmanifest": "application/manifest+json" };
 
 export interface Options { home: string; web: string; port: number; url: string; key: string; eyeScript?: string; eye?: EyeLike; every?: number }
@@ -50,7 +50,7 @@ export async function start(o: Options): Promise<{ server: Server; store: LocalS
   const cloud = new CloudStore(db, () => rmSync(session, { force: true }));
   const pics = new Pictures(path.join(o.home, "pictures"), mirror, cloud, ownOrigin);
   const eye = o.eye ?? new Eye(o.home, o.eyeScript ?? "", () => { changed(); if (eye.state === "on") void store.sync(); });
-  const store: LocalStore = new LocalStore(mirror, cloud, pics, eye, changed, () => existsSync(session));
+  const store: LocalStore = new LocalStore(mirror, cloud, pics, new Videos(path.join(o.home, "videos"), cloud), eye, changed, () => existsSync(session));
   const screen: Screen = { selection: [], show(v) { tell("show", v); return listeners.size > 0; } };
   const ctx = { store, screen, ownOrigin };
 
@@ -100,6 +100,19 @@ export async function start(o: Options): Promise<{ server: Server; store: LocalS
       req.on("close", () => listeners.delete(res));
       return;
     }
+    if (u.pathname === "/api/video") {
+      const file = store.videos.path(u.searchParams.get("id") ?? "");
+      if (!file) return json(res, 404, { error: "The video is not here" });
+      // A player asks for the part it needs; without that, moving along the film does not work.
+      const size = statSync(file).size, m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+      const from = m ? (m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]))) : 0, to = m?.[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+      if (from > to) { res.writeHead(416, { "Content-Range": `bytes */${size}` }); return res.end(); }
+      res.writeHead(m ? 206 : 200, { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Content-Length": to - from + 1, ...(m ? { "Content-Range": `bytes ${from}-${to}/${size}` } : {}), "Cache-Control": "private, max-age=3600", "Content-Security-Policy": "default-src 'none'" });
+      const stream = createReadStream(file, { start: from, end: to });
+      stream.on("error", () => res.destroy()); res.on("close", () => stream.destroy());
+      stream.pipe(res);
+      return;
+    }
     if (u.pathname === "/api/picture") {
       const url = u.searchParams.get("u") ?? "";
       const known = mirrorHas(url);
@@ -145,7 +158,7 @@ export async function start(o: Options): Promise<{ server: Server; store: LocalS
     const file = want.startsWith(o.web + path.sep) && existsSync(want) && statSync(want).isFile() ? want : path.join(o.web, "index.html");
     res.writeHead(200, {
       "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Cache-Control": file.includes(`${path.sep}assets${path.sep}`) ? "public, max-age=31536000, immutable" : "no-cache",
-      "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self'; frame-src https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     });
     res.end(readFileSync(file));
   };

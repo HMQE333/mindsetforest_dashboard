@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
+import { noteText } from "../../../supabase/functions/video-read/note.ts";
 
 /** Enough of Supabase for this app's own calls: nothing in the tests ever talks to the real project. */
 type Row = Record<string, unknown>;
@@ -12,10 +13,10 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")
 export async function fakeSupabase(port = 0) {
   let base = "";
   const objects = new Map<string, { type: string; bytes: Buffer }>();
-  const t: Record<string, Row[]> = { archive_blocks: [], archive_image_meta: [], archive_tag_feedback: [], archive_trash: [], agent_keys: [], agent_actions: [] };
+  const t: Record<string, Row[]> = { archive_blocks: [], archive_image_meta: [], archive_tag_feedback: [], archive_trash: [], agent_keys: [], agent_actions: [], link_summaries: [], ai_usage_log: [] };
   const calls: string[] = [];
   const state = { down: false, refuse: "" };
-  const token = `${b64({ alg: "none" })}.${b64({ sub: OWNER, exp: 4102444800, role: "authenticated" })}.x`;
+  const token = `${b64({ alg: "none" })}.${b64({ sub: OWNER, exp: 4102444800, role: "authenticated" })}.eHh4`;
 
   const vec = (topic: string) => { const v = new Array(1536).fill(0.001); for (const w of topic.toLowerCase().match(/[a-ząćęłńóśźż]{4,}/g) ?? []) { let h = 7; for (const c of w.slice(0, 5)) h = (h * 31 + c.charCodeAt(0)) >>> 0; v[h % 1536] += 1; } return v; };
   const cos = (a: number[], b: number[]) => { let s = 0, x = 0, y = 0; a.forEach((q, i) => { s += q * b[i]; x += q * q; y += b[i] * b[i]; }); return s / Math.sqrt(x * y); };
@@ -83,13 +84,18 @@ export async function fakeSupabase(port = 0) {
       if (b.password && b.password !== "correct-horse") return send(400, { code: "invalid_credentials", msg: "Invalid login credentials" });
       return send(200, { access_token: token, refresh_token: "r", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: OWNER, email: "owner@example.com" } });
     }
+    if (u.pathname === "/auth/v1/user") return req.headers.authorization === `Bearer ${token}` ? send(200, { id: OWNER, email: "owner@example.com" }) : send(401, { message: "no" });
     if (u.pathname.startsWith("/auth/")) return send(204);
     const pub = /^\/storage\/v1\/object\/public\/(.+)$/.exec(u.pathname);
     if (pub) { const o = objects.get(decodeURIComponent(pub[1])); if (!o) return send(404, {}); res.writeHead(200, { "Content-Type": o.type, ...cors }); return res.end(o.bytes); }
+    const signed = /^\/storage\/v1\/object\/sign\/(.+)$/.exec(u.pathname);
+    if (signed && req.method === "GET") { const o = u.searchParams.get("token") === "t" ? objects.get(decodeURIComponent(signed[1])) : null; if (!o) return send(404, {}); res.writeHead(200, { "Content-Type": o.type, "Content-Length": o.bytes.length, ...cors }); return res.end(o.bytes); }
     if (req.headers.authorization !== `Bearer ${token}`) return send(401, { message: "JWT required" });
+    if (signed) return objects.has(decodeURIComponent(signed[1])) ? send(200, { signedURL: `/object/sign/${signed[1]}?token=t` }) : send(400, { statusCode: "404", error: "not_found", message: "Object not found" });
     const obj = /^\/storage\/v1\/object\/(.+)$/.exec(u.pathname);
     if (obj) {
       const key = decodeURIComponent(obj[1]);
+      if (req.method === "DELETE") { for (const p of body().prefixes) objects.delete(`${key}/${p}`); return send(200, []); }
       if (req.method === "GET") { const o = objects.get(key); if (!o) return send(404, { message: "Object not found" }); res.writeHead(200, { "Content-Type": o.type, ...cors }); return res.end(o.bytes); }
       let type = req.headers["content-type"] ?? "", bytes = raw;
       if (type.startsWith("multipart/")) { const m = /Content-Type: (\S+)\r\n\r\n/.exec(raw.toString("latin1").slice(raw.toString("latin1").lastIndexOf("Content-Disposition"))); const s = raw.toString("latin1").lastIndexOf("\r\n\r\n") >= 0 ? raw.indexOf("\r\n\r\n", raw.toString("latin1").lastIndexOf("Content-Disposition")) + 4 : 0; type = m?.[1] ?? "image/png"; bytes = raw.subarray(s, raw.toString("latin1").lastIndexOf("\r\n--")); }
@@ -114,8 +120,21 @@ export async function fakeSupabase(port = 0) {
         const v = vec(mean(a.query)), near = (r: Row[]) => r.filter((x) => mine(x) && x.embedding).map((x) => ({ x, similarity: cos(v, JSON.parse(String(x.embedding))) })).filter((h) => h.similarity > 0.1).sort((p, q) => q.similarity - p.similarity);
         return send(200, { results: near(t.archive_blocks).map(({ x, similarity }) => ({ id: x.id, similarity })), images: near(t.archive_image_meta).map(({ x, similarity }) => ({ block_id: x.block_id, url: x.url, similarity })), videos: [] });
       }
+      if (fn === "video-read") {
+        const b = t.archive_blocks.find((x) => x.id === a.blockId)!, now = () => new Date().toISOString(), row: Row = { user_id: OWNER, video_id: `note:${a.blockId}`, status: "transcribing", error: null, updated_at: now() };
+        if (state.refuse === "video-read") return send(429, { error: "This month's limit for videos ($10) is used up", code: "budget" });
+        t.link_summaries = [...t.link_summaries.filter((x) => x.video_id !== row.video_id), row];
+        setTimeout(() => {
+          if (String(b.content).includes("private")) { Object.assign(row, { status: "error", error: "This video could not be read. It may be private or removed", updated_at: now() }); return; }
+          const url = /https?:\/\/\S+/.exec(String(b.content))![0], yt = url.includes("youtu");
+          if (!yt) objects.set(`archive-library-private/${OWNER}/video-${b.id}.mp4`, { type: "video/mp4", bytes: readFileSync(path.join(dir, "clip.mp4")) });
+          Object.assign(b, { title: yt ? b.title : "Joint a chair without screws", updated_at: now(), content: noteText({ url, old: String(b.content), title: "", author: "Oak Shop", duration: yt ? null : 42, cover: yt ? null : `${base}/storage/v1/object/public/archive-images/${OWNER}/armchair.webp`, points: ["Cut the mortise first", "Glue only the long grain"], shown: "A carpenter fits an oak leg into a seat. The screen says: 8 mm.", transcript: "[0:00] First the mortise.\n\n[0:20] Then the glue.", caption: "Chair joinery #wood" }) });
+          Object.assign(row, { status: "ready", updated_at: now() });
+        }, 900);
+        return send(200, { status: "started" });
+      }
       if (fn === "ai-suggest-tags") return send(200, { suggestions: { [a.blockIds[0]]: [{ tag: "idea", source: "ai", reason: "Pomysł" }, { tag: "dom", source: "neighbours", reason: "Podobne notatki" }, { tag: "pillar:home", source: "ai" }] } });
-      if (fn === "link-preview") return send(200, { previews: Object.fromEntries(a.urls.map((x: string) => [x, x.includes("nytimes") ? { title: "The Journalists' Changing Roles", description: "How reporting moved home.", image: `${base}/storage/v1/object/public/archive-images/${OWNER}/mountains.webp`, site: "New York Times" } : x.includes("youtu") ? { title: "Never Gonna Give You Up", description: null, image: null, site: "YouTube" } : null])) });
+      if (fn === "link-preview") return send(200, { previews: Object.fromEntries(a.urls.map((x: string) => [x, x.includes("nytimes") ? { title: "The Journalists' Changing Roles", description: "How reporting moved home.", image: `${base}/storage/v1/object/public/archive-images/${OWNER}/mountains.webp`, site: "New York Times" } : x.includes("facebook") ? { title: "1.2K views &#xb7; 40 reactions | Chair&#xa0;joinery", description: null, image: null, site: "Facebook" } : x.includes("youtu") ? { title: "Never Gonna Give You Up", description: null, image: null, site: "YouTube" } : null])) });
       return send(404, {});
     }
     const table = /^\/rest\/v1\/(\w+)$/.exec(u.pathname)?.[1] ?? "";
@@ -126,11 +145,12 @@ export async function fakeSupabase(port = 0) {
     const answer = (rows: Row[], h = {}) => (one ? (rows.length === 1 ? send(200, cut(rows[0]), h) : send(406, { code: "PGRST116", message: "not one row" })) : send(200, rows.map(cut), h));
     let rows = t[table].filter(mine);
     for (const [k, v] of u.searchParams) {
-      if (["select", "order", "offset", "limit", "columns"].includes(k)) continue;
+      if (["select", "order", "offset", "limit", "columns", "on_conflict"].includes(k)) continue;
       if (v.startsWith("eq.")) rows = rows.filter((r) => String(r[k]) === v.slice(3));
       else if (v.startsWith("in.(")) { const set = new Set([...v.slice(4, -1).matchAll(/"((?:[^"\\]|\\.)*)"|([^,]+)/g)].map((m) => m[1] ?? m[2])); rows = rows.filter((r) => set.has(String(r[k]))); }
       else if (v.startsWith("ov.{")) { const want = v.slice(4, -1).split(",").map((x) => x.replace(/"/g, "")); rows = rows.filter((r) => (r[k] as string[]).some((x) => want.includes(x))); }
       else if (k === "or") { const any = [...v.slice(1, -1).matchAll(/(\w+)\.ilike\.%(.*?)%(?=,\w+\.ilike|$)/g)]; rows = rows.filter((r) => any.some((m) => String(r[m[1]]).toLowerCase().includes(m[2].toLowerCase()))); }
+      else if (v.startsWith("like.")) rows = rows.filter((r) => String(r[k]).startsWith(v.slice(5).replace(/[%*]$/, "")));
       else if (v === "is.null") rows = rows.filter((r) => r[k] == null);
       else if (v.startsWith("gte.")) rows = rows.filter((r) => String(r[k]) >= v.slice(4));
       else if (v === "not.is.null") rows = rows.filter((r) => r[k] != null);
@@ -140,10 +160,13 @@ export async function fakeSupabase(port = 0) {
       const add = [body()].flat().map((r: Row): Row => { const now = new Date().toISOString(); return { id: crypto.randomUUID(), pillars: [], is_pinned: false, is_starred: false, smart: null, embedding: null, created_at: now, updated_at: now, ...r }; });
       if (state.refuse === table || add.some((r) => String(r.content ?? "").startsWith("REFUSE"))) return send(400, { code: "22P05", message: "refused by the database" });
       if (add.some((r) => !mine(r))) return send(403, { message: "row rules" });
+      const on = u.searchParams.get("on_conflict")?.split(",");
+      if (on) t[table] = t[table].filter((h) => !add.some((r) => on.every((c) => h[c] === r[c])));
       if (add.some((r) => t[table].some((h) => h.id === r.id))) return send(409, { code: "23505", message: "duplicate key" });
       t[table].push(...add);
       return cols ? answer(add) : send(201);
     }
+    if (req.method === "DELETE") { t[table] = t[table].filter((r) => !rows.includes(r)); return send(204); }
     if (req.method === "PATCH" && state.refuse === table) return send(400, { code: "22P05", message: "refused by the database" });
     if (req.method === "PATCH") { for (const r of rows) Object.assign(r, body(), { updated_at: new Date().toISOString() }); return cols ? answer(rows) : send(204); }
     const total = rows.length;

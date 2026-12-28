@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import path from "node:path";
 import { PRIVATE } from "../core/card";
@@ -92,3 +92,32 @@ export async function download(start: string, ownOrigin: string): Promise<Uint8A
 }
 
 export const readPicture = (file: PictureFile) => readFileSync(file.path);
+
+/** The videos AI has watched, as files on this computer: they play here offline and an agent can open them. */
+export class Videos {
+  private missing = new Map<string, number>();
+  private running = new Map<string, Promise<string | null>>();
+  constructor(private readonly dir: string, private readonly cloud: CloudStore) { mkdirSync(dir, { recursive: true }); }
+  path(id: string): string | null { const p = path.join(this.dir, `${id}.mp4`); return /^[0-9a-f-]{36}$/i.test(id) && existsSync(p) ? p : null; }
+  get(id: string): Promise<string | null> {
+    const had = this.path(id);
+    // Not there a moment ago: not asked again on every look.
+    if (had || !/^[0-9a-f-]{36}$/i.test(id) || Date.now() - (this.missing.get(id) ?? 0) < 600_000) return Promise.resolve(had);
+    let p = this.running.get(id);
+    if (!p) {
+      p = this.fetch(id).catch(() => null).then((r) => { if (!r) this.missing.set(id, Date.now()); return r; }).finally(() => this.running.delete(id));
+      this.running.set(id, p);
+    }
+    return p;
+  }
+  private async fetch(id: string): Promise<string | null> {
+    const url = await this.cloud.videoUrl(id), res = url ? await fetch(url, { signal: AbortSignal.timeout(120_000) }) : null;
+    if (!res?.ok) return null;
+    const file = path.join(this.dir, `${id}.mp4`);
+    writeFileSync(`${file}.part`, new Uint8Array(await res.arrayBuffer()));
+    renameSync(`${file}.part`, file);
+    return file;
+  }
+  keepOnly(ids: Set<string>) { for (const f of readdirSync(this.dir)) if (f.endsWith(".mp4") && !ids.has(f.slice(0, -4))) rmSync(path.join(this.dir, f), { force: true }); }
+  forget() { this.missing.clear(); rmSync(this.dir, { recursive: true, force: true }); mkdirSync(this.dir, { recursive: true }); }
+}

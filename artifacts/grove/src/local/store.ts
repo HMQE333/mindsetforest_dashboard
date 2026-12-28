@@ -5,7 +5,7 @@ import { MAX_PICTURE, rowFor, sniffPicture } from "../core/save";
 import type { MeaningResult, NewNote, Note, NotePatch, PictureMeta, Store } from "../core/types";
 import type { Mirror, Waiting } from "./db";
 import type { EyeLike } from "./eye";
-import type { Pictures } from "./files";
+import type { Pictures, Videos } from "./files";
 
 const isOffline = (e: unknown) => /fetch failed|failed to fetch|network|ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|timeout|aborted|socket/i.test(e instanceof Error ? e.message : String(e));
 /** The database looked at it and said no; sending it again changes nothing. Anything else is worth another try. */
@@ -31,7 +31,7 @@ export class LocalStore implements Store {
   private refused = new Map<string, { why: string; at: number }>();
   private dropped = new Map<string, Waiting>();
   private readonly changed: () => void;
-  constructor(readonly mirror: Mirror, readonly cloud: CloudStore, readonly pics: Pictures, readonly eye: EyeLike, changed: () => void, private readonly hasSession: () => boolean) {
+  constructor(readonly mirror: Mirror, readonly cloud: CloudStore, readonly pics: Pictures, readonly videos: Videos, readonly eye: EyeLike, changed: () => void, private readonly hasSession: () => boolean) {
     this.changed = () => { this.rev++; changed(); };
   }
 
@@ -55,7 +55,7 @@ export class LocalStore implements Store {
     const before = this.mirror.get("owner");
     if (before && before !== owner) {
       if (this.mirror.waiting().length) { await this.cloud.signOut(); throw new Error(`Notes of ${before} are still waiting to be sent. Sign in as them first.`); }
-      this.mirror.forget(); this.pics.forget(); this.changed();
+      this.mirror.forget(); this.pics.forget(); this.videos.forget(); this.changed();
     }
     this.mirror.set("owner", owner);
     void this.sync();
@@ -68,7 +68,7 @@ export class LocalStore implements Store {
       await this.syncing;
       await this.cloud.signOut();
       this.mirror.forget();
-      this.pics.forget();
+      this.pics.forget(); this.videos.forget();
       this.refused.clear(); this.dropped.clear();
     } finally { this.leaving = false; }
     this.changed();
@@ -205,6 +205,17 @@ export class LocalStore implements Store {
     return had;
   }
 
+  async readVideo(id: string) {
+    if (this.mirror.note(id)?.waiting) throw new Error("This note is still waiting to be sent");
+    await this.net(() => this.cloud.readVideo(id));
+  }
+  videoStates() { return this.net(() => this.cloud.videoStates()); }
+  /** From this computer; a file that is not here yet is fetched first. */
+  async videoUrl(id: string) {
+    const n = this.mirror.note(id);
+    return n && cardOf(n).video && (await this.videos.get(id)) ? `/api/video?id=${id}` : null;
+  }
+
   // -- keeping up ---------------------------------------------------------------------------
   private syncing: Promise<void> | null = null;
   sync(): Promise<void> { return (this.syncing ??= this.run().catch(() => undefined).finally(() => { this.syncing = null; })); }
@@ -226,7 +237,7 @@ export class LocalStore implements Store {
       this.changed();
     }
     // One of these failing does not hold up the others.
-    for (const step of [() => this.fetchVectors(), () => this.fetchPictures(), () => this.lookAtPictures()]) if (!this.leaving) await step().catch(() => undefined);
+    for (const step of [() => this.fetchVectors(), () => this.fetchPictures(), () => this.fetchVideos(), () => this.lookAtPictures()]) if (!this.leaving) await step().catch(() => undefined);
   }
 
   /** What was saved without a connection, oldest first. */
@@ -279,6 +290,15 @@ export class LocalStore implements Store {
     const todo = this.pictureUrls().filter((u) => !u.startsWith(PENDING) && !this.pics.have(u) && !this.pics.failedLately(u));
     let next = 0;
     await Promise.all(Array.from({ length: 4 }, async () => { while (next < todo.length && !this.leaving) await this.pics.get(todo[next++]).catch(() => null); }));
+  }
+  private async fetchVideos() {
+    const notes = this.mirror.notes(), here = new Set(notes.map((n) => n.id));
+    this.videos.keepOnly(here);
+    for (const n of notes) {
+      if (this.leaving) return;
+      const v = cardOf(n).video;
+      if (v?.shown && !/youtu/i.test(v.url)) await this.videos.get(n.id);
+    }
   }
   private async lookAtPictures() {
     if (this.eye.state !== "on") return;

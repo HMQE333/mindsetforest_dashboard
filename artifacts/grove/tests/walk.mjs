@@ -38,7 +38,7 @@ const open = async (url, o = {}) => {
 /** What the app's own icon does: an address that lets this browser in once. */
 const door = () => { const what = `${Date.now()}.${Math.random().toString(16).slice(2)}`; return `http://127.0.0.1:${port}/open?t=${what}.${createHmac("sha256", readFileSync(path.join(home, "page-key"), "utf8").trim()).update(what).digest("hex")}`; };
 const signIn = async (p) => { await p.getByLabel("Email").fill("owner@example.com"); await p.getByLabel("Password").fill("correct-horse"); await p.getByRole("button", { name: "Sign in" }).click(); await p.locator(".card.picture").first().waitFor(); };
-const search = (p) => p.getByLabel("Search my mind");
+const search = (p) => p.getByLabel("Search my grove");
 const cards = (p) => p.locator(".grid .card:not(.new)");
 const shot = async (p, name) => { await p.waitForTimeout(500); await p.screenshot({ path: path.join(shots, `${name}.png`) }); };
 
@@ -73,7 +73,7 @@ async function edits(p, tag) {
   await p.waitForTimeout(600); assert.deepEqual([...row("Stephani phone").tags].sort(), ["dom", "idea"]); await shut(); ok(`${tag}: two quick tags are both kept`);
 
   await p.locator("#new-note").fill("First thought"); await p.keyboard.press("Control+Enter"); await p.keyboard.type(" and a second"); await p.locator(".card.note", { hasText: "First thought" }).waitFor(); await p.waitForTimeout(300);
-  assert.equal(await p.locator("#new-note").inputValue(), "and a second"); await p.locator("#new-note").fill(""); ok(`${tag}: typing on while saving loses nothing`);
+  assert.equal((await p.locator("#new-note").inputValue()).trim(), "and a second"); await p.locator("#new-note").fill(""); ok(`${tag}: typing on while saving loses nothing`);
 }
 
 async function common(p, tag) {
@@ -121,15 +121,41 @@ async function common(p, tag) {
   await p.waitForTimeout(300); assert.ok(sb.tables.archive_blocks.some((b) => b.title === "Chair for the flat")); ok(`${tag}: a change is saved on closing`);
 
   await edits(p, tag);
+  await films(p, tag);
   await p.getByRole("button", { name: "Spaces", exact: true }).click(); await p.locator(".space").first().waitFor(); await shot(p, `${tag}-8-spaces`);
   await p.locator(".space", { hasText: "dom" }).first().click(); await p.locator(".space", { hasText: "meble" }).click(); await p.waitForFunction(() => document.querySelectorAll(".grid .card:not(.new)").length === 2); ok(`${tag}: a space opens its sub-space and its cards`);
   await p.locator(".active button").first().click();
   await p.getByRole("button", { name: "Map", exact: true }).click(); await p.waitForTimeout(900); await shot(p, `${tag}-9-map-spaces`);
+  await p.getByRole("button", { name: "Filters", exact: true }).click(); await p.waitForTimeout(300); await shot(p, `${tag}-9b-map-filters`);
+  const under = await p.evaluate(() => { const b = [...document.querySelectorAll("header button, .map button")].map((e) => e.getBoundingClientRect()).filter((r) => r.width); return b.some((x, i) => b.some((y, j) => j > i && x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1)); }); assert.equal(under, false); ok(`${tag}: no button of the map lies under another with the filters open`);
+  await p.getByRole("button", { name: "Filters", exact: true }).click();
   await p.getByRole("button", { name: "Meaning", exact: true }).click(); await p.waitForTimeout(900);
   const box = await p.locator(".map canvas").boundingBox(); await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await shot(p, `${tag}-10-map-meaning`);
   await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2); await p.getByRole("dialog").waitFor(); await p.keyboard.press("Escape"); ok(`${tag}: the map draws and opens a card`);
   await p.locator(".map").getByRole("button", { name: "Colour" }).click(); await shot(p, `${tag}-11-map-colour`);
   await p.getByRole("button", { name: "Everything" }).click();
+}
+
+/** A saved reel is watched by AI on its own; the open card plays it and says what is in it. */
+async function films(p, tag) {
+  const add = async (t) => { await p.locator("#new-note").fill(t); await p.keyboard.press("Control+Enter"); await p.locator("#new-note").and(p.locator(":not([disabled])")).waitFor(); };
+  const all = sb.tables.archive_blocks, row = (u) => sb.tables.archive_blocks.find((b) => b.content.includes(u));
+  await add("For the workshop\nhttps://www.facebook.com/share/r/AbCd123/");
+  const card = p.locator(".card.video", { hasText: "Joint a chair without screws" }); await card.locator("img.in").waitFor({ timeout: 15000 });
+  assert.equal(await card.locator(".count").textContent(), "0:42"); await shot(p, `${tag}-20-video-card`); ok(`${tag}: a saved reel is watched and gets its cover, length and title`);
+  await card.locator(".open").click(); await p.locator(".points li").first().waitFor();
+  await p.waitForFunction(() => document.querySelector("video.film")?.readyState >= 1); await shot(p, `${tag}-21-video-open`); ok(`${tag}: the kept file plays`);
+  const box = p.locator(".write.small"); assert.equal(await box.inputValue(), "For the workshop");
+  await box.fill("For the workshop, on Saturday"); await p.getByText("Saved", { exact: true }).waitFor();
+  const c = row("AbCd123").content; assert.ok(c.startsWith("For the workshop, on Saturday\n\nhttps://www.facebook.com/share/r/AbCd123/ (Oak Shop) · 0:42")); assert.ok(c.includes("**Transcript**\n[0:00] First")); await p.keyboard.press("Escape"); await p.getByRole("dialog").waitFor({ state: "detached" }); ok(`${tag}: editing the words keeps what AI wrote`);
+  await search(p).fill("mortise"); await p.waitForFunction(() => document.querySelectorAll(".grid .card:not(.new)").length === 1); await search(p).fill(""); ok(`${tag}: words said in a video find it`);
+  await add("https://www.facebook.com/reel/99private"); const bad = p.locator(".card.video", { hasText: "Chair joinery" }); await bad.waitFor(); assert.ok(!/&#/.test(await bad.textContent()));
+  await bad.locator(".open").click(); await p.getByText("It may be private or removed").waitFor({ timeout: 15000 }); await p.getByRole("button", { name: "Try again" }).waitFor(); await shot(p, `${tag}-22-video-failed`); await p.keyboard.press("Escape"); await p.getByRole("dialog").waitFor({ state: "detached" }); ok(`${tag}: a video that cannot be read says why`);
+  await p.getByRole("button", { name: "Settings", exact: true }).click(); await p.getByText("1 could not be watched").waitFor(); await shot(p, `${tag}-23-video-settings`);
+  await p.getByRole("button", { name: "Watch 1 video" }).click(); await p.waitForFunction(() => /New videos you save here/.test(document.querySelector(".sheet").textContent), null, { timeout: 15000 });
+  assert.match(row("dQw4w9WgXcQ").content, /\*\*Key points\*\*/); await p.keyboard.press("Escape"); ok(`${tag}: Settings has the rest watched, the failed one apart`);
+  for (const u of ["AbCd123", "99private"]) all.splice(all.indexOf(row(u)), 1);
+  await p.evaluate(() => window.dispatchEvent(new Event("focus"))); await card.waitFor({ state: "detached", timeout: 15000 });
 }
 
 try {

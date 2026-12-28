@@ -14,7 +14,7 @@ export default function SignIn({ onDone }: { onDone: () => void }) {
   return (
     <main className="signin">
       <form onSubmit={go}>
-        <h1>Open my mind…</h1>
+        <h1>Open my grove…</h1>
         <p>Use your MindsetForest account.</p>
         <label>Email<input name="email" type="email" autoComplete="username" required autoFocus /></label>
         <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
