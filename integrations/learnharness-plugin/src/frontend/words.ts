@@ -1,4 +1,4 @@
-import type { Board } from "../shared/types.ts";
+import type { AuthorJob, Board } from "../shared/types.ts";
 import { h, rewriter, type Life } from "./dom.ts";
 import { t } from "./i18n.ts";
 
@@ -10,6 +10,8 @@ export function besideBoard({ say, steps }: Said): { text: string; more: string 
 	const { caption = "", look: own = "" } = steps.length === 1 ? steps[0]! : {}, first = say || caption, look = first.includes(own) ? "" : own; // never the same sentence twice
 	return { text: look ? [first && ended(first), look].filter(Boolean).join(" ") : first, more: say && caption !== say ? caption : "" };
 }
+/** Why a new box that is ready is only offered, in one line for the learner; "" when nothing is held against it. */
+export const whyOffered = ({ differs, doubt }: Pick<AuthorJob, "differs" | "doubt">): string => (differs !== undefined ? [t("boxDiffers"), differs] : doubt !== undefined ? [t("boxDoubt"), doubt] : []).filter(Boolean).join(" ");
 export const underPicture = (steps: Said["steps"], now: Said["steps"][number] | undefined): string => (steps.length > 1 && now ? (now.look ? [now.caption && ended(now.caption), now.look].filter(Boolean).join(" ") : now.caption) : "");
 
 /** What is said beside a picture: heading and sentences, and what they are worth by now. The same in the panel

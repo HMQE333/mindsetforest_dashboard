@@ -13,7 +13,7 @@ import { keyAndAddress, rights } from "../../src/frontend/settings-page.ts";
 import { thinkingText, viewIn, waited } from "../../src/frontend/stage.ts";
 import { createSilence, talkKeys, voiceTrouble } from "../../src/frontend/voice.ts";
 import { widthFor } from "../../src/frontend/wide-panel.ts";
-import { besideBoard, underPicture } from "../../src/frontend/words.ts";
+import { besideBoard, underPicture, whyOffered } from "../../src/frontend/words.ts";
 import { isStopgap, WIDE_FROM } from "../../src/shared/picture.ts";
 
 const later = () => { let done!: (value: string) => void; const promise = new Promise<string>((r) => { done = r; }); return { promise, done }; };
@@ -25,6 +25,16 @@ test("words in frames count as a description only while the picture is being dra
 	assert.equal(isStopgap(board("bars", "writing")), false);
 	assert.equal(isStopgap(null), false);
 	assert.deepEqual([allWords.onlyWords!.pl, allWords.onlyWords!.en], ["Na razie opis. Obraz powstaje.", "Only a description for now. The picture is being drawn."]);
+});
+test("a box that is only offered says why, and one without a doubt says nothing", () => {
+	setLang("pl");
+	assert.equal(whyOffered({}), "");
+	assert.equal(whyOffered({ doubt: "" }), "Nie pojawił się sam: nie wszystko w nim udało się potwierdzić albo obecny obraz odpowiada równie dobrze.");
+	assert.match(whyOffered({ doubt: "Sprężyny mogą być inne." }), /równie dobrze\. Sprężyny mogą być inne\.$/);
+	assert.match(whyOffered({ doubt: "", differs: "Tu jest ich pięć." }), /^Pokazuje coś inaczej.* Tu jest ich pięć\.$/);
+	// No promise that it takes the place by itself, for it may not.
+	assert.ok(!/sam zajmie/.test(allWords.stopgap!.pl) && !/by itself/.test(allWords.stopgap!.en));
+	setLang("en");
 });
 test("what to look at in a picture stands with that picture", () => {
 	const one = { caption: "Długo nic", look: "Porównaj oba słupki." }, two = { caption: "Potem nagle!", look: "" };

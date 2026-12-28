@@ -16,7 +16,7 @@ import { waited } from "./stage.ts";
 import { chip, problemCard, type Shell } from "./ui.ts";
 import { mountVoice } from "./voice.ts";
 import { openWidePanel } from "./wide-panel.ts";
-import { mountWords } from "./words.ts";
+import { mountWords, whyOffered } from "./words.ts";
 
 type AuthorAction = "accept" | "cancel" | "start";
 /** A failure from before this page was opened is history, not news. */
@@ -143,7 +143,7 @@ export function mountBoard(root: HTMLElement, deps: { api: Api; ui: PluginUi; sh
 			return;
 		}
 		const offer = (label: WordKey, action: AuthorAction, kind: "primary" | "quiet") => button({ label: t(label), kind, id: `author-${action}`, run: () => act(action) });
-		if (job.state === "ready" && job.box) fill(author, h("div", { class: "mfc-notice mfc-notice-ready" }, h("p", {}, h("strong", {}, t("boxReady", { box: pick(job.box.title) })), ` ${pick(job.box.says)}`), job.differs !== undefined && h("p", {}, `${t("boxDiffers")}${job.differs ? ` ${job.differs}` : ""}`), job.differs === undefined && job.doubt !== undefined && h("p", {}, `${t("boxDoubt")}${job.doubt ? ` ${job.doubt}` : ""}`), h("div", { class: "mfc-row" }, offer("showBox", "accept", "primary"), offer("notNow", "cancel", "quiet"))));
+		if (job.state === "ready" && job.box) fill(author, h("div", { class: "mfc-notice mfc-notice-ready" }, h("p", {}, h("strong", {}, t("boxReady", { box: pick(job.box.title) })), ` ${pick(job.box.says)}`), !!whyOffered(job) && h("p", {}, whyOffered(job)), h("div", { class: "mfc-row" }, offer("showBox", "accept", "primary"), offer("notNow", "cancel", "quiet"))));
 		else if (job.state === "failed") fill(author, h("div", { class: "mfc-notice" }, h("p", {}, t("boxFailed")), job.error && h("p", { class: "mfc-hint" }, job.error), h("div", { class: "mfc-row" }, offer("tryAgain", "start", "quiet"))));
 		// Said for as long as they like: nobody may wonder where the other picture went.
 		else if (job.shown) fill(author, h("div", { class: "mfc-notice mfc-notice-ready", role: "status" }, h("p", {}, t("stopgapGone")), h("div", { class: "mfc-row" }, button({ label: t("showStopgap"), kind: "quiet", id: "show-stopgap", run: () => change(() => api.call("board.back", { boardId: board.id, view: store.view })) }), offer("understood", "cancel", "quiet"))));
