@@ -293,9 +293,11 @@ If everything holds, answer OK and then how the board opens the box for this que
 		onState({ state: attempt === 1 ? "writing" : "repairing", attempt: Math.min(attempt, MAX_ATTEMPTS) });
 		const prompt = attempt === 1 ? request : `${request}\n\n${source ? `YOUR LAST VERSION:\n\`\`\`python\n${source}\n\`\`\`\n\n` : ""}IT DID NOT PASS:\n${trouble}\n\nFind the cause, not only the line, and check that the same mistake is nowhere else. Write the whole corrected source in one code block.`;
 		// A correction from the truth round is this attempt's version: no other call is needed to have one.
-		const written = corrected ?? await ask(prompt, sheet, "THE IMAGE shows your last version: moments of its film, and its ends."), reused = !corrected && nearest && !/class\s+\w+\s*\(\s*Box\s*\)/.test(written) ? jsonIn(written, "reuse") : undefined;
+		const written = corrected ?? await ask(prompt, sheet, "THE IMAGE shows your last version: moments of its film, and its ends.").catch((error) => { signal.throwIfAborted(); if (best) return ""; throw error; }), reused = !corrected && nearest && !/class\s+\w+\s*\(\s*Box\s*\)/.test(written) ? jsonIn(written, "reuse") : undefined;
 		corrected = undefined;
 		signal.throwIfAborted();
+		// Its author does not answer any more, and there is a version to show.
+		if (!written && best) break;
 		if (isObject(reused)) {
 			const { step, wrong } = await opening(engine, nearest!, reused.reuse, wanted.lang, signal), words = step && await answering(s, engine, nearest!, step, reused.reuse, wanted, [], signal);
 			if (step && (!words!.wrong || (words!.differs !== undefined && last))) { hand({ ...howToOpen(step), ...words }, false); return nearest!; }
@@ -320,12 +322,16 @@ If everything holds, answer OK and then how the board opens the box for this que
 				if (wrong) { again(attempt, `Somebody looked at the film, and the drawing is wrong: ${wrong}`, film); continue; }
 			}
 			if (table?.length) {
+				const before = best;
+				// Until its author has read the numbers, too: if no answer comes, a version that somebody found right is not lost.
+				if (looked) best = { source, id: manifest.id, open, own, doubt: true };
 				const said = await ask(truth(source, tableText(table, manifest), texts, otherNumbers(texts, table[0], manifest), atTheEnds(table, manifest), own = ownNumbers(texts, table[0], `${wanted.asked} ${claims}`), `${measured(table[0])}${small ? `\n\nSOMEBODY LOOKED AT THE FILM and found nothing untrue, only this of its measures: ${small}` : ""}`), film, "THE IMAGE shows your box: moments of its film from left to right, the largest is the end; under them the main slider at both ends, and the narrow view."), verdict = verdictIn(said);
 				if (!verdict) open = jsonIn(said, "params");
 				signal.throwIfAborted();
 				if (verdict) {
 					corrected = verdict.source;
 					// Seen and found right, and its author would only have it larger, or gives no reason: until the correction holds, this one is the best there is.
+					best = before;
 					if (verdict.size || (looked && verdict.source && !verdict.wrong)) best = { source, id: manifest.id, open, own, doubt: !verdict.size };
 					if (corrected && last) tries = Math.min(MAX_ATTEMPTS + MORE_ROUNDS, attempt + 1);
 					again(attempt, verdict.size ? `Only its measures: ${verdict.wrong}` : `The numbers of the box contradict the request: ${verdict.wrong || "see the corrected source"}`, film);
@@ -354,6 +360,7 @@ If everything holds, answer OK and then how the board opens the box for this que
 				// It can be drawn, and a word is cut or a plot too flat: such a remark alone never costs the box.
 				if (last && (error.stage === "frame" || error.stage === "render")) tries = Math.min(MAX_ATTEMPTS + MORE_ROUNDS, attempt + 1);
 			} else if (error instanceof EngineGone && (error.why === "exit" || error.why === "timeout")) again(attempt, "It ran for much too long or used too much memory, and had to be stopped.");
+			else if (best) break;
 			else throw error;
 		}
 	}

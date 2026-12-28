@@ -233,3 +233,12 @@ test("a last look that cannot be read is asked for once more; after that no word
 	assert.deepEqual([second.opens.say, second.opens.instead, second.opens.doubt, second.opens.seen], ["Zostają najtwardsze. Lekarz tego nie zauważa.", [0], undefined, true]);
 	assert.match(second.prompts.at(-1)!, /IMAGES: 1 is the NEW picture; 2 is the NEW picture in the narrow view; 3 is OLD PICTURE 1\./);
 });
+test("a model that stops answering does not cost a version that somebody found right", async () => {
+	const broken = (n: number) => { throw new Error(`no answer ${n}`); }, answers = [source("right one"), saw()] as string[];
+	Object.defineProperty(answers, "shift", { value: () => (answers.length ? answers.splice(0, 1)[0] : broken(3)) });
+	const r = await write(answers, { eyes: true });
+	assert.deepEqual([/right one/.test(r.saved[0] ?? ""), r.opens.doubt, r.opens.seen], [true, "", undefined]);
+	const none = [source("right one"), saw({ wrong: "a gap" })] as string[];
+	Object.defineProperty(none, "shift", { value: () => (none.length ? none.splice(0, 1)[0] : broken(3)) });
+	assert.match((await write(none, { eyes: true })).error!.message, /no answer/);
+});
