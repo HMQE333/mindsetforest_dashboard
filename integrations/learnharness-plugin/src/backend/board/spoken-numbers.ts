@@ -6,8 +6,57 @@ import { languageOf } from "./words.ts";
 
 const HUNDREDS: [RegExp, number][] = [[/^(?:dwieście|dwustu)$/, 200], [/^(?:trzysta|trzystu)$/, 300], [/^(?:czterysta|czterystu)$/, 400], [/^(?:pięćset|pięciuset)$/, 500], [/^(?:sześćset|sześciuset)$/, 600], [/^(?:siedemset|siedmiuset)$/, 700], [/^(?:osiemset|ośmiuset)$/, 800], [/^(?:dziewięćset|dziewięciuset)$/, 900]];
 const SCALES: [RegExp, number][] = [[/^(?:tysiąc\p{L}*|tysięc\p{L}*|tys|thousand)$/u, 1000], [/^(?:milion\p{L}*|mln|million)$/u, 1e6]];
-export function numbersSaid(text: string): number[] {
-	const all = pieces(text), polish = languageOf(text) !== "en", out: number[] = [];
+/** Polish prices as they are spoken: "złoty osiemdziesiąt" is 1.80, "dwa pięćdziesiąt" 2.50, "pięćdziesiąt groszy" 0.50. Written with digits before anything
+ * else is read; `doubtful` when the same words may also be two numbers ("pięć złotych dwadzieścia minut"): then both readings are given. */
+function prices(text: string): { text: string; also: number[]; doubtful: boolean } {
+	const tokens = [...text.matchAll(/\d+(?:[.,]\d+)?|\p{L}+/gu)].map((m) => ({ word: m[0].normalize("NFC").toLowerCase(), from: m.index, to: m.index + m[0].length })), joined = (i: number) => i > 0 && i < tokens.length && /^\s+$/.test(text.slice(tokens[i - 1]!.to, tokens[i]!.from));
+	const ZL = /^(?:zł|złot(?:y|e|ych|ego|ym))$/, GR = /^(?:gr|grosz(?:e|y|a|ach|ami)?)$/, ENDS = /^(?:za|od|do|na|po|w|a|i|ale|plus|i|to|więc|czy|taniej|drożej|razem|teraz|kosztuj\p{L}*|sztuka|kilo|litr)$/u;
+	/** One to ninety-nine at this place, and where it ends. */
+	const small = (i: number): { value: number; next: number } | undefined => {
+		const word = tokens[i]?.word;
+		if (!word) return undefined;
+		const one = /^\d+$/.test(word) ? Number(word) : amounts([word], true)[0]?.value;
+		if (!one || one > 99 || one % 1) return undefined;
+		const unit = one >= 20 && one % 10 === 0 && !/^\d/.test(word) && joined(i + 1) ? /^jed(?:en|na|no)$/.test(tokens[i + 1]!.word) ? 1 : amounts([tokens[i + 1]!.word], true)[0]?.value : undefined;
+		return unit && unit < 10 && unit % 1 === 0 ? { value: one + unit, next: i + 2 } : { value: one, next: i + 1 };
+	};
+	const inZloty = /(?<!\p{L})(?:zł|złot\p{L}+)(?!\p{L})/iu.test(text), priced = /(?<!\p{L})(?:zł|złot\p{L}+|grosz\p{L}*|cen\p{L}+|kosztuj\p{L}*|płac\p{L}+|kaucj\p{L}+)(?!\p{L})/iu.test(text), out: string[] = [], also: number[] = [];
+	let at = 0, doubtful = false;
+	const write = (from: number, to: number, value: number) => { out.push(text.slice(at, tokens[from]!.from), String(Number(value.toFixed(2)))); at = tokens[to]!.to; };
+	for (let i = 0; i < tokens.length; i++) {
+		// The end of "three hundred" is no price of its own.
+		const whole = i && joined(i) && amounts([tokens[i - 1]!.word], true).length ? undefined : small(i), coin = whole ? whole.next : i, named = (!whole || joined(coin)) && ZL.test(tokens[coin]?.word ?? "");
+		if (!whole && /^złotówk(?:a|ę|i)$|^złotówce$/.test(tokens[i]!.word)) { write(i, i, 1); continue; }
+		// Where everything is told in grosze they are the unit, and five of them are five.
+		if (whole && joined(coin) && GR.test(tokens[coin]!.word)) { if (inZloty) write(i, coin, whole.value / 100); i = coin; continue; }
+		if (named && (whole || tokens[i]!.word === "złoty")) {
+			let k = coin + 1;
+			if (joined(k) && tokens[k]!.word === "i") k++;
+			const rest = joined(k) ? small(k) : undefined, said = rest && joined(rest.next) && GR.test(tokens[rest.next]!.word);
+			if (rest && (said || rest.value >= 10)) {
+				const value = (whole?.value ?? 1) + rest.value / 100, last = said ? rest.next : rest.next - 1, after = joined(last + 1) ? tokens[last + 1]!.word : "";
+				if (!said && after && !ENDS.test(after)) { doubtful = true; also.push(value); i = last; continue; }
+				write(i, last, value); i = last; continue;
+			}
+		}
+		// "Two fifty", without the coin.
+		const cents = whole && whole.value < 10 && joined(coin) && !/^\d/.test(tokens[coin]!.word) ? small(coin) : undefined;
+		if (cents && cents.value >= 10) {
+			const value = whole!.value + cents.value / 100, after = joined(cents.next) ? tokens[cents.next]!.word : "";
+			if (priced && (!after || ENDS.test(after) || ZL.test(after))) write(i, cents.next - 1, value); else { doubtful = true; also.push(value); }
+			i = cents.next - 1;
+		}
+	}
+	return { text: out.join("") + text.slice(at), also, doubtful };
+}
+/** Whether the amounts in it can be read in more than one way. Nothing is refused for a reading of ours. */
+export const doubtfulNumbers = (text: string): boolean => languageOf(text) !== "en" && prices(text).doubtful;
+export function numbersSaid(asked: string): number[] {
+	const { text, also } = languageOf(asked) === "en" ? { text: asked, also: [] } : prices(asked);
+	return [...new Set([...readNumbers(text, languageOf(asked) !== "en"), ...also])];
+}
+function readNumbers(text: string, polish: boolean): number[] {
+	const all = pieces(text), out: number[] = [];
 	const scaleOf = (word: string | undefined) => SCALES.find(([form]) => form.test(word ?? ""))?.[1];
 	const valueOf = (word: string | undefined) => (word === undefined ? undefined : HUNDREDS.find(([form]) => form.test(word))?.[1] ?? amounts([word], polish)[0]?.value);
 	for (let i = 0; i < all.length; i++) {
