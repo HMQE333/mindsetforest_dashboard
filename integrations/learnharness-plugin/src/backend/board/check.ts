@@ -305,6 +305,8 @@ export function drawnWords(rows: readonly FactRow[]): string[] {
 	const seen = new Set<string>();
 	return rows.flatMap((row) => [...(row.texts ?? [])].filter(({ text }) => isWord(text)).sort((a, b) => (b.at?.[1] ?? 0) - (a.at?.[1] ?? 0)).map(({ text, color, beside, at, gone }) => `${brief(text)}${beside && !["black", "white", "grey"].includes(beside) ? ` at something ${beside}` : !["white", "grey", "black"].includes(color) ? ` in ${color}` : ""}${gone ? ", an empty outline" : ""}${at ? ` (${at.map(Math.round).join("/")})` : ""}`)).filter((line) => !seen.has(line) && seen.add(line)).slice(0, 40);
 }
+/** The name of a drawn thing with the color that the thing has. */
+const tinted = (row: FactRow | undefined) => (word: string): string => { const color = row?.tints?.find(({ name }) => brief(name) === word)?.color; return color ? `${word} ${color === "empty outline" ? "at an empty outline" : `at something ${color}`}` : word; };
 /** Every word of the board in one numbered list, so that any two of them can be held against each other. */
 export function everyWord(r: Reading): string {
 	const rows = sides(r.plan.steps, r.rows), out: string[] = [], many = r.plan.steps.length > 1;
@@ -313,7 +315,7 @@ export function everyWord(r: Reading): string {
 		const { here, there } = rows[i]!, at = many ? `picture ${i + 1}, ` : "", drawn = here?.texts?.length ? drawnWords([here]) : undefined;
 		out.push(`${at}caption: ${step.caption}`, ...(step.look ? [`${at}look: ${step.look}`] : []));
 		const named = (all: Params) => Object.entries(all).filter(([name]) => { const spec = r.manifests[i]!.params[name]; return !!spec && (spec.type === "text" ? !isGiven(name, spec) && !isFormula(spec.default) : spec.type === "list" && spec.item === "text") && isUsed(spec, all, r.manifests[i]!); }).flatMap(([, value]) => value as string | string[]).filter((text) => text && isWord(text)).map(brief);
-		const mine = drawn ?? named(step.params), theirs = step.compare ? (there?.texts?.length ? drawnWords([there]) : named({ ...step.params, ...step.compare.params })).filter((word) => !mine.includes(word)) : [];
+		const mine = drawn ?? named(step.params).map(tinted(here)), theirs = step.compare ? (there?.texts?.length ? drawnWords([there]) : named({ ...step.params, ...step.compare.params }).map(tinted(there))).filter((word) => !mine.includes(word)) : [];
 		out.push(...mine.map((word) => `${at}in the picture${step.compare ? `, "${step.compare.name}"` : ""}: ${word}`), ...theirs.map((word) => `${at}in the picture, "${step.compare!.other}": ${word}`));
 	});
 	return out.slice(0, 70).map((line, k) => `${k + 1} ${line}`).join("\n");
@@ -330,7 +332,7 @@ export function checkPrompt(r: Reading): string {
 		...(r.plan.steps.length > 1 ? ["The pictures stand on one board: the same quantity has the same value in each, at every place that both show."] : []),
 		`TITLE: ${brief(r.plan.title)}\nSAY: ${brief(r.plan.say)}`,
 		...(r.plan.missing ? [`No ready picture shows all of it, and they are told so elsewhere. An explanation that goes beyond the picture is allowed; do not remove it. What a full picture would show, for the answer: ${quoted(r.plan.missing.slice(0, 400))}`] : []),
-		`EVERY WORD, numbered${r.rows.some((row) => row.texts?.length) ? "; behind a word its color or that of the thing it stands at, and its place in % from the left and from below" : ""}:\n${everyWord(r)}`,
+		`EVERY WORD, numbered${r.rows.some((row) => row.texts?.length || row.tints?.length) ? "; behind a word its color or that of the thing it stands at, and where known its place in % from the left and from below" : ""}:\n${everyWord(r)}`,
 		...(certain.length ? [`THE PROGRAM FOUND:\n${list(certain)}`] : []),
 		...(look.length ? [`LOOK AT THIS, it may be right:\n${list(look)}`] : []),
 		`LANGUAGE of the words: ${r.lang ? NAMES[r.lang] : "the one they asked in"}.`,

@@ -94,6 +94,9 @@ test("the reader gets every word of the board in one numbered list, each with it
 	const r = readingOf([step({ look: "Porównaj słupki.", compare: { params: { names: ["miasto", "las"] }, name: "teraz", other: "dawniej" } })], { say: "W mieście jest tłok. Na wsi jest cicho." }, [[{ text: "wieś", color: "white", beside: "green", at: [12, 20] }, { text: "miasto", color: "white", beside: "red", at: [12, 80] }, { text: "10", color: "grey" }], [{ text: "miasto", color: "white", beside: "red", at: [12, 80] }, { text: "las", color: "green" }]]);
 	assert.deepEqual(everyWord(r).split("\n"), ["1 title: Miasto i wieś", "2 say: W mieście jest tłok.", "3 say: Na wsi jest cicho.", "4 caption: Miasto ma więcej", "5 look: Porównaj słupki.", '6 in the picture, "teraz": "miasto" at something red (12/80)', '7 in the picture, "teraz": "wieś" at something green (12/20)', '8 in the picture, "dawniej": "las" in green']);
 	assert.ok(checkPrompt(r).includes("6 in the picture"));
+	const named = readingOf([step()]);
+	named.rows = [{ ...named.rows[0]!, tints: [{ name: "miasto", color: "blue" }, { name: "wieś", color: "empty outline" }] }];
+	assert.match(everyWord(named), /"miasto" at something blue\n.*"wieś" at an empty outline/);
 	// An engine that does not tell the colors: the names all the same.
 	assert.match(everyWord(readingOf([step()])), /in the picture: "miasto"\n.*in the picture: "wieś"/);
 	for (const system of [CHECK_SYSTEM, SIGHT_SYSTEM]) for (const key of ["clash", "short", "color"]) assert.match(system, new RegExp(`"${key}": "`));
