@@ -49,7 +49,7 @@ describe("voice mode helpers", () => {
 
   it("pretty-prints OpenRouter model slugs", () => {
     expect(prettyModelName("anthropic/claude-sonnet-5.5")).toBe("Claude Sonnet 5.5");
-    expect(prettyModelName("google/gemini-3.5-flash-lite:nitro")).toBe("Gemini 2.5 Flash");
+    expect(prettyModelName("google/gemini-2.5-flash:nitro")).toBe("Gemini 2.5 Flash");
   });
 });
 
