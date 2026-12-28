@@ -583,12 +583,14 @@ const landed = async (host: BoardHost) => { await host.call("board.ask", { scope
 test("the words of the board stay beside a new picture; only the sentence that sent the eye to the old one changes", async () => {
 	const own = "Klucz poznaje się po ząbkach. Popatrz, jak szpilki stają w rzędzie.", host = await stopgap({ n: 0 }, 0, {}, own);
 	try {
-		assert.equal((await landed(host)).say, "Klucz podnosi szpilki do jednej linii. Popatrz, jak szpilki stają w rzędzie.");
+		const now = await landed(host);
+		assert.deepEqual([now.say, now.steps[0]!.look], ["Klucz podnosi szpilki do jednej linii.", "Popatrz, jak szpilki stają w rzędzie."]);
 	} finally { await host.close(); }
 	// A statement does not go with the picture it pointed at: whoever sees both boards writes it without that.
 	const held = await stopgap({ n: 0 }, 0, { say: "Klucz podnosi szpilki do jednej linii. Zły klucz nie obróci zamka, co widać na drzewie." }, own, swapSays({ words: { "Klucz podnosi szpilki do jednej linii.": "HOLDS", "Zły klucz nie obróci zamka, co widać na drzewie.": "POINTS" }, fix: { words: { "Zły klucz nie obróci zamka, co widać na drzewie.": "Zły klucz nie obróci zamka.", "Klucz podnosi szpilki do jednej linii.": "Klucz robi coś innego." } } }), true);
 	try {
-		assert.equal((await landed(held)).say, "Klucz podnosi szpilki do jednej linii. Zły klucz nie obróci zamka. Popatrz, jak szpilki stają w rzędzie.");
+		const now = await landed(held);
+		assert.deepEqual([now.say, now.steps[0]!.look], ["Klucz podnosi szpilki do jednej linii. Zły klucz nie obróci zamka.", "Popatrz, jak szpilki stają w rzędzie."]);
 	} finally { await held.close(); }
 });
 test("a new picture takes only the place it was made for: what else answers something stays beside it", async () => {
@@ -669,7 +671,8 @@ test("a new box is written and read in the language of the lesson, although the 
 		assert.match(prompts[0]!, /Szpilki w zamku\. Klucz podnosi szpilki/); // the lesson's own words for the same things
 		assert.match(prompts[1]!, /one sentence in Polish: what to look at in this picture/);
 		assert.match(JSON.stringify(host.readings.at(-1)!.context.messages), /LANGUAGE of the words: Polish/);
-		assert.equal((await host.board("home")).say, "Klucz podnosi szpilki do jednej linii. Zobacz, gdzie staje każda szpilka.");
+		const now = await host.board("home");
+		assert.deepEqual([now.say, now.steps[0]!.look], ["Klucz podnosi szpilki do jednej linii.", "Zobacz, gdzie staje każda szpilka."]);
 	} finally { await host.close(); }
 });
 test("nobody's place is taken: moved, rated, comparing, asking or elsewhere, the new box is only offered", async () => {

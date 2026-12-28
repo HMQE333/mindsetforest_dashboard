@@ -11,8 +11,8 @@ export function mountWords(life: Life, heading?: (text: string) => void) {
 	let correctedIn = "";
 	return {
 		root,
-		paint(board: Pick<Board, "id" | "version" | "title" | "say" | "moved"> & { steps: readonly { caption: string }[] } | null) {
-			const has = !!board?.steps.length, name = has ? board.title : "", only = board?.steps.length === 1 ? board.steps[0]!.caption : "", text = has ? board.say || only : "", more = only !== text ? only : "";
+		paint(board: Pick<Board, "id" | "version" | "title" | "say" | "moved"> & { steps: readonly { caption: string; look?: string }[] } | null) {
+			const has = !!board?.steps.length, name = has ? board.title : "", only = board?.steps.length === 1 ? board.steps[0]!.caption : "", look = board?.steps.length === 1 ? board.steps[0]!.look ?? "" : "", text = [has ? board.say || only : "", look].filter(Boolean).join(" "), more = has && board.say && only !== board.say ? only : "";
 			const version = `${board?.id}/${board?.version ?? 1}`;
 			const settle = () => { corrected.hidden = correctedIn !== version || !!board?.moved; };
 			// Checked against the picture and put right while it was already there: said once, quietly, and it stays.

@@ -124,7 +124,9 @@ export interface FactSpec {
 /** Numbers of the final picture for one set of parameters, computed by the box, not read off by a model. */
 export interface FactRow {
 	/** Things that stand side by side in the wide view stand one under the other in the narrow one. */
-	turned?: boolean; params: Params; facts: Record<string, FactValue>; /** English, for the model. Empty = fine. */ warnings: string[]; /** Only when asked with `words`: texts that a drawing cuts in either view, English, naming the parameter and what is seen. */ cuts?: string[]; /** Only when asked with `course`, for pictures with curves: at most 4. */ course?: Course[]; /** Only when asked with `words`, for a box that a model wrote: what is drawn besides the words. */ drawn?: Drawn[]; /** One sentence about this very picture, built from what is switched on in it. */ says?: Record<Lang, string>; /** With `words`, for a box that a model wrote: where each moving part goes, in % of the picture from the left and from below. */ moves?: { part: string; from: [number, number]; middle: [number, number]; to: [number, number]; seconds: [number, number] }[]; /** And which parts were declared to touch, and measured. */ touching?: { parts: string[]; seconds: [number, number] }[] }
+	turned?: boolean; params: Params; facts: Record<string, FactValue>; /** English, for the model. Empty = fine. */ warnings: string[]; /** Only when asked with `words`: texts that a drawing cuts in either view, English, naming the parameter and what is seen. */ cuts?: string[]; /** Only when asked with `course`, for pictures with curves: at most 4. */ course?: Course[]; /** Only when asked with `words`, for a box that a model wrote: what is drawn besides the words. */ drawn?: Drawn[]; /** One sentence about this very picture, built from what is switched on in it. */ says?: Record<Lang, string>; /** Only when asked with `words`: every word of the last picture as the eye meets it. */ texts?: DrawnWord[]; /** With `words`, for a box that a model wrote: where each moving part goes, in % of the picture from the left and from below. */ moves?: { part: string; from: [number, number]; middle: [number, number]; to: [number, number]; seconds: [number, number] }[]; /** And which parts were declared to touch, and measured. */ touching?: { parts: string[]; seconds: [number, number] }[] }
+/** Its own color, and that of the drawn thing it names (the swatch of a key, the box it stands in); % from the left and from below. `gone`: that thing is an empty outline. */
+export interface DrawnWord { text: string; color: string; beside?: string; at?: [number, number]; gone?: boolean }
 /** Things of one color and size in a picture: % of its width and height, and how many there are. */
 export interface Drawn { color: string; w: number; h: number; at: string; n: number }
 /** What one curve of the final picture does from its first point to its last. */
@@ -183,6 +185,8 @@ export interface PlanStep {
 	/** 1 to MAX_CONTROLS, in the order to show. Absent: the box's `main`. */
 	controls?: Control[];
 	compare?: Compare;
+	/** One sentence that sends the eye to a thing in this very picture. It belongs to the picture and leaves with it, so nothing of the answer is in it. Absent in older records. */
+	look?: string;
 	/** Shorter words for the compact view, where the long ones would be cut; the wide one keeps them. See paramsFor in picture.ts. */
 	short?: ShortWords;
 }
@@ -262,7 +266,7 @@ export interface AuthorJob {
 	asked?: string;
 	/** What was said beside the old picture when `say` was made of it: those words stay, and only sentences that spoke of the old picture change. */
 	over?: string;
-	/** What to look at in the new picture. */
+	/** What to look at in the new picture, by its author: the `look` of its step. */
 	point?: string;
 	/** Places of the pictures on the board that it stands in for; the others stay beside it. Absent: the first, and those that are only words. */
 	instead?: number[];
@@ -686,7 +690,7 @@ export interface ToolInputs {
  * not do its work still returns details with a `problem`, and says so to the model in its text. */
 export interface ToolDetails {
 	/** A card: title, say, and a button that opens the board. The picture itself comes from board.get. */
-	show_on_board: { boardId?: string; scope: BoardScope; title: string; say: string; boxes: { box: string; caption: string }[]; problem?: Problem };
+	show_on_board: { boardId?: string; scope: BoardScope; title: string; say: string; boxes: { box: string; caption: string; look?: string }[]; problem?: Problem };
 	context_lookup: { query: string; hits: { title: string; from: string; excerpt: string }[]; problem?: Problem };
 	archive_search: { question: string; notes: ForestNote[]; problem?: Problem };
 	archive_read: { id: string; title: string; tags: string[]; chars: number; problem?: Problem };

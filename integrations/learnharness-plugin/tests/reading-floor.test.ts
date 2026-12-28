@@ -81,7 +81,7 @@ test('"compare" written among the parameters is put in its place, by the planner
 	assert.deepEqual([now.steps[0]!.params.left, now.steps[0]!.compare!.params.left], [[100, 6, 6], [100, 10, 10]]);
 	assert.equal(read.length, 2); // other numbers, so they were read
 	// The empty form shows it, and copied empty it changes nothing.
-	for (const system of [CHECK_SYSTEM, SIGHT_SYSTEM]) assert.match(system, /"steps": \[\{"caption": "", "params": \{\}, "compare": \{"params": \{\}, "name": "", "other": ""\}\}\]/);
+	for (const system of [CHECK_SYSTEM, SIGHT_SYSTEM]) assert.match(system, /"steps": \[\{"caption": "", "look": "", "params": \{\}, "compare": \{"params": \{\}, "name": "", "other": ""\}\}\]/);
 	const blank = await planned([answer()], [{ wrong: "a word is cut", kind: "wording", fix: { title: "", say: "", steps: [{ caption: "W jednym iskra, w drugim gorące powietrze", params: {}, compare: { params: {}, name: "", other: "" } }] } }]);
 	assert.deepEqual([blank.now.steps[0]!.caption, blank.now.steps[0]!.compare?.other], ["W jednym iskra, w drugim gorące powietrze", "benzyna"]);
 });
@@ -205,9 +205,9 @@ test("a caption goes only when the caption itself is untrue", async () => {
 	const none = await planned([orbit], [vague, "down", { sentence: "NO" }]);
 	assert.deepEqual([none.now.say, none.now.steps[0]!.caption, none.now.fit], [none.draft.plan.say, "Ziemia odlatuje w dal", "stretch"]);
 	const plan = readingOf([engines], {}, { title: "Diesel ma iskrę" }).plan, denied = (...said: string[]) => deniedIn(plan, said);
-	assert.deepEqual(denied("Diesel ma iskrę"), { title: true, say: [], captions: [] });
-	assert.deepEqual(denied("Świece żarowe pomagają tylko przy rozruchu"), { title: false, say: [sentences(say)[1]], captions: [] });
-	assert.deepEqual(denied('Caption: "W jednym iskra, w drugim samo gorące powietrze"'.slice(9)), { title: false, say: [], captions: [0] });
+	assert.deepEqual(denied("Diesel ma iskrę"), { title: true, say: [], captions: [], looks: [] });
+	assert.deepEqual(denied("Świece żarowe pomagają tylko przy rozruchu"), { title: false, say: [sentences(say)[1]], captions: [], looks: [] });
+	assert.deepEqual(denied('Caption: "W jednym iskra, w drugim samo gorące powietrze"'.slice(9)), { title: false, say: [], captions: [0], looks: [] });
 	assert.equal(denied("Zupełnie inne zdanie o czym innym."), undefined);
 	// Where the engine tells what this very picture shows, with what is switched on in it, that stands in the empty place.
 	const says = await planned([orbit], [{ wrong: "x", kind: "opposite", denied: ["Ziemia odlatuje w dal"] }], { facts: async (steps) => (await facts()(steps)).map((one) => ({ ...one, says: both("goes round", "Ziemia krąży z prędkością 5") })) });

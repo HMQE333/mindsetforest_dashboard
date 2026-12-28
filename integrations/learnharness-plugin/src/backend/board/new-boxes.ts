@@ -18,7 +18,7 @@ export const patience = { ms: 20_000 };
 
 interface Job { key: string; boards: Set<Board>; state: AuthorJob; byLearner: boolean; stop: AbortController; asked: string; concept: string; nearest: string; /** The board that asked first, as it was last seen with this job. */ standing: Standing }
 
-const standingOf = (board: Board): Standing => ({ title: board.title, say: board.say, steps: board.steps.map(({ box, params, caption, compare }) => ({ box, params, caption, ...(compare ? { compare } : {}) })) });
+const standingOf = (board: Board): Standing => ({ title: board.title, say: board.say, steps: board.steps.map(({ box, params, caption, compare, look }) => ({ box, params, caption, ...(compare ? { compare } : {}), ...(look ? { look } : {}) })) });
 
 export type NewBoxes = Awaited<ReturnType<typeof openNewBoxes>>;
 export async function openNewBoxes(s: Services, engine: Engine, boxFolder: string, memory: Memory, host: {

@@ -171,7 +171,7 @@ test("what they saw and the words leave out is asked about once more, and then e
 	assert.equal(await (await planned([first], [denied, { sentence: "Tego obraz nie pokazuje." }])).draft.check(), undefined);
 	// The sentence goes before what sends the eye to the picture, and beside another correction it is not lost.
 	const both2 = await planned([answer({ box: "bars", params: { names: ["a"], values: [1] } }, { say: "Pasek się zużył. Patrz na słupek." })], [{ ...noise, wrong: "odd word", kind: "language", fix: { title: "Pasek" } }, { sentence: "Dlatego też piszczy." }]);
-	assert.deepEqual([(await both2.draft.check())!.plan].map((p) => [p.title, p.say])[0], ["Pasek", "Pasek się zużył. Dlatego też piszczy. Patrz na słupek."]);
+	assert.deepEqual([(await both2.draft.check())!.plan].map((p) => [p.title, p.say, p.steps[0]!.look])[0], ["Pasek", "Pasek się zużył. Dlatego też piszczy.", "Patrz na słupek."]);
 	assert.deepEqual(verdictOf('{"told":{"x":"the belt"},"wrong":""}'), { ok: true, notes: [] });
 	assert.match(CHECK_SYSTEM, /"told": \{"each thing they name, saw or felt/);
 });

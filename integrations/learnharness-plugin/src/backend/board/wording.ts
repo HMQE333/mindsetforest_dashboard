@@ -58,6 +58,16 @@ const POINTS = /\b(?:patrz\w*|popatrz\w*|spojrz\w*|zobacz\w*|zauwaz\w*|widac|wid
 const COLOUR = "(?:czerwon|zielon|niebiesk|zolt|szar|pomaranczow|fioletow)\\w+|red|green|blue|yellow|orange|purple|gr[ae]y", DRAWN = "lini\\w+|kresk\\w+|pol(?:e|a|u|em)|krop(?:k\\w+|ek)|punk\\w+|kol(?:ko|ka|ku|kiem|ek)|kul(?:a|e|i|ka|ki|ke)|obszar\\w*|kwadra\\w+|pierscie\\w+|ramk\\w+|lines?|dots?|areas?|fields?|circles?|balls?|squares?|rings?|frames?|half|halves";
 const DRAWN_COLOUR = new RegExp(`\\b(?:(?:${COLOUR}) (?:${DRAWN})|(?:${DRAWN}) (?:${COLOUR}))\\b`);
 export const pointsAtPicture = (text: string): boolean => { const plain = flat(text); return POINTS.test(plain) || DRAWN_COLOUR.test(plain); };
+/** Tells the learner to look, or speaks of a part of a drawing by its place. Such a sentence is about one picture and leaves with it, whoever says that it holds:
+ * "Compare the two bars" is never untrue, and nobody can do it once the bars are gone. Narrower than `pointsAtPicture`, which "one sees it at night" meets too. */
+const LOOK = /\b(?:zobacz|porownaj|popatrz|patrz|spojrz|przesledz|zauwaz)(?:cie|my)?\b|\bzwroc(?:cie)? uwage\b|(?:^|[.,;:]\s+)(?:(?:and|then|now|first)\s+)*(?:look|watch|see|compare|notice|follow)\b/;
+const IN_DRAWING = /\b(?:na|w|we|z|przy|po) (?:\w+ ){0,2}?(?:wykres(?:ie|ach|u)|schema(?:cie|tach)|szkic(?:u|ach)|rysunk(?:u|ach)|obraz(?:ku|kach)|animacji|przekroj(?:u|ach)|slup(?:ku|kach)|krzyw(?:ej|ych)|strzal(?:ce|kach))\b|\bco (?:\w+ ){0,3}widac\b[^.]*\b(?:slup\w+|krzyw(?:a|ej|ych|e)|wykres\w*|strzal\w+)\b|\b(?:in|on|from) (?:the|this|both|these) (?:\w+ )?(?:pictures?|drawings?|charts?|graphs?|diagrams?|curves?|bars?)\b/;
+export const sendsTheEye = (text: string): boolean => { const plain = flat(text); return LOOK.test(plain) || IN_DRAWING.test(plain) || DRAWN_COLOUR.test(plain); };
+/** What is left of a sentence without its looking: what stood before it as a clause of its own. "" when the looking is all, or comes first: what follows then leans on it. */
+export function withoutLook(sentence: string): string {
+	const clauses = sentence.trim().split(/(?<=[;:])\s+|(?=,\s+co (?:\p{L}+ ){0,3}widać(?!\p{L}))/u), at = clauses.findIndex(sendsTheEye), head = clauses.slice(0, Math.max(at, 0)).join(" ").replace(/[\s,;:]+$/, "");
+	return at === -1 ? sentence : (head.match(/\p{L}{2,}/gu)?.length ?? 0) >= 3 ? `${head}.` : "";
+}
 
 // ---------------------------------------------------------------- names of the two sides
 const SIDES: readonly { en: string[]; pl: string[] }[] = [
@@ -108,3 +118,23 @@ export function proportions(sentences: readonly string[], names: readonly string
 	}
 	return out;
 }
+
+// ---------------------------------------------------------------- colors
+/** What a color word stands for in a drawing: the names that the engine gives to colors (studio.py color_word). */
+const HUES: readonly [RegExp, readonly string[]][] = [
+	[/^(?:czerwon\w*|red)$/, ["red", "pink", "orange"]], [/^(?:zielon\w*|green)$/, ["green"]], [/^(?:niebiesk\w*|blekitn\w*|granatow\w*|blue)$/, ["blue"]], [/^(?:zolt\w*|yellow)$/, ["yellow", "orange"]],
+	[/^(?:pomaranczow\w*|orange)$/, ["orange", "yellow", "brown", "red"]], [/^(?:fioletow\w*|purple|violet)$/, ["purple", "pink", "blue"]], [/^(?:rozow\w*|pink)$/, ["pink", "red", "purple"]], [/^(?:brazow\w*|brown)$/, ["brown", "orange"]],
+	[/^(?:czarn(?:y|a|e|ego|ej)|ciemnosc|black|dark|darkness)$/, ["black", "grey"]], [/^(?:bial(?:y|a|e|ego|ej)|white)$/, ["white", "grey"]], [/^(?:szar(?:y|a|e|ego|ej)|gr[ae]y)$/, ["grey", "white", "black"]],
+];
+const PAINT = /^(?:swiatl\w*|lamp\w*|farb\w*|kolor\w*|barw\w*|pigment\w*|lights?|lamps?|paints?|colou?rs?)$/, DARK = /^(?:brak swiatla|bez swiatla|ciemnosc|no light|darkness)$/, PLAIN = ["white", "grey", "black"];
+/** A name that is a color ("czerwone", "red light") and stands at something that has another one. Not "white bread", nor a row that is only grey: a name of which the
+ * color is but one word says more than the color. */
+export function wrongColour(text: string, beside: string | undefined): boolean {
+	const bare = flat(text).replace(/:.*$/, "").trim(), words = bare.match(/[\p{L}]+/gu) ?? [];
+	if (!beside || !words.length) return false;
+	if (DARK.test(bare)) return !["black", "grey"].includes(beside);
+	const hues = words.flatMap((word) => HUES.filter(([as]) => as.test(word)).map(([, are]) => are));
+	return hues.length === 1 && words.length <= 2 && words.every((word) => PAINT.test(word) || HUES.some(([as]) => as.test(word))) && !PLAIN.includes(beside) && !hues[0]!.includes(beside);
+}
+/** Names something that is not there. */
+export const namesGone = (text: string): boolean => /^(?:brak(?:uje)?|ubyl\w*|zniknel\w*|znikl\w*|nie ma|pust\w+|dziura|gone|missing|lost|empty|hole)\b/.test(flat(text));

@@ -165,8 +165,8 @@ export function mountStage(root: HTMLElement, store: BoardStore, life: Life, opt
 		progress.title = now && filmOf(now, view).error || "";
 		progress.classList.toggle("mfc-working", thinking || state !== "failed");
 		progress.hidden = !progress.textContent; line.hidden = !progress.hidden; tempo.hidden = line.hidden;
-		// With one picture its sentence stands with the words below; in a chain every step has its own.
-		sayCaption(steps.length > 1 ? now?.caption ?? "" : "", `${board?.id}/${board?.version ?? 1}/${now?.id}`);
+		// With one picture its sentences stand with the words below; in a chain every step has its own, and what to look at in it.
+		sayCaption(steps.length > 1 ? [now?.caption, now?.look].filter(Boolean).map((part) => /[.!?…]["”)]?$/.test(part!) ? part : `${part}.`).join(" ") : "", `${board?.id}/${board?.version ?? 1}/${now?.id}`);
 		dots.hidden = steps.length < 2;
 		dots.replaceChildren(...(steps.length > 1 ? steps.map((s, i) => h("button", {
 			type: "button", class: "mfc-step", title: s.caption || pick(s.manifest.title),

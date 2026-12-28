@@ -34,7 +34,7 @@ export function boardTool(s: Services, boards: Boards, chatId: string): AgentToo
 	};
 	type Details = ToolDetails["show_on_board"];
 	const details = (board: Board | undefined, more: Partial<Details> = {}): Details => ({
-		scope: board?.scope ?? chatId, title: board?.title ?? "", say: board?.say ?? "", boxes: board?.steps.map(({ box, caption }) => ({ box, caption })) ?? [], ...(board ? { boardId: board.id } : {}), ...more,
+		scope: board?.scope ?? chatId, title: board?.title ?? "", say: board?.say ?? "", boxes: board?.steps.map(({ box, caption, look }) => ({ box, caption, ...(look ? { look } : {}) })) ?? [], ...(board ? { boardId: board.id } : {}), ...more,
 	});
 	const reply = (text: string, d: Details): AgentToolResult<Details> => ({ content: [{ type: "text", text }], details: d });
 	const failed = (error: unknown) => {
@@ -67,7 +67,7 @@ export function boardTool(s: Services, boards: Boards, chatId: string): AgentToo
 				const shown = board.steps.map((step, i) => {
 					const sliders = Object.entries(step.manifest.params).filter(([, spec]) => spec.type === "number" || spec.type === "int").map(([name, spec]) => `${labelOf(step.manifest, name, step.params, s.lang(), step.controls).label} = ${step.params[name]} (${"min" in spec ? `${spec.min}..${spec.max}` : ""})`);
 					const numbers = Object.entries(step.facts ?? {}).map(([name, value]) => { const spec = step.manifest.facts?.[name]; return `${spec?.label.en ?? name}: ${value === null ? "never" : value}${spec?.unit && value !== null ? ` ${spec.unit}` : ""}`; });
-					return `${i + 1}. ${step.manifest.title.en}: ${step.manifest.says.en}${step.caption ? ` Caption: "${step.caption}"` : ""}${step.compare ? ` It is compared: "${step.compare.name}" with "${step.compare.other}".` : ""}${sliders.length ? ` Sliders: ${sliders.join("; ")}.` : ""}${numbers.length ? ` Computed from this picture: ${numbers.join("; ")}.` : ""}`;
+					return `${i + 1}. ${step.manifest.title.en}: ${step.manifest.says.en}${step.caption ? ` Caption: "${step.caption}"` : ""}${step.look ? ` They are told: "${step.look}"` : ""}${step.compare ? ` It is compared: "${step.compare.name}" with "${step.compare.other}".` : ""}${sliders.length ? ` Sliders: ${sliders.join("; ")}.` : ""}${numbers.length ? ` Computed from this picture: ${numbers.join("; ")}.` : ""}`;
 				}).join("\n");
 				const honest = board.fit === "exact" ? "" : ` It is only ${board.fit === "stretch" ? "an approximation" : "the nearest thing the board has"}: say so, and explain in words what it leaves out.`;
 				return reply(`On the board now, beginning to move: "${board.title}". ${board.say}\n${shown}\n${honest}`.trim(), details(board));

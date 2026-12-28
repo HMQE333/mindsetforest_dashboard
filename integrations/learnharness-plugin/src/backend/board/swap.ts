@@ -2,9 +2,9 @@ import { wordsOnly } from "../../shared/picture.ts";
 import { MAX_STEPS, type Lang, type PlanStep } from "../../shared/types.ts";
 import { isObject } from "../input.ts";
 import { jsonIn, NO_IMAGE } from "../services/models.ts";
-import { copied, found, pictureText, quoted, type Reading } from "./check.ts";
+import { copied, drawnWords, found, pictureText, quoted, type Reading } from "./check.ts";
 import { wrongLanguage } from "./words.ts";
-import { disclaims, pointsAtPicture, saysNothing, sentences } from "./wording.ts";
+import { disclaims, pointsAtPicture, saysNothing, sendsTheEye, sentences, withoutLook } from "./wording.ts";
 
 /** A picture drawn for one question comes to a board that has an answer already. The words there were read beside a picture and stand; the new box is made
  * to fit them, not they to fit the box. So its order is held against them before it is written (`ORDER_SYSTEM`), and before it takes a place
@@ -27,7 +27,7 @@ Answer with one JSON object and nothing else, keys in this order:
 "order": ""}
 
 "order" is "" when every claim is SAME or MORE. Otherwise it is the whole order again, in its own language and as full as it was (what is on screen, what moves, what to drag, the rule), with only what is OTHER or SIMPLER put right. What is known of one part is not said of another one, unless it is so there too.`;
-export const orderPrompt = (missing: string, asked: string, words: Standing): string => `THEY ASKED:\n${quoted(asked)}\n\nTHE WORDS:\n${quoted(`${words.title}. ${words.say}`)}\n\nTHE ORDER:\n${quoted(missing)}`;
+export const orderPrompt = (missing: string, asked: string, words: Standing): string => `THEY ASKED:\n${quoted(asked)}\n\nTHE WORDS:\n${quoted(`${words.title}. ${wordsStay(words.say)}`)}\n\nTHE ORDER:\n${quoted(missing)}`;
 /** The order as it is written after that, and what was found against it. */
 export function orderIn(answer: string, missing: string): { missing: string; against: string[] } {
 	const said = jsonIn(answer, "order"), order = isObject(said) && typeof said.order === "string" ? said.order.trim() : "", against = isObject(said) ? noted(said.claims, /\b(?:OTHER|SIMPLER)\b/).map(([claim, why]) => `${claim}: ${why}`.slice(0, 300)).slice(0, 6) : [];
@@ -36,11 +36,12 @@ export function orderIn(answer: string, missing: string): { missing: string; aga
 }
 
 // ---------------------------------------------------------------- words that stay
-/** The words of the board beside another picture. Every sentence stays, but one that only sends the eye to the old picture; `anew` holds those that were written again,
- * `holds` those that somebody read beside the new one. `point`: what to look at now. */
-export function wordsStay(say: string, point = "", anew: ReadonlyMap<string, string> = new Map(), holds: ReadonlySet<string> = new Set(), goes: ReadonlySet<string> = new Set()): string {
-	const kept = sentences(say).flatMap((part) => (anew.has(part) ? [anew.get(part)!] : holds.has(part) ? [part] : goes.has(part) || pointsAtPicture(part) || disclaims(part) ? [] : [part])).filter(Boolean);
-	return [...kept, ...(point.trim() && !kept.some((part) => pointsAtPicture(part)) ? [point.trim()] : [])].join(" ");
+/** The words of the board beside another picture. A sentence that tells the learner to look goes with the picture it is about, whatever anybody says of it: "compare the two bars"
+ * holds beside every picture, so three readers of three called it true, and it sent them to a drawing that was gone. What the new picture is to be looked at for stands with
+ * that picture (`look`), never here. Every other sentence stays; one that may only sound like looking stays when somebody read it beside the new picture (`holds`).
+ * `anew`: sentences that were written again. */
+export function wordsStay(say: string, anew: ReadonlyMap<string, string> = new Map(), holds: ReadonlySet<string> = new Set(), goes: ReadonlySet<string> = new Set()): string {
+	return sentences(say).map((part) => (anew.has(part) ? anew.get(part)! : sendsTheEye(part) ? withoutLook(part) : holds.has(part) ? part : goes.has(part) || pointsAtPicture(part) || disclaims(part) ? "" : part)).filter(Boolean).join(" ");
 }
 /** Which pictures of the board the new one stands in for. None at all when each still answers something: then it comes first, as long as there is room. Unsaid: the first,
  * which came nearest, and words in frames, which are no picture. */
@@ -54,23 +55,29 @@ export const SWAP_SYSTEM = `You are the last reader before a learner trusts a pi
 
 Answer with one JSON object and nothing else, keys in this order:
 {"sees": "one line, from the first image alone: what happens, from first to last. If no image reached you: ${NO_IMAGE}",
-"words": {"each sentence of THE WORDS, copied": "HOLDS beside the new picture, also when it is not drawn; or POINTS: speaks of something that only an old picture has; or DENIED: what the new picture shows instead"},
-"adds": {"each thing that the new CAPTION and POINT say and THE WORDS do not": "TRUE of all that it is said of; or FALSE: what is so"},
+"words": {"each of THE WORDS by its letter": "SHOWN: the thing in the new picture that shows it, and in which moment; or OPEN: true, and the new picture leaves it open; or POINTS: speaks of something that only an old picture has; or DENIED: what the new picture shows instead"},
+"adds": {"each thing that the new CAPTION and LOOK say and THE WORDS do not": "TRUE of all that it is said of; or FALSE: what is so"},
 "old": {"1": "for each old picture by its number: what of their question, or of a comparison they made, only it still answers; or NOTHING, also when it is untrue"},
+"readings": {"each number, name or state written in the new picture": "the thing it stands with, then RIGHT; or WRONG: whose it is, or which other reading or which of THE WORDS it denies"},
 "wrong": "",
-"fix": {"words": {"a sentence that POINTS, copied": "the same statement without the old picture"}, "caption": "", "point": ""},
+"fix": {"words": {"the letter of one that POINTS or GOES": "the statement in it, without any looking"}, "caption": "", "point": ""},
 "differs": ""}
 
 "wrong" is "" unless the drawing or a name in it is untrue: then it says what, in which moment, and how it has to be. Look for a thing that moves the other way or hangs in the air, a story simpler than the words tell it, and what is known of one part drawn at another where it is not so. Not wrong: taste, a simple drawing, a statement that is only not drawn.
-"fix" holds only what must change. A statement never goes with the picture that it pointed at. "caption" has at most 14 words, "point" is one sentence that says what to look at in the new picture; both are true of every setting that is shown, and name a side by its name, never by its place.
+A sentence under GOES leaves with the old pictures. If it also holds a part of the answer that no other sentence has, write that part in "fix"."words".
+"fix" holds only what must change. "caption" has at most 14 words, "point" is a better LOOK, one sentence that says what to look at in the new picture; both are true of every setting that is shown, and name a side by its name, never by its place.
+What THE WORDS promise of a course or an end (it comes back, stops at, never reaches, stays the same) is SHOWN only when the new picture does just that.
 "differs" is "" unless a sentence is DENIED: then one plain sentence to the learner, in the language given, on what the new picture shows otherwise than the words.`;
 
+/** The sentences beside the board, each by a letter: nobody has to copy them, and a copy is never missed. */
+const lettered = (say: string): { letter: string; part: string; goes: boolean }[] => sentences(say).map((part, i) => ({ letter: String.fromCharCode(65 + i), part, goes: sendsTheEye(part) }));
 export function swapPrompt(r: Reading, before: Reading): string {
 	const { found: certain, look } = found(r), notes = [...certain, ...look].filter((note) => !note.startsWith('"say" is empty') && !note.startsWith("Numbers in the words"));
 	return [
 		`THEY ASKED:\n${quoted(r.text)}`,
-		`THE WORDS that stay:\n${sentences(before.plan.say).map((part) => `- ${part}`).join("\n")}\nTITLE: ${brief(before.plan.title)}`,
-		`THE NEW PICTURE\n${pictureText(r, 0)}\nPOINT: ${brief(r.plan.say)}`,
+		`THE WORDS that stay:\n${lettered(before.plan.say).filter(({ goes }) => !goes).map(({ letter, part }) => `${letter}: ${part}`).join("\n")}\nTITLE: ${brief(before.plan.title)}`,
+		...(lettered(before.plan.say).some(({ goes }) => goes) ? [`GOES, for it tells them to look at an old picture:\n${lettered(before.plan.say).filter(({ goes }) => goes).map(({ letter, part }) => `${letter}: ${part}`).join("\n")}`] : []),
+		`THE NEW PICTURE\n${pictureText(r, 0)}${r.rows.some((row) => row.texts?.length) ? `\nEVERY WORD IN IT, from the top down, with its color or that of the thing it stands at, and its place in % from the left and from below: ${drawnWords(r.rows).join("; ")}` : ""}`,
 		...before.plan.steps.map((_, i) => `OLD PICTURE ${i + 1}\n${pictureText(before, i)}`),
 		...(notes.length ? [`THE PROGRAM FOUND, of the new one:\n${notes.slice(0, 8).map((note) => `- ${note}`).join("\n")}`] : []),
 		`LANGUAGE of the words: ${r.lang === "pl" ? "Polish" : "English"}.`,
@@ -84,6 +91,8 @@ export interface Swap {
 	/** Told to the learner. */
 	differs: string;
 	say: string;
+	/** What to look at in the new picture: its author's sentence, or a better one. */
+	look: string;
 	caption?: string;
 	/** Old pictures whose place it takes. */
 	instead: number[];
@@ -94,15 +103,16 @@ export function swapIn(answer: string, before: Standing, point: string, lang: La
 	if (!isObject(said)) return undefined;
 	const text = (value: unknown) => (typeof value === "string" && !EMPTY.test(value) ? value.trim() : ""), fix = isObject(said.fix) ? said.fix : {};
 	const sayable = (value: unknown) => { const now = text(value); return now && !saysNothing(now) && !disclaims(now) && !wrongLanguage(now, lang) && !strange(now) ? now : ""; };
-	const parts = sentences(before.say), marked = (as: RegExp) => new Set(parts.filter((part) => noted(said.words, as).some(([one]) => copied(part, one)))), denied = noted(said.words, /^\W*DENIED\b/).filter(([one]) => parts.some((part) => copied(part, one)));
+	const all = lettered(before.say), partOf = (said: string) => all.find(({ letter, part }) => said.trim().toUpperCase() === letter || copied(part, said))?.part;
+	const marked = (as: RegExp) => new Set(noted(said.words, as).flatMap(([one]) => partOf(one) ?? [])), denied = noted(said.words, /^\W*DENIED\b/).flatMap(([one, why]) => { const part = partOf(one); return part && !sendsTheEye(part) ? [[part, why] as const] : []; });
 	const goes = marked(/^\W*POINTS\b/), anew = new Map<string, string>();
-	// Only a sentence that speaks of the old picture is written again: the others were checked, and nobody checks these.
-	for (const [old, now] of Object.entries(isObject(fix.words) ? fix.words : {})) { const part = parts.find((one) => copied(one, old)); if (part && (goes.has(part) || pointsAtPicture(part)) && sayable(now)) anew.set(part, sayable(now)); }
-	const caption = sayable(fix.caption), better = sayable(fix.point), untrue = noted(said.adds, /^\W*FALSE\b/).map(([claim, why]) => `${claim}: ${why}`);
+	// Only a sentence that speaks of the old picture is written again: the others were checked, and nobody checks these. A new one that tells them to look again is none.
+	for (const [old, now] of Object.entries(isObject(fix.words) ? fix.words : {})) { const part = partOf(old), better = sayable(now); if (part && (goes.has(part) || pointsAtPicture(part) || sendsTheEye(part)) && better && !sendsTheEye(better)) anew.set(part, better); }
+	const caption = sayable(fix.caption), better = sayable(fix.point), untrue = noted(said.adds, /^\W*FALSE\b/).map(([claim, why]) => `${claim}: ${why}`), misread = noted(said.readings, /\bWRONG\b/).map(([one, why]) => `${brief(one)}: ${why}`);
 	// "NOTHING" that only it answers: its place is free. An old one that nobody spoke of stays, unless not all of them were spoken of and none is free.
 	const nothing = noted(said.old, /^\W*NOTHING\b/).map(([n]) => Number(/\d+/.exec(n)?.[0]) - 1);
 	return {
-		wrong: [text(said.wrong), ...(untrue.length && !caption && !better ? untrue : [])].filter(Boolean).join(" ").slice(0, 900), denied: denied.map(([one, why]) => `${brief(one)}: ${why}`.slice(0, 400)), differs: denied.length ? sayable(said.differs) : "",
-		say: wordsStay(before.say, better || (untrue.length ? "" : point), anew, marked(/^\W*HOLDS\b/), goes), ...(caption || untrue.length ? { caption } : {}), instead: goesFrom(before.steps, nothing.length || before.steps.every((_, i) => noted(said.old, /[\p{L}\d]/u).some(([n]) => Number(/\d+/.exec(n)?.[0]) === i + 1)) ? nothing : undefined),
+		wrong: [text(said.wrong), ...misread, ...(untrue.length && !caption && !better ? untrue : [])].filter(Boolean).join(" ").slice(0, 900), denied: denied.map(([one, why]) => `${brief(one)}: ${why}`.slice(0, 400)), differs: denied.length ? sayable(said.differs) : "",
+		say: wordsStay(before.say, anew, marked(/^\W*(?:HOLDS|SHOWN|OPEN)\b/), goes), look: better || (untrue.length ? "" : point), ...(caption || untrue.length ? { caption } : {}), instead: goesFrom(before.steps, nothing.length || before.steps.every((_, i) => noted(said.old, /[\p{L}\d]/u).some(([n]) => Number(/\d+/.exec(n)?.[0]) === i + 1)) ? nothing : undefined),
 	};
 }

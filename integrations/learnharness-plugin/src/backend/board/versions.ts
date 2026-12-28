@@ -138,7 +138,7 @@ export function unpack(data: unknown): Saved {
 		// Until 0.1.0 a step had one film, always wide.
 		const { video, ...rest } = raw, films = isObject(raw.films) ? raw.films : { wide: video };
 		const film = (value: unknown) => (isObject(value) && typeof value.state === "string" ? value : { state: "none" });
-		return [{ ...rest, manifest, caption: typeof raw.caption === "string" ? raw.caption : "", still: typeof raw.still === "number" ? raw.still : 0, films: { wide: film(films.wide), compact: film(films.compact) } } as unknown as Step];
+		return [{ ...rest, manifest, caption: typeof raw.caption === "string" ? raw.caption : "", ...(typeof raw.look === "string" || !("look" in raw) ? {} : { look: undefined }), still: typeof raw.still === "number" ? raw.still : 0, films: { wide: film(films.wide), compact: film(films.compact) } } as unknown as Step];
 	});
 	const text = (value: unknown) => (typeof value === "string" ? value : "");
 	const words = (raw: Record<string, unknown>) => ({ title: text(raw.title), say: text(raw.say), concept: text(raw.concept), asked: text(raw.asked) });

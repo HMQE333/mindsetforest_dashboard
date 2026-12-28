@@ -162,12 +162,12 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	};
 	const stepOf = (step: PlanStep, manifest: Manifest): Step => ({
 		id: randomUUID().slice(0, 8), box: step.box, params: complete(manifest, step.params), caption: step.caption.trim(), manifest, still: 0, films: { wide: { state: "none" }, compact: { state: "none" } },
-		...(step.controls?.length ? { controls: step.controls } : {}), ...(step.compare ? { compare: step.compare, comparedBy: "plan" as const } : {}), ...(step.short ? { short: step.short } : {}),
+		...(step.controls?.length ? { controls: step.controls } : {}), ...(step.compare ? { compare: step.compare, comparedBy: "plan" as const } : {}), ...(step.short ? { short: step.short } : {}), ...(step.look?.trim() ? { look: step.look.trim() } : {}),
 	});
 	/** What the planner and the graph know of a step: not a comparison the learner made for a moment. */
-	const planStep = ({ box, params, caption, controls, compare, comparedBy, own, short }: Step): PlanStep => {
+	const planStep = ({ box, params, caption, controls, compare, comparedBy, own, short, look }: Step): PlanStep => {
 		const side = comparedBy === "learner" ? own : compare;
-		return { box, params, caption, ...(controls ? { controls } : {}), ...(side ? { compare: side } : {}), ...(short ? { short } : {}) };
+		return { box, params, caption, ...(controls ? { controls } : {}), ...(side ? { compare: side } : {}), ...(short ? { short } : {}), ...(look ? { look } : {}) };
 	};
 	/** This board takes the place in its scope. */
 	const put = (board: Board) => {
@@ -448,8 +448,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 					const steps = live.map((step, i): Step => {
 						const next = plan.steps[i]!, was = before.steps[i]!.params;
 						const names = d.named?.[i] ?? Object.keys(next.params).filter((name) => JSON.stringify(next.params[name]) !== JSON.stringify(was[name]));
-						const { facts: _facts, compare: _compare, comparedBy: _by, own: _own, ...rest } = step as Step;
-						return { ...rest, params: { ...step.params, ...Object.fromEntries(names.map((name) => [name, next.params[name]!])) }, caption: next.caption || step.caption, ...(next.controls?.length ? { controls: next.controls } : {}), ...(next.compare ? { compare: next.compare, comparedBy: "plan" as const } : {}), ...(next.short ? { short: next.short } : {}) };
+						const { facts: _facts, compare: _compare, comparedBy: _by, own: _own, look: _look, ...rest } = step as Step;
+						return { ...rest, params: { ...step.params, ...Object.fromEntries(names.map((name) => [name, next.params[name]!])) }, caption: next.caption || step.caption, ...(next.look ? { look: next.look } : {}), ...(next.controls?.length ? { controls: next.controls } : {}), ...(next.compare ? { compare: next.compare, comparedBy: "plan" as const } : {}), ...(next.short ? { short: next.short } : {}) };
 					});
 					if (base !== mine) board = place(steps.map(({ drawn: _drawn, ...step }) => ({ ...step, id: randomUUID().slice(0, 8), still: 0, films: { wide: { state: "none" }, compact: { state: "none" } } })));
 					else { const version = beginVersion(board, pastOf(board), "words", text, source, about); board.steps = steps; run.undo = undoVersion(board, version.n); }
@@ -529,9 +529,9 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		const { plan, changed } = better, past = pastOf(board), before = { steps: board.steps as Step[], title: board.title, say: board.say };
 		const moved = past.now !== version, words = { title: plan.title, say: plan.say, concept: plan.concept, fit: plan.fit };
 		const corrected = (step: Step, i: number, all: boolean): Step => {
-			const next = plan.steps[i]!, { compare: _compare, comparedBy: _by, own: _own, controls: _controls, ...rest } = step;
+			const next = plan.steps[i]!, { compare: _compare, comparedBy: _by, own: _own, controls: _controls, look: _look, ...rest } = step;
 			const sides = !all ? { compare: step.compare, comparedBy: step.comparedBy, own: step.own } : step.comparedBy === "learner" ? { compare: step.compare, comparedBy: step.comparedBy, own: next.compare } : next.compare ? { compare: next.compare, comparedBy: "plan" } : {};
-			const made = { ...rest, ...Object.fromEntries(Object.entries(sides).filter(([, value]) => value)), caption: next.caption, ...(next.controls?.length ? { controls: next.controls } : {}), ...(next.short ? { short: next.short } : {}),
+			const made = { ...rest, ...Object.fromEntries(Object.entries(sides).filter(([, value]) => value)), caption: next.caption, ...(next.look ? { look: next.look } : {}), ...(next.controls?.length ? { controls: next.controls } : {}), ...(next.short ? { short: next.short } : {}),
 				params: all ? { ...step.params, ...Object.fromEntries(changed![i]!.map((name) => [name, next.params[name]!])) } : step.params } as Step;
 			if (contentKey(made) !== contentKey(step)) delete made.facts;
 			return made;
@@ -557,7 +557,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			if (!(error instanceof EngineRefusal)) throw error;
 			// The better picture cannot be drawn. The one before is true as a picture, and so are its words, but for those that were denied.
 			const first = better.first;
-			board.steps = before.steps.map((step, i) => ({ ...step, caption: first?.steps[i]?.caption ?? step.caption }));
+			board.steps = before.steps.map(({ look, ...step }, i) => { const now = first ? first.steps[i]?.look : look; return { ...step, caption: first?.steps[i]?.caption ?? step.caption, ...(now ? { look: now } : {}) }; });
 			Object.assign(board, { title: first?.title ?? before.title, say: first?.say ?? before.say, fit: "stretch" });
 			await draw(board, signal, () => {}, false);
 		}
@@ -565,14 +565,14 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 	const judged = (board: Board) => ({ concept: board.concept, steps: board.steps.map(planStep), title: board.title, say: board.say, fit: board.fit });
 	/** Our own picture for one of our own examples, unless the learner did not want it. */
 	const ready = (text: string) => { const plan = readyPlan(text); return plan && memory.near(text, 50).some((past) => past.concept === plan.label && past.rejected > past.kept) ? undefined : plan; };
-	const stepFor = (job: AuthorJob, box: Manifest) => stepOf({ box: box.id, params: job.params ?? {}, caption: job.caption ?? "", ...(job.compare ? { compare: job.compare } : {}) }, box);
+	const stepFor = (job: AuthorJob, box: Manifest) => stepOf({ box: box.id, params: job.params ?? {}, caption: job.caption ?? "", ...(job.point ? { look: job.point } : {}), ...(job.compare ? { compare: job.compare } : {}) }, box);
 	/** The new box comes on the board as a version of its own, so one Undo leads back. It stands where the pictures stood that it was made for; the others stay. */
 	function take(board: Board, box: Manifest, step: Step, author?: AuthorJob) {
 		const version = beginVersion(board, pastOf(board), "box", board.asked, board.source);
-		// The answer to the question stays. Only what was said about the old picture goes with it.
+		// The answer to the question stays. What sent the eye to an old picture goes with it, and the new one brings a sentence of its own (`look`).
 		const job = board.author?.box?.id === step.box ? board.author : undefined, mine = job?.asked === board.asked && (job.over === undefined || job.over === board.say), goes = goesFrom(board.steps, mine ? job?.instead : undefined);
 		const first = goes[0] ?? 0, steps = board.steps.flatMap((old, i) => [...(i === first ? [step] : []), ...(goes.includes(i) ? [] : [old])]);
-		Object.assign(board, { steps, say: (mine && job?.say) || wordsStay(board.say, job?.point) || box.says[board.author?.lang ?? s.lang()], fit: "exact", timing: {} });
+		Object.assign(board, { steps, say: (mine && job?.say) || wordsStay(board.say) || box.says[board.author?.lang ?? s.lang()], fit: "exact", timing: {} });
 		if (author) board.author = author; else delete board.author;
 		delete board.problem;
 		started.set(board.id, Date.now());

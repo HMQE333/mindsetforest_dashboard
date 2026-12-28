@@ -145,7 +145,7 @@ test("a reader that is down, or finds fault without a reason, costs nothing; a p
 	const cut = facts(() => ({ facts: { peak: 1 }, warnings: ["time_at_limit is 0.6: the curve is cut flat"] }));
 	for (const said of ["down", "OK"]) {
 		const { plan } = (await (await planned([answer({ say: "Cukier wraca do normy. Patrz, jak krzywa opada." })], { facts: cut }, [said])).draft.check())!;
-		assert.deepEqual([plan.say, plan.steps[0]!.caption, plan.fit], ["Cukier wraca do normy. Patrz, jak krzywa opada.", "Patrz, jak poziom wraca", "stretch"]); // no word goes that nobody called untrue
+		assert.deepEqual([plan.say, plan.steps[0]!.look, plan.steps[0]!.caption, plan.fit], ["Cukier wraca do normy.", "Patrz, jak krzywa opada.", "Patrz, jak poziom wraca", "stretch"]); // no word goes that nobody called untrue
 	}
 	// No engine yet: the names are read all the same.
 	const early = await planned([answer()], { facts: async () => { throw new Error("starting"); } });

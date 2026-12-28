@@ -9,9 +9,9 @@ import { carriesWords, complete, readParam } from "./params.ts";
 import { IN_FULL, type Evidence } from "./graph.ts";
 import { EXAMPLES } from "./planner-examples.ts";
 import { isAside, needsNoBox, ONE_TRY, oneMechanism, reachFor, tryWords, typicalTry, whereItEnds } from "./plan-checks.ts";
-import { brokenProduct, numbersSaid } from "./spoken-numbers.ts";
+import { brokenProduct, doubtfulNumbers, numbersSaid } from "./spoken-numbers.ts";
 import { asksInside, goesOn, languageOf, pointsElsewhere, subject, wrongLanguage } from "./words.ts";
-import { alike, disclaims, isSketch, mendPolish, sentences, sideName, wholeSentences } from "./wording.ts";
+import { alike, disclaims, isSketch, mendPolish, sendsTheEye, sentences, sideName, wholeSentences } from "./wording.ts";
 import { GONE } from "./swap.ts";
 import { anotherRule, questionLeft, workedOut, type WorkedOut } from "./what-if.ts";
 
@@ -129,7 +129,7 @@ export function systemPrompt(boxes: readonly Manifest[], full?: ReadonlySet<stri
 # How to think
 1. WHAT MUST BE SEEN. What moves, returns, splits, piles up, breaks is the picture; labelled parts are none.
 2. ITS SHAPE WITHOUT THE SUBJECT. Insulin, a thermostat and a trader who cuts risk after a loss are one: a result that weakens its own cause. Find that shape on the shelf.
-3. IS IT TRUE HERE? ALWAYS is drawn whatever you write. If it is false here, the box is no candidate. Name what moves in it, what drives it, how each side ends: what is each in their world? One that is nothing there, or does otherwise: no candidate. The topic in its name is no sign of the shape.
+3. IS IT TRUE HERE? ALWAYS is drawn whatever you write. If it is false here, the box is no candidate. Its axes, marks, what moves, what drives it, how each side ends: what is each in their world? One that is nothing there, or does otherwise: no candidate. The topic in its name is no sign of the shape.
 4. CAN I REUSE? The first that is honestly good:
    a. The board shows this very subject and they name a change of an amount, a count, a rate, a name or the language ("what if there is no friction", "five instead of three"): mode "change", parameters only; all other words stay. Another subject is mode "new" with all its words, also in the same box. Another way: mode "new", other boxes.
    b. One box carries the whole idea. An analogy sets the known beside the new, never two parts of one thing.
@@ -138,7 +138,7 @@ export function systemPrompt(boxes: readonly Manifest[], full?: ReadonlySet<stri
    Before "none": can the amount they talk about be drawn as curves or bars?
 5. DRESS IT. Every text and list in the words of the subject, in the order in which things happen; in a procedure, who acts. Each thing they mention stands there under its own name, with its portion where portions differ ("1 kg of rice", "1 cup of tea"). Never fill a list with blanks, bare numbers or steps of a scale.
 6. CHOOSE NUMBERS. Real values where known, units in the labels, a share with what it is a share of; else a clear effect inside the picture. If numbers only illustrate, or you made up the formula of a curve, the caption calls it a sketch (Polish: "schemat"), and the curve runs as the real thing does at the start, in the middle and at the end. Never invent precise data; a disputed finding is told as one.
-7. ANSWER, THEN POINT. The first sentence of "say" answers their question in plain words, also when no box draws the answer. All in "told" is true: "say" explains it and never denies it. About the picture say only what it does with these very numbers, never what it does not show.
+7. ANSWER IN "say", POINT IN "look". The first sentence of "say" answers their question in plain words, also when no box draws the answer. All in "told" is true: "say" explains it and never denies it. It stands without any picture: no "compare", "see", "on the chart". What to look at in a picture is its "look": what this one does with these very numbers, never what it does not show.
 
 # How well it fits
 "exact": the event itself is drawn, not only written. If they ask to see a thing, or how or why it works, it stands there at work; points, bars, curves or words for it are a "stretch", like all that is true but leaves in words what they need to see. "none": no box shows it; give the nearest one that is still true here. Never ask for bars or curves. For the last two write "missing": a new box, to be built without this conversation: what is on screen, what moves, what to drag, the rule; no simpler than "say" tells it.
@@ -146,13 +146,13 @@ export function systemPrompt(boxes: readonly Manifest[], full?: ReadonlySet<stri
 # What to write
 One JSON object and nothing else, keys in this order:
 {"told": ["what they saw or felt, each thing"], "see": "step 1, in English", "mode": "new" | "change", "fit": "exact" | "stretch" | "none", "missing": "",
-"steps": [{"box": "id", "means": {}, "params": {}, "caption": "what to watch for, at most 14 words",
+"steps": [{"box": "id", "means": {}, "params": {}, "caption": "what to watch for, at most 14 words", "look": "one sentence: what to look at in this picture",
   "controls": [{"param": "", "label": "", "unit": ""}], "compare": {"params": {}, "name": "", "other": ""}}],
 "concept": "short English name with the subject in it, as 'insulin feedback loop'",
-"title": "at most 8 words", "say": "at most three short sentences: the answer, then what of it to look at",
+"title": "at most 8 words", "say": "at most three short sentences: the answer, and how it comes about",
 "also": ["2 to 4 other ways to ask for it, each complete"]}
-- means: only for a box made for another thing: {"each moving part, drive and ending": "what it is here, or NONE"}.
-- params: for "new" every text and list, and each number you have a reason for. For "change" the same boxes in order with only what differs; correct title, say, captions, keep "concept".
+- means: when the subject is not the box's own: {"each axis, fixed mark, moving part, drive and ending": "what it is here, or NONE"}. That the sum fits is no reason.
+- params: for "new" every text and list, and each number you have a reason for. For "change" the same boxes in order with only what differs; correct title, say, captions, looks, keep "concept".
 - controls: 1 to ${MAX_CONTROLS} numbers or choices to move first. "label" is what it is here ("coffee per hour", not "inflow"), at most ${MAX_CONTROL_LABEL} characters; "unit" at most 12 or left out. In a "change", leave out to keep the old ones.
 - compare: only for a contrast. "params" holds what differs on the other side; "name" (this side) and "other" have at most 24 characters. For a parameter marked ~ the other side is a faint second curve in the same picture, else a second picture with the same words: each must be true of both sides, or "params" gives the other side its own. "name" stands left or on top, so the caption names it first; in a "change" the other side does. When a change moves one number marked ~, compare with the value it had.
 - All words in the picture and beside it are in the language you are told; "see", "missing" and "concept" in English. A list item has 1 to 3 words and at most 18 characters, a name at most 20 characters, or as many as <= says.
@@ -168,7 +168,7 @@ ${catalogText(boxes, full)}`;
 const CONTRAST = /\bbez\b.*\bz\b|\bz\b.*\bi bez\b|co by (?:było|sie|się)? ?.*\b(?:bez|gdyby)\b|\ba (?:gdyby\p{L}*|jakby\p{L}*|przy \d)|\ba (?:inn[eaiy]|drug[iae]|tamt\p{L}+)\b|\bkontra\b|\bw porównaniu\b|\bróżni\p{L}* się\b|\braz(?:y|a)? (?:więcej|mniej|większ\p{L}+|mniejsz\p{L}+|szyb\p{L}+|dłuż\p{L}+)|\bversus\b|\bvs\b|\bcompared? (?:to|with)\b|\bwith and without\b|\band without\b|\bwhile others\b|\band others?\b|\bdifference between\b|\binstead of\b|\bhalf as\b|\btwice as\b/iu;
 export const holdsContrast = (text: string): boolean => CONTRAST.test(text);
 
-const stepText = (step: PlanStep, i: number) => `${i + 1}. ${step.box} ${brief(step.params)} caption: ${brief(step.caption)}${step.controls?.length ? ` controls: ${brief(step.controls)}` : ""}${step.compare ? ` compare: ${brief(step.compare)}` : ""}`;
+const stepText = (step: PlanStep, i: number) => `${i + 1}. ${step.box} ${brief(step.params)} caption: ${brief(step.caption)}${step.look ? ` look: ${brief(step.look)}` : ""}${step.controls?.length ? ` controls: ${brief(step.controls)}` : ""}${step.compare ? ` compare: ${brief(step.compare)}` : ""}`;
 /** The language the words of the picture must be in. The tutor may ask in English for a Polish lesson. */
 export function languageFor(r: Pick<PlanRequest, "text" | "about" | "lang" | "byTutor">): { lang: Lang; sure: boolean } {
 	const own = languageOf(r.text), around = languageOf(r.about);
@@ -197,7 +197,7 @@ export function userPrompt(r: PlanRequest, rule?: string): string {
 	if (r.context && (r.context.anchors.length || r.context.goal)) {
 		parts.push(`WHAT THIS LEARNER KNOWS WELL${r.context.goal ? ` (they are working towards: ${r.context.goal})` : ""}:\n${r.context.anchors.map((a) => `- ${a.name}: ${a.what}`).join("\n")}\nUse this only if they ask for a comparison with something they know, or if one of these truly has the same structure and a box that lays two structures side by side would show more than any direct picture. Then match parts to parts and mark where it stops being true. Otherwise ignore it; never mention that you know it.`);
 	}
-	parts.push(`LANGUAGE of title, say, captions, labels, names, "also" and all words in the picture: ${sure ? NAMES[lang] : `that of the request; when the request does not show it, ${NAMES[lang]}`}.`);
+	parts.push(`LANGUAGE of title, say, captions, looks, labels, names, "also" and all words in the picture: ${sure ? NAMES[lang] : `that of the request; when the request does not show it, ${NAMES[lang]}`}.`);
 	return parts.join("\n\n");
 }
 
@@ -268,7 +268,7 @@ function readShort(raw: unknown, manifest: Manifest, params: Params): PlanStep["
 	return Object.keys(out).length ? out : undefined;
 }
 
-export interface Asked { text: string; /** What the picture on the board was asked for with. */ earlier?: readonly string[] | undefined; /** Undefined when the request does not show its language. */ lang?: Lang | undefined; another?: boolean; full?: ReadonlySet<string> | undefined }
+export interface Asked { text: string; /** The passage of the lesson: its numbers are no invention. */ about?: string | undefined; /** What the picture on the board was asked for with. */ earlier?: readonly string[] | undefined; /** Undefined when the request does not show its language. */ lang?: Lang | undefined; another?: boolean; full?: ReadonlySet<string> | undefined }
 /** The model's answer against the manifests. `problems` are written for the model; `plan` is what can
  * be used in spite of them. */
 export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: PlanRequest["board"], asked: Asked): Checked {
@@ -282,7 +282,7 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 	if (!listed.length) problems.push('"steps" must hold at least one box, also when the fit is "none".');
 	if (listed.length > MAX_STEPS) asides.push(`"steps" holds ${listed.length} boxes; at most ${MAX_STEPS}.`);
 	const steps: PlanStep[] = [];
-	const spoken = [answer.title, answer.say, ...listed.map((step) => (isObject(step) ? lifted(step).caption : ""))].filter((value): value is string => typeof value === "string");
+	const spoken = [answer.title, answer.say, ...listed.map((step) => (isObject(step) ? lifted(step).caption : "")), ...listed.map((step) => (isObject(step) ? lifted(step).look : ""))].filter((value): value is string => typeof value === "string");
 	const left = mode === "change" ? [...board!.steps] : [];
 	listed.slice(0, MAX_STEPS).forEach((written: unknown, i) => {
 		const at = `steps[${i}]`;
@@ -324,13 +324,19 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 			}
 		}
 		// The words call it a sketch: then the picture does not print made-up numbers as if somebody had measured them.
-		if (!base && manifest.params.sketch?.type === "bool" && given.sketch === undefined && isSketch(`${text(raw.caption, 200)} ${text(answer.title, 120)}`)) given.sketch = true;
+		if (!base && isSketch(`${text(raw.caption, 200)} ${text(answer.title, 120)}`)) {
+			const theirs = [asked.text, ...(asked.earlier ?? [])].flatMap(numbersSaid), made = Object.entries(given).flatMap(([name, value]) => (manifest.params[name]?.type === "list" && Array.isArray(value) ? value.filter((n): n is number => typeof n === "number" && n !== 0 && !theirs.includes(Math.abs(n))) : []));
+			if (manifest.params.sketch?.type === "bool") { if (given.sketch === undefined) given.sketch = true; }
+			// A box that has no such switch prints them as measures, and one word in the caption takes none of it back.
+			else if (made.length && !asked.about && typeof given.unit === "string" && given.unit.trim()) remarks.push(`${at}: the words call it a sketch, and the picture prints ${made.slice(0, 4).join(", ")} ${given.unit.trim()} as if measured, which nobody gave. Leave "unit" empty, or take another box.`);
+		}
 		if (base && asked.earlier?.length) {
 			const theirs = asked.earlier.flatMap(numbersSaid), now = numbersSaid(asked.text).filter((n) => !theirs.includes(n)), isNumbers = (value: unknown): value is number[] => Array.isArray(value) && value.every((n) => typeof n === "number");
 			for (const [name, value] of Object.entries(given)) {
 				const was = base[name], alike = (typeof was === "string" && typeof value === "string") || (typeof was === "number" && typeof value === "number") || (isNumbers(was) && isNumbers(value) && was.length === value.length);
 				const wrong = alike ? brokenProduct(String(was).replaceAll(",", " "), String(value).replaceAll(",", " "), theirs, now) : undefined;
-				if (wrong) problems.push(`${at}.params.${name}: ${wrong}`);
+				// Spoken amounts can be read in more than one way: then it is for the reader, and no plan is sent back.
+				if (wrong) (doubtfulNumbers(asked.text) || asked.earlier.some(doubtfulNumbers) ? doubts : problems).push(`${at}.params.${name}: ${wrong}`);
 			}
 			// What they gave does not become made up because one of the numbers is another now.
 			if (base.sketch === false && given.sketch === true && theirs.length + now.length > 1) { delete given.sketch; remarks.push(`${at}: the numbers are their own (${[...theirs, ...now].slice(0, 8).join(", ")}), so this is no sketch, and no word may call them made up.`); }
@@ -338,6 +344,8 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 		// By their own account a part or an ending of the box is nothing in this subject: then it shows something that does not happen.
 		const nothing = !base && isObject(raw.means) ? Object.entries(raw.means).filter(([, value]) => typeof value === "string" && /^\W*NONE\b/.test(value)).map(([part]) => part) : [];
 		if (nothing.length) problems.push(`${at}: ${manifest.id} draws ${nothing.map(brief).join(", ")} in any case, and by "means" that is nothing here. Take a box of which all is true, or the other steps alone.`);
+		const strange = !base && needsMeaning(manifest, raw.means, `${asked.text} ${String(answer.concept)} ${String(answer.see)} ${String(answer.title)}`);
+		if (strange) problems.push(`${at}: ${strange}`);
 		const general: Params = {};
 		if (!base) {
 			const bare: string[] = [];
@@ -372,7 +380,7 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 		const compare = alone ? undefined : compared && !compared.first && (mode === "new" || asBefore) && compareMode(manifest, compared) === "halves" ? { ...compared, first: "name" as const } : compared;
 		named.push(base ? Object.keys(params).filter((name) => !sameValue(params[name], base[name])) : Object.keys(params));
 		const narrow = readShort(raw.short ?? old?.short, manifest, params);
-		steps.push({ box: manifest.id, params, caption: spokenIn(raw.caption, 200), ...(controls ? { controls } : {}), ...(compare ? { compare } : {}), ...(narrow ? { short: narrow } : {}) });
+		steps.push({ box: manifest.id, params, caption: spokenIn(raw.caption, 200), ...lookOf(raw.look, old?.look), ...(controls ? { controls } : {}), ...(compare ? { compare } : {}), ...(narrow ? { short: narrow } : {}) });
 	});
 	const boxesNow = steps.map((x) => x.box).join(), boxesBefore = board?.steps.map((x) => x.box).join() ?? "";
 	if (mode === "change" && steps.length && boxesNow !== boxesBefore)
@@ -388,13 +396,34 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 	const inside = fit === "exact" && mode === "new" && wordsOnly(steps) && asksInside(asked.text) === "inside";
 	// Without its own description a missing picture is at least known by what should be seen.
 	const missing = text(answer.missing, 2000) || (mode === "new" ? text(answer.see, 500) : "");
-	const say = spokenIn(answer.say, 500);
-	if (asked.lang) for (const [at, value] of [["title", title], ["say", say], ...steps.flatMap((step, i) => [[`steps[${i}].caption`, step.caption], ...Object.entries(step.params).flatMap(([name, value]) => (typeof value === "string" ? [[`steps[${i}].params.${name}`, value]] : Array.isArray(value) ? [[`steps[${i}].params.${name}`, value.join(" ")]] : []))])] as [string, string][])
+	let say = spokenIn(answer.say, 500);
+	// Written behind the answer all the same: with one picture it is known which one it speaks of. With more it stays there, and goes when any of them does (swap.ts).
+	if (steps.length === 1 && !steps[0]!.look) {
+		const parts = sentences(say), looks = parts.filter(sendsTheEye), rest = parts.filter((part) => !looks.includes(part));
+		if (looks.length && rest.length) { steps[0]!.look = looks.join(" "); say = rest.join(" "); }
+	}
+	if (asked.lang) for (const [at, value] of [["title", title], ["say", say], ...steps.flatMap((step, i) => [[`steps[${i}].caption`, step.caption], [`steps[${i}].look`, step.look ?? ""], ...Object.entries(step.params).flatMap(([name, value]) => (typeof value === "string" ? [[`steps[${i}].params.${name}`, value]] : Array.isArray(value) ? [[`steps[${i}].params.${name}`, value.join(" ")]] : []))])] as [string, string][])
 		if (wrongLanguage(value, asked.lang)) remarks.push(`${at} is in ${NAMES[asked.lang === "pl" ? "en" : "pl"]}; write it in ${NAMES[asked.lang]}, like the request.`);
 	const also = (Array.isArray(answer.also) ? answer.also : []).map((item) => text(item, 120)).filter(Boolean).slice(0, 6);
 	if (!steps.length) return { mode, also, problems, remarks, foreign, doubts, asides, named };
 	const plan: Plan = { title: title || asked.text.slice(0, 80), say, concept: concept || asked.text.slice(0, 80), fit: drawn ? "exact" : inside ? "stretch" : fit ?? "stretch", steps, ...(missing && (fit !== "exact" || inside) && !drawn ? { missing } : {}) };
 	return { plan, mode: mode === "change" && boxesNow !== boxesBefore ? "new" : mode, also, problems, remarks, foreign, doubts, asides, named };
+}
+/** What to look at in a picture; undefined text keeps what stood there, in a change. */
+function lookOf(raw: unknown, old: string | undefined): { look?: string } {
+	const now = raw === undefined ? old ?? "" : sentences(spokenIn(raw, 240)).filter((part) => !disclaims(part)).join(" ");
+	return now ? { look: now } : {};
+}
+/** Boxes that draw a world of their own whatever they are dressed in: axes, marks and arrows of mathematics. */
+const MATH = /mathematic/i;
+/** A box of mathematics for a subject that is none: chosen because the sum comes out right, it shows number axes where somebody asked for a ship. Unless the plan has written what
+ * its axes and marks are here, it is no candidate. "" when it may be used. */
+export function needsMeaning(m: Manifest & { group?: string }, means: unknown, about: string): string {
+	if (m.origin === "user" || !MATH.test(m.group ?? "")) return "";
+	const own = subject([m.title.en, m.title.pl, m.says.en, m.says.pl, ...Object.values(m.good_for ?? {}).flat()].join(" ")), theirs = subject(about).filter((word) => /\p{L}{4}/u.test(word));
+	const written = isObject(means) ? Object.entries(means).filter(([, value]) => typeof value === "string" && value.trim()) : [];
+	if (written.length >= 2 || theirs.filter((word) => own.some((one) => alike(one, word))).length >= 2) return "";
+	return `${m.id} is a picture of mathematics, and nothing says what its axes, fixed marks and moving parts are in this subject. Take a box that shows the thing itself. Only if every one of them is something here, keep it and write "means": {"each axis, mark and moving part that it draws": "what it is here, or NONE"}.`;
 }
 /** Slips of Polish with one right form, put right in every text of an answer. Formulas and ids hold none of them. */
 function mended(value: Record<string, unknown>): Record<string, unknown> {
@@ -491,7 +520,12 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 		const next = JSON.stringify({ ...(said as object), steps: raw.map((step, i) => (draws[i] === undefined ? step : { ...(step as object), params: { ...(step as { params: object }).params, draw: draws[i] } })) });
 		return [next, read(next)];
 	}
-	const read = (answer: string) => { const said = jsonIn(answer, "steps"); return { said, ...checkPlan(said, request.boxes, request.board, { text: request.text, lang: sure ? lang : undefined, another: request.another, full, earlier: request.board?.asked }) }; };
+	const read = (answer: string) => {
+		const written = jsonIn(answer, "steps"), checked = checkPlan(written, request.boxes, request.board, { text: request.text, about: request.about, lang: sure ? lang : undefined, another: request.another, full, earlier: request.board?.asked });
+		// What was found to send the eye to the picture stands with the picture from here on, also for a correction that writes "say" anew.
+		const one = checked.plan?.steps.length === 1 ? checked.plan.steps[0]! : undefined, raw = isObject(written) && Array.isArray(written.steps) ? written.steps as unknown[] : [];
+		return { said: one?.look && raw.length === 1 && isObject(raw[0]) && isBlank(raw[0].look ?? "") ? { ...(written as object), say: checked.plan!.say, steps: [{ ...raw[0], look: one.look }] } : written, ...checked };
+	};
 
 	function draftOf(answer: string, now: ReturnType<typeof read>, corrected: boolean): Draft {
 		const { plan, mode, also, named, problems } = now;
@@ -508,7 +542,7 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 	}
 	/** A plan without the sentences that are untrue, and nothing else gone from it. */
 	function without(plan: Plan, denied: Denied): Plan {
-		return { ...plan, title: denied.title ? short(request.text, 80) : plan.title, say: sentences(plan.say).filter((part) => !denied.say.includes(part)).join(" ") || (plan.say.trim() ? GONE[lang] : ""), steps: plan.steps.map((step, i) => (denied.captions.includes(i) ? { ...step, caption: "" } : step)) };
+		return { ...plan, title: denied.title ? short(request.text, 80) : plan.title, say: sentences(plan.say).filter((part) => !denied.say.includes(part)).join(" ") || (plan.say.trim() ? GONE[lang] : ""), steps: plan.steps.map((step, i) => { const { look, ...rest } = step; return { ...rest, ...(look && !denied.looks.includes(i) ? { look } : {}), ...(denied.captions.includes(i) ? { caption: "" } : {}) }; }) };
 	}
 
 	/** The learner chose a faster model for pictures, and it says itself that this one only half fits. When nothing of the thing is drawn, or the
@@ -576,13 +610,13 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 			const plan = whole(at.now.plan!, at.now.mode), old = whole(was.now.plan!, was.now.mode);
 			let denied = deniedIn(old, verdict.denied);
 			// A sentence that was written anew is no longer the one that was untrue.
-			if (denied && was !== at) denied = { title: denied.title && plan.title === old.title, say: denied.say.filter((part) => sentences(plan.say).includes(part)), captions: denied.captions.filter((i) => plan.steps[i]?.caption === old.steps[i]!.caption) };
+			if (denied && was !== at) denied = { title: denied.title && plan.title === old.title, say: denied.say.filter((part) => sentences(plan.say).includes(part)), captions: denied.captions.filter((i) => plan.steps[i]?.caption === old.steps[i]!.caption), looks: denied.looks.filter((i) => plan.steps[i]?.look === old.steps[i]!.look) };
 			if (!denied && was === at && !verdict.denied.length && verdict.kind === "opposite" && questions++ < QUESTIONS) {
 				const sentence = sentenceIn(await reader(at, `You noted: ${brief(verdict.why)}. Which sentence of TITLE, SAY or a caption is untrue? Copy that one sentence, word for word. Answer NO if none of them is.`, false));
 				if (sentence && sentence !== "NO") denied = deniedIn(plan, [sentence]);
 			}
-			if (was === at || denied) s.log.info(`the plan stays, without what is untrue (${denied ? [...(denied.title ? ["title"] : []), ...denied.say.map(() => "sentence"), ...denied.captions.map(() => "caption")].join(", ") : "nothing"}): ${verdict.why}`);
-			return done(at, denied ? without(plan, denied) : plan, was === at ? isGrave(verdict) : !!denied && (denied.title || denied.say.length + denied.captions.length > 0));
+			if (was === at || denied) s.log.info(`the plan stays, without what is untrue (${denied ? [...(denied.title ? ["title"] : []), ...denied.say.map(() => "sentence"), ...denied.captions.map(() => "caption"), ...denied.looks.map(() => "look")].join(", ") : "nothing"}): ${verdict.why}`);
+			return done(at, denied ? without(plan, denied) : plan, was === at ? isGrave(verdict) : !!denied && (denied.title || denied.say.length + denied.captions.length + denied.looks.length > 0));
 		}
 		/** Takes out of a correction what changes nothing in the drawing, and tells it: a unit in a sketch, which writes no amounts. */
 		async function withoutUnseen(made: ReturnType<typeof parts>, plan: Plan): Promise<string[]> {
@@ -614,6 +648,12 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 				questions++;
 				const say = open.say(await reader(state, open.ask, false));
 				if (say) verdict = verdict.ok ? { ok: false, kind: "denies them", why: "the words leave out or deny what they said", denied: [], notes: [], fix: { say } } : verdict.other ? verdict : { ...verdict, fix: { ...verdict.fix, say } };
+			}
+			// It laid two words side by side, wrote down that they cannot both be true, and then called all well: noted counts, so it hears its own note once.
+			const clash = verdict?.ok && !sentBack ? verdict.notes.filter(({ id }) => id === "clash") : [];
+			if (clash.length) {
+				sentBack = true;
+				verdict = verdictOf(await reader(state, undefined, true, `\n\nYOU NOTED, and then left it:\n${clash.map(({ what }) => `- ${what}`).join("\n")}\n\nWrite the whole object once more. If that is so, "wrong" says it, "kind" is "clash", and "fix" mends the one that is untrue. If it is not, write NONE there.`)) ?? verdict;
 			}
 			state.verdict = verdict;
 			if (verdict) { const order = verdict.named || (isObject(now.said) ? text(now.said.see, 500) : ""); named = verdict.named !== undefined && order ? { boxes: boxesOf(plan.steps), order } : undefined; }
