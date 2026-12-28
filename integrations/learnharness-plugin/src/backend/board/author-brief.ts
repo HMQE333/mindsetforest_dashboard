@@ -29,6 +29,7 @@ export const EXAMPLES = {
         },
         "main": ["openness", "particles"],
         "ghost": [],
+        "links": [["particles", "through", "wall"]],
         "example": {"left_name": "blood", "right_name": "cell", "particles": 90, "openness": 0.6},
     }
 
@@ -55,20 +56,24 @@ export const EXAMPLES = {
     def picture(self, p, time):
         """The whole picture at a time from 0 to 1. Nothing depends on what was drawn before."""
         left, right = [], []
+        wall = self.sides[0].x1 + 0.25
+        gap = 0.15 + 0.5 * p.openness
+        rows = np.linspace(self.sides[0].y0, self.sides[0].y1, 7)
         for i in range(p.particles):
             home, away = self.homes[i]
             start = self.starts[i]
             share = smooth(min(max((time - start * 0.8) / 0.2, 0), 1)) if start < 1 else 0
-            x = home[0] + (away[0] - home[0]) * share + 0.12 * math.sin(9 * time + i)
-            y = home[1] + (away[1] - home[1]) * share + 0.12 * math.cos(8 * time + 2 * i)
+            # First to the middle of the nearest gap, then on from it: never through the wall itself.
+            door = (wall, min(rows[1:-1], key=lambda y: abs(y - home[1])))
+            a, b, s = (home, door, 2 * share) if share < 0.5 else (door, away, 2 * share - 1)
+            sway = 0.12 * abs(1 - 2 * share)
+            x = a[0] + (b[0] - a[0]) * s + sway * math.sin(9 * time + i)
+            y = a[1] + (b[1] - a[1]) * s + sway * math.cos(8 * time + 2 * i)
             (left if x < 0 else right).append((x, y))
-        wall = self.sides[0].x1 + 0.25
-        gap = 0.15 + 0.5 * p.openness
-        rows = np.linspace(self.sides[0].y0, self.sides[0].y1, 7)
         parts = [title(p.title)]
         parts += [card(a) for a in self.sides]
-        parts += [line([(wall, rows[i] + gap / 2), (wall, rows[i + 1] - gap / 2)], MUTED, 7) for i in range(6)]
-        parts += [dots(group, 0.09, color) for group, color in ((left, BLUE), (right, YELLOW)) if group]
+        parts.append(name_part("wall", *[line([(wall, rows[i] + gap / 2), (wall, rows[i + 1] - gap / 2)], MUTED, 7) for i in range(6)]))
+        parts.append(name_part("particles", *[dots(group, 0.09, color) for group, color in ((left, BLUE), (right, YELLOW)) if group]))
         parts += [label(f"{name}: {len(group)}", 0.4, color, at=a.center, width=a.w)
                   for name, group, color, a in ((p.left_name, left, BLUE, self.counts[0]), (p.right_name, right, YELLOW, self.counts[1]))]
         return parts
@@ -123,6 +128,7 @@ class LateCorrection(Box):
         },
         "main": ["delay", "strength"],
         "ghost": [],
+        "links": "curves over time, no things that touch",
         "example": {"quantity": "water temperature", "target_name": "just right", "target": 38, "strength": 0.4, "delay": 3},
     }
 

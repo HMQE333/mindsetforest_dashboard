@@ -109,6 +109,8 @@ export interface Manifest {
 	/** Parameters whose other value this box can show as a ghost in the same picture. A comparison that
 	 * differs only in these is a ghost, any other one is two halves: compareMode in picture.ts. */
 	ghost?: string[];
+	/** Of a box that a model wrote: what its parts do to each other (["hand", "moves", "door"]), measured on its film, or why nothing touches. */
+	links?: string | string[][];
 }
 
 /** null = the thing does not happen ("time until it settles" of a loop that never does). */

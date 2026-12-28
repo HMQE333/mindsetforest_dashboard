@@ -18,7 +18,7 @@ import { knownOptions, optionName } from "../src/frontend/i18n.ts";
 import { workerEnv } from "../src/backend/board/worker-process.ts";
 import { languageOf, subject } from "../src/backend/board/words.ts";
 import { reachFor } from "../src/backend/board/plan-checks.ts";
-import { boardHost, plan } from "./board-kit.ts";
+import { boardHost, plan, WELL } from "./board-kit.ts";
 
 const python = process.env.BOARD_PYTHON ?? "";
 const skip = fs.existsSync(python) ? false : "BOARD_PYTHON is not set";
@@ -195,7 +195,7 @@ test("the finished film reaches a model that takes pictures, and a new box is lo
 		assert.deepEqual([bytes[0], bytes[1], mimeType], [0xff, 0xd8, "image/jpeg"]);
 		return bytes.length;
 	});
-	const host = await boardHost({ python, sees: true, reader: (r) => { looked.push({ system: r.context.systemPrompt!, sizes: picturesIn(r) }); return '{"sees":"x","wrong":""}'; },
+	const host = await boardHost({ python, sees: true, reader: (r) => { looked.push({ system: r.context.systemPrompt!, sizes: picturesIn(r) }); return JSON.stringify({ sees: "x", ...WELL, wrong: "" }); },
 		ask: (r) => (r.context.systemPrompt!.includes("You write one new box") ? picturesIn(r).length ? "OK" : `\`\`\`python\n${BOXES.plot}\`\`\``
 			: plan({ fit: "none", missing: "two corrections, prompt and late", steps: [{ box: "feedback_loop", params: { steps: ["sugar", "pancreas", "insulin"], level_name: "sugar", target_name: "normal", x_label: "hours", gain: 0.8 }, caption: "Watch it return" }] })) });
 	t.after(() => host.close()); // also when it fails: a living engine would keep the whole run waiting
@@ -204,6 +204,6 @@ test("the finished film reaches a model that takes pictures, and a new box is lo
 	assert.ok(now.author!.shown);
 	// Once when the plan was drawn, once when the box was; between them its order is read, which has no picture yet. Its example is what it opens with, so nobody looks at that again.
 	assert.deepEqual(looked.map(({ system }) => /LOOK at it first/.test(system) ? "picture" : /nobody has seen it/.test(system) ? "new box" : /an ORDER says/.test(system) ? "order" : "words"), ["picture", "order", "new box"]);
-	assert.ok(looked.every(({ system, sizes }) => /an ORDER says/.test(system) || sizes.length === 1 && sizes[0]! > 20_000 && sizes[0]! < 300_000), JSON.stringify(looked.map(({ sizes }) => sizes)));
+	assert.ok(looked.every(({ system, sizes }) => /an ORDER says/.test(system) || sizes.length === (/nobody has seen it/.test(system) ? 2 : 1) && sizes.every((size) => size > 20_000 && size < 300_000)), JSON.stringify(looked.map(({ sizes }) => sizes)));
 	assert.equal((await host.call("board.back", { boardId: now.id })).steps[0]!.box, "feedback_loop");
 });

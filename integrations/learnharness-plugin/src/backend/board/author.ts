@@ -54,9 +54,15 @@ export function tableText(rows: readonly FactRow[], manifest: Manifest): string 
 	return `Numbers of the example: ${numbers.map(([name, value]) => `${name} = ${JSON.stringify(value)}`).join(", ")}\n${rows.map(line).join("\n")}${cases.length ? `\nAll that happened in these rows: ${cases.join("; ")}` : ""}`;
 }
 /** What the program measured on the film: where things go and what touches what. A picture of a few moments may leave that open. */
-export function measured(row: FactRow | undefined): string {
+export function measured(row: FactRow | undefined, /** Then `declared` tells what touches, and no mark on a single picture means nothing. */ links = false): string {
 	const at = ([x, y]: readonly number[]) => `${Math.round(x!)}/${Math.round(y!)}`, moves = (row?.moves ?? []).slice(0, 16).map(({ part, from, middle, to, seconds }) => `- ${part}: from ${at(from)} by ${at(middle)} to ${at(to)}, ${seconds.map((s) => s.toFixed(1)).join(" to ")} s`), holds = (row?.touching ?? []).slice(0, 16).map(({ parts, seconds }) => `- ${parts.join(" and ")}, ${seconds.map((s) => s.toFixed(1)).join(" to ")} s`);
-	return `${moves.length ? `\n\nWHERE THINGS GO, measured on the film, in % of the picture from the left / from below:\n${moves.join("\n")}` : ""}${row?.moves || row?.touching ? `\n\nWHAT TOUCHES, measured: ${holds.length ? `\n${holds.join("\n")}` : "nothing was declared to touch"}` : ""}`;
+	return `${moves.length ? `\n\nWHERE THINGS GO, measured on the film, in % of the picture from the left / from below:\n${moves.join("\n")}` : ""}${(row?.moves || row?.touching) && (holds.length || !links) ? `\n\nWHAT TOUCHES, measured: ${holds.length ? `\n${holds.join("\n")}` : "nothing was declared to touch"}` : ""}`;
+}
+/** For whoever looks at the film of a new box: what the box says its parts do to each other, which the program has held against the film, and what the program is not sure of.
+ * That nothing touches is only the author's word: the program does not know what was ordered. */
+export function declared({ links }: Manifest, row: FactRow | undefined): string {
+	const unsure = (row?.warnings ?? []).slice(0, 6);
+	return `${Array.isArray(links) ? `\n\nWHAT ITS PARTS DO TO EACH OTHER, declared by its author and measured: ${links.map((link) => link.join(" ")).join("; ")}. Which pair of the words is missing here? Look at that one under "touch" and "where".` : typeof links === "string" ? `\n\nITS AUTHOR SAYS that nothing in it touches or carries another thing: ${quoted(links)} When the words speak of pressing, passing, feeding, carrying or holding, look at that pair under "touch" and "where".` : ""}${unsure.length ? `\n\nTHE PROGRAM IS NOT SURE of these; look there, and answer them in "frames":\n${unsure.map((note) => `- ${note}`).join("\n")}` : ""}`;
 }
 /** Texts in the last frame of the example that stand with the words of a fact and give another number: a clock that
  * went on after the event it was to time. Not certain (two things may share a word), so the author decides. */
@@ -312,7 +318,7 @@ If everything holds, answer OK and then how the board opens the box for this que
 			// Somebody else than its author looks first: an author sees what was meant.
 			let looked = false, whole = false;
 			if (film && await s.models.sees("planner").catch(() => false)) {
-				const prompt = `THEY ASKED:\n${quoted(wanted.asked)}\n\nWHAT THE PICTURE MUST SHOW:\n${quoted(claims)}${wordsNow()}\n\nWHAT IT SAYS OF ITSELF: ${manifest.says[wanted.lang]} ${manifest.always?.[wanted.lang] ?? ""}\nTEXTS IN IT: ${texts.slice(0, 40).map((text) => JSON.stringify(text)).join(", ") || "none"}${table?.[0] ? `\nITS NUMBERS: ${Object.entries(table[0].facts).map(([name, value]) => `${manifest.facts?.[name]?.label.en ?? name} = ${JSON.stringify(value)}`).join(", ")}` : ""}${measured(table?.[0])}`;
+				const prompt = `THEY ASKED:\n${quoted(wanted.asked)}\n\nWHAT THE PICTURE MUST SHOW:\n${quoted(claims)}${wordsNow()}\n\nWHAT IT SAYS OF ITSELF: ${manifest.says[wanted.lang]} ${manifest.always?.[wanted.lang] ?? ""}\nTEXTS IN IT: ${texts.slice(0, 40).map((text) => JSON.stringify(text)).join(", ") || "none"}${table?.[0] ? `\nITS NUMBERS: ${Object.entries(table[0].facts).map(([name, value]) => `${manifest.facts?.[name]?.label.en ?? name} = ${JSON.stringify(value)}`).join(", ")}` : ""}${measured(table?.[0], !!manifest.links)}${declared(manifest, table?.[0])}`;
 				const said = await s.models.look({ use: "planner", purpose: "background", system: BOX_SYSTEM, prompt, images: [film, ...(narrow ? [narrow] : [])], without: { system: LOOK_SYSTEM, prompt: "Answer NO." }, signal, limits: { silent: 30_000, total: 60_000 }, options: { maxRetries: 0, cacheRetention: "long" } }).catch(() => { signal.throwIfAborted(); return { text: "", saw: false }; });
 				const wrong = said.saw ? drawnWrong(said.text) : undefined, answer = jsonIn(said.text, "wrong");
 				looked = said.saw && answer !== undefined;
@@ -325,7 +331,7 @@ If everything holds, answer OK and then how the board opens the box for this que
 				const before = best;
 				// Until its author has read the numbers, too: if no answer comes, a version that somebody found right is not lost.
 				if (looked) best = { source, id: manifest.id, open, own, doubt: true };
-				const said = await ask(truth(source, tableText(table, manifest), texts, otherNumbers(texts, table[0], manifest), atTheEnds(table, manifest), own = ownNumbers(texts, table[0], `${wanted.asked} ${claims}`), `${measured(table[0])}${small ? `\n\nSOMEBODY LOOKED AT THE FILM and found nothing untrue, only this of its measures: ${small}` : ""}`), film, "THE IMAGE shows your box: moments of its film from left to right, the largest is the end; under them the main slider at both ends, and the narrow view."), verdict = verdictIn(said);
+				const said = await ask(truth(source, tableText(table, manifest), texts, otherNumbers(texts, table[0], manifest), atTheEnds(table, manifest), own = ownNumbers(texts, table[0], `${wanted.asked} ${claims}`), `${measured(table[0], !!manifest.links)}${small ? `\n\nSOMEBODY LOOKED AT THE FILM and found nothing untrue, only this of its measures: ${small}` : ""}`), film, "THE IMAGE shows your box: moments of its film from left to right, the largest is the end; under them the main slider at both ends, and the narrow view."), verdict = verdictIn(said);
 				if (!verdict) open = jsonIn(said, "params");
 				signal.throwIfAborted();
 				if (verdict) {

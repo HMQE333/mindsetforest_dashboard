@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { atTheEnds, BOX_SYSTEM, drawnWrong, otherNumbers, ownNumbers, sketched, tableText, verdictIn, writeBox } from "../src/backend/board/author.ts";
+import { atTheEnds, BOX_SYSTEM, declared, drawnWrong, measured, otherNumbers, ownNumbers, sketched, tableText, verdictIn, writeBox } from "../src/backend/board/author.ts";
 import { authorSystem } from "../src/backend/board/author-brief.ts";
 import type { Engine } from "../src/backend/board/engine.ts";
 import type { Services } from "../src/backend/services/index.ts";
@@ -223,6 +223,19 @@ test("what is noted about a moment sends the box back, and a moment that nobody 
 	for (const frames of [undefined, { first: FRAMES_WELL.first, last: FRAMES_WELL.last }, Object.fromEntries(Object.keys(FRAMES_WELL).map((moment) => [moment, { touch: "FITS", where: "FITS", numbers: "FITS" }]))])
 		assert.deepEqual((({ seen, doubt }) => [seen, doubt])((await write([source("right"), saw({ frames }), opens, '{"wrong":""}'], { eyes: true })).opens), [undefined, ""], JSON.stringify(frames));
 	assert.ok(!JSON.stringify(FRAMES_WELL).includes("EARLY"));
+});
+test("who looks at the film is told what its parts were declared to do, and what the program is not sure of", async () => {
+	const unsure = "the film gives way by 0.2, and the hand that comes to it is still 0.4 away", links = [["hand", "moves", "door"], ["water", "along", "spring", "tap"]];
+	const list = declared({ ...manifest, links }, { ...row(16, 0, 0, [unsure]), moves: [], touching: [] });
+	assert.match(list, /declared by its author and measured: hand moves door; water along spring tap\./);
+	assert.match(list, new RegExp(`NOT SURE of these; look there, and answer them in "frames":\\n- ${unsure}`));
+	assert.match(declared({ ...manifest, links: "two curves over time" }, undefined), /ITS AUTHOR SAYS that nothing[\s\S]*two curves over time[\s\S]*look at that pair/);
+	assert.equal(declared(manifest, row(16, 0, 0)), "");
+	// The two do not deny each other: "nothing was declared" stands only where nothing was.
+	const still = { ...row(16, 0, 0), moves: [], touching: [] };
+	assert.deepEqual([/nothing was declared/.test(measured(still)), measured(still, true)], [true, ""]);
+	const r = await write([source("right"), saw(), opens, '{"wrong":""}'], { eyes: true, table: [row(16, 0, 0, [unsure]), row(0, 160, 3), row(4, 90, 72)] });
+	assert.ok(r.prompts[1]!.includes(unsure));
 });
 test("a last look that cannot be read is asked for once more; after that no word changes and every picture stays", async () => {
 	const now: Standing = { title: "Kuracja", say: "Zostają najtwardsze. Porównaj oba pola. Lekarz tego nie zauważa.", steps: [{ box: "survivors", params: { taken: 1 }, caption: "x" }] }, junk = source("this is no answer");
