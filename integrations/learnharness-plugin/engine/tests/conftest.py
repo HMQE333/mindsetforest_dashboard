@@ -24,6 +24,28 @@ def shelf():
     return SHELF
 
 
+def clipping_faults(monkeypatch, width, view):
+    """Every box drawn as always, each pass only in the region it touches, and once more whole. Where they differ: how many pixels, by how much, and where.
+    On a machine that nobody can look at, the pictures go into MFC_PICTURES."""
+    import headless
+    import numpy as np
+    draw = lambda c: studio.picture(c, c.manifest["example"], width, view=view)[0]      # noqa: E731
+    clipped = {i: draw(c) for i, c in SHELF.builtin.items()}
+    monkeypatch.setattr(headless.BoardCamera, "_scissor", lambda self, box, w, h: (0, 0, w, h))
+    faults = {}
+    for i, c in SHELF.builtin.items():
+        whole = draw(c)
+        off = np.abs(np.asarray(clipped[i]).astype(int) - np.asarray(whole)).max(2)
+        if (off > 90).sum() > 60:
+            ys, xs = np.nonzero(off > 90)
+            faults[i] = f"{len(xs)} pixels, by {off.max()} at most, in {xs.min()},{ys.min()},{xs.max()},{ys.max()}"
+            if folder := os.environ.get("MFC_PICTURES"):
+                os.makedirs(folder, exist_ok=True)
+                clipped[i].save(os.path.join(folder, f"{i}-{view}-clipped.png"))
+                whole.save(os.path.join(folder, f"{i}-{view}-whole.png"))
+    return faults
+
+
 def source(build="return dot((0, 0), 1)", animate="", params="", head="", extra="", name="test_box", facts="", spec="", more=""):
     """A minimal valid generated box with a piece of code in it."""
     def block(text, tabs):

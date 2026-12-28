@@ -10,7 +10,7 @@ import subprocess
 
 import numpy as np
 import pytest
-from conftest import ENGINE, SHELF, source
+from conftest import ENGINE, SHELF, clipping_faults, source
 from PIL import Image
 
 import box as kit
@@ -283,12 +283,9 @@ def test_compact_film(box_id, tmp_path):
         assert np.abs(np.asarray(last_picture(out, back)).astype(int) - still).mean() < 4
 
 
-def test_clipping_holds_in_the_compact_view_too(shelf, monkeypatch):
+def test_clipping_holds_in_the_compact_view_too(monkeypatch):
     """The macOS trap of test_boxes.py: each pass draws only the region it touches."""
-    draw = lambda c: np.asarray(studio.picture(c, c.manifest["example"], 720, view="compact")[0]).astype(int)  # noqa: E731
-    clipped = {i: draw(c) for i, c in shelf.builtin.items()}
-    monkeypatch.setattr(headless.BoardCamera, "_scissor", lambda self, box, width, height: (0, 0, width, height))
-    assert not [i for i, c in shelf.builtin.items() if (np.abs(clipped[i] - draw(c)).max(2) > 90).sum() > 60]
+    assert not clipping_faults(monkeypatch, 720, "compact")
 
 
 def test_views_can_alternate(shelf):

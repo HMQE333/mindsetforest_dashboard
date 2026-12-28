@@ -125,6 +125,7 @@ jobs:
           if [ -f "$RUNNER_TEMP/engine/gl.txt" ]; then export LH_SOFTWARE_GL="$(cat "$RUNNER_TEMP/engine/gl.txt")" GALLIUM_DRIVER=llvmpipe; fi
           uv="$(dirname "$(dirname "$(dirname "$python")")")/uv/uv"
           "$uv" pip install --quiet --python "$python" pytest==8.4.2
+          export MFC_PICTURES="$RUNNER_TEMP/engine/clipping"
           "$python" -m pytest -q -p no:cacheprovider -m "not slow" engine/tests
           BOARD_PYTHON="$python" node --test tests/board-engine.test.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
