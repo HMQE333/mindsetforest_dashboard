@@ -13,9 +13,10 @@ its sliders stands beside the lesson and covers none of it. The board thinks in 
 and numbers can be anything. A model picks the box, or a chain of up to three, and dresses it as your subject. The
 program computes what the picture really shows, and while you already look at it, the model looks at the finished picture
 too, reads the words beside it, and corrects what does not fit: a sentence, a number, or the choice of picture. Sizes that are only made up are drawn as
-a sketch, without numbers. Two sides of a comparison share one scale, or say that they do not. A thing whose name is a color is drawn in that color. What it has shown once it remembers, and draws again without a model. When nothing fits you get the nearest box now, while a new one is written, looked at, and put
-in its place by itself; one Undo brings the old one back. The answer beside it stays; only the sentence that says what to look at changes with the picture. When the new picture denies the answer, it is only offered, with a line on what differs. If you have already moved a slider or rated the picture, the new one is only offered. With a model
-that takes no images it takes the place only of words in frames, which the board calls a description for now. The tutor can
+a sketch, without numbers. Two sides of a comparison share one scale, or say that they do not. A thing whose name is a color is drawn in that color. What it has shown once it remembers, and draws again without a model. When nothing fits you get the nearest box now, while a new one is written and looked at,
+from its first moment to its last. If everything in it could be confirmed, it takes the place of the old one by itself, and one Undo brings that back. The answer beside it stays; only the sentence that says what to look at changes with the picture. Otherwise
+the new one is only offered: one click shows it, and a line says why it did not come by itself (it denies the answer, something in it is in doubt, or your picture is just as good). It is only offered as well when you have already moved a slider or rated the picture, and
+when your model takes no images. The tutor can
 use the board too, and the picture then stands in the lesson.
 
 **Context.** Packs you switch on and off: what you are after, who you want to become, what you already know well.
@@ -95,7 +96,7 @@ MindsetForest key lies unencrypted in `data/credentials.json`, readable by your 
 | Plan of a picture, Strong model (Cheap when you choose "Faster and cheaper") | a request the board does not remember; you wait for it, with a strong model perhaps half a minute | about 10,500 tokens in (12,000 with an extra pack), 1,000 out. Nearly all of what goes in is the same each time and can come from the provider's cache; the first request of a sitting has to read it all, and not every provider has a cache; a second call if the answer cannot be used. The page's own three examples cost nothing |
 | Second plan, Strong model | only when another model plans your pictures and its picture half fits, with words in frames or made-up amounts; it takes the place while you look | the same once more |
 | Looking at the picture, by the model that planned it | beside every new or changed picture, after its film is ready; the picture is on the board before, and you do not wait | about 3,000 tokens of words in, and for a model that takes images one image per picture (about 1400 x 850 pixels, 60 to 170 kB, mostly 1,000 to 2,000 tokens); 400 to 500 out. Once more when it changed the picture or when a repair could not be made, and at most three short questions. A model that takes no images reads only the words and numbers |
-| New box, Strong model | nothing fits, at most 5 a day by itself; can be switched off | usually five calls: its order is read against the words of the board, then it is written, looked at, held against its numbers, and both boards are looked at before it takes a place; at most seventeen. A look sends one image of up to 300 kB, the last one the new picture and the old ones, up to four images |
+| New box, Strong model | nothing fits, at most 5 a day by itself; can be switched off | usually five calls: its order is read against the words of the board, then it is written, looked at, held against its numbers, and both boards are looked at before it takes a place; at most twenty-three, when nearly every try fails. A look sends two images of up to 300 kB (the wide and the narrow view), the last one the new picture and the old ones, up to five images |
 | Profile, note at the side | a pack is switched on or changed; a new lesson | one call each, sometimes a second |
 | Byproduct | off until you say what to collect; after about 3,000 characters of new lesson text and 5 minutes, or a pause of 3 minutes with at least 900 | one call, sometimes a second, at most 3 finds; the panel shows what an hour costs; pauses while 12 are unread |
 
@@ -104,7 +105,8 @@ MindsetForest key lies unencrypted in `data/credentials.json`, readable by your 
 A new box is Python written by a language model and run on your computer. Before it runs, its syntax tree is checked
 against an allow-list: no imports, no files, processes or network, no underscore names, only the drawing helpers. It
 runs in a separate process that gets no keys from the environment, with time limits, and on Linux with a memory
-limit (elsewhere the process size is watched). Every box is drawn at the ends of its ranges before it is offered.
+limit (elsewhere the process size is watched). Every box is drawn at the ends of its ranges before it is offered,
+and the program measures whether its parts really touch, move or fit as its author says they do.
 
 This is a fence, not a sandbox. The process has your user's rights, and somebody determined may find a hole. It
 is meant to stop a model's mistakes and simple attacks, such as a note that asks for harmful code. If that is
@@ -123,6 +125,7 @@ readable files in `data/board/boxes/` and can be deleted in the gallery.
 - The MindsetForest part was tested against a stand-in written from the server's source.
 - The look at the finished picture catches contradictions, not everything: a picture can be true and still not be the best one for
   your question. How often it helps depends on the model, and no real one has been tried with it yet. When it does not answer in time, the picture stays as it was planned.
+- What the program measures about a new box is what its author declared about it. A box that declares too little can still be drawn wrong; then only the model's look at it can tell.
 - Remembered requests match by word stems, not by meaning. Another way of saying it costs one call.
 
 ## Development
@@ -155,8 +158,8 @@ Wtyczka do LearnHarness. Cztery rzeczy:
 - **Tablica**: mówisz, co chcesz zobaczyć, i po chwili masz obraz, a potem animację z manima z suwakami. Dalej
   wystarczy mówić, co zmienić; każdą zmianę można cofnąć albo porównać z poprzednim obrazem. „Powiększ”
   poszerza panel: duży obraz z suwakami stoi obok lekcji i niczego nie zasłania. Tablica składa obrazy z 91 gotowych klocków, pamięta to,
-  co już pokazała, a gdy nic nie pasuje, pokazuje najbliższy klocek i w tle robi nowy. Gotowy sam zajmuje jego miejsce;
-  „Cofnij” przywraca poprzedni. Gdy już patrzysz na obraz, model też go ogląda, porównuje z podpisami i z liczbami,
+  co już pokazała, a gdy nic nie pasuje, pokazuje najbliższy klocek i w tle robi nowy. Gdy wszystko w nowym udało się potwierdzić, sam zajmuje jego miejsce,
+  a „Cofnij” przywraca poprzedni. Gdy coś budzi wątpliwość, nowy obraz jest tylko propozycją: jedno kliknięcie go pokazuje. Gdy już patrzysz na obraz, model też go ogląda, porównuje z podpisami i z liczbami,
   które policzył program, i poprawia to, co się nie zgadza. Gdy wielkości są tylko wymyślone dla przykładu, powstaje szkic bez liczb. Na jasnej stronie obrazy też są jasne.
 - **Kontekst**: włączane paczki z twoim celem, tym, kim chcesz się stać, i tym, co już umiesz (wpisane, z Obsidiana
   albo z MindsetForest). Nauczyciel celuje w twój cel i tłumaczy nowe przez znane, a przy każdej analogii mówi,
@@ -207,8 +210,9 @@ jak przyciski. Wszystkie poza ostatnim nic nie kosztują. Gdy model długo myśl
 Z tym drugim idzie do modelu po jednym zrzucie każdego obrazu. Jeśli model nie przyjmuje obrazów, sprawdza same słowa i liczby.
 Na pierwsze czekasz czasem pół minuty. Jeśli wolisz szybciej i taniej, wybierz to w ustawieniach wtyczki, w części Modele: wtedy
 układa je model Cheap, a Strong pomaga tylko wtedy, gdy obraz pasuje do pytania w połowie. Kontekstami i znaleziskami zajmuje się model Cheap.
-Gdy nic nie pasuje dokładnie, powstaje nowy obraz: to zwykle pięć zapytań, najwyżej siedemnaście. Gotowy sam zajmuje miejsce tego obrazu,
-który miał zastąpić. Odpowiedź obok zostaje, a zmienia się tylko zdanie, które mówi, na co patrzeć. Jeśli nowy obraz przeczy odpowiedzi, dostaniesz tylko propozycję z wyjaśnieniem, co pokazuje inaczej. Jeśli ruszyłeś już suwak albo oceniłeś obraz, dostaniesz tylko propozycję; tak samo zwykle wtedy, gdy model nie przyjmuje obrazów. Można to wyłączyć w ustawieniach.
+Gdy nic nie pasuje dokładnie, powstaje nowy obraz: to zwykle pięć zapytań, a gdy prawie każda próba się nie uda, najwyżej dwadzieścia trzy. Jeśli wszystko w nim się zgadza, sam zajmuje miejsce tego obrazu,
+który miał zastąpić. Odpowiedź obok zostaje, a zmienia się tylko zdanie, które mówi, na co patrzeć. W innych przypadkach dostaniesz propozycję i jedno zdanie, dlaczego obraz nie pojawił się sam: przeczy odpowiedzi, coś w nim budzi wątpliwość albo obecny jest równie dobry.
+Propozycję dostaniesz też wtedy, gdy ruszyłeś już suwak albo oceniłeś obraz, a także wtedy, gdy model nie przyjmuje obrazów. Można to wyłączyć w ustawieniach.
 Obraz pokazany wcześniej i trzy przykłady z pustej tablicy nie kosztują nic. Zbieranie „przy
 okazji” jest wyłączone, dopóki nie napiszesz, czego szukać; panel pokazuje wtedy, ile kosztuje godzina.
 
