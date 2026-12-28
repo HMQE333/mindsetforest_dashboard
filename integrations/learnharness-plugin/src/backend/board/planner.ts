@@ -664,7 +664,7 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 			const bad = verdict, rest = async (another = false) => (state !== base && !state.loose && !another && !isGrave(bad) && !misled(reading).length && !worse(request.text, base.now.plan!, plan) ? settle(state) : back(bad.why));
 			if (!verdict.fix) {
 				// That this one leaves something out is known, and a box for it is written already.
-				if (verdict.other && plan.missing && !verdict.denied.length && !/^(?:picture|opposite)$/.test(verdict.kind)) return done(state);
+				if (verdict.other && plan.missing && !verdict.denied.length && !/^(?:picture|opposite|clash)$/.test(verdict.kind)) return done(state);
 				if (!verdict.other || round >= ROUNDS) return rest();
 				s.log.info(`the picture is planned again: ${verdict.why}`);
 				const next = await correction(written, [verdict.why, `Show instead: ${verdict.other}`, ...misled(reading), ...now.remarks, ...now.doubts]).catch((error) => { request.signal.throwIfAborted(); s.log.info(`no better picture was planned: ${error instanceof Error ? error.message : error}`); return ""; });

@@ -132,6 +132,20 @@ test("two words that the reader noted as contradicting and then forgot come back
 	assert.ok(isGrave(verdictOf('{"wrong":"x","kind":"clash"}') as never));
 });
 
+test("a better word that would be cut goes back to the reader, who writes one that fits", async () => {
+	const long = "Król wraca z wyprawy i osiada w swoim mieście", first = { wrong: "the war went on", kind: "clash", denied: [], fix: { steps: [{ params: { names: [long, "wieś"] } }] } };
+	const { after, prompts } = await read(answer(), [first, { ...first, fix: { steps: [{ params: { names: ["Miasto z królem", "wieś"] } }] } }]);
+	assert.match(prompts[1]!, /THIS OF IT WAS NOT MADE:\n- steps\[0\]: names holds at most 30 characters, and "Król wraca z wyprawy i osiada w swoim mieście" has 45/);
+	assert.deepEqual(after!.plan.steps[0]!.params.names, ["Miasto z królem", "wieś"]);
+});
+test("a picture in which a name denies its color is planned again, although a box for it is being written", async () => {
+	const asked: string[] = [];
+	const other = { box: "feedback_loop", params: { steps: ["czerwień", "zieleń"] }, caption: "Po kolei" };
+	const s = { log: { info() {}, warn() {} }, problem: (code: string) => new Error(code), models: { stronger: async () => false, sees: async () => false, ask: async ({ prompt }: { prompt: string }) => { asked.push(prompt); return JSON.stringify(answer([asked.length > 1 ? other : step()], { fit: "stretch", missing: "lamps that mix" })); }, look: async () => ({ text: JSON.stringify(asked.length > 1 ? { wrong: "" } : { wrong: "the red one is blue", kind: "clash", other: "the two one after another" }), saw: false }) } };
+	const draft = await makePlan(s as unknown as Services, { ...pl, about: "", board: undefined, another: false, boxes: shelf, evidence: [], likely: [], context: undefined, byTutor: false, signal: new AbortController().signal, facts: async (steps) => steps.map((one) => row(one)) });
+	assert.deepEqual([(await draft.check())!.plan.steps[0]!.box, asked.length], ["feedback_loop", 2]);
+});
+
 // ---------------------------------------------------------------- a box from another world
 test("a box of mathematics for something else is used only when its axes and marks mean something there", () => {
 	const ship = (more: object = {}) => checkPlan(answer([{ box: "plane_turn", params: { start_name: "port" }, caption: "Statek skręca", ...more }], { concept: "ship and clock" }), shelf, undefined, { text: "gdzie jest statek", lang: "pl" }).problems.join();
