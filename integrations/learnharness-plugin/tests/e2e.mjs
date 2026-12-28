@@ -618,7 +618,8 @@ async function walk() {
 		check("O10", "its order is held against the words of the board before anybody writes it", order.length === 1 && order[0].user.includes(board.say) && all.indexOf(order[0]) < all.findIndex((r) => r.system.includes("You write one new box")));
 		check("O18", "a new box is looked at before anybody sees it: by its reader, by its author, and beside the old picture whose place it takes", looks.length === 1 && told.length === 1 && swap.length === 1 && [...looks, ...told].every((r) => r.images.length === 1 && soundPicture(r.images[0])) && swap[0].images.length === 2 && swap[0].images.every(soundPicture), [...looks, ...told, ...swap].map((r) => `${r.matched}: ${sizes(r)}`).join("; "));
 		await keepPictures("new-box", looks[0]); await keepPictures("new-box-and-old", swap[0]);
-		check("O18", "the words that were checked stay beside it; only what pointed at the old picture gives way to a sentence on the new one", done.say === `${DNA_FACT} ${BOX_SAY}` && done.steps[0].params.opened === 0.8, done.say);
+		check("O18", "the answer that was checked stays beside it; what pointed at the old picture gives way to a sentence on the new one", done.say === DNA_FACT && done.steps[0].look === BOX_SAY && done.steps[0].params.opened === 0.8, `${done.say} / ${done.steps[0].look}`);
+		check("O18", "the page shows the answer and what to look at", await page.$eval(PANEL, (n, words) => words.every((w) => n.innerText.includes(w)), [DNA_FACT, BOX_SAY]));
 		await visible('[data-id="show-stopgap"]'); await shot("13-new-box-in-place");
 		await click('[data-id="show-stopgap"]');
 		await visible('[data-id="author-accept"]'); await shot("13b-new-box-offered"); await wait(500);

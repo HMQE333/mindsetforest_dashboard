@@ -9,12 +9,12 @@ It adds one button to the top bar of a lesson and one page called **Board**. [Po
 [manim](https://github.com/3b1b/manim), the tool behind 3Blue1Brown, appears first, then its animation, with sliders
 that redraw it while you drag; light pages get light pictures. "What if it reacts twice as late?" changes the same
 picture; **Undo** and **Compare with before** are one click away. **Bigger** widens the panel, so a large picture with
-its sliders stands beside the lesson and covers none of it. The board thinks in boxes: 87 ready animations whose words
+its sliders stands beside the lesson and covers none of it. The board thinks in boxes: 91 ready animations whose words
 and numbers can be anything. A model picks the box, or a chain of up to three, and dresses it as your subject. The
 program computes what the picture really shows, and while you already look at it, the model looks at the finished picture
 too, reads the words beside it, and corrects what does not fit: a sentence, a number, or the choice of picture. Sizes that are only made up are drawn as
-a sketch, without numbers. Two sides of a comparison share one scale, or say that they do not. What it has shown once it remembers, and draws again without a model. When nothing fits you get the nearest box now, while a new one is written, looked at, and put
-in its place by itself; one Undo brings the old one back. The words beside it stay. When the new picture denies them, it is only offered, with a line on what differs. If you have already moved a slider or rated the picture, the new one is only offered. With a model
+a sketch, without numbers. Two sides of a comparison share one scale, or say that they do not. A thing whose name is a color is drawn in that color. What it has shown once it remembers, and draws again without a model. When nothing fits you get the nearest box now, while a new one is written, looked at, and put
+in its place by itself; one Undo brings the old one back. The answer beside it stays; only the sentence that says what to look at changes with the picture. When the new picture denies the answer, it is only offered, with a line on what differs. If you have already moved a slider or rated the picture, the new one is only offered. With a model
 that takes no images it takes the place only of words in frames, which the board calls a description for now. The tutor can
 use the board too, and the picture then stands in the lesson.
 
@@ -94,7 +94,7 @@ MindsetForest key lies unencrypted in `data/credentials.json`, readable by your 
 |---|---|---|
 | Plan of a picture, Strong model (Cheap when you choose "Faster and cheaper") | a request the board does not remember; you wait for it, with a strong model perhaps half a minute | about 10,500 tokens in (12,000 with an extra pack), 1,000 out. Nearly all of what goes in is the same each time and can come from the provider's cache; the first request of a sitting has to read it all, and not every provider has a cache; a second call if the answer cannot be used. The page's own three examples cost nothing |
 | Second plan, Strong model | only when another model plans your pictures and its picture half fits, with words in frames or made-up amounts; it takes the place while you look | the same once more |
-| Looking at the picture, by the model that planned it | beside every new or changed picture, after its film is ready; the picture is on the board before, and you do not wait | about 2,500 tokens of words in, and for a model that takes images one image per picture (about 1400 x 850 pixels, 60 to 170 kB, mostly 1,000 to 2,000 tokens); 400 to 500 out. Once more when it changed the picture or when a repair could not be made, and at most three short questions. A model that takes no images reads only the words and numbers |
+| Looking at the picture, by the model that planned it | beside every new or changed picture, after its film is ready; the picture is on the board before, and you do not wait | about 3,000 tokens of words in, and for a model that takes images one image per picture (about 1400 x 850 pixels, 60 to 170 kB, mostly 1,000 to 2,000 tokens); 400 to 500 out. Once more when it changed the picture or when a repair could not be made, and at most three short questions. A model that takes no images reads only the words and numbers |
 | New box, Strong model | nothing fits, at most 5 a day by itself; can be switched off | usually five calls: its order is read against the words of the board, then it is written, looked at, held against its numbers, and both boards are looked at before it takes a place; at most seventeen. A look sends one image of up to 300 kB, the last one the new picture and the old ones, up to four images |
 | Profile, note at the side | a pack is switched on or changed; a new lesson | one call each, sometimes a second |
 | Byproduct | off until you say what to collect; after about 3,000 characters of new lesson text and 5 minutes, or a pause of 3 minutes with at least 900 | one call, sometimes a second, at most 3 finds; the panel shows what an hour costs; pauses while 12 are unread |
@@ -154,7 +154,7 @@ Wtyczka do LearnHarness. Cztery rzeczy:
 
 - **Tablica**: mówisz, co chcesz zobaczyć, i po chwili masz obraz, a potem animację z manima z suwakami. Dalej
   wystarczy mówić, co zmienić; każdą zmianę można cofnąć albo porównać z poprzednim obrazem. „Powiększ”
-  poszerza panel: duży obraz z suwakami stoi obok lekcji i niczego nie zasłania. Tablica składa obrazy z 87 gotowych klocków, pamięta to,
+  poszerza panel: duży obraz z suwakami stoi obok lekcji i niczego nie zasłania. Tablica składa obrazy z 91 gotowych klocków, pamięta to,
   co już pokazała, a gdy nic nie pasuje, pokazuje najbliższy klocek i w tle robi nowy. Gotowy sam zajmuje jego miejsce;
   „Cofnij” przywraca poprzedni. Gdy już patrzysz na obraz, model też go ogląda, porównuje z podpisami i z liczbami,
   które policzył program, i poprawia to, co się nie zgadza. Gdy wielkości są tylko wymyślone dla przykładu, powstaje szkic bez liczb. Na jasnej stronie obrazy też są jasne.
@@ -208,7 +208,7 @@ Z tym drugim idzie do modelu po jednym zrzucie każdego obrazu. Jeśli model nie
 Na pierwsze czekasz czasem pół minuty. Jeśli wolisz szybciej i taniej, wybierz to w ustawieniach wtyczki, w części Modele: wtedy
 układa je model Cheap, a Strong pomaga tylko wtedy, gdy obraz pasuje do pytania w połowie. Kontekstami i znaleziskami zajmuje się model Cheap.
 Gdy nic nie pasuje dokładnie, powstaje nowy obraz: to zwykle pięć zapytań, najwyżej siedemnaście. Gotowy sam zajmuje miejsce tego obrazu,
-który miał zastąpić. Słowa obok zostają. Jeśli nowy obraz im przeczy, dostaniesz tylko propozycję z wyjaśnieniem, co pokazuje inaczej. Jeśli ruszyłeś już suwak albo oceniłeś obraz, dostaniesz tylko propozycję; tak samo zwykle wtedy, gdy model nie przyjmuje obrazów. Można to wyłączyć w ustawieniach.
+który miał zastąpić. Odpowiedź obok zostaje, a zmienia się tylko zdanie, które mówi, na co patrzeć. Jeśli nowy obraz przeczy odpowiedzi, dostaniesz tylko propozycję z wyjaśnieniem, co pokazuje inaczej. Jeśli ruszyłeś już suwak albo oceniłeś obraz, dostaniesz tylko propozycję; tak samo zwykle wtedy, gdy model nie przyjmuje obrazów. Można to wyłączyć w ustawieniach.
 Obraz pokazany wcześniej i trzy przykłady z pustej tablicy nie kosztują nic. Zbieranie „przy
 okazji” jest wyłączone, dopóki nie napiszesz, czego szukać; panel pokazuje wtedy, ile kosztuje godzina.
 

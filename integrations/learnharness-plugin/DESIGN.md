@@ -158,6 +158,11 @@ of a thing that leaps between neighbouring frames, and of words of place that do
 Two halves of a comparison share the scale of the same quantity; where one side would be under a fifth of it, each keeps its own and the second is named "(inna skala)" / "(other scale)". A sketch writes its unit once; bars with numbers and no unit give a warning.
 A thing in stages (`process_steps`) keeps a color only when every stage tells it; a color that the words leave open is not guessed.
 
+**What moments and names show** (`moments.py`, `hues.py`). `check` of a new box also reports numbers on two clocks, numbers that are not those of the state it declares (`shows_state`), solids that go through each other or stick out of
+their container (`keep_apart`, `keep_inside`), and, as advice, read-outs under the wrong thing.
+A thing whose name is a color is drawn in it, on dark and light pages (`Box.sides`, `kit.wearing`, `named_colors`); darkness is near black with an edge, what is gone is a dashed empty outline (`EMPTY`), and one name keeps one color in both halves of a comparison.
+A name that is only a color but drawn in another one gives a warning; rows of `facts` with `words:true` tell every such name with its color (`tints`).
+
 ### Cancel
 
 A thread reads stdin into a queue; `cancel` marks its target at once. `BoardScene.update_frame` and the stages of
@@ -210,7 +215,12 @@ Six carry computing ported from MIT works (`engine/THIRD_PARTY.md`, which `scrip
 Three rules the wider shelf taught: a default word must stay true at both ends of every slider (`bent_sight` names its layers "upper" and "lower", not "cool" and "warm"); a film stops anywhere, so a name such as "60 cm away" stands only
 where the thing has arrived; and what a box would do against nature is said in the picture (`rising_parcel` marks where the air is no longer warmer and needs a push; `cut_open` draws an arrow out of the body when something reaches further than it is thick).
 
-Changes to existing boxes: `bars` + `marks: choice none|mean|median|both=none`, `mean_name`, `median_name`, `against` (a line at one named bar, the others as multiples of it; fact `times`);
+Four for things that had to be made again and again (`valves.py`, `mixing.py`, `keys.py`, `sharing.py`; tests in `test_boxes_everyday.py`): `valve_by_itself` (radiator head, cistern, safety valve), `color_mixing` (lamps against paints or inks),
+`piano_keys` (keys and half steps), `shared_cost` (one bill, fewer to pay it).
+
+Changes to existing boxes: `places_on_map` draws straight lines and has `sea` (numbers of the places reached by ship: a dashed way over water round the capes, `seaways.py`) and `canals`; a name without room at its place gets a number and stands in a key under the map;
+`feedback_loop` + `back_name` (what the closing arrow of a balancing loop does); `cut_open` + `sketch` (no sizes); `function_plot` + `show_formula`;
+`bars` + `marks: choice none|mean|median|both=none`, `mean_name`, `median_name`, `against` (a line at one named bar, the others as multiples of it; fact `times`);
 `bars`, `compare_curves`, `stock_and_flow`, `flow_path`, `parts_of_whole`, `bottleneck`, `disturbance_response`, `compound_growth`, `tangent_slope` and `area_under_curve` + `sketch`, `sketch_name` (made-up sizes: no amounts, a visible word; the numbers of a time axis stay);
 `compare_curves` fact `next_crossing` (x of the nearest meeting beyond either end of the axis, up to 20 lengths of it away, else null; `crossings` and `first_crossing` mean inside; an equal stretch is one meeting). Where two curves are one line the upper is dashed, and both names stand at it;
 every box writes a unit in the form its number asks for (`engine/units.py`: 1 łyżeczka, 3 łyżeczki), and `stock_and_flow` and `flow_path` count people and things in whole numbers from 5 up; an equal title over two halves is not drawn twice;
@@ -239,8 +249,10 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
    The three examples of the empty board come with their pictures (`ready-plans.ts`) and need no model.
 2. Otherwise one model call: compact catalog, evidence (past concept -> box), the current board, active
    context anchors, utterance -> `Plan`:
-   `{title, say, concept, fit:"exact"|"stretch"|"none", steps:[{box, params, caption, controls, compare?}], missing?:string}`
-   with 1-3 steps. Validated against manifests; one correction round, only when the answer cannot be drawn or the picture would miss its own point: an axis end is cut, a number
+   `{title, say, concept, fit:"exact"|"stretch"|"none", steps:[{box, params, caption, look?, controls, compare?}], missing?:string}`
+   with 1-3 steps. `say` is the answer and stands without any picture; `look` is one sentence that sends the eye to a thing in that very picture, so it leaves when its picture leaves.
+   A sentence in `say` that tells to look moves into the `look` of the only picture (`sendsTheEye` in `wording.ts`); with several pictures it stays and goes when any of them is replaced.
+   The page shows `look` behind the answer, or under each picture of a chain. Boards saved without it open as before. Validated against manifests; one correction round, only when the answer cannot be drawn or the picture would miss its own point: an axis end is cut, a number
    that is also said is cut, a mark or a counted number lies outside the axis, a text would break inside a word (`plan-checks.ts`). In code: a comparison that
    only moves the ring is drawn once, with `against`; `sketch` (no numbers, a visible word) is switched on when the words call it a sketch; a `draw` left open
    gets a usual try in which something happens.
@@ -255,10 +267,11 @@ name in the page's `optionName`: only `none`, `mean`, `median`, `both` are new.
    any other stretch only when a model has seen the new drawing (`AuthorJob.seen`). Else it is offered.
    **It comes to the words, not they to it** (`swap.ts`). The words of the board were read already and stay. Before anybody writes it, its order is held against them (`ORDER_SYSTEM`): what the order tells otherwise, or in the simpler story that is often told, is put right.
    The look at its film knows these words too. Before it takes a place, one look at both boards (`SWAP_SYSTEM`) says of each sentence whether it holds, points at the old picture (then the same statement is written without it) or is denied; what the new caption adds that is not so; and what each old picture still tells.
-   A picture that denies a sentence goes back to its author; if it still does after the last try, it is only offered, with the reason in one line (`AuthorJob.differs`). It stands in for the pictures that tell nothing of their own any more; the others stay beside it. Its author writes no new answer, only one sentence that says what to look at.
+   A picture that denies a sentence goes back to its author; if it still does after the last try, it is only offered, with the reason in one line (`AuthorJob.differs`). It stands in for the pictures that tell nothing of their own any more; the others stay beside it. Its author writes no new answer, only one sentence that says what to look at (`point`), which becomes the `look` of its step. Whether an old sentence that sends the eye still holds nobody is asked: it goes with its picture (`wordsStay`),
+   and the reader may save the part of the answer that stood in it. What the words promise of a course or an end is a closed question of its own: SHOWN (which thing, which moment), OPEN or DENIED.
 5. Record concept -> box -> params with uses / kept / rejected in `graph.json`.
 
-**The prompt.** One system prompt of at most 38,500 characters with 87 boxes, in nine groups by what somebody wants to see (`engine/shelf.py`: groups, order, shorter words for the planner) (10,250 at most without the shelf; tests hold both, so another box fits only if other lines get shorter; what makes it long is `always` and
+**The prompt.** One system prompt of at most 38,500 characters with 91 boxes, in nine groups by what somebody wants to see (`engine/shelf.py`: groups, order, shorter words for the planner) (10,250 at most without the shelf; tests hold both, so another box fits only if other lines get shorter; what makes it long is `always` and
 `regime`, which keep the pictures true; it is the same every time and stands in front of the request, so providers can cache it; no two boxes may claim the same, a test compares their lines), byte-stable, built-in boxes first, user
 boxes by date after them; everything about the moment is in the user message. One box is two lines: `id - says. ALWAYS always. (regime) | param min..max=default "label"; ...`. Facts do not stand there: the reading computes and shows them. User boxes past
 the 20 most used are id and says only; the correction round sends the full line of one that was picked. A hint line of
@@ -270,6 +283,9 @@ Instead every finished picture of a model is looked at once more (`check.ts`, `D
 - **The reader sees it.** It is the model that planned the picture. It gets one sheet per step (`Engine.sheet`: start, middle and end of the film that the learner sees, about 100 kB each), the numbers
   and the words, and answers in one form (`SIGHT_SYSTEM`): `sees` (one line, from the images alone), `words` (is that what the words say), `asked` (is it what they wanted), `told` (what they saw or felt, and what deals with it), `halves` (for each side: what happens there to their own thing, and whether that is so in life: a borrowed box brings a load that falls and a spring that drives), `thing` (drawn as itself, or only named by bars, points and words), then `wrong`, `kind`, `denied`
   (each untrue sentence, copied) and `fix`, or `other`: another picture. 20 s silent, 40 s in all; it waits up to 25 s for the films.
+- **Every word is held against the others.** The reader also gets all words of the board as one numbered list, with the color of each thing where the engine tells it (`FactRow.tints`), and answers three closed questions: `clash` (two of them deny each other), `short` (one is cut or says nothing), `color` (a name denies its color).
+  A contradiction that it notes and then leaves is told to it once more, one call, only then. A name that denies its color is found by the program from the engine's data. For a new box each number it writes is held against the thing it stands beside (`readings`), in the look at its film and at both boards; WRONG sends it back to its author.
+- **A box from another world explains itself.** A box of the group MATHEMATICS SEEN whose topics share no word with the request says in `means` what its axes, marks and moving parts are there (`needsMeaning`). Without that the plan goes back once; still unexplained, the box is dropped from a chain, and alone it counts as fit "none".
 - **Without eyes.** `Models.look` sends pictures only to a model whose entry in the app's catalog takes them. When the provider refuses, or the model writes NO IMAGE, the words are read against the numbers instead (`CHECK_SYSTEM`), and that model gets no more
   pictures until the next start. The board never fails for it.
 - **The program tells only what it can compute** (`found`): warnings of the box, cut words, numbers in the words that the picture does not have, a part or a multiple that does not come out, shares over 100 %, a crossing that is not there, sides that come out the same;
