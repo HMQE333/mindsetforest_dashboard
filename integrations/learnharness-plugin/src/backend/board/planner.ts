@@ -344,7 +344,7 @@ export function checkPlan(answer: unknown, boxes: readonly Manifest[], board: Pl
 		// By their own account a part or an ending of the box is nothing in this subject: then it shows something that does not happen.
 		const nothing = !base && isObject(raw.means) ? Object.entries(raw.means).filter(([, value]) => typeof value === "string" && /^\W*NONE\b/.test(value)).map(([part]) => part) : [];
 		if (nothing.length) problems.push(`${at}: ${manifest.id} draws ${nothing.map(brief).join(", ")} in any case, and by "means" that is nothing here. Take a box of which all is true, or the other steps alone.`);
-		const strange = !base && needsMeaning(manifest, raw.means, `${asked.text} ${String(answer.concept)} ${String(answer.see)} ${String(answer.title)}`);
+		const strange = !base && needsMeaning(manifest, raw.means, `${asked.text} ${String(answer.concept)}`);
 		if (strange) problems.push(`${at}: ${strange}`);
 		const general: Params = {};
 		if (!base) {
@@ -420,9 +420,10 @@ const MATH = /mathematic/i;
  * its axes and marks are here, it is no candidate. "" when it may be used. */
 export function needsMeaning(m: Manifest & { group?: string }, means: unknown, about: string): string {
 	if (m.origin === "user" || !MATH.test(m.group ?? "")) return "";
-	const own = subject([m.title.en, m.title.pl, m.says.en, m.says.pl, ...Object.values(m.good_for ?? {}).flat()].join(" ")), theirs = subject(about).filter((word) => /\p{L}{4}/u.test(word));
+	// By the topics it was made for, not by its title: "turns" is a word of every subject.
+	const own = subject(m.good_for.join(" ")), theirs = subject(about).filter((word) => /\p{L}{4}/u.test(word));
 	const written = isObject(means) ? Object.entries(means).filter(([, value]) => typeof value === "string" && value.trim()) : [];
-	if (written.length >= 2 || theirs.filter((word) => own.some((one) => alike(one, word))).length >= 2) return "";
+	if (written.length >= 2 || theirs.some((word) => own.some((one) => alike(one, word)))) return "";
 	return `${m.id} is a picture of mathematics, and nothing says what its axes, fixed marks and moving parts are in this subject. Take a box that shows the thing itself. Only if every one of them is something here, keep it and write "means": {"each axis, mark and moving part that it draws": "what it is here, or NONE"}.`;
 }
 /** Slips of Polish with one right form, put right in every text of an answer. Formulas and ids hold none of them. */

@@ -53,6 +53,10 @@ test("whoever says that it holds, a sentence about a picture leaves with it", ()
 	// Its statement may be saved, and never as another sentence that tells them to look.
 	assert.equal(swap({ words: { B: "POINTS" }, fix: { words: { B: "Bliższa jest wyższa." } } }).say, "Fala odbija się od brzegu. Bliższa jest wyższa. Kto stoi dalej, słyszy ją później.");
 	assert.equal(swap({ fix: { words: { B: "Porównaj, która jest wyższa." } } }).say, rest);
+	// So is what stood in the look of the picture that goes, and only of that one.
+	const two = { title: "Echo", say: "Fala odbija się od brzegu.", steps: [step({ look: "Porównaj słupki: cicho nie znaczy nic." }), step({ look: "Prześledź koło." })] };
+	const part = swapIn(JSON.stringify({ wrong: "", fix: { words: { B: "To, że jest cicho, nie znaczy, że nic nie wraca.", C: "Koło się zamyka." } }, old: { "1": "NOTHING", "2": "how it goes on" } }), two, "", "pl", () => false)!;
+	assert.deepEqual([part.say, part.instead], ["Fala odbija się od brzegu. To, że jest cicho, nie znaczy, że nic nie wraca.", [0]]);
 	// Sentences are known by their letters; one that is denied is told.
 	assert.match(swap({ words: { A: "SHOWN: the ring comes back", C: "DENIED: all hear it at once" } }).denied.join(), /Kto stoi dalej.*all hear it at once/);
 });
@@ -132,7 +136,7 @@ test("a box of mathematics for something else is used only when its axes and mar
 	assert.match(ship({ means: { "the turning arrow": "the ship" } }), /picture of mathematics/); // one of them only
 	assert.match(ship({ means: { "the turning arrow": "the ship", "axis with i": "NONE" } }), /draws "axis with i" in any case/);
 	assert.equal(ship({ means: { "the turning arrow": "the Earth", "the axes": "noon and midnight" } }), "");
-	assert.equal(needsMeaning(plane, {}, "co to są liczby zespolone complex numbers"), ""); // its own subject
+	assert.equal(needsMeaning(plane, {}, "co to są liczby zespolone"), ""); // its own subject
 	assert.equal(needsMeaning(bars, {}, "gdzie jest statek"), "");
 	assert.match(systemPrompt(shelf), /each axis, fixed mark, moving part, drive and ending"/);
 });

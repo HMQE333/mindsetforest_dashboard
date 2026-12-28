@@ -70,13 +70,13 @@ What THE WORDS promise of a course or an end (it comes back, stops at, never rea
 "differs" is "" unless a sentence is DENIED: then one plain sentence to the learner, in the language given, on what the new picture shows otherwise than the words.`;
 
 /** The sentences beside the board, each by a letter: nobody has to copy them, and a copy is never missed. */
-const lettered = (say: string): { letter: string; part: string; goes: boolean }[] => sentences(say).map((part, i) => ({ letter: String.fromCharCode(65 + i), part, goes: sendsTheEye(part) }));
+const lettered = ({ say, steps }: Pick<Standing, "say" | "steps">): { letter: string; part: string; goes: boolean; /** The picture whose `look` it is. */ of?: number }[] => [...sentences(say).map((part) => ({ part, goes: sendsTheEye(part) })), ...steps.flatMap((step, of) => sentences(step.look ?? "").map((part) => ({ part, goes: true, of })))].slice(0, 26).map((one, i) => ({ letter: String.fromCharCode(65 + i), ...one }));
 export function swapPrompt(r: Reading, before: Reading): string {
 	const { found: certain, look } = found(r), notes = [...certain, ...look].filter((note) => !note.startsWith('"say" is empty') && !note.startsWith("Numbers in the words"));
 	return [
 		`THEY ASKED:\n${quoted(r.text)}`,
-		`THE WORDS that stay:\n${lettered(before.plan.say).filter(({ goes }) => !goes).map(({ letter, part }) => `${letter}: ${part}`).join("\n")}\nTITLE: ${brief(before.plan.title)}`,
-		...(lettered(before.plan.say).some(({ goes }) => goes) ? [`GOES, for it tells them to look at an old picture:\n${lettered(before.plan.say).filter(({ goes }) => goes).map(({ letter, part }) => `${letter}: ${part}`).join("\n")}`] : []),
+		`THE WORDS that stay:\n${lettered(before.plan).filter(({ goes }) => !goes).map(({ letter, part }) => `${letter}: ${part}`).join("\n")}\nTITLE: ${brief(before.plan.title)}`,
+		...(lettered(before.plan).some(({ goes }) => goes) ? [`GOES, for it tells them to look at an old picture:\n${lettered(before.plan).filter(({ goes }) => goes).map(({ letter, part }) => `${letter}: ${part}`).join("\n")}`] : []),
 		`THE NEW PICTURE\n${pictureText(r, 0)}${r.rows.some((row) => row.texts?.length) ? `\nEVERY WORD IN IT, from the top down, with its color or that of the thing it stands at, and its place in % from the left and from below: ${drawnWords(r.rows).join("; ")}` : ""}`,
 		...before.plan.steps.map((_, i) => `OLD PICTURE ${i + 1}\n${pictureText(before, i)}`),
 		...(notes.length ? [`THE PROGRAM FOUND, of the new one:\n${notes.slice(0, 8).map((note) => `- ${note}`).join("\n")}`] : []),
@@ -103,16 +103,19 @@ export function swapIn(answer: string, before: Standing, point: string, lang: La
 	if (!isObject(said)) return undefined;
 	const text = (value: unknown) => (typeof value === "string" && !EMPTY.test(value) ? value.trim() : ""), fix = isObject(said.fix) ? said.fix : {};
 	const sayable = (value: unknown) => { const now = text(value); return now && !saysNothing(now) && !disclaims(now) && !wrongLanguage(now, lang) && !strange(now) ? now : ""; };
-	const all = lettered(before.say), partOf = (said: string) => all.find(({ letter, part }) => said.trim().toUpperCase() === letter || copied(part, said))?.part;
-	const marked = (as: RegExp) => new Set(noted(said.words, as).flatMap(([one]) => partOf(one) ?? [])), denied = noted(said.words, /^\W*DENIED\b/).flatMap(([one, why]) => { const part = partOf(one); return part && !sendsTheEye(part) ? [[part, why] as const] : []; });
+	const all = lettered(before), lineOf = (said: string) => all.find(({ letter, part }) => said.trim().toUpperCase() === letter || copied(part, said));
+	const marked = (as: RegExp) => new Set(noted(said.words, as).flatMap(([one]) => lineOf(one)?.part ?? [])), denied = noted(said.words, /^\W*DENIED\b/).flatMap(([one, why]) => { const line = lineOf(one); return line && !line.goes ? [[line.part, why] as const] : []; });
 	const goes = marked(/^\W*POINTS\b/), anew = new Map<string, string>();
 	// Only a sentence that speaks of the old picture is written again: the others were checked, and nobody checks these. A new one that tells them to look again is none.
-	for (const [old, now] of Object.entries(isObject(fix.words) ? fix.words : {})) { const part = partOf(old), better = sayable(now); if (part && (goes.has(part) || pointsAtPicture(part) || sendsTheEye(part)) && better && !sendsTheEye(better)) anew.set(part, better); }
+	for (const [old, now] of Object.entries(isObject(fix.words) ? fix.words : {})) { const line = lineOf(old), better = sayable(now); if (line && (line.goes || goes.has(line.part) || pointsAtPicture(line.part)) && better && !sendsTheEye(better)) anew.set(line.part, better); }
 	const caption = sayable(fix.caption), better = sayable(fix.point), untrue = noted(said.adds, /^\W*FALSE\b/).map(([claim, why]) => `${claim}: ${why}`), misread = noted(said.readings, /\bWRONG\b/).map(([one, why]) => `${brief(one)}: ${why}`);
 	// "NOTHING" that only it answers: its place is free. An old one that nobody spoke of stays, unless not all of them were spoken of and none is free.
 	const nothing = noted(said.old, /^\W*NOTHING\b/).map(([n]) => Number(/\d+/.exec(n)?.[0]) - 1);
+	const instead = goesFrom(before.steps, nothing.length || before.steps.every((_, i) => noted(said.old, /[\p{L}\d]/u).some(([n]) => Number(/\d+/.exec(n)?.[0]) === i + 1)) ? nothing : undefined);
+	// A part of the answer that stood in the look of a picture that goes now stands with the answer.
+	const saved = all.flatMap(({ part, of }) => (of !== undefined && instead.includes(of) && anew.has(part) ? [anew.get(part)!] : []));
 	return {
 		wrong: [text(said.wrong), ...misread, ...(untrue.length && !caption && !better ? untrue : [])].filter(Boolean).join(" ").slice(0, 900), denied: denied.map(([one, why]) => `${brief(one)}: ${why}`.slice(0, 400)), differs: denied.length ? sayable(said.differs) : "",
-		say: wordsStay(before.say, anew, marked(/^\W*(?:HOLDS|SHOWN|OPEN)\b/), goes), look: better || (untrue.length ? "" : point), ...(caption || untrue.length ? { caption } : {}), instead: goesFrom(before.steps, nothing.length || before.steps.every((_, i) => noted(said.old, /[\p{L}\d]/u).some(([n]) => Number(/\d+/.exec(n)?.[0]) === i + 1)) ? nothing : undefined),
+		say: [wordsStay(before.say, anew, marked(/^\W*(?:HOLDS|SHOWN|OPEN)\b/), goes), ...saved].filter(Boolean).join(" "), look: better || (untrue.length ? "" : point), ...(caption || untrue.length ? { caption } : {}), instead,
 	};
 }
