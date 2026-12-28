@@ -4,6 +4,7 @@ import { cardOf } from "../core/card";
 import type { Index } from "../core/find";
 import type { Note } from "../core/types";
 import type { Videos } from "./videos";
+import { installed, useInstall } from "./install";
 import { backend, forgetPictures, local, LOCAL, lookAt } from "./client";
 
 interface Status { notes: number; waiting: number; pictures: number; here: number; seen: number; online: boolean; eye: "off" | "installing" | "on" | "failed"; eyeProblem: string }
@@ -20,6 +21,7 @@ export default function Settings({ videos, email, notes, ix, onClose, onSignOut,
   const load = useCallback(() => { if (LOCAL) { void local<Status>("status").then(setSt, () => undefined); void local<Agents>("agents").then(setAg, () => undefined); } }, []);
   useEffect(() => { load(); const t = setInterval(load, 3000); return () => clearInterval(t); }, [load]);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; document.addEventListener("keydown", k); return () => document.removeEventListener("keydown", k); }, [onClose]);
+  const install = useInstall();
   const unread = notes.flatMap((n) => (cardOf(n).video ? [] : cardOf(n).pictures).filter((u) => u.startsWith("https://") && !ix.metaByUrl.has(u)).map((u) => [n.id, u] as const));
   const unseen = notes.filter((n) => { const v = cardOf(n).video; return v && !v.read && !n.waiting && !videos.busy.has(n.id); }).map((n) => n.id);
   const failed = unseen.filter((id) => videos.states.get(id)?.state === "failed"), fresh = unseen.filter((id) => !failed.includes(id));
@@ -35,6 +37,11 @@ export default function Settings({ videos, email, notes, ix, onClose, onSignOut,
       <div className="sheet" role="dialog" aria-modal="true" aria-label="Settings">
         <div className="bar"><h2>Settings</h2><button aria-label="Close" onClick={onClose}><X /></button></div>
         {problem && <p className="problem" role="alert">{problem}</p>}
+        {!LOCAL && <>
+          <h3>Save from your phone</h3>
+          {installed() ? <p>Grove is installed. In any app choose Share, then Grove: links, text and pictures are saved at once.</p>
+            : <><p>On Android install Grove once; then it is in the Share menu of every app, for links, text and pictures.{!install && " In Chrome open the ⋮ menu, then Add to Home screen, then Install."}</p>{install && <button className="solid" onClick={install}>Install Grove</button>}</>}
+        </>}
         <h3>Agents</h3>
         {LOCAL && ag ? <>
           <p>Your agents can search this board, look at the pictures, use them in their work and save new things. These tools cannot delete or rewrite, and they leave out notes that look like they hold a password. An agent you let run commands on this computer can still open the files of the copy.</p>

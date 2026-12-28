@@ -57,6 +57,8 @@ function cloudBackend(): Backend {
     },
   };
 }
+/** The database itself, for what only the web version does. */
+export const cloudStore = (): CloudStore => cloud!;
 export const backend: Backend = LOCAL ? localBackend() : cloudBackend();
 
 const blobs = new Map<string, Promise<string>>();
@@ -90,4 +92,4 @@ export function mapVectors(): Promise<Vec[]> {
   if (!vectors || Date.now() - vectors.at > 1_800_000) { const list = backend.store.vectors(); vectors = { at: Date.now(), list }; list.catch(() => { vectors = null; }); }
   return vectors.list;
 }
-export function forgetPictures() { vectors = null; for (const k of Object.keys(localStorage)) if (k.startsWith("grove.draft")) localStorage.removeItem(k); for (const p of blobs.values()) void p.then((u) => URL.revokeObjectURL(u), () => undefined); blobs.clear(); }
+export function forgetPictures() { vectors = null; for (const k of Object.keys(localStorage)) if (k.startsWith("grove.draft") || k === "grove.tags") localStorage.removeItem(k); for (const p of blobs.values()) void p.then((u) => URL.revokeObjectURL(u), () => undefined); blobs.clear(); }

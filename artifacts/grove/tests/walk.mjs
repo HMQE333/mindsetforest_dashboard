@@ -1,6 +1,6 @@
 /**
  * The finished local app and the web build in a real browser, against the test database.
- * node tests/walk.mjs [folder for screenshots] [local|web]   (after pack:local; both parts when none is named)
+ * node tests/walk.mjs [folder for screenshots] [local|web|phone]   (after pack:local; all parts when none is named)
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -160,7 +160,7 @@ async function films(p, tag) {
 
 try {
   for (let i = 0; i < 60 && !(await fetch(`http://127.0.0.1:${port}/icon.svg`).then((r) => r.ok, () => false)); i++) await new Promise((r) => setTimeout(r, 200));
-  if (part !== "web") await localPart();
+  if (!part || part === "local") await localPart();
   if (part !== "local") await webPart();
   assert.deepEqual(problems, []); ok("no errors in the console");
 } catch (e) { console.error("FAILED", e); for (const c of browser.contexts()) for (const p of c.pages()) await p.screenshot({ path: path.join(shots, `failed-${part ?? "all"}.png`) }).catch(() => undefined); console.error(problems); process.exitCode = 1; }
@@ -207,9 +207,36 @@ async function webPart() {
   process.env.VITE_SUPABASE_URL = sb.url; process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "anon"; delete process.env.GROVE_LOCAL;
   const web = path.join(tmp, "web");
   await viteBuild({ root, configFile: path.join(root, "vite.config.ts"), logLevel: "error", build: { outDir: web, emptyOutDir: true } });
-  const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" };
+  const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
   const site = createServer((q, r) => { const f = path.join(web, q.url.split("?")[0] === "/" ? "index.html" : q.url.split("?")[0]); if (!existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { "Content-Type": types[path.extname(f)] ?? "application/octet-stream" }); r.end(readFileSync(f)); });
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
-  await common(await open(`http://127.0.0.1:${site.address().port}/`), "web");
+  if (part !== "phone") await common(await open(`http://127.0.0.1:${site.address().port}/`), "web");
+  if (part !== "web") await phone(`http://127.0.0.1:${site.address().port}/`, web);
   site.closeAllConnections(); site.close();
+}
+/** "Share → Grove" on a phone: the system posts a form to the installed app. */
+async function phone(url, web) {
+  const m = JSON.parse(readFileSync(path.join(web, "manifest.webmanifest"), "utf8")); assert.ok(m.icons.every((i) => existsSync(path.join(web, i.src)))); assert.equal(m.share_target.action, "/share");
+  sb.seed(); const all = () => sb.tables.archive_blocks, had = all().length;
+  const p = await open(url, { viewport: { width: 390, height: 844 }, hasTouch: true });
+  await p.evaluate(() => { window.close = () => undefined; return navigator.serviceWorker.ready; }); await p.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const share = async (o) => { await Promise.all([p.waitForURL((u) => u.pathname === "/", { waitUntil: "load" }), p.evaluate(({ picture, ...o }) => {
+    const f = Object.assign(document.createElement("form"), { method: "post", action: "/share", enctype: "multipart/form-data" });
+    for (const [k, v] of Object.entries(o)) f.append(Object.assign(document.createElement("input"), { name: k, value: v }));
+    if (picture) { const d = new DataTransfer(), i = Object.assign(document.createElement("input"), { type: "file", name: "files" }); d.items.add(new File([Uint8Array.from(atob(picture), (c) => c.charCodeAt(0))], "a.webp", { type: "image/webp" })); i.files = d.files; f.append(i); }
+    document.body.append(f); f.submit();
+  }, o)]); };
+  await share({ title: "Reel", text: "https://www.facebook.com/share/r/Phone1/" });
+  await p.getByLabel("Email").waitFor(); assert.equal(all().length, had); await p.getByLabel("Email").fill("owner@example.com"); await p.getByLabel("Password").fill("correct-horse"); await p.getByRole("button", { name: "Sign in" }).click();
+  await p.getByRole("heading", { name: "Saved" }).waitFor(); assert.equal(all().length, had + 1); ok("phone: a link shared before signing in is saved after it");
+  await p.getByLabel("A few words").fill("zrobić w sobotę #dom/meble"); await shot(p, "phone-1-link"); await p.waitForTimeout(1200); await p.getByRole("button", { name: "Done" }).click(); await p.getByText("You can go back").waitFor();
+  const n = all().find((b) => b.content.includes("Phone1")); assert.deepEqual(n.tags, ["dom/meble"]); assert.ok(n.content.startsWith("zrobić w sobotę #dom/meble\n\nhttps://www.facebook.com/share/r/Phone1/ (Oak Shop)")); assert.match(n.content, /Glue only/); ok("phone: words and tags are added over what AI wrote meanwhile");
+  await p.getByRole("button", { name: "Open Grove" }).click(); await p.locator(".card.video").first().waitFor(); await p.waitForFunction(() => localStorage.getItem("grove.tags"));
+  await share({ text: "", picture: readFileSync(path.join(root, "tests/pictures/robot.webp")).toString("base64") });
+  await p.getByRole("heading", { name: "Saved" }).waitFor(); await p.locator(".share img.in").waitFor(); await p.getByRole("button", { name: "design", exact: true }).click(); await shot(p, "phone-2-picture"); await p.getByRole("button", { name: "Done" }).click(); await p.getByText("You can go back").waitFor();
+  assert.ok(all().some((b) => /^\[image\] /.test(b.content) && b.title === "Picture" && b.tags.join() === "design")); ok("phone: a picture is saved, a tag is one tap");
+  sb.state.down = true; await share({ title: "A page", text: "", url: "https://example.org/a" }); await p.getByText("It is kept on this phone").waitFor({ timeout: 20000 }); await shot(p, "phone-3-offline"); sb.state.down = false;
+  await p.goto(url); await p.getByRole("heading", { name: "Saved" }).waitFor({ timeout: 20000 }); assert.equal(all().filter((b) => b.title === "A page" && b.content === "https://example.org/a").length, 1);
+  await p.getByRole("button", { name: "Undo" }).click(); await p.getByRole("heading", { name: "Taken back" }).waitFor(); assert.ok(!all().some((b) => b.title === "A page")); ok("phone: without a connection it waits and is saved once, and can be taken back");
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }

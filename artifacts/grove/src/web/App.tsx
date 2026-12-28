@@ -59,6 +59,8 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
   const byId = useMemo(() => new Map((notes ?? []).map((n) => [n.id, n])), [notes]);
   latest.current = byId;
   const tags = useMemo(() => spacesAll(notes ?? [], ix), [notes, ix]);
+  // For the small page that opens after "Share → Grove", which does not read the whole board.
+  useEffect(() => { if (notes?.length) localStorage.setItem("grove.tags", JSON.stringify(spacesOf(notes, ix, "mine").slice(0, 10).map((s) => s.tag))); }, [notes, ix]);
   const areas = useMemo(() => [...new Set((notes ?? []).flatMap((n) => n.pillars))].filter((p) => p !== "uncategorized").sort(), [notes]);
   const hues = useMemo(() => [...new Set(pictures.flatMap((p) => p.hues))], [pictures]);
 
