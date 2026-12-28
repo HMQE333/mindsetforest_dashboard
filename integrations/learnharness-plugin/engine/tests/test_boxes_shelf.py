@@ -150,6 +150,13 @@ def test_what_meets_at_one_moment():
     assert facts("shifted_rows", **{**canon, "shift": 0})["same_part"]
 
 
+def test_shifted_rows_are_drawn_once_not_in_every_frame():
+    """32 parts made anew for each of 86 frames took a slow Mac over the 6 s that a film may take."""
+    b, p = ready("shifted_rows", **SHELF.builtin["shifted_rows"].manifest["example"])
+    one, two = ({id(m) for m in b._draw(p, t)} for t in (2.2, 2.3))
+    assert len(one & two) >= 60, "every part and its name"
+
+
 def test_what_meets_against_a_slow_count():
     rng = np.random.default_rng(3)
     for _ in range(30):

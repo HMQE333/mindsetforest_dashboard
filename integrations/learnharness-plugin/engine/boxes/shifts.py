@@ -72,6 +72,7 @@ class ShiftedRows(Box):
 
     def _setup(self, p):
         area = body(p)
+        self.made = {}
         n, edges = len(p.rows), self._row(p)
         self.end = end = self._end(p)
         self.head, area = area.cut("top", sized(0.38) * 1.32 * self._rows_said(p, area.w) + 0.05, 0.12)
@@ -107,11 +108,15 @@ class ShiftedRows(Box):
                     t0, t1 = (k * p.shift + r * edges[-1] + e for e in (edges[j], edges[j + 1]))
                     x0, x1 = float(self.plot.px(t0)), float(self.plot.px(t1))
                     here = now[k] == j and t0 <= t < t1
-                    box = Area(x0 + 0.03, y - half, max(x1 - 0.03, x0 + 0.05), y + half)
-                    parts.append(card(box, INK if here else seen_tone(self.tints[j]), mix(BG, self.tints[j], 0.8 if here else 0.32), 1, 5 if here else 1.5, 0.08))
-                    if self.inside:
-                        words_.append(label(p.parts[j], 0.34, BG if here else INK, at=box.center, width=x1 - x0 - 0.12, height=self.lane * 0.6, weight="SemiBold"))
-                        words_[-1].stands_for = self.tints[j]
+                    if (made := self.made.get((k, r, j, here))) is None:        # a part looks the same in every frame but for the line on it
+                        box = Area(x0 + 0.03, y - half, max(x1 - 0.03, x0 + 0.05), y + half)
+                        made = [card(box, INK if here else seen_tone(self.tints[j]), mix(BG, self.tints[j], 0.8 if here else 0.32), 1, 5 if here else 1.5, 0.08)]
+                        if self.inside:
+                            made.append(label(p.parts[j], 0.34, BG if here else INK, at=box.center, width=x1 - x0 - 0.12, height=self.lane * 0.6, weight="SemiBold"))
+                            made[1].stands_for = self.tints[j]
+                        self.made[k, r, j, here] = made
+                    parts.append(made[0])
+                    words_ += made[1:]
         # The line goes behind the words, so that none is struck through.
         parts.append(line([(x_now, a.y0 - 0.02), (x_now, a.y1 + 0.12)], INK, 5))
         met = [(p.parts[v], readable(self.tints[v])) for v in now if v is not None]
