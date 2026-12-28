@@ -6,7 +6,7 @@ import { commandIn } from "../../src/shared/commands.ts";
 import { readyPlan } from "../../src/backend/board/ready-plans.ts";
 import { resultOf, sheetOf } from "./result.ts";
 import { EXAM_LIMIT, priorOf, readLesson, run, type Exam } from "./run.ts";
-import type { Case, Sent } from "./types.ts";
+import { SENT, type Case, type Sent } from "./types.ts";
 
 /** node cli.ts start <folder> <python> | next <folder> <id>[.author] | consume <folder> <id>... | check <folder>. See README.md. */
 process.on("uncaughtException", (error) => { console.error(error.message); process.exit(1); });
@@ -21,7 +21,7 @@ async function casesOf(): Promise<Case[]> {
 	return cases;
 }
 /** From here on nobody knows what a right answer holds. */
-const sentOf = ({ expect: _expect, contrast: _contrast, ...sent }: Case): Sent => sent;
+const sentOf = (one: Case): Sent => Object.fromEntries(SENT.filter((key) => one[key] !== undefined).map((key) => [key, one[key]])) as unknown as Sent;
 function problemsOf(one: Case): string[] {
 	const out: string[] = [], file = (kind: string, name: string) => { if (!fs.existsSync(path.join(folder, kind, name))) out.push(`${kind}/${name} is missing`); };
 	if (!/^[a-z0-9][a-z0-9-]*$/i.test(one.id) || one.id === "profiles") out.push("the id may hold letters, digits and hyphens");

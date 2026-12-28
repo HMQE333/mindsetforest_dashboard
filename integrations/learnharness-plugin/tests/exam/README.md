@@ -15,10 +15,10 @@ node --no-warnings tests/exam/cli.ts check <folder>             # are the cases 
 
 The folder stands outside the repository. In it:
 
-- `cases.ts`: `export const cases: Case[]`, see `types.ts` for every field. `expect` and `contrast` are for whoever writes and marks the exam. They are cut off before anything runs, and appear in no prompt and no result.
+- `cases.ts`: `export const cases: Case[]`, see `types.ts` for every field. `expect`, `contrast` and any field that `types.ts` does not name in `SENT` are for whoever writes and marks the exam. They are cut off before anything runs, and appear in no prompt and no result.
 - `lessons/<lesson>`: Markdown. Turns stand under the lines `## TUTOR` and `## LEARNER`; without them the whole file is what the tutor said last.
 - `profiles/<profile>.md`: `GOAL:`, `BECOMING:` and `KNOWS:` as in the page. A text without these goes in as a note.
-- `priors/<id>.json`: the board that already stands, when `prior` in the case only describes it: `{"asked", "title", "say", "concept", "steps": [{"box", "params", "caption", "look"}]}`. The checks of the app hold for it too; what they refuse is printed.
+- `priors/<id>.json`: the board that already stands, when `prior` in the case only describes it: `{"asked", "title", "say", "concept", "steps": [{"box", "params", "caption", "look"}]}`. The checks of the app hold for it too; what they refuse is printed. `missing` is not read here.
 
 ## Sit it
 

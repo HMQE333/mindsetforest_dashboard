@@ -116,7 +116,8 @@ async function once(exam: Exam, one: Sent, until: "plan" | "box" | "all", refuse
 			if (!what.startsWith("plan")) return JSON.stringify(WELL);
 			if (priorPlans++) { fail(new Error(`The board before "${one.id}" is not a valid plan: ${prompt.split("IT CANNOT BE USED AS IT IS:\n")[1]?.split("\n\nWrite the whole")[0] ?? "it was refused"}`)); return new Promise<never>(() => {}); }
 			const { asked: _asked, ...plan } = prior!;
-			return JSON.stringify({ told: [], see: "", mode: "new", fit: "exact", missing: "", also: [], ...plan });
+			// Never with something missing: its box would be begun and never end, and the one of the case would wait behind it for good.
+			return JSON.stringify({ told: [], see: "", mode: "new", fit: "exact", also: [], ...plan, missing: "" });
 		}
 		const n = ++count[chain], base = path.join(PLACE[chain](exam, one), `${String(n).padStart(2, "0")}-${what}`);
 		if (chain === "main" && !what.startsWith("plan") && !first) {
@@ -210,8 +211,8 @@ async function once(exam: Exam, one: Sent, until: "plan" | "box" | "all", refuse
 		const calm = await ended();
 		const words = calm;
 		first ??= calm;
-		// What was not drawn well enough is ordered right after the board was written down.
-		for (const end = Date.now() + 1500; Date.now() < end && ["cancelled", undefined].includes((await look())?.author?.state); await pause(30)) { /* wait */ }
+		// What was not drawn well enough is ordered right after the board was written down. A machine with much to do may need a while for it, and on this board an offer is always taken up.
+		for (const from = Date.now(); ; await pause(30)) { const now = (await look())?.author, waited = Date.now() - from; if (now ? now.state !== "cancelled" || waited > 20_000 : waited > 3000) break; }
 		const missing = (await look())?.author?.missing, ordered = ["waiting", "writing"].includes((await look())?.author?.state ?? "");
 		if (until === "plan") { return { kind: "planned", ...(ordered && missing ? { missing } : {}) }; }
 		const { author: _author, ...still } = words, settledShot = await shot(still as Board);

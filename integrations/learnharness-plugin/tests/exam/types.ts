@@ -30,5 +30,6 @@ export interface Case {
 	view?: View;
 	theme?: Theme;
 }
-/** All that the harness may know of a case. */
-export type Sent = Omit<Case, "expect" | "contrast">;
+/** All that the harness may know of a case. Any other field, whoever added it, is for whoever marks the exam. */
+export const SENT = ["id", "lang", "source", "ask", "lesson", "passage", "prior", "profile", "view", "theme"] as const;
+export type Sent = Pick<Case, (typeof SENT)[number]>;
