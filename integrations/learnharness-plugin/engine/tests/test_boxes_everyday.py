@@ -98,6 +98,14 @@ def test_the_discs_show_the_colors_that_are_told():
         assert "żółty" in words("color_mixing", kind="light", light_name="światła")
 
 
+def test_the_discs_are_measured_once_not_in_every_frame(monkeypatch):
+    """Outlines that never change were worked out anew 800 times, and a slow Mac needed over the 6 s that a film may take."""
+    b, p = ready("color_mixing", first=100, second=100, third=100)
+    b._draw(p, 3)
+    monkeypatch.setattr(type(b), "_overlap", staticmethod(lambda *a: pytest.fail("measured again")))
+    b._draw(p, 2.5)
+
+
 # --- Keys ---
 
 @pytest.mark.parametrize("tones, german, steps, black", [(["C", "E", "G"], False, "4, 3", 0), (["C", "Eb", "G"], False, "3, 4", 1), (["C", "Es", "G"], True, "3, 4", 1), (["A", "H", "cis"], True, "2, 2", 1),

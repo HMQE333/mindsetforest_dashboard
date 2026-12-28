@@ -93,6 +93,13 @@ class ColorMixing(Box):
         kinds = [k for k in ("light", "paint") if p.kind in (k, "both")]
         self.panels = list(zip(kinds, area.columns(len(kinds), 0.35)))
         self.base = [title(p.title)]
+        self.rims = {}
+
+    def _rim(self, kind, centers, r, keep):
+        """The same in every frame: only the colors change."""
+        if (kind, keep) not in self.rims:
+            self.rims[kind, keep] = self._overlap(centers, r, keep)
+        return self.rims[kind, keep]
 
     @staticmethod
     def _overlap(centers, r, keep):
@@ -122,13 +129,13 @@ class ColorMixing(Box):
         for keep in ((0,), (1,), (2,), (0, 1), (0, 2), (1, 2), (0, 1, 2)):
             some = [shares[i] if i in keep else 0 for i in range(3)]
             if all(shares[i] > 0 for i in keep):
-                parts.append(polygon(self._overlap(centers, r, keep), _tone(rule(some)), 1))
+                parts.append(polygon(self._rim(kind, centers, r, keep), _tone(rule(some)), 1))
         got = rule(shares)
         many = sum(s > 0 for s in shares)
         # The place of the mixture is ringed, so that the answer below is known to be its.
-        keep = [i for i in range(3) if shares[i] > 0]
+        keep = tuple(i for i in range(3) if shares[i] > 0)
         if many > 1:
-            parts.append(line([*(rim := self._overlap(centers, r, keep)), rim[0]], real("#F4F6FA") if kind == "light" and max(got) < 0.9 or kind == "paint" and max(got) < 0.5 else real("#14171D"), 4))
+            parts.append(line([*(rim := self._rim(kind, centers, r, keep)), rim[0]], real("#F4F6FA") if kind == "light" and max(got) < 0.9 or kind == "paint" and max(got) < 0.5 else real("#14171D"), 4))
         swatch, words_ = foot.cut("left", min(1.5, foot.w * 0.3), 0.2)
         bars, name = words_.cut("left", 1.5, 0.15)
         parts.append(part_fill([(swatch.x0, swatch.y0 + 0.1), (swatch.x1, swatch.y0 + 0.1), (swatch.x1, swatch.y1 - 0.05), (swatch.x0, swatch.y1 - 0.05)], _tone(got), 1))
@@ -159,5 +166,5 @@ class ColorMixing(Box):
         scene.wait(0.5)
         for k, v in enumerate((p.first, p.second, p.third)):
             if v > 0:
-                scene.play(live.to(k + 1, 1.2, linear))
-                scene.wait(0.3)
+                scene.play(live.to(k + 1, 1.0, linear))
+                scene.wait(0.25)

@@ -131,8 +131,8 @@ class MeshingRows(Box):
         live = Live(lambda v: self._draw(p, start + (p.position - start) * min(v, 1), p.pull * max(v - 1, 0)), 0)
         scene.add(*self.base, live)
         scene.wait(0.4)
-        scene.play(live.to(1, 3.4, linear))
-        scene.play(live.to(2, 1.0 if p.pull else 0.2, linear))
+        scene.play(live.to(1, 2.5, linear))
+        scene.play(live.to(2, 0.8 if p.pull else 0.2, linear))
 
 
 class LeverBalance(Box):
