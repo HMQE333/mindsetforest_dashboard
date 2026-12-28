@@ -92,7 +92,8 @@ test("no two boxes on the shelf claim the same thing, and one that could be take
 });
 
 test("both boxes in the author's brief pass the engine's own check", { skip }, async () => {
-	for (const source of Object.values(BOXES)) assert.equal((await engine.check(source)).manifest.origin, "user");
+	// And the one that the walk through the app writes (tests/e2e): when a new box has to say more, it does too.
+	for (const source of [...Object.values(BOXES), fs.readFileSync(path.join(import.meta.dirname, "e2e", "split_and_copy.py"), "utf8")]) assert.equal((await engine.check(source)).manifest.origin, "user");
 });
 
 test("Polish words for the examples and choices of every built-in box, and they fit", { skip }, async () => {

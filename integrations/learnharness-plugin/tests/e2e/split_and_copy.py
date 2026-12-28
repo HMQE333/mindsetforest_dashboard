@@ -19,6 +19,7 @@ class SplitAndCopy(Box):
         "facts": {"finished": {"label": {"en": "share of pairs copied", "pl": "część skopiowanych par"}, "unit": "%"},
                   "double_chains": {"label": {"en": "complete double chains", "pl": "pełne podwójne łańcuchy"}}},
         "main": ["opened", "pairs"], "ghost": [],
+        "links": [["old pairs", "joined to", "old halves"], ["new pairs", "joined to", "old halves"]],
         "example": {"old_name": "stara nić", "new_name": "nowa nić", "pairs": 12, "opened": 0.75},
     }
 
@@ -50,10 +51,10 @@ class SplitAndCopy(Box):
                 fresh.append([(xs[i], room.cy - y), (xs[i], room.cy - y + 0.9)])
         parts = [title(p.title)]
         if rungs:
-            parts.append(segments(rungs, MUTED, 4))
+            parts.append(name_part("old pairs", segments(rungs, MUTED, 4)))
         if fresh:
-            parts.append(segments(fresh, YELLOW, 3))
-        parts += [line(top, BLUE, 6), line(bottom, BLUE, 6), dots(top + bottom, 0.12, BLUE)]
+            parts.append(name_part("new pairs", segments(fresh, YELLOW, 3)))
+        parts.append(name_part("old halves", line(top, BLUE, 6), line(bottom, BLUE, 6), dots(top + bottom, 0.12, BLUE)))
         if len(fresh_top) > 1:
             parts += [line(fresh_top, YELLOW, 5), line(fresh_bottom, YELLOW, 5)]
         if fresh_top:

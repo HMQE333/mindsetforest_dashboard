@@ -3,6 +3,7 @@
  * lesson, an anchor from nowhere, a generated box that imports a module. The plugin must catch them. */
 import fs from "node:fs";
 
+const SEEN = Object.fromEntries(["first", "middle", "last", "narrow"].map((moment) => [moment, { touch: "each letter rests on its partner, FITS", where: "two strands side by side, FITS", numbers: "NONE" }]));
 const PLANNER = "You run the board beside a lesson", READER = "You are the last reader", AUTHOR = "You write one new box", DIGEST = "[context digest]", BRIEFING = "[context briefing]", BYPRODUCT = "[byproduct collector]";
 
 export const LESSON = [
@@ -121,6 +122,9 @@ export function rules({ think = 1500 } = {}) {
 		{ name: "reader: a wrong heading", when: { system: READER, user: read("dwa razy później") }, delayMs: 2500, reply: { json: { asked: "a pancreas that answers twice as late", seen: "the level falls below the normal value, then swings and settles", wrong: "The title does not say that the level swings.", fix: { title: CORRECTED } } } },
 		{ name: "reader: slow over a first picture", when: { system: READER, user: read("jak insulina trzyma") }, delayMs: READING, reply: { json: { asked: "how insulin keeps sugar steady", seen: "the level comes back to the normal value", wrong: "" } } },
 		{ name: "reader: the reason is not drawn", when: { system: READER, user: read("popchnę ją lekko") }, delayMs: 300, reply: { json: { asked: "what a wardrobe does", seen: "one side comes back, the other goes over", wrong: "The picture does not show the centre of weight.", kind: "not there", denied: [], fix: { say: "Popatrz na dwie strony." } } } },
+		// Both boards: the sentence on the old picture speaks of it, each moment was seen, and the new one is the one to keep.
+		{ name: "reader: both boards", when: { system: "take a place on the board" }, delayMs: 200, reply: { json: { sees: "the pair opens and is copied", frames: SEEN, words: { A: "SHOWN: the two strands", B: "POINTS: the tree" }, adds: {}, old: { 1: "NOTHING" }, keep: "NEW: it shows the thing itself", wrong: "", fix: {}, differs: "", doubt: "" } } },
+		{ name: "reader: a new box", when: { system: "nobody has seen it" }, delayMs: 200, reply: { json: { sees: "the pair opens and is copied", moves: {}, frames: SEEN, says: {}, answers: "YES", size: "NONE", wrong: "" } } },
 		{ name: "reader", when: { system: READER }, delayMs: 200, reply: { json: { asked: "", seen: "", wrong: "" } } },
 		{ name: "author: is it true", when: { system: AUTHOR, user: "It can be drawn." }, delayMs: 200, reply: { text: `OK ${JSON.stringify({ params: { opened: 0.8 }, caption: "Każda stara nić dostaje nową parę", say: BOX_SAY, sketch: false })}` } },
 		{ name: "author", when: { system: AUTHOR }, delayMs: think, replies: [{ text: code(`import numpy as np\nimport os\n\n${box}`) }, { text: code(box) }] },
