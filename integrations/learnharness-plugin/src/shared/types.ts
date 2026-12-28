@@ -169,7 +169,7 @@ export interface EngineResults {
 	sheet: { jpeg: string; width: number; height: number; moments: { at?: number; what: string }[]; ms: number };
 	facts: { rows: FactRow[] };
 	/** `table`: the example, then each number alone at its lowest and at its highest. For the truth round. */
-	check: { manifest: Manifest; jpeg: string; table?: FactRow[]; /** Every text in the last frame of the example. */ texts?: string[]; /** Its film as one picture, with `ends`: see the op "sheet". */ sheet?: string };
+	check: { manifest: Manifest; jpeg: string; table?: FactRow[]; /** Every text in the last frame of the example. */ texts?: string[]; /** Its film as one picture, with `ends`: see the op "sheet". */ sheet?: string; /** The same film in the narrow view. */ narrow?: string };
 	reload: { boxes?: number };
 }
 export type CheckStage = "fence" | "load" | "facts" | "frame" | "render";
@@ -249,11 +249,11 @@ export interface AuthorJob {
 	state: "waiting" /* others are written first */ | "writing" | "checking" | "repairing" | "ready" | "failed" | "cancelled";
 	/** 1..4: the first try and up to three repairs. */
 	attempt: number;
-	/** A model has looked at the finished drawing and found nothing wrong in it. */
+	/** A model has looked at the finished drawing, moment by moment and beside the old one, and found nothing wrong in it. */
 	seen?: true;
 	/** "ready", and it stands on the board already: it took the place of a picture that only came close. That one is one step back. */
 	shown?: true;
-	/** Set when ready: offer it. The backend swaps by itself, when nobody has touched the picture that only came close: words in frames always, anything else when the new one was `seen`. */
+	/** Set when ready: offer it. The backend swaps by itself when nobody has touched the picture that only came close, the new one was `seen`, and nothing is in `doubt`. */
 	box?: Manifest;
 	/** The setting that answers the learner's question, its second case, and what to watch. */
 	params?: Params;
@@ -272,6 +272,8 @@ export interface AuthorJob {
 	instead?: number[];
 	/** It denies something that the checked words say, so it never takes the place by itself. One sentence for the learner on what, or "". */
 	differs?: string;
+	/** Set when anything is left in doubt: nobody saw it moment by moment, something in it may not be so, or the old picture answers as well. Then it never takes the place by itself. One sentence for the learner on what, or "". */
+	doubt?: string;
 	error?: string;
 }
 export interface Board {

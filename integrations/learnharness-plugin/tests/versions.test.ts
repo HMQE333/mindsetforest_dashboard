@@ -9,7 +9,7 @@ import { Engine } from "../src/backend/board/engine.ts";
 import { wordsOnly } from "../src/shared/picture.ts";
 import { patience } from "../src/backend/board/new-boxes.ts";
 import { tutorScope, type Board } from "../src/shared/types.ts";
-import { boardHost, plan, type BoardHost } from "./board-kit.ts";
+import { boardHost, plan, WELL, type BoardHost } from "./board-kit.ts";
 
 const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const change = (params: Record<string, unknown>, more = {}) => plan({ mode: "change", title: "Changed", say: "Now it is different.", steps: [{ box: "feedback_loop", params, caption: "" }], ...more });
@@ -541,13 +541,13 @@ test("light pages get light pictures, dark ones stay for later, and two pages th
 const WRITES = "You write one new box";
 /** A planner that has only words in frames for it, and an author who takes a moment. */
 const stopgap = (written: { n: number }, ms = 0, more: Record<string, unknown> = {}, say = "", reader?: ((r: { context: { systemPrompt?: string } }) => Promise<string>) | undefined, sees = false, sketch = false) => boardHost({ ...(reader ? { reader } : {}), sees, ask: async (r) => {
-	if (!r.context.systemPrompt!.includes(WRITES)) return plan({ fit: "stretch", missing: "pins lifted to a line", concept: "pin lock", steps: [{ box: "tree", params: { paths: ["zamek > szpilka"] }, caption: "Patrz na szpilki" }], say: "Klucz podnosi szpilki do jednej linii. Na rysunku widać je pod zamkiem.", ...more });
+	if (!r.context.systemPrompt!.includes(WRITES)) return plan({ fit: "stretch", missing: "pins lifted to a line", concept: "pin lock", steps: [{ box: "tree", params: { paths: ["zamek > szpilka"] }, caption: "Patrz na szpilki" }], say: "Klucz podnosi szpilki do jednej linii. Popatrz, gdzie stoją pod zamkiem.", ...more });
 	if (JSON.stringify(r.context.messages).includes("It can be drawn")) return `OK ${JSON.stringify({ params: { speed: 6 }, caption: "Szpilki stają równo.", sketch, ...(say ? { say } : {}) })}`;
 	written.n++; await wait(ms);
 	return '```python\nclass A(Box):\n    manifest = {"id": "pin_lock"}\n```';
 } });
 test("a stopgap of words: the author starts at once, and its box takes the place by itself, one Undo from the old one", async () => {
-	const written = { n: 0 }, host = await stopgap(written, 80), before = patience.ms; patience.ms = 1e6;
+	const written = { n: 0 }, host = await stopgap(written, 80, {}, "", undefined, true), before = patience.ms; patience.ms = 1e6;
 	try {
 		const words = await ask(host, "jak zamek poznaje klucz");
 		assert.deepEqual([words.steps[0]!.box, words.fit], ["tree", "stretch"]);
@@ -566,7 +566,7 @@ test("a stopgap of words: the author starts at once, and its box takes the place
 test("asked for the inside and answered with words: the drawing is begun before anybody has read the words, and still takes the place", async () => {
 	const written = { n: 0 };
 	let answer = () => {};
-	const read = new Promise<string>((ok) => { answer = () => ok('{"wrong":""}'); }), host = await stopgap(written, 0, { fit: "exact", missing: "", see: "a key lifts pins" }, "", (r) => (r.context.systemPrompt!.includes("take a place on the board") || r.context.systemPrompt!.includes("not drawn yet") ? Promise.resolve('{"wrong":""}') : read));
+	const read = new Promise<string>((ok) => { answer = () => ok('{"wrong":""}'); }), host = await stopgap(written, 0, { fit: "exact", missing: "", see: "a key lifts pins" }, "", (r) => (/take a place on the board|not drawn yet|nobody has seen it/.test(r.context.systemPrompt!) ? Promise.resolve(JSON.stringify(WELL)) : read), true);
 	try {
 		await host.call("board.ask", { scope: "home", text: "rozbierz mi zamek i pokaż, co jest w środku", source: "typed" });
 		const early = await host.until(async () => { const b = await host.board("home"); return b?.author?.state === "ready" && b; });
@@ -578,10 +578,10 @@ test("asked for the inside and answered with words: the drawing is begun before 
 	} finally { answer(); await host.close(); }
 });
 /** What the two readers of a new box say: of its order, and of both boards. */
-const swapSays = (swap: object, order: object = {}) => (r: { context: { systemPrompt?: string } }) => Promise.resolve(JSON.stringify(r.context.systemPrompt!.includes("take a place on the board") ? { wrong: "", ...swap } : r.context.systemPrompt!.includes("not drawn yet") ? order : { wrong: "" }));
+const swapSays = (swap: object, order: object = {}) => (r: { context: { systemPrompt?: string } }) => Promise.resolve(JSON.stringify(r.context.systemPrompt!.includes("take a place on the board") ? { ...WELL, ...swap } : r.context.systemPrompt!.includes("not drawn yet") ? order : WELL));
 const landed = async (host: BoardHost) => { await host.call("board.ask", { scope: "home", text: "jak zamek poznaje klucz", source: "typed" }); return host.until(async () => { const b = await host.board("home"); return b?.steps.some((step) => step.box === "pin_lock") && b.phase === "ready" && b; }); };
 test("the words of the board stay beside a new picture; only the sentence that sent the eye to the old one changes", async () => {
-	const own = "Klucz poznaje się po ząbkach. Popatrz, jak szpilki stają w rzędzie.", host = await stopgap({ n: 0 }, 0, {}, own);
+	const own = "Klucz poznaje się po ząbkach. Popatrz, jak szpilki stają w rzędzie.", host = await stopgap({ n: 0 }, 0, {}, own, undefined, true);
 	try {
 		const now = await landed(host);
 		assert.deepEqual([now.say, now.steps[0]!.look], ["Klucz podnosi szpilki do jednej linii.", "Popatrz, jak szpilki stają w rzędzie."]);
@@ -656,7 +656,7 @@ test("shorter words for the narrow picture: drawn there, in still, slider and fi
 });
 test("a new box is written and read in the language of the lesson, although the tutor asked for it in English", async () => {
 	const prompts: string[] = [], show = "Show how the pins of a lock are lifted by the key";
-	const host = await boardHost({ release: true, ask: async (r) => {
+	const host = await boardHost({ release: true, sees: true, ask: async (r) => {
 		const said = JSON.stringify(r.context.messages), system = r.context.systemPrompt!;
 		if (!system.includes(WRITES)) return plan({ fit: "stretch", missing: "pins lifted to a line", concept: "pin lock", title: "Szpilki w zamku", steps: [{ box: "tree", params: { paths: ["zamek > szpilka"] }, caption: "Patrz na szpilki" }], say: "Klucz podnosi szpilki do jednej linii." });
 		prompts.push(said);

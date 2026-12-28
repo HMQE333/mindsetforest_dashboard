@@ -2,7 +2,7 @@ import { wordsOnly } from "../../shared/picture.ts";
 import { MAX_STEPS, type Lang, type PlanStep } from "../../shared/types.ts";
 import { isObject } from "../input.ts";
 import { jsonIn, NO_IMAGE } from "../services/models.ts";
-import { copied, drawnWords, found, pictureText, quoted, type Reading } from "./check.ts";
+import { copied, drawnWords, found, FRAMES, framesIn, HOW_TO_LOOK, pictureText, quoted, type Reading } from "./check.ts";
 import { wrongLanguage } from "./words.ts";
 import { disclaims, pointsAtPicture, saysNothing, sendsTheEye, sentences, withoutLook } from "./wording.ts";
 
@@ -36,13 +36,20 @@ export function orderIn(answer: string, missing: string): { missing: string; aga
 }
 
 // ---------------------------------------------------------------- words that stay
-/** The words of the board beside another picture. A sentence that tells the learner to look goes with the picture it is about, whatever anybody says of it: "compare the two bars"
- * holds beside every picture, so three readers of three called it true, and it sent them to a drawing that was gone. What the new picture is to be looked at for stands with
- * that picture (`look`), never here. Every other sentence stays; one that may only sound like looking stays when somebody read it beside the new picture (`holds`).
- * `anew`: sentences that were written again. */
-export function wordsStay(say: string, anew: ReadonlyMap<string, string> = new Map(), holds: ReadonlySet<string> = new Set(), goes: ReadonlySet<string> = new Set()): string {
-	return sentences(say).map((part) => (anew.has(part) ? anew.get(part)! : sendsTheEye(part) ? withoutLook(part) : holds.has(part) ? part : goes.has(part) || pointsAtPicture(part) || disclaims(part) ? "" : part)).filter(Boolean).join(" ");
+/** The words of the board beside another picture. A sentence that tells the learner to look goes with the picture it is about: "compare the two bars" holds beside every picture,
+ * so three readers of three called it true, and it sent them to a drawing that was gone. What the new picture is to be looked at for stands with that picture (`look`), never here.
+ * Every other sentence stays. One that may be about a drawing ("it runs down the curve", "it does not notice") goes only when somebody who read it beside the new picture said so
+ * (`goes`) and the program sees it too: a true sentence that is lost costs more than one that sounds of a picture. `lives`: told to do in life. `anew`: sentences that were written again. */
+export function wordsStay(say: string, { anew, goes, lives }: { anew?: ReadonlyMap<string, string>; goes?: ReadonlySet<string>; lives?: ReadonlySet<string> } = {}): string {
+	return sentences(say).map((part) => {
+		if (anew?.has(part)) return anew.get(part)!;
+		if (lives?.has(part) || !(sendsTheEye(part) || (goes?.has(part) && (pointsAtPicture(part) || disclaims(part))))) return part;
+		const left = withoutLook(part);
+		return left === part ? "" : left;
+	}).filter(Boolean).join(" ");
 }
+/** Nobody could read the last look at both boards: then no word changes. So that none is left without its picture, all of them stay, as long as there is room for the new one. */
+export const unread = ({ say, steps }: Pick<Standing, "say" | "steps">): { say: string; instead?: number[] } => (steps.length < MAX_STEPS ? { say, instead: [] } : { say: wordsStay(say) });
 /** Which pictures of the board the new one stands in for. None at all when each still answers something: then it comes first, as long as there is room. Unsaid: the first,
  * which came nearest, and words in frames, which are no picture. */
 export function goesFrom(steps: readonly Pick<PlanStep, "box" | "params">[], instead?: readonly number[]): number[] {
@@ -51,23 +58,27 @@ export function goesFrom(steps: readonly Pick<PlanStep, "box" | "params">[], ins
 }
 
 // ---------------------------------------------------------------- both boards
-export const SWAP_SYSTEM = `You are the last reader before a learner trusts a picture. A NEW picture was drawn for their question and is about to take a place on the board. The WORDS there were checked before and stay. LOOK: the first image is the new picture, the others are the OLD ones; each shows moments of a film from left to right, the largest is how it ends.
+export const SWAP_SYSTEM = `You are the last reader before a learner trusts a picture. A NEW picture was drawn for their question and is about to take a place on the board. The WORDS there were checked before and stay. LOOK at the images; IMAGES says which is which. Each shows moments of a film from left to right, the largest is how it ends.
 
 Answer with one JSON object and nothing else, keys in this order:
-{"sees": "one line, from the first image alone: what happens, from first to last. If no image reached you: ${NO_IMAGE}",
+{"sees": "one line, from the images of the new picture alone: what happens, from first to last. If no image reached you: ${NO_IMAGE}",
+${FRAMES},
 "words": {"each of THE WORDS by its letter": "SHOWN: the thing in the new picture that shows it, and in which moment; or OPEN: true, and the new picture leaves it open; or POINTS: speaks of something that only an old picture has; or DENIED: what the new picture shows instead"},
 "adds": {"each thing that the new CAPTION and LOOK say and THE WORDS do not": "TRUE of all that it is said of; or FALSE: what is so"},
 "old": {"1": "for each old picture by its number: what of their question, or of a comparison they made, only it still answers; or NOTHING, also when it is untrue"},
-"readings": {"each number, name or state written in the new picture": "the thing it stands with, then RIGHT; or WRONG: whose it is, or which other reading or which of THE WORDS it denies"},
+"keep": "NEW or OLD, then why: the learner may keep one of the two boards for this very question. Which one shows them more of what they asked, and nothing that is not so?",
 "wrong": "",
 "fix": {"words": {"the letter of one that POINTS or GOES": "the statement in it, without any looking"}, "caption": "", "point": ""},
-"differs": ""}
+"differs": "", "doubt": ""}
 
+${HOW_TO_LOOK}
+"keep" is OLD when the old board answers in full already, or when the new one compares two halves that show the same film and differ only in a line of text.
 "wrong" is "" unless the drawing or a name in it is untrue: then it says what, in which moment, and how it has to be. Look for a thing that moves the other way or hangs in the air, a story simpler than the words tell it, and what is known of one part drawn at another where it is not so. Not wrong: taste, a simple drawing, a statement that is only not drawn.
-A sentence under GOES leaves with the old pictures. If it also holds a part of the answer that no other sentence has, write that part in "fix"."words".
+A sentence under GOES leaves with the old pictures. If it also holds a part of the answer, or advice, that no other sentence has, write that part in "fix"."words". One that tells them to do something in life, not on a picture, gets LIFE under "words" and stays.
 "fix" holds only what must change. "caption" has at most 14 words, "point" is a better LOOK, one sentence that says what to look at in the new picture; both are true of every setting that is shown, and name a side by its name, never by its place.
 What THE WORDS promise of a course or an end (it comes back, stops at, never reaches, stays the same) is SHOWN only when the new picture does just that.
-"differs" is "" unless a sentence is DENIED: then one plain sentence to the learner, in the language given, on what the new picture shows otherwise than the words.`;
+"differs" is "" unless a sentence is DENIED: then one plain sentence to the learner, in the language given, on what the new picture shows otherwise than the words.
+"doubt" is "" when all that the new picture shows is surely so. Otherwise it is one plain sentence to the learner, in the language given, on what in it may not be so.`;
 
 /** The sentences beside the board, each by a letter: nobody has to copy them, and a copy is never missed. */
 const lettered = ({ say, steps }: Pick<Standing, "say" | "steps">): { letter: string; part: string; goes: boolean; /** The picture whose `look` it is. */ of?: number }[] => [...sentences(say).map((part) => ({ part, goes: sendsTheEye(part) })), ...steps.flatMap((step, of) => sentences(step.look ?? "").map((part) => ({ part, goes: true, of })))].slice(0, 26).map((one, i) => ({ letter: String.fromCharCode(65 + i), ...one }));
@@ -77,6 +88,7 @@ export function swapPrompt(r: Reading, before: Reading): string {
 		`THEY ASKED:\n${quoted(r.text)}`,
 		`THE WORDS that stay:\n${lettered(before.plan).filter(({ goes }) => !goes).map(({ letter, part }) => `${letter}: ${part}`).join("\n")}\nTITLE: ${brief(before.plan.title)}`,
 		...(lettered(before.plan).some(({ goes }) => goes) ? [`GOES, for it tells them to look at an old picture:\n${lettered(before.plan).filter(({ goes }) => goes).map(({ letter, part }) => `${letter}: ${part}`).join("\n")}`] : []),
+		...(lettered(before.plan).some(({ part, goes }) => !goes && pointsAtPicture(part)) ? [`SAY OF EACH OF THESE whether it is about the thing itself (SHOWN, OPEN) or about an old picture (POINTS): ${lettered(before.plan).filter(({ part, goes }) => !goes && pointsAtPicture(part)).map(({ letter }) => letter).join(", ")}`] : []),
 		`THE NEW PICTURE\n${pictureText(r, 0)}${r.rows.some((row) => row.texts?.length) ? `\nEVERY WORD IN IT, from the top down, with its color or that of the thing it stands at, and its place in % from the left and from below: ${drawnWords(r.rows).join("; ")}` : ""}`,
 		...before.plan.steps.map((_, i) => `OLD PICTURE ${i + 1}\n${pictureText(before, i)}`),
 		...(notes.length ? [`THE PROGRAM FOUND, of the new one:\n${notes.slice(0, 8).map((note) => `- ${note}`).join("\n")}`] : []),
@@ -96,6 +108,8 @@ export interface Swap {
 	caption?: string;
 	/** Old pictures whose place it takes. */
 	instead: number[];
+	/** Whether the new picture may take the place by itself: undefined when it was seen moment by moment, nothing in it is in doubt and it is the one to keep; else what to tell the learner, or "". */
+	doubt?: string;
 }
 /** Undefined: no answer that can be read. `strange`: a text brings a number that the picture does not have. */
 export function swapIn(answer: string, before: Standing, point: string, lang: Lang, strange: (text: string) => boolean): Swap | undefined {
@@ -105,17 +119,18 @@ export function swapIn(answer: string, before: Standing, point: string, lang: La
 	const sayable = (value: unknown) => { const now = text(value); return now && !saysNothing(now) && !disclaims(now) && !wrongLanguage(now, lang) && !strange(now) ? now : ""; };
 	const all = lettered(before), lineOf = (said: string) => all.find(({ letter, part }) => said.trim().toUpperCase() === letter || copied(part, said));
 	const marked = (as: RegExp) => new Set(noted(said.words, as).flatMap(([one]) => lineOf(one)?.part ?? [])), denied = noted(said.words, /^\W*DENIED\b/).flatMap(([one, why]) => { const line = lineOf(one); return line && !line.goes ? [[line.part, why] as const] : []; });
-	const goes = marked(/^\W*POINTS\b/), anew = new Map<string, string>();
+	const goes = marked(/^\W*(?:POINTS|GOES)\b/), lives = marked(/^\W*LIFE\b/), anew = new Map<string, string>();
 	// Only a sentence that speaks of the old picture is written again: the others were checked, and nobody checks these. A new one that tells them to look again is none.
-	for (const [old, now] of Object.entries(isObject(fix.words) ? fix.words : {})) { const line = lineOf(old), better = sayable(now); if (line && (line.goes || goes.has(line.part) || pointsAtPicture(line.part)) && better && !sendsTheEye(better)) anew.set(line.part, better); }
-	const caption = sayable(fix.caption), better = sayable(fix.point), untrue = noted(said.adds, /^\W*FALSE\b/).map(([claim, why]) => `${claim}: ${why}`), misread = noted(said.readings, /\bWRONG\b/).map(([one, why]) => `${brief(one)}: ${why}`);
+	for (const [old, now] of Object.entries(isObject(fix.words) ? fix.words : {})) { const line = lineOf(old), better = sayable(now); if (line && !lives.has(line.part) && (line.goes || goes.has(line.part)) && better && !sendsTheEye(better)) anew.set(line.part, better); }
+	const caption = sayable(fix.caption), better = sayable(fix.point), untrue = noted(said.adds, /^\W*FALSE\b/).map(([claim, why]) => `${claim}: ${why}`), frames = framesIn(said.frames), doubt = sayable(said.doubt);
+	const wrong = [text(said.wrong), ...frames.odd, ...(untrue.length && !caption && !better ? untrue : [])].filter(Boolean).join(" ").slice(0, 900), keeps = typeof said.keep === "string" && /^\W*NEW\b/.test(said.keep);
 	// "NOTHING" that only it answers: its place is free. An old one that nobody spoke of stays, unless not all of them were spoken of and none is free.
 	const nothing = noted(said.old, /^\W*NOTHING\b/).map(([n]) => Number(/\d+/.exec(n)?.[0]) - 1);
 	const instead = goesFrom(before.steps, nothing.length || before.steps.every((_, i) => noted(said.old, /[\p{L}\d]/u).some(([n]) => Number(/\d+/.exec(n)?.[0]) === i + 1)) ? nothing : undefined);
 	// A part of the answer that stood in the look of a picture that goes now stands with the answer.
 	const saved = all.flatMap(({ part, of }) => (of !== undefined && instead.includes(of) && anew.has(part) ? [anew.get(part)!] : []));
 	return {
-		wrong: [text(said.wrong), ...misread, ...(untrue.length && !caption && !better ? untrue : [])].filter(Boolean).join(" ").slice(0, 900), denied: denied.map(([one, why]) => `${brief(one)}: ${why}`.slice(0, 400)), differs: denied.length ? sayable(said.differs) : "",
-		say: [wordsStay(before.say, anew, marked(/^\W*(?:HOLDS|SHOWN|OPEN)\b/), goes), ...saved].filter(Boolean).join(" "), look: better || (untrue.length ? "" : point), ...(caption || untrue.length ? { caption } : {}), instead,
+		...(wrong || text(said.doubt) || !keeps || !frames.whole ? { doubt } : {}), wrong, denied: denied.map(([one, why]) => `${brief(one)}: ${why}`.slice(0, 400)), differs: denied.length ? sayable(said.differs) : "",
+		say: [wordsStay(before.say, { anew, goes, lives }), ...saved].filter(Boolean).join(" "), look: better || (untrue.length ? "" : point), ...(caption || untrue.length ? { caption } : {}), instead,
 	};
 }

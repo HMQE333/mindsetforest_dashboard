@@ -9,7 +9,7 @@ import { SWAP_SYSTEM, swapIn, swapPrompt, wordsStay } from "../src/backend/board
 import { namesGone, sendsTheEye, withoutLook, wrongColour } from "../src/backend/board/wording.ts";
 import type { Services } from "../src/backend/services/index.ts";
 import type { DrawnWord, FactRow, Manifest, Param, PlanStep } from "../src/shared/types.ts";
-import { boardHost, plan as answerOf } from "./board-kit.ts";
+import { boardHost, FRAMES_WELL, plan as answerOf, WELL } from "./board-kit.ts";
 
 const both = (en: string, pl = en) => ({ en, pl });
 const word = (value = ""): Param => ({ type: "text", max: 40, default: value, label: both("w") }), texts: Param = { type: "list", item: "text", minItems: 1, maxItems: 8, max: 30, default: ["A"], label: both("Names") };
@@ -28,8 +28,8 @@ const readingOf = (steps: unknown[], words: object = {}, drawn: (DrawnWord[] | u
 
 // ---------------------------------------------------------------- what sends the eye to a picture
 test("a sentence that tells them to look is known without a model, and so is one that only sounds like it", () => {
-	for (const text of ["Porównaj oba słupki.", "Na wykresie zobacz, jak ubywa lodu.", "Prześledź strzałki po kolei.", "Trwa to dłużej, co widać na krzywej.", "Compare the two bars.", "It settles; watch where the line stops.", "On the chart the second one is higher."]) assert.ok(sendsTheEye(text), text);
-	for (const text of ["Satelita nie widzi ani nie śledzi telefonu.", "Każde oko dostaje nieco inny obraz.", "Z gór widać dalej.", "People who see well need no glasses.", "Lustro stoi po lewej.", "Zimna woda zostaje na górze."]) assert.ok(!sendsTheEye(text), text);
+	for (const text of ["Porównaj oba słupki.", "Na wykresie zobacz, jak ubywa lodu.", "Prześledź strzałki po kolei.", "Compare the two bars.", "It settles; watch where the line stops."]) assert.ok(sendsTheEye(text), text);
+	for (const text of ["Satelita nie widzi ani nie śledzi telefonu.", "Każde oko dostaje nieco inny obraz.", "Z gór widać dalej.", "People who see well need no glasses.", "Lustro stoi po lewej.", "Zimna woda zostaje na górze.", "Trwa to dłużej, co widać na krzywej.", "On the chart the second one is higher.", "Woda spływa po krzywej rynnie.", "Pies tego nie zauważa.", "Zobacz też, że masz rację.", "Znak znaczy „patrz, uważaj!”."]) assert.ok(!sendsTheEye(text), text);
 	// What stood before the looking stands by itself; what comes after leans on it.
 	assert.equal(withoutLook("W saunie cel się nie zmienia, więc pocisz się mocno; porównaj na obu schematach, gdzie leży."), "W saunie cel się nie zmienia, więc pocisz się mocno.");
 	assert.equal(withoutLook("Po deszczu grzybów jest więcej, co widać po wysokości słupków."), "Po deszczu grzybów jest więcej.");
@@ -70,7 +70,7 @@ test("whoever says that it holds, a sentence about a picture leaves with it", ()
 test("a new picture brings its own sentence, although the reader calls the old one true and one old picture stays", async () => {
 	const steps = [{ box: "tree", params: { paths: ["zamek > szpilka"] }, caption: "Z czego jest zamek", look: "Porównaj gałęzie." }, { box: "feedback_loop", params: { parts: ["a1", "b1", "c1"] }, caption: "Co dalej", look: "Prześledź koło." }];
 	const say = "Klucz podnosi szpilki. Porównaj gałęzie, a potem zobacz koło.";
-	const host = await boardHost({ sees: true, reader: async (r) => JSON.stringify(r.context.systemPrompt!.includes("take a place on the board") ? { wrong: "", words: { "Klucz podnosi szpilki.": "HOLDS", "Porównaj gałęzie, a potem zobacz koło.": "HOLDS" }, old: { "1": "NOTHING", "2": "how it goes on" } } : { wrong: "" }), ask: async (r) => {
+	const host = await boardHost({ sees: true, reader: async (r) => JSON.stringify(r.context.systemPrompt!.includes("take a place on the board") ? { ...WELL, words: { "Klucz podnosi szpilki.": "HOLDS", "Porównaj gałęzie, a potem zobacz koło.": "HOLDS" }, old: { "1": "NOTHING", "2": "how it goes on" } } : WELL), ask: async (r) => {
 		if (!r.context.systemPrompt!.includes("You write one new box")) return answerOf({ fit: "none", missing: "pins lifted to a line", concept: "pin lock", steps, say });
 		return JSON.stringify(r.context.messages).includes("It can be drawn") ? `OK ${JSON.stringify({ params: { speed: 6 }, caption: "Szpilki stają równo.", sketch: false, point: "Zobacz, gdzie staje każda szpilka." })}` : '```python\nclass A(Box):\n    manifest = {"id": "pin_lock"}\n```';
 	} });
@@ -90,10 +90,10 @@ test("what the words promise of a course is asked of the new picture, and its re
 	assert.match(prompt, /GOES[^\n]*:\nB: Porównaj oba słupki\./);
 	assert.match(SWAP_SYSTEM, /"SHOWN: the thing in the new picture that shows it, and in which moment; or OPEN/);
 	assert.match(SWAP_SYSTEM, /comes back, stops at, never reaches, stays the same\) is SHOWN only when the new picture does just that/);
-	const before2 = { title: "x", say: "Tak jest.", steps: [step()] };
-	assert.match(swapIn('{"wrong":"","readings":{"33 %":"stands with the bicycle; WRONG: it is the tram\'s"}}', before2, "", "pl", () => false)!.wrong, /33 %.*tram/);
-	assert.match(drawnWrong('{"readings":{"14:00":"the clock, WRONG: the hand still stands at one"},"wrong":""}')!, /14:00/);
-	assert.equal(drawnWrong('{"readings":{"14:00":"the clock, RIGHT"},"wrong":""}'), undefined);
+	const before2 = { title: "x", say: "Tak jest.", steps: [step()] }, at = (numbers: string) => JSON.stringify({ wrong: "", frames: { ...FRAMES_WELL, middle: { ...FRAMES_WELL.middle, numbers } } });
+	assert.match(swapIn(at("33 % stands with the bicycle, and it is the tram's: DENIED"), before2, "", "pl", () => false)!.wrong, /33 %.*tram/);
+	assert.match(drawnWrong(at("14:00 on the clock, and the hand still stands at one, DENIED"))!, /14:00/);
+	assert.equal(drawnWrong(at("14:00, and the hand stands at two, FITS")), undefined);
 });
 
 // ---------------------------------------------------------------- one list of all words

@@ -58,14 +58,17 @@ const POINTS = /\b(?:patrz\w*|popatrz\w*|spojrz\w*|zobacz\w*|zauwaz\w*|widac|wid
 const COLOUR = "(?:czerwon|zielon|niebiesk|zolt|szar|pomaranczow|fioletow)\\w+|red|green|blue|yellow|orange|purple|gr[ae]y", DRAWN = "lini\\w+|kresk\\w+|pol(?:e|a|u|em)|krop(?:k\\w+|ek)|punk\\w+|kol(?:ko|ka|ku|kiem|ek)|kul(?:a|e|i|ka|ki|ke)|obszar\\w*|kwadra\\w+|pierscie\\w+|ramk\\w+|lines?|dots?|areas?|fields?|circles?|balls?|squares?|rings?|frames?|half|halves";
 const DRAWN_COLOUR = new RegExp(`\\b(?:(?:${COLOUR}) (?:${DRAWN})|(?:${DRAWN}) (?:${COLOUR}))\\b`);
 export const pointsAtPicture = (text: string): boolean => { const plain = flat(text); return POINTS.test(plain) || DRAWN_COLOUR.test(plain); };
-/** Tells the learner to look, or speaks of a part of a drawing by its place. Such a sentence is about one picture and leaves with it, whoever says that it holds:
- * "Compare the two bars" is never untrue, and nobody can do it once the bars are gone. Narrower than `pointsAtPicture`, which "one sees it at night" meets too. */
-const LOOK = /\b(?:zobacz|porownaj|popatrz|patrz|spojrz|przesledz|zauwaz)(?:cie|my)?\b|\bzwroc(?:cie)? uwage\b|(?:^|[.,;:]\s+)(?:(?:and|then|now|first)\s+)*(?:look|watch|see|compare|notice|follow)\b/;
+/** Tells the learner to look, in so many words. Such a sentence is about one picture and leaves with it, whoever says that it holds: "Compare the two bars" is never untrue,
+ * and nobody can do it once the bars are gone. Only a verb of looking in the command form counts, outside of quotation marks: "the load runs down the curve", "the phone
+ * does not notice it" and "on the sketch the fish hardly recover" are parts of an answer, or may be, and that is for a reader to say (`pointsAtPicture`). "See that X" states X. */
+const LOOK = /\b(?:zobacz|porownaj|popatrz|patrz|spojrz|przesledz|zauwaz)(?:cie|my)?\b(?!(?: tez| takze| rowniez)?, ze\b)|\bzwroc(?:cie)? uwage\b(?! ?, ze\b)|(?:^|[.,;:]\s+)(?:(?:and|then|now|first)\s+)*(?:look|watch|see|compare|notice|follow)\b(?!-| (?:also )?that\b)/;
+const QUOTED = /„[^”"]*[”"]|"[^"]*"|«[^»]*»|“[^”]*”/g;
 const IN_DRAWING = /\b(?:na|w|we|z|przy|po) (?:\w+ ){0,2}?(?:wykres(?:ie|ach|u)|schema(?:cie|tach)|szkic(?:u|ach)|rysunk(?:u|ach)|obraz(?:ku|kach)|animacji|przekroj(?:u|ach)|slup(?:ku|kach)|krzyw(?:ej|ych)|strzal(?:ce|kach))\b|\bco (?:\w+ ){0,3}widac\b[^.]*\b(?:slup\w+|krzyw(?:a|ej|ych|e)|wykres\w*|strzal\w+)\b|\b(?:in|on|from) (?:the|this|both|these) (?:\w+ )?(?:pictures?|drawings?|charts?|graphs?|diagrams?|curves?|bars?)\b/;
-export const sendsTheEye = (text: string): boolean => { const plain = flat(text); return LOOK.test(plain) || IN_DRAWING.test(plain) || DRAWN_COLOUR.test(plain); };
-/** What is left of a sentence without its looking: what stood before it as a clause of its own. "" when the looking is all, or comes first: what follows then leans on it. */
+export const sendsTheEye = (text: string): boolean => LOOK.test(flat(text.replace(QUOTED, " ")));
+const inDrawing = (text: string): boolean => { const plain = flat(text); return sendsTheEye(text) || IN_DRAWING.test(plain) || DRAWN_COLOUR.test(plain); };
+/** What is left of a sentence that goes: what stood before its looking as a clause of its own. "" when the looking is all, or comes first: what follows then leans on it. */
 export function withoutLook(sentence: string): string {
-	const clauses = sentence.trim().split(/(?<=[;:])\s+|(?=,\s+co (?:\p{L}+ ){0,3}widać(?!\p{L}))/u), at = clauses.findIndex(sendsTheEye), head = clauses.slice(0, Math.max(at, 0)).join(" ").replace(/[\s,;:]+$/, "");
+	const clauses = sentence.trim().split(/(?<=[;:])\s+|(?=,\s+co (?:\p{L}+ ){0,3}widać(?!\p{L}))/u), at = clauses.findIndex(inDrawing), head = clauses.slice(0, Math.max(at, 0)).join(" ").replace(/[\s,;:]+$/, "");
 	return at === -1 ? sentence : (head.match(/\p{L}{2,}/gu)?.length ?? 0) >= 3 ? `${head}.` : "";
 }
 

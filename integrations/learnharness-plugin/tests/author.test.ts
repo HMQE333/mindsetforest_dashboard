@@ -8,6 +8,9 @@ import { authorSystem } from "../src/backend/board/author-brief.ts";
 import type { Engine } from "../src/backend/board/engine.ts";
 import type { Services } from "../src/backend/services/index.ts";
 import type { AuthorJob, FactRow, Manifest } from "../src/shared/types.ts";
+import type { Standing } from "../src/backend/board/swap.ts";
+import { EngineRefusal } from "../src/backend/board/worker-process.ts";
+import { FRAMES_WELL, WELL } from "./board-kit.ts";
 
 const both = (en: string) => ({ en, pl: en });
 const manifest: Manifest = { id: "survivors", title: both("Survivors"), says: both("Who survives multiplies."), good_for: [], shape: [], params: { taken: { type: "int", min: 0, max: 16, step: 1, default: 16, label: both("taken") }, name: { type: "text", max: 24, default: "germs", label: both("name") } }, example: { taken: 16, name: "bakterie" }, origin: "user", facts: { left: { label: both("left") }, tough: { label: both("tough") } } };
@@ -16,13 +19,13 @@ const row = (taken: number, left: number, tough: number, warnings: string[] = []
 const wrongTable = [row(16, 160, 159), row(0, 160, 3), row(4, 160, 72)], rightTable = [row(16, 0, 0), row(0, 160, 3), row(4, 90, 72)];
 const source = (rule: string) => `\`\`\`python\nclass Survivors(Box):\n    rule = "${rule}"\n\`\`\``;
 
-async function write(answers: string[], more: { nearest?: Manifest; texts?: string[]; table?: FactRow[]; rows?: (params: Record<string, unknown>[]) => FactRow[]; frame?: (box: string, params: Record<string, unknown>) => Promise<object>; manifest?: Manifest; /** The model takes pictures. */ eyes?: true } = {}) {
+async function write(answers: string[], more: { nearest?: Manifest; texts?: string[]; table?: FactRow[]; rows?: (params: Record<string, unknown>[]) => FactRow[]; frame?: (box: string, params: Record<string, unknown>) => Promise<object>; manifest?: Manifest; /** The model takes pictures. */ eyes?: true; /** The engine refuses the n-th source. */ refuse?: (n: number) => Error | undefined; /** What stands on the board. */ now?: Standing } = {}) {
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-author-")), prompts: string[] = [], pictures: string[] = [], states: string[] = [], checked: string[] = [], opens: Partial<AuthorJob> = {};
 	fs.writeFileSync(path.join(folder, "AUTHORING.md"), "the kit");
 	const s = { engineDirectory: folder, log: { info() {}, warn() {} }, say: (t: { en: string }, v: Record<string, string>) => t.en.replace(/\{(\w+)\}/g, (_, k) => v[k]!), models: { resolve: async () => ({ spec: { id: "strong" } }), sees: async () => !!more.eyes, look: async (r: { prompt: string; images: string[]; without: { prompt: string } }) => { const saw = !!more.eyes && r.images.length > 0; pictures.push(saw ? r.images.join() : ""); return { text: await s.models.ask(saw ? r : r.without), saw }; }, ask: async ({ prompt }: { prompt: string }) => { prompts.push(prompt); return answers.shift() ?? "OK"; } } };
 	const boxes = path.join(folder, "boxes");
-	const engine = { catalog: async () => [...(more.nearest ? [more.nearest] : []), ...(fs.existsSync(boxes) && fs.readdirSync(boxes).length ? [more.manifest ?? manifest] : [])], facts: async (_box: string, params: Record<string, unknown>[]) => more.rows?.(params) ?? params.map((p) => ({ params: p, facts: { left: Number(p.taken) }, warnings: [] })), reload: async () => {}, sheet: async (_box: string, params: object) => `opens ${JSON.stringify(params)}`, ...(more.frame ? { frame: more.frame } : {}), check: async (code: string) => { checked.push(code); return { manifest, jpeg: "", sheet: `film ${checked.length}`, table: more.table ? more.table : code.includes("right") ? rightTable : wrongTable, ...(more.texts ? { texts: more.texts } : {}) }; } };
-	const work = writeBox(s as unknown as Services, engine as unknown as Engine, boxes, { missing: "If the course is completed, the field is empty.", asked: "czemu nie wolno przerwać antybiotyku", concept: "selection", nearest: more.nearest?.id ?? "", lang: "pl" }, new AbortController().signal, (change) => { if (change.state) states.push(change.state); const { state: _s, attempt: _a, error: _e, ...rest } = change; Object.assign(opens, rest); });
+	const engine = { catalog: async () => [...(more.nearest ? [more.nearest] : []), ...(fs.existsSync(boxes) && fs.readdirSync(boxes).length ? [more.manifest ?? manifest] : [])], facts: async (_box: string, params: Record<string, unknown>[]) => more.rows?.(params) ?? params.map((p) => ({ params: p, facts: { left: Number(p.taken) }, warnings: [] })), reload: async () => {}, sheet: async (_box: string, params: object) => `opens ${JSON.stringify(params)}`, ...(more.frame ? { frame: more.frame } : {}), check: async (code: string) => { checked.push(code); const no = more.refuse?.(checked.length); if (no) throw no; return { manifest, jpeg: "", sheet: `film ${checked.length}`, table: more.table ? more.table : code.includes("right") ? rightTable : wrongTable, ...(more.texts ? { texts: more.texts } : {}) }; } };
+	const work = writeBox(s as unknown as Services, engine as unknown as Engine, boxes, { missing: "If the course is completed, the field is empty.", asked: "czemu nie wolno przerwać antybiotyku", concept: "selection", nearest: more.nearest?.id ?? "", lang: "pl", ...(more.now ? { now: () => more.now! } : {}) }, new AbortController().signal, (change) => { if (change.state) states.push(change.state); const { state: _s, attempt: _a, error: _e, ...rest } = change; Object.assign(opens, rest); });
 	const result = await work.then((box) => ({ box, error: undefined }), (error: Error) => ({ box: undefined, error }));
 	const saved = fs.existsSync(boxes) ? fs.readdirSync(boxes).map((f) => fs.readFileSync(path.join(boxes, f), "utf8")) : [];
 	fs.rmSync(folder, { recursive: true, force: true });
@@ -62,7 +65,7 @@ test("the author is told that the film starts before the event", () => {
 test("a new box opens with the setting that answers the question, and its second case beside it", async () => {
 	const open = (o: object) => `OK\n${JSON.stringify(o)}`, good = { params: { taken: 12 }, compare: { params: { taken: 4 }, name: "cały", other: "przerwany" }, caption: "Kto zostaje" };
 	const r = await write([source("right"), open(good)]);
-	assert.deepEqual(r.opens, { params: { taken: 12, name: "bakterie" }, compare: { params: { taken: 4 }, name: "cały", other: "przerwany", first: "name" }, caption: "Kto zostaje" });
+	assert.deepEqual(r.opens, { params: { taken: 12, name: "bakterie" }, compare: { params: { taken: 4 }, name: "cały", other: "przerwany", first: "name" }, caption: "Kto zostaje", doubt: "" }); // nobody saw it
 	// The question stands first, and the example has to answer it.
 	assert.match(r.prompts[1]!, /^THEY ASKED:\n"""czemu nie wolno przerwać antybiotyku"""/);
 	assert.match(r.prompts[1]!, /Does the picture of THE EXAMPLE answer it/);
@@ -70,8 +73,8 @@ test("a new box opens with the setting that answers the question, and its second
 	// A setting that misleads, compares nothing or cannot be read is not used: the example is.
 	const flat = (params: Record<string, unknown>[]) => params.map((p) => ({ params: p as never, facts: { left: 1 }, warnings: [] }));
 	// Then the box says itself what it shows: no picture is without a sentence.
-	assert.deepEqual((await write([source("right"), open(good)], { rows: flat })).opens, { caption: "Who survives multiplies." });
-	assert.deepEqual((await write([source("right"), "OK"])).opens, { caption: "Who survives multiplies." });
+	assert.deepEqual((await write([source("right"), open(good)], { rows: flat })).opens, { caption: "Who survives multiplies.", doubt: "" });
+	assert.deepEqual((await write([source("right"), "OK"])).opens, { caption: "Who survives multiplies.", doubt: "" });
 	// A word that the example leaves to the default of a box written for this question belongs to the question.
 	const partly = { ...manifest, example: { taken: 16 } };
 	assert.deepEqual((await write([source("right"), open(good)], { manifest: partly })).opens.params, { taken: 12, name: "germs" });
@@ -153,7 +156,7 @@ test("the author writes the words beside the new picture, and they are checked l
 });
 
 test("somebody looks at the film of a new box before it is saved, and what is drawn wrongly goes back with the picture", async () => {
-	const sees = (more: object = {}) => JSON.stringify({ sees: "the weak ones go", moves: { "the weak": "out of the field, RIGHT" }, touches: {}, says: {}, answers: "YES", wrong: "", ...more }), ok = '{"wrong":""}';
+	const sees = (more: object = {}) => JSON.stringify({ sees: "the weak ones go", moves: { "the weak": "out of the field, RIGHT" }, frames: FRAMES_WELL, says: {}, answers: "YES", wrong: "", ...more }), ok = '{"wrong":""}';
 	const open = `OK {"params": {"taken": 12}, "caption": "Kto zostaje", "say": "Bo zostają najtwardsze.", "sketch": false}`;
 	const r = await write([source("right one"), sees({ wrong: "The hook hangs beside the wheel that it holds." }), source("right two"), sees(), open, ok], { eyes: true });
 	assert.match(r.saved[0]!, /right two/);
@@ -162,9 +165,9 @@ test("somebody looks at the film of a new box before it is saved, and what is dr
 	assert.deepEqual(r.pictures, ["", "film 1", "film 1", "film 2", "film 2", 'opens {"taken":12,"name":"bakterie"}']);
 	assert.match(r.prompts[1]!, /WHAT IT SAYS OF ITSELF: Who survives multiplies\./);
 	assert.match(r.prompts[2]!, /^THE IMAGE shows your last version[\s\S]*IT DID NOT PASS:\nSomebody looked at the film, and the drawing is wrong: The hook hangs beside the wheel/);
-	assert.match(BOX_SYSTEM, /"touches": .*TOUCH, or GAP/);
+	assert.match(BOX_SYSTEM, /"frames": \{"first"/);
 	// Noted and then called right: noted counts.
-	assert.match(drawnWrong(sees({ touches: { "hook and wheel": "GAP at rest" } }))!, /hook and wheel: GAP/);
+	assert.match(drawnWrong(sees({ frames: { ...FRAMES_WELL, first: { ...FRAMES_WELL.first, touch: "a gap between hook and wheel, and the wheel turns: EARLY" } } }))!, /first: a gap between hook and wheel/);
 	assert.match(drawnWrong(sees({ moves: { dots: "from the right to the left, WRONG" } }))!, /dots: from the right/);
 	assert.equal(drawnWrong(sees()), undefined);
 	// Four times wrong: it is not shown.
@@ -177,4 +180,56 @@ test("somebody looks at the film of a new box before it is saved, and what is dr
 	assert.match(late.prompts[4]!, /as it opens for this question, and the drawing is wrong: the dots fly in from the right from the left/);
 	// A model that takes no pictures: as before, and nobody has seen it.
 	assert.equal((await write([source("right"), open, ok])).opens.seen, undefined);
+});
+
+// ---------------------------------------------------------------- the best version is kept
+const saw = (more: object = {}) => JSON.stringify({ sees: "the weak ones go", answers: "YES", ...WELL, ...more }), opens = `OK {"params": {"taken": 12}, "caption": "Kto zostaje", "say": "Bo zostają najtwardsze.", "sketch": false}`;
+const wrongFilm = [source("bad"), saw({ wrong: "a gap" })];
+test("a correction that came with the last attempt is drawn and looked at, not thrown away", async () => {
+	const r = await write([...wrongFilm, ...wrongFilm, ...wrongFilm, source("right four"), saw(), `The rule is reversed.\n${source("right five")}`, saw(), opens, '{"wrong":""}'], { eyes: true });
+	assert.match(r.saved[0]!, /right five/);
+	assert.equal(r.checked.length, 5);
+	assert.deepEqual([r.opens.seen, r.opens.doubt], [true, undefined]);
+	// It was the correction that was tried, so no source was asked for a fifth time.
+	assert.equal(r.prompts.filter((prompt) => /YOUR LAST VERSION/.test(prompt)).length, 3);
+});
+test("when the last version fails, the best one that somebody saw and found right is offered, and it is told that something was left in doubt", async () => {
+	const undrawable = (n: number) => (n === 5 ? new EngineRefusal("no such name", "load") : undefined);
+	const kept = await write([...wrongFilm, ...wrongFilm, ...wrongFilm, source("right four"), saw(), source("right five")], { eyes: true, refuse: undrawable });
+	assert.match(kept.saved[0]!, /right four/); // its author gave no reason for the change
+	assert.deepEqual([kept.saved.length, kept.opens.doubt, kept.opens.seen], [1, "", undefined]);
+	// Nothing untrue, only its size: no doubt is left by that.
+	const small = await write([...wrongFilm, ...wrongFilm, ...wrongFilm, source("right four"), saw(), `SIZE: the plot is flat.\n${source("right five")}`], { eyes: true, refuse: undrawable });
+	assert.match(small.prompts.join(), /only too small, too tight or far from its name, begin with the word SIZE/);
+	assert.deepEqual([/right four/.test(small.saved[0]!), small.opens.doubt, small.opens.seen], [true, undefined, true]);
+	// Its numbers deny the request: seen or not, that one is never offered.
+	const denied = await write([...wrongFilm, ...wrongFilm, ...wrongFilm, source("right four"), saw(), `The field ends full.\n${source("right five")}`], { eyes: true, refuse: undrawable });
+	assert.deepEqual([denied.box, denied.saved], [undefined, []]);
+	// Right as a film, and somebody holds something against it as it opens, four times: offered with the doubt.
+	const opened = '{"wrong":"the dots fly in from the right","kind":"picture","other":"from the left"}', late = await write(Array.from({ length: 4 }, (_, i) => [source(`right ${i}`), saw(), opens, opened]).flat(), { eyes: true });
+	assert.deepEqual([/right 3/.test(late.saved[0]!), late.opens.doubt, late.opens.seen], [true, "", undefined]);
+});
+test("a drawing that fails only by its measures on the last attempt gets one more", async () => {
+	const flat = (at: "frame" | "load") => (n: number) => (n === 4 ? new EngineRefusal("a plot is only 0.2 units high", at) : undefined), answers = () => [...wrongFilm, ...wrongFilm, ...wrongFilm, source("flat"), source("right five"), saw(), opens, '{"wrong":""}'];
+	const r = await write(answers(), { eyes: true, refuse: flat("frame") });
+	assert.deepEqual([/right five/.test(r.saved[0]!), r.checked.length], [true, 5]);
+	assert.equal((await write(answers(), { eyes: true, refuse: flat("load") })).box, undefined);
+});
+test("what is noted about a moment sends the box back, and a moment that nobody looked at leaves a doubt", async () => {
+	const early = saw({ frames: { ...FRAMES_WELL, middle: { ...FRAMES_WELL.middle, touch: "a gap under the stamp, and the ink is spread already: EARLY" } } });
+	const r = await write([source("right one"), early, source("right two"), saw(), opens, '{"wrong":""}'], { eyes: true });
+	assert.match(r.prompts[2]!, /the drawing is wrong: middle: a gap under the stamp, and the ink is spread already: EARLY/);
+	assert.deepEqual([/right two/.test(r.saved[0]!), r.opens.seen, r.opens.doubt], [true, true, undefined]);
+	for (const frames of [undefined, { first: FRAMES_WELL.first, last: FRAMES_WELL.last }, Object.fromEntries(Object.keys(FRAMES_WELL).map((moment) => [moment, { touch: "FITS", where: "FITS", numbers: "FITS" }]))])
+		assert.deepEqual((({ seen, doubt }) => [seen, doubt])((await write([source("right"), saw({ frames }), opens, '{"wrong":""}'], { eyes: true })).opens), [undefined, ""], JSON.stringify(frames));
+	assert.ok(!JSON.stringify(FRAMES_WELL).includes("EARLY"));
+});
+test("a last look that cannot be read is asked for once more; after that no word changes and every picture stays", async () => {
+	const now: Standing = { title: "Kuracja", say: "Zostają najtwardsze. Porównaj oba pola. Lekarz tego nie zauważa.", steps: [{ box: "survivors", params: { taken: 1 }, caption: "x" }] }, junk = source("this is no answer");
+	const lost = await write(['{"order":""}', source("right"), saw(), opens, junk, junk], { eyes: true, now });
+	assert.deepEqual([lost.opens.say, lost.opens.instead, lost.opens.doubt, lost.opens.seen], [now.say, [], "", undefined]);
+	assert.equal(lost.prompts.length, 6);
+	const second = await write(['{"order":""}', source("right"), saw(), opens, junk, saw({ old: { "1": "NOTHING" } })], { eyes: true, now });
+	assert.deepEqual([second.opens.say, second.opens.instead, second.opens.doubt, second.opens.seen], ["Zostają najtwardsze. Lekarz tego nie zauważa.", [0], undefined, true]);
+	assert.match(second.prompts.at(-1)!, /IMAGES: 1 is the NEW picture; 2 is the NEW picture in the narrow view; 3 is OLD PICTURE 1\./);
 });

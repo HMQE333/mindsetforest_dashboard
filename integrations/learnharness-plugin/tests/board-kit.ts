@@ -7,6 +7,10 @@ import { CHECK_SYSTEM } from "../src/backend/board/check.ts";
 import { workerEnv } from "../src/backend/board/worker-process.ts";
 import { createHost, type HostOptions } from "./fake-host.ts";
 
+/** What a reader answers when a new box is right: each of four moments seen, and the new board is the one to keep. The reader of a plan gives the same "wrong": "". */
+export const FRAMES_WELL = Object.fromEntries(["first", "middle", "last", "narrow"].map((moment) => [moment, { touch: "the key rests on the pins, no space, FITS", where: "each pin in its own hole, FITS", numbers: "NONE" }]));
+export const WELL = { frames: FRAMES_WELL, keep: "NEW: it shows the pins themselves", wrong: "" };
+
 /** The whole backend with the fake engine, or with a real Python when `python` is given. */
 export async function boardHost(options: HostOptions & { python?: string; ready?: boolean; /** Answers the reader who checks a plan against the numbers; absent: all is well. Its requests are in `readings`, not in `requests`. */ reader?: HostOptions["ask"] } = {}) {
 	const work = fs.mkdtempSync(path.join(os.tmpdir(), "mfc-board-"));
@@ -26,7 +30,7 @@ export async function boardHost(options: HostOptions & { python?: string; ready?
 	const host = await createHost({ ...options, dataDirectory, ...(ask ? { ask: (request) => {
 		if (!request.context.systemPrompt?.startsWith(CHECK_SYSTEM.slice(0, 40))) return ask(request);
 		readings.push(...host.requests.splice(host.requests.indexOf(request), 1));
-		return reader ? reader(request) : '{"wrong":""}';
+		return reader ? reader(request) : JSON.stringify(WELL);
 	} } : {}) });
 	(host.ctx as { directory: string }).directory = path.join(work, "dist");
 	await host.activate();

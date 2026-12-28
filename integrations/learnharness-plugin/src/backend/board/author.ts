@@ -1,16 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ProblemError } from "../../shared/problem.ts";
-import type { AuthorJob, FactRow, Lang, Manifest, PlanStep } from "../../shared/types.ts";
+import type { AuthorJob, FactRow, Lang, Manifest, PlanStep, View } from "../../shared/types.ts";
 import { isObject } from "../input.ts";
 import type { Services } from "../services/index.ts";
 import { jsonIn, NO_IMAGE } from "../services/models.ts";
 import { authorSystem } from "./author-brief.ts";
-import { CHECK_SYSTEM, checkPrompt, deniedIn, invented, LOOK_SYSTEM, misleading, numbersIn, parts, quoted, sameSides, SIGHT_SYSTEM, strangeNumbers, type Reading, verdictOf } from "./check.ts";
+import { CHECK_SYSTEM, checkPrompt, deniedIn, FRAMES, framesIn, HOW_TO_LOOK, invented, LOOK_SYSTEM, misleading, numbersIn, parts, quoted, sameSides, SIGHT_SYSTEM, strangeNumbers, type Reading, verdictOf } from "./check.ts";
 import type { Engine } from "./engine.ts";
 import { complete } from "./params.ts";
 import { boxLine, checkPlan, holdsContrast } from "./planner.ts";
-import { GONE_WORDS, ORDER_SYSTEM, orderIn, orderPrompt, SWAP_SYSTEM, swapIn, swapPrompt, wordsStay, type Standing } from "./swap.ts";
+import { GONE_WORDS, ORDER_SYSTEM, orderIn, orderPrompt, SWAP_SYSTEM, swapIn, swapPrompt, unread, wordsStay, type Standing } from "./swap.ts";
 import { EngineGone, EngineRefusal } from "./worker-process.ts";
 import { subject, wrongLanguage } from "./words.ts";
 import { alike, disclaims, isSketch, sendsTheEye, sentences } from "./wording.ts";
@@ -18,9 +18,13 @@ import { alike, disclaims, isSketch, sendsTheEye, sentences } from "./wording.ts
 /** Writes a box that did not exist: a stronger model writes it, the engine fences, loads, draws and
  * renders it, somebody looks at the finished film, and the request is read against the numbers the box computes. Each failure
  * goes back to the model, with the picture, up to three times. A box whose drawing or numbers contradict the request is not shown: a picture that
- * teaches the opposite is worse than none. The box then opens with the setting that answers the question. */
+ * teaches the opposite is worse than none. The box then opens with the setting that answers the question.
+ * No work that was good is lost: a correction that is written already is always tried, and when a later version fails, the best one that somebody has looked at and
+ * found right is offered. Whatever is still in doubt (`doubt`) keeps a box from taking a place by itself; it does not keep it from the learner. */
 
 export const MAX_ATTEMPTS = 4;
+/** Rounds after the last attempt: for a correction that is written already, or a drawing that only failed by its measures (a word cut, a plot too flat). */
+const MORE_ROUNDS = 1;
 export interface Wanted { missing: string; asked: string; concept: string; nearest: string; /** Of the lesson or the setting, not of the request: the tutor asks in English in a Polish lesson. */ lang: Lang; /** What stands on the board, as it is by now. Its words were checked, and they stay beside the new picture. */ now?: (() => Standing) | undefined; /** What the learner should notice, when the planner said it. */ see?: string }
 
 /** The code in an answer: the last block that has a box in it, or the whole answer. */
@@ -97,10 +101,10 @@ export function sketched(caption: string, given: string, step: PlanStep, lang: L
 	return isSketch(rest) ? rest : `${rest}${rest ? `${/[.!?…]$/.test(rest) ? "" : "."} ` : ""}${lang === "pl" ? "To schemat, nie pomiar." : "This is a sketch, not a measurement."}`;
 }
 /** What the truth round said: undefined = every sentence holds; else a corrected source, or what is wrong. */
-export function verdictIn(answer: string): { source?: string; wrong?: string } | undefined {
-	const source = /class\s+\w+\s*\(\s*Box\s*\)/.test(answer) ? codeIn(answer) : undefined;
-	if (source) return { source, wrong: answer.slice(0, Math.max(0, answer.indexOf("```"))).trim().slice(0, 1500) };
-	return /^\W*OK\b/i.test(answer) ? undefined : { wrong: answer.trim().slice(0, 1500) };
+export function verdictIn(answer: string): { source?: string; wrong?: string; /** Only of how large something is or where a name stands: nothing in it is untrue. */ size?: true } | undefined {
+	const source = /class\s+\w+\s*\(\s*Box\s*\)/.test(answer) ? codeIn(answer) : undefined, size = /^\W*SIZE\b/.test(answer) ? { size: true as const } : {};
+	if (source) return { source, wrong: answer.slice(0, Math.max(0, answer.indexOf("```"))).trim().slice(0, 1500), ...size };
+	return /^\W*OK\b/i.test(answer) ? undefined : { wrong: answer.trim().slice(0, 1500), ...size };
 }
 
 /** A setting of a box that the model wrote, when it can be used: right names, no words of another subject, and nothing
@@ -131,27 +135,30 @@ const howToOpen = (step: PlanStep): Partial<AuthorJob> => ({ params: step.params
 
 // ---------------------------------------------------------------- looking at it
 /** For whoever looks at a box that nobody has seen. */
-export const BOX_SYSTEM = `You are the last reader before a learner trusts a picture. A program has just learned to draw this one, and nobody has seen it. LOOK at the image: moments of its film from left to right, each with its time above it, the largest is how it ends; under them the last picture with its main slider at both ends, and the narrow view. Pictures called "close" are neighbouring moments round the greatest changes: does anything leap there, or hang in the air?
+export const BOX_SYSTEM = `You are the last reader before a learner trusts a picture. A program has just learned to draw this one, and nobody has seen it. LOOK at the image: moments of its film from left to right, each with its time above it, the largest is how it ends; under them the last picture with its main slider at both ends, and the narrow view. Pictures called "close" are neighbouring moments round the greatest changes: does anything leap there, or hang in the air? A second image, if there is one, is the film in the narrow view.
 
 Answer with one JSON object and nothing else, keys in this order:
 {"sees": "one line, from the image alone: what happens, from first to last. If no image reached you: ${NO_IMAGE}",
 "moves": {"each thing that moves": "from where to where, then RIGHT or WRONG for the real thing"},
-"touches": {"each pair of which one holds, pushes, catches, carries or is fastened to the other": "TOUCH, or GAP when in any moment that needs it there is space between them, or an end hangs in the air"},
+${FRAMES},
 "says": {"each sentence of what it says of itself, and each text in it that claims something": "SEEN, or what the picture shows instead"},
-"readings": {"each number, clock, state and color of the key that is written in it": "the thing it stands with, then RIGHT; or WRONG: whose it really is, which other reading of the same moment it denies, or what else has that color and is not so"},
 "answers": "YES if its last moment shows the very thing they asked about, large enough to see; else what is missing",
+"size": "what is true and only too small, too tight, or far from its name; or NONE",
 "wrong": ""}
 
-"wrong" is "" when nothing in the drawing is false. Otherwise it says in one or two sentences what is drawn wrongly, where and in which moment, and how it has to look. Wrong is: a thing that moves the other way or through another one, a gap where the words say that something holds, a line that ends in the air, a level that stands elsewhere than the words say, names across the thing they name so that it cannot be read, a last picture without the thing they asked about, a picture that denies one of THE WORDS BESIDE IT or tells a simpler story than they do, a thing known of one part and drawn at another where it is not so. Not wrong: taste, colors, a simple drawing, sizes that are said to be a sketch.`;
+${HOW_TO_LOOK}
+"wrong" is "" when nothing in the drawing is false; what stands under "size" is not false. Otherwise it says in one or two sentences what is drawn wrongly, where and in which moment, and how it has to look. Wrong is: a thing that moves the other way or through another one, a gap where the words say that something holds, a line that ends in the air, a level that stands elsewhere than the words say, names across the thing they name so that it cannot be read, a last picture without the thing they asked about, a picture that denies one of THE WORDS BESIDE IT or tells a simpler story than they do, a thing known of one part and drawn at another where it is not so. Not wrong: taste, colors, a simple drawing, sizes that are said to be a sketch.`;
 /** What is drawn wrongly, by an answer to it; undefined: nothing, or it cannot be read. What was noted and then called right counts as noted. */
 export function drawnWrong(answer: string): string | undefined {
 	const said = jsonIn(answer, "wrong");
 	if (!isObject(said)) return undefined;
-	const why = typeof said.wrong === "string" ? said.wrong.trim() : "", noted = [[said.moves, /\bWRONG\b/], [said.touches, /\bGAP\b/], [said.readings, /\bWRONG\b/]] as const;
+	const why = typeof said.wrong === "string" ? said.wrong.trim() : "", noted = [...(isObject(said.moves) ? Object.entries(said.moves).filter(([, value]) => typeof value === "string" && /\bWRONG\b/.test(value)).map(([thing, value]) => `${thing}: ${value as string}`) : []), ...framesIn(said.frames).odd];
 	if (why && !/^\W*(?:none|nothing|no|ok|n\/a|null|nic|brak|-)\W*$/i.test(why)) return why.slice(0, 900);
-	return noted.flatMap(([all, as]) => (isObject(all) ? Object.entries(all).filter(([, value]) => typeof value === "string" && as.test(value)).map(([thing, value]) => `${thing}: ${value as string}`) : [])).join("; ").slice(0, 900) || undefined;
+	return noted.join("; ").slice(0, 900) || undefined;
 }
-interface Words extends Pick<AuthorJob, "say" | "asked" | "caption" | "seen" | "over" | "point" | "instead" | "differs"> { /** The drawing itself is at fault, whatever is written beside it. */ wrong?: string; sheet?: string }
+/** Whether somebody saw it moment by moment. A look that skips a moment vouches for nothing in it. */
+export const seenWhole = (answer: string): boolean => { const said = jsonIn(answer, "wrong"); return isObject(said) && framesIn(said.frames).whole; };
+interface Words extends Pick<AuthorJob, "say" | "asked" | "caption" | "seen" | "over" | "point" | "instead" | "differs" | "doubt"> { /** The drawing itself is at fault, whatever is written beside it. */ wrong?: string; sheet?: string }
 /** The new picture as the board will open it, looked at with the words that its author wrote beside it. They are checked like those of any plan. No `say` when they
  * do not hold: then what is left of the old answer stands there. `own`: numbers of the box's own invention. */
 async function answering(s: Services, engine: Engine, box: Manifest, step: PlanStep, open: unknown, wanted: Wanted, own: readonly number[], signal: AbortSignal): Promise<Words> {
@@ -200,15 +207,19 @@ async function beside(s: Services, engine: Engine, box: Manifest, step: PlanStep
 	};
 	const fresh = (await readingOf([step], box.title[lang], given))!, old = await readingOf(now.steps, now.title, now.say).catch(() => { signal.throwIfAborted(); return undefined; });
 	const strange = (part: string) => numbersIn(part).some(({ n }) => own.includes(n)) || invented({ ...fresh, plan: { ...fresh.plan, say: now.say } }, { ...fresh, plan: { ...fresh.plan, say: `${now.say} ${part}` } }).length > 0;
-	const point = given && !strange(given) ? given : "", plain: Words = { say: wordsStay(now.say), asked: text, over: now.say, point };
+	const point = given && !strange(given) ? given : "", plain: Words = { asked: text, over: now.say, point, ...unread(now), doubt: "" };
 	if (!old) return plain;
-	const sees = await s.models.sees("planner").catch(() => false), sheetOf = (one: PlanStep) => engine.sheet(one.box, one.params, () => undefined, { compare: one.compare, signal }).catch(() => { signal.throwIfAborted(); return undefined; });
-	const [sheet, ...olds] = sees ? await Promise.all([step, ...now.steps].map(sheetOf)) : [], images = sheet ? [sheet, ...olds.filter((one) => one !== undefined)] : [];
-	const missing = sheet && olds.some((one) => one === undefined) ? "\n\nNot every old picture could be sent: read those from what stands about them." : "", prompt = `${swapPrompt({ ...fresh, plan: { ...fresh.plan, say: "", steps: [{ ...step, ...(point ? { look: point } : {}) }] } }, old)}${missing}`;
-	const answer = await s.models.look({ use: "planner", purpose: "background", system: SWAP_SYSTEM, prompt, images, without: { system: SWAP_SYSTEM, prompt: `${prompt}\n\nNo image comes with this. Judge by the numbers and the texts alone; what only an image can tell counts as right.` }, signal, limits: { silent: 30_000, total: 60_000 }, options: { maxRetries: 0, cacheRetention: "long" } }).catch(() => { signal.throwIfAborted(); return { text: "", saw: false }; });
-	const swap = swapIn(answer.text, now, point, lang, strange);
+	const sees = await s.models.sees("planner").catch(() => false), sheetOf = (one: PlanStep, view: View = "wide") => engine.sheet(one.box, one.params, () => undefined, { view, compare: one.compare, signal }).catch(() => { signal.throwIfAborted(); return undefined; });
+	const [sheet, narrow, ...olds] = sees ? await Promise.all([sheetOf(step), sheetOf(step, "compact"), ...now.steps.map((one) => sheetOf(one))]) : [];
+	const sent = sheet ? [["the NEW picture", sheet], ["the NEW picture in the narrow view", narrow], ...olds.map((one, i) => [`OLD PICTURE ${i + 1}`, one])].filter((one): one is [string, string] => one[1] !== undefined) : [], images = sent.map(([, image]) => image);
+	const missing = sent.length ? `\n\nIMAGES: ${sent.map(([what], i) => `${i + 1} is ${what}`).join("; ")}.${olds.some((one) => one === undefined) ? " Not every old picture could be sent: read those from what stands about them." : ""}` : "", prompt = `${swapPrompt({ ...fresh, plan: { ...fresh.plan, say: "", steps: [{ ...step, ...(point ? { look: point } : {}) }] } }, old)}${missing}`;
+	const look = () => s.models.look({ use: "planner", purpose: "background", system: SWAP_SYSTEM, prompt, images, without: { system: SWAP_SYSTEM, prompt: `${prompt}\n\nNo image comes with this. Judge by the numbers and the texts alone; what only an image can tell counts as right.` }, signal, limits: { silent: 30_000, total: 60_000 }, options: { maxRetries: 0, cacheRetention: "long" } }).catch(() => { signal.throwIfAborted(); return { text: "", saw: false }; });
+	let answer = await look(), swap = swapIn(answer.text, now, point, lang, strange);
+	// Something came, and it is no answer: asked once more. After that nobody has read the words, so none of them changes.
+	if (!swap && answer.text.trim()) { answer = await look(); swap = swapIn(answer.text, now, point, lang, strange); }
 	if (!swap) return plain;
-	const words: Words = { ...plain, say: swap.say, point: swap.look, instead: swap.instead, ...(swap.caption === undefined ? {} : { caption: isSketch(step.caption) && swap.caption ? sketched(swap.caption, `${text} ${wanted.missing}`, step, lang, fresh.rows[0]?.says?.[lang] ?? box.says[lang]) : swap.caption || (fresh.rows[0]?.says?.[lang] ?? "") }), ...(answer.saw ? { seen: true as const } : {}) };
+	const { doubt: _doubt, ...rest } = plain;
+	const words: Words = { ...rest, ...(swap.doubt !== undefined || !answer.saw ? { doubt: swap.doubt ?? "" } : {}), say: swap.say, point: swap.look, instead: swap.instead, ...(swap.caption === undefined ? {} : { caption: isSketch(step.caption) && swap.caption ? sketched(swap.caption, `${text} ${wanted.missing}`, step, lang, fresh.rows[0]?.says?.[lang] ?? box.says[lang]) : swap.caption || (fresh.rows[0]?.says?.[lang] ?? "") }), ...(answer.saw ? { seen: true as const } : {}) };
 	const wrong = [answer.saw ? swap.wrong : "", ...(swap.denied.length ? [`It denies the words beside it, which were checked and stay: ${swap.denied.join("; ")}`] : [])].filter(Boolean).join(" ");
 	// A quarrel with the words is worth another try only when somebody saw it; what is left of it is told to the learner, who decides.
 	if (swap.denied.length && !(answer.saw && swap.wrong)) Object.assign(words, { differs: swap.differs });
@@ -241,14 +252,45 @@ export async function writeBox(s: Services, engine: Engine, folder: string, want
 2. Every sentence of the request, and the box's own "says" and "always": what goes up, what ends empty, what happens at each end and in the middle of a slider. Does any sentence say something else than the numbers? Does the picture deny one of the words beside it?
 3. Does facts() compute what the picture shows, or does it only repeat the parameters? Is every number and state in the last picture the one that facts() gives, and does what has happened stay so: a time that was reached does not run on?
 4. The picture itself, in the image when one came with this: moments of the film, the ends of the main slider, the narrow view. Does each thing come from where the words say and go where they say, and does everything that is said to hold, push, carry or be fastened touch the other at that moment? Does the part that answers the question fill at least a third of it, in each half of a comparison (give each half a scale of its own if it must)? Does every place, part and object that is named carry its name right there, not in a list beside or below? Is every number that the rule counts or uses drawn where it is counted? Is every word in it ${language}, and one that the learner knows, or explained? A WARNING above about the drawing is a hint: mend it when it is the part that answers, or a name far from its thing.
-If something is wrong, say in one or two sentences what the numbers contradict or what of the picture fails, find the cause in the rule or in the example, not in facts(), and write the whole corrected source in one Python code block. Matters of taste are no reason to change it.
+If something is wrong, say in one or two sentences what the numbers contradict or what of the picture fails, find the cause in the rule or in the example, not in facts(), and write the whole corrected source in one Python code block. When nothing is untrue and it is only too small, too tight or far from its name, begin with the word SIZE. Matters of taste are no reason to change it.
 If everything holds, answer OK and then how the board opens the box for this question: {"params": {what differs from the example}, "compare": {"params": {what differs in the second case}, "name": "this case", "other": "the second case"}, "caption": "what to watch for, at most 14 words in ${language}, true of these very numbers; in a sketch without any amount", ${standing ? "" : `"say": "at most three short sentences in ${language}: the first answers what they asked in plain words, then how it comes about", `}"point": "one sentence in ${language}: what to look at in this picture", "sketch": true if the rule or its constants are your own and no known law, else false}. Leave "compare" out when they ask about one case. Name a side by its name, never "on the left": in the narrow view the sides stand one above the other.`;
-	let source = "", trouble = "", corrected: string | undefined, sheet: string | undefined;
+	let source = "", trouble = "", corrected: string | undefined, sheet: string | undefined, tries = MAX_ATTEMPTS;
+	/** The best version so far that somebody looked at and found right, or whose only fault was its size: what the learner is offered when nothing after it holds. `doubt`: something was still held against it. */
+	let best: { source: string; id: string; open: unknown; own: { n: number }[]; doubt: boolean; words?: Partial<AuthorJob> } | undefined;
 	/** What is wrong goes back to the author, with the picture when there is one. */
 	const again = (attempt: number, why: string, picture?: string) => { trouble = why; sheet = picture; s.log.info(`new box, attempt ${attempt}: ${why}`); onState({ error: why.slice(0, 500) }); };
-	for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+	/** On the shelf, so that the engine draws it as the board will. */
+	async function shelve(code: string, name: string): Promise<{ saved: Manifest; file: string }> {
+		const free = freeId(code, name, new Set(shelf.map((m) => m.id))), note = `# Written by ${spec.id} on ${new Date().toISOString().slice(0, 10)} for: ${wanted.asked.replace(/\s+/g, " ").slice(0, 200)}\n`;
+		fs.mkdirSync(folder, { recursive: true });
+		const file = path.join(folder, `${free.id}.py`);
 		signal.throwIfAborted();
-		onState({ state: attempt === 1 ? "writing" : "repairing", attempt });
+		fs.writeFileSync(`${file}.tmp`, note + free.source);
+		fs.renameSync(`${file}.tmp`, file);
+		await engine.reload();
+		const saved = (await engine.catalog()).find((m) => m.id === free.id);
+		if (!saved) { fs.rmSync(file, { force: true }); throw new Error(`the saved box ${free.id} was not accepted by the engine`); }
+		return { saved, file };
+	}
+	/** How the board opens a box that is on the shelf, with the words beside it, looked at once more as it opens. `looked`: somebody saw its film moment by moment and found nothing wrong. */
+	async function opened(saved: Manifest, open: unknown, own: readonly { n: number }[], looked: boolean): Promise<Partial<AuthorJob> & Pick<Words, "wrong" | "sheet">> {
+		// The words it was written with are words of this subject, also those that its example leaves to the default. The example does when the setting for the question cannot be used.
+		const { step, wrong } = await opening(engine, saved, isObject(open) ? { ...open, params: { ...complete(saved, saved.example), ...(isObject(open.params) ? open.params : {}) } } : undefined, wanted.lang, signal).catch((error: Error) => { signal.throwIfAborted(); return { step: undefined, wrong: error.message }; });
+		if (wrong) s.log.info(`new box ${saved.id}: it opens with its example, because the setting for the question cannot be used: ${wrong}`);
+		if (!step) return { caption: saved.says[wanted.lang], ...(looked ? { seen: true } : { doubt: "" }) };
+		const invented = isObject(open) && open.sketch === true, unsaid = !isObject(open) || typeof open.sketch !== "boolean";
+		// Asked and not answered: then at least the sentence beside the picture does not vouch for them.
+		const caption = invented ? sketched(step.caption, `${wanted.asked} ${claims}`, step, wanted.lang, saved.says[wanted.lang]) : unsaid && own.length ? sentences(step.caption).filter((part) => !numbersIn(part).some(({ n }) => own.some((one) => one.n === n))).join(" ") || saved.says[wanted.lang] : step.caption;
+		const words = await answering(s, engine, saved, { ...step, caption }, open, wanted, invented || unsaid ? own.map(({ n }) => n) : [], signal).catch((): Words => { signal.throwIfAborted(); return { doubt: "" }; });
+		// Read without an answer on the board, it was looked at as any picture is, not moment by moment: that is known from its film.
+		return { ...howToOpen({ ...step, caption }), ...words, ...(words.doubt === undefined && !(words.seen && looked) && words.over === undefined ? { doubt: "" } : {}) };
+	}
+	/** Ready for the learner. What is still held against it is told, and then it does not take a place by itself. */
+	const hand = ({ wrong, sheet: _sheet, ...words }: Partial<AuthorJob> & Pick<Words, "wrong" | "sheet">, doubt: boolean) => { const now = { ...words, ...(wrong || doubt ? { doubt: words.doubt ?? "" } : {}) }; if (now.doubt !== undefined) delete now.seen; onState(now); };
+	for (let attempt = 1; attempt <= tries; attempt++) {
+		signal.throwIfAborted();
+		const last = attempt >= MAX_ATTEMPTS;
+		onState({ state: attempt === 1 ? "writing" : "repairing", attempt: Math.min(attempt, MAX_ATTEMPTS) });
 		const prompt = attempt === 1 ? request : `${request}\n\n${source ? `YOUR LAST VERSION:\n\`\`\`python\n${source}\n\`\`\`\n\n` : ""}IT DID NOT PASS:\n${trouble}\n\nFind the cause, not only the line, and check that the same mistake is nowhere else. Write the whole corrected source in one code block.`;
 		// A correction from the truth round is this attempt's version: no other call is needed to have one.
 		const written = corrected ?? await ask(prompt, sheet, "THE IMAGE shows your last version: moments of its film, and its ends."), reused = !corrected && nearest && !/class\s+\w+\s*\(\s*Box\s*\)/.test(written) ? jsonIn(written, "reuse") : undefined;
@@ -256,71 +298,70 @@ If everything holds, answer OK and then how the board opens the box for this que
 		signal.throwIfAborted();
 		if (isObject(reused)) {
 			const { step, wrong } = await opening(engine, nearest!, reused.reuse, wanted.lang, signal), words = step && await answering(s, engine, nearest!, step, reused.reuse, wanted, [], signal);
-			if (step && (!words!.wrong || (words!.differs !== undefined && attempt === MAX_ATTEMPTS))) { delete words!.wrong; delete words!.sheet; onState({ ...howToOpen(step), ...words }); return nearest!; }
+			if (step && (!words!.wrong || (words!.differs !== undefined && last))) { hand({ ...howToOpen(step), ...words }, false); return nearest!; }
 			again(attempt, `The box ${nearest!.id} cannot be reused like this. ${words?.wrong ?? wrong ?? ""}`, words?.sheet);
 			continue;
 		}
 		source = codeIn(written);
-		onState({ state: "checking", attempt });
+		onState({ state: "checking", attempt: Math.min(attempt, MAX_ATTEMPTS) });
 		try {
-			let open: unknown, own: { n: number }[] = [];
-			const { manifest, table, texts = [], sheet: film } = await engine.check(source, signal);
+			let open: unknown, own: { n: number }[] = [], small = "";
+			const { manifest, table, texts = [], sheet: film, narrow } = await engine.check(source, signal);
 			// Somebody else than its author looks first: an author sees what was meant.
-			let looked = false;
+			let looked = false, whole = false;
 			if (film && await s.models.sees("planner").catch(() => false)) {
 				const prompt = `THEY ASKED:\n${quoted(wanted.asked)}\n\nWHAT THE PICTURE MUST SHOW:\n${quoted(claims)}${wordsNow()}\n\nWHAT IT SAYS OF ITSELF: ${manifest.says[wanted.lang]} ${manifest.always?.[wanted.lang] ?? ""}\nTEXTS IN IT: ${texts.slice(0, 40).map((text) => JSON.stringify(text)).join(", ") || "none"}${table?.[0] ? `\nITS NUMBERS: ${Object.entries(table[0].facts).map(([name, value]) => `${manifest.facts?.[name]?.label.en ?? name} = ${JSON.stringify(value)}`).join(", ")}` : ""}${measured(table?.[0])}`;
-				const said = await s.models.look({ use: "planner", purpose: "background", system: BOX_SYSTEM, prompt, images: [film], without: { system: LOOK_SYSTEM, prompt: "Answer NO." }, signal, limits: { silent: 30_000, total: 60_000 }, options: { maxRetries: 0, cacheRetention: "long" } }).catch(() => { signal.throwIfAborted(); return { text: "", saw: false }; });
-				const wrong = said.saw ? drawnWrong(said.text) : undefined;
-				looked = said.saw && jsonIn(said.text, "wrong") !== undefined;
+				const said = await s.models.look({ use: "planner", purpose: "background", system: BOX_SYSTEM, prompt, images: [film, ...(narrow ? [narrow] : [])], without: { system: LOOK_SYSTEM, prompt: "Answer NO." }, signal, limits: { silent: 30_000, total: 60_000 }, options: { maxRetries: 0, cacheRetention: "long" } }).catch(() => { signal.throwIfAborted(); return { text: "", saw: false }; });
+				const wrong = said.saw ? drawnWrong(said.text) : undefined, answer = jsonIn(said.text, "wrong");
+				looked = said.saw && answer !== undefined;
+				whole = looked && seenWhole(said.text);
+				if (looked && isObject(answer) && typeof answer.size === "string" && !/^\W*(?:none|nothing|no|ok|n\/a|-)?\W*$/i.test(answer.size)) small = answer.size.trim().slice(0, 400);
 				signal.throwIfAborted();
 				if (wrong) { again(attempt, `Somebody looked at the film, and the drawing is wrong: ${wrong}`, film); continue; }
 			}
 			if (table?.length) {
-				const said = await ask(truth(source, tableText(table, manifest), texts, otherNumbers(texts, table[0], manifest), atTheEnds(table, manifest), own = ownNumbers(texts, table[0], `${wanted.asked} ${claims}`), measured(table[0])), film, "THE IMAGE shows your box: moments of its film from left to right, the largest is the end; under them the main slider at both ends, and the narrow view."), verdict = verdictIn(said);
+				const said = await ask(truth(source, tableText(table, manifest), texts, otherNumbers(texts, table[0], manifest), atTheEnds(table, manifest), own = ownNumbers(texts, table[0], `${wanted.asked} ${claims}`), `${measured(table[0])}${small ? `\n\nSOMEBODY LOOKED AT THE FILM and found nothing untrue, only this of its measures: ${small}` : ""}`), film, "THE IMAGE shows your box: moments of its film from left to right, the largest is the end; under them the main slider at both ends, and the narrow view."), verdict = verdictIn(said);
 				if (!verdict) open = jsonIn(said, "params");
 				signal.throwIfAborted();
 				if (verdict) {
 					corrected = verdict.source;
-					again(attempt, `The numbers of the box contradict the request: ${verdict.wrong || "see the corrected source"}`, film);
+					// Seen and found right, and its author would only have it larger, or gives no reason: until the correction holds, this one is the best there is.
+					if (verdict.size || (looked && verdict.source && !verdict.wrong)) best = { source, id: manifest.id, open, own, doubt: !verdict.size };
+					if (corrected && last) tries = Math.min(MAX_ATTEMPTS + MORE_ROUNDS, attempt + 1);
+					again(attempt, verdict.size ? `Only its measures: ${verdict.wrong}` : `The numbers of the box contradict the request: ${verdict.wrong || "see the corrected source"}`, film);
 					continue;
 				}
 			}
-			const free = freeId(source, manifest.id, new Set(shelf.map((m) => m.id)));
-			const note = `# Written by ${spec.id} on ${new Date().toISOString().slice(0, 10)} for: ${wanted.asked.replace(/\s+/g, " ").slice(0, 200)}\n`;
-			fs.mkdirSync(folder, { recursive: true });
-			const file = path.join(folder, `${free.id}.py`);
-			signal.throwIfAborted();
-			fs.writeFileSync(`${file}.tmp`, note + free.source);
-			fs.renameSync(`${file}.tmp`, file);
-			await engine.reload();
-			const saved = (await engine.catalog()).find((m) => m.id === free.id);
-			if (!saved) { fs.rmSync(file, { force: true }); throw new Error(`the saved box ${free.id} was not accepted by the engine`); }
-			// The words it was written with are words of this subject, also those that its example leaves to the default. The example does when the setting for the question cannot be used.
-			const { step, wrong } = await opening(engine, saved, isObject(open) ? { ...open, params: { ...complete(saved, saved.example), ...(isObject(open.params) ? open.params : {}) } } : undefined, wanted.lang, signal).catch((error: Error) => { signal.throwIfAborted(); return { step: undefined, wrong: error.message }; });
-			if (wrong) s.log.info(`new box ${free.id}: it opens with its example, because the setting for the question cannot be used: ${wrong}`);
-			if (step) {
-				const invented = isObject(open) && open.sketch === true, unsaid = !isObject(open) || typeof open.sketch !== "boolean";
-				// Asked and not answered: then at least the sentence beside the picture does not vouch for them.
-				const caption = invented ? sketched(step.caption, `${wanted.asked} ${claims}`, step, wanted.lang, saved.says[wanted.lang]) : unsaid && own.length ? sentences(step.caption).filter((part) => !numbersIn(part).some(({ n }) => own.some((one) => one.n === n))).join(" ") || saved.says[wanted.lang] : step.caption;
-				const words = await answering(s, engine, saved, { ...step, caption }, open, wanted, invented || unsaid ? own.map(({ n }) => n) : [], signal).catch((): Words => { signal.throwIfAborted(); return {}; });
-				// The last try, and it only quarrels with the words: it is right in itself, as far as anybody saw, and it is offered beside them.
-				if (words.differs !== undefined && attempt === MAX_ATTEMPTS) delete words.wrong;
-				if (words.wrong) {
+			const { saved, file } = await shelve(source, manifest.id), words = await opened(saved, open, own, looked && whole);
+			// A quarrel with the words that is left on the last try is told to the learner.
+			if (words.wrong) {
+				if (words.differs !== undefined && last) { hand(words, false); return saved; }
+				// It was right by itself, and somebody still held this against it as it opens: the learner may have it, and is told.
+				best = { source, id: manifest.id, open, own, doubt: true, words: { ...words } };
+				if (!last) {
 					fs.rmSync(file, { force: true });
 					await engine.reload();
 					again(attempt, `Somebody looked at the box as it opens for this question, and the drawing is wrong: ${words.wrong}`, words.sheet);
 					continue;
 				}
-				delete words.sheet;
-				onState({ ...howToOpen({ ...step, caption }), ...words });
-			} else onState({ caption: saved.says[wanted.lang], ...(looked ? { seen: true } : {}) });
+			}
+			hand(words, false);
 			return saved;
 		} catch (error) {
 			signal.throwIfAborted();
-			if (error instanceof EngineRefusal) again(attempt, `${error.stage ? `at the step "${error.stage}": ` : ""}${error.message}`);
-			else if (error instanceof EngineGone && (error.why === "exit" || error.why === "timeout")) again(attempt, "It ran for much too long or used too much memory, and had to be stopped.");
+			if (error instanceof EngineRefusal) {
+				again(attempt, `${error.stage ? `at the step "${error.stage}": ` : ""}${error.message}`);
+				// It can be drawn, and a word is cut or a plot too flat: such a remark alone never costs the box.
+				if (last && (error.stage === "frame" || error.stage === "render")) tries = Math.min(MAX_ATTEMPTS + MORE_ROUNDS, attempt + 1);
+			} else if (error instanceof EngineGone && (error.why === "exit" || error.why === "timeout")) again(attempt, "It ran for much too long or used too much memory, and had to be stopped.");
 			else throw error;
 		}
+	}
+	if (best) {
+		s.log.info(`new box: the last version did not hold (${trouble.slice(0, 200)}), and the best one before it is offered`);
+		const { saved } = await shelve(best.source, best.id), words = best.words ?? await opened(saved, best.open, best.own, true);
+		hand(words, best.doubt);
+		return saved;
 	}
 	throw new ProblemError({ code: "bad-plan", message: s.say({ en: "A new box could not be written in {n} attempts. The last reason: {why}", pl: "Nie udało się napisać nowej wizualizacji w {n} próbach. Ostatni powód: {why}" }, { n: MAX_ATTEMPTS, why: trouble.slice(0, 300) }) });
 }

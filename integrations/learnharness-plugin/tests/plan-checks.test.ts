@@ -149,9 +149,9 @@ test("a picture of chance opens with a usual try in which something happens, and
 });
 // ---------------------------------------------------------------- what they saw
 test("what they saw and the words leave out is asked about once more, and then explained", async () => {
-	const noise = { asked: "why", told: { "it squeaks": "LEFT OUT", "it is slow": "the belt slips" }, seen: "x", wrong: "" }, say = "Tak to działa. Dlatego też piszczy.";
+	const noise = { asked: "why", told: { "it squeaks": "LEFT OUT", "it is slow": "the belt slips" }, seen: "x", wrong: "" }, say = "Tak to działa. Dlatego też piszczy.", from = { "it squeaks for that reason": "Tak to działa" };
 	const first = answer({ box: "bars", params: { names: ["a"], values: [1] } });
-	const { draft, asked, reading: seen } = await planned([first], [noise, { sentence: "Dlatego też piszczy." }]);
+	const { draft, asked, reading: seen } = await planned([first], [noise, { sentence: "Dlatego też piszczy.", from }]);
 	assert.equal(seen.length, 0); // the first picture did not wait for any of it
 	assert.equal((await draft.check())!.plan.say, say);
 	assert.match(seen[1]!.prompt, /They told this, and SAY leaves it out: "it squeaks"/);
@@ -170,7 +170,7 @@ test("what they saw and the words leave out is asked about once more, and then e
 	assert.equal((await anew.draft.check())!.plan.say, "Pasek się ślizga i dlatego piszczy.");
 	assert.equal(await (await planned([first], [denied, { sentence: "Tego obraz nie pokazuje." }])).draft.check(), undefined);
 	// The sentence goes before what sends the eye to the picture, and beside another correction it is not lost.
-	const both2 = await planned([answer({ box: "bars", params: { names: ["a"], values: [1] } }, { say: "Pasek się zużył. Patrz na słupek." })], [{ ...noise, wrong: "odd word", kind: "language", fix: { title: "Pasek" } }, { sentence: "Dlatego też piszczy." }]);
+	const both2 = await planned([answer({ box: "bars", params: { names: ["a"], values: [1] } }, { say: "Pasek się zużył. Patrz na słupek." })], [{ ...noise, wrong: "odd word", kind: "language", fix: { title: "Pasek" } }, { sentence: "Dlatego też piszczy.", from: { "it squeaks for that reason": "Pasek się zużył" } }]);
 	assert.deepEqual([(await both2.draft.check())!.plan].map((p) => [p.title, p.say, p.steps[0]!.look])[0], ["Pasek", "Pasek się zużył. Dlatego też piszczy.", "Patrz na słupek."]);
 	assert.deepEqual(verdictOf('{"told":{"x":"the belt"},"wrong":""}'), { ok: true, notes: [] });
 	assert.match(CHECK_SYSTEM, /"told": \{"each thing they name, saw or felt/);

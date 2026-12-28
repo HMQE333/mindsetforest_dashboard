@@ -606,6 +606,8 @@ export async function makePlan(s: Services, request: PlanRequest): Promise<Draft
 			const bad = at.seen && at.verdict?.ok ? [] : misled(await readingOf(at));
 			if (bad.length) s.log.info(`the numbers of the picture mislead: ${bad.join(" ")}`);
 			if (plan.fit === "exact" && (grave || bad.length)) plan = { ...plan, fit: "stretch" };
+			// A change of a list, a number or a name that was carried out leaves nothing to be drawn, whatever the planner thought of the picture: a new box here took the place of a full answer.
+			if (at.now.mode === "change" && at.verdict?.full && !grave && !bad.length && plan.missing) { const { missing: _missing, ...rest } = plan; plan = { ...rest, fit: "exact" }; s.log.info("the change is carried out in full: no new box is needed"); }
 			if (named && at.now.mode === "new" && boxesOf(plan.steps) === named.boxes && plan.fit !== "none" && !plan.missing && !needsNoBox(named.order, plan.steps)) plan = { ...plan, fit: "stretch", missing: named.order };
 			// Where no caption stands, the box tells what this very picture shows, with what is switched on in it.
 			const rows = sides(plan.steps, (await readingOf(at)).rows);

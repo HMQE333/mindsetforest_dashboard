@@ -28,11 +28,26 @@ const LIFE = `"halves": {"each picture, and each side of a comparison, by its na
 /** Closed questions about one list. Asked at large, "does anything contradict?", a reader goes over the picture and the sentences and never lays two of them side by side. */
 const PAIRS = `"clash": "of EVERY WORD, two that cannot both be true, by their numbers, and which one is true; or NONE",
 "short": "a short one that says something else than the longer one about the same thing (another time, end, cause, amount or owner, or what only one of two sides has), by their numbers; or NONE",
-"color": "one that names a color and is drawn in another, or names what is gone or empty and is drawn as if it were there; or NONE",`;
+"color": "one that names a color and is drawn in another, or names what is gone or empty and is drawn as if it were there; or NONE",
+"aloud": {"each line of SAID ALOUD, by its number": "TRUE; or FALSE: what is so"},`;
+/** Three closed questions about each of four moments of a film that nobody has seen. Asked at large ("is anything wrong?"), readers looked at the last picture: five of six untruths of new
+ * boxes stood in the first or the middle one. What is SEEN is written before the word that judges it, so a thing that hangs above another is noted although the end looks right. */
+export const FRAMES = `"frames": {"first": {"touch": "", "where": "", "numbers": ""}, "middle": {the same three}, "last": {the same three}, "narrow": {the same three, of the narrow view}}`;
+export const HOW_TO_LOOK = `"frames" is filled for the first moment, one in the middle of the motion, the last one, and the narrow view. Each answer says first what you SEE there, then one word in capitals:
+- "touch": of each thing that presses, strikes, heats, feeds, holds or enters another: the space between the two now, and what the other one does already. FITS; EARLY when the other one bends, moves, lights up or changes while there is still space; APART when they ought to meet by now and do not; NONE when nothing acts on anything.
+- "where": where each single thing is, what it is joined to or passes through, and its color. FITS; TWICE when one thing is in two places; JOINED when it is fastened to, or grows out of, another thing than the words name, or a link that they name is passed by; SOLID when it goes through what is closed; COLOR when a thing has another color than it had or has in life, and nothing says why.
+- "numbers": each number and state that is written now, and what the thing it speaks of does in this moment. FITS; DENIED when the motion, or another one written now, says something else; NONE when none is written.`;
+const ASKED_OF_FRAMES = ["touch", "where", "numbers"] as const, ODD = /\b(?:EARLY|APART|TWICE|JOINED|SOLID|COLOR|DENIED)\b/;
+/** What was noted there. `whole`: every moment was answered, with something seen and not with the bare word. */
+export function framesIn(said: unknown): { odd: string[]; whole: boolean } {
+	const moments = isObject(said) ? Object.entries(said).filter((entry): entry is [string, Record<string, unknown>] => isObject(entry[1])) : [];
+	const answers = moments.map(([moment, all]) => ({ moment, all: ASKED_OF_FRAMES.map((what) => [what, typeof all[what] === "string" ? (all[what] as string).trim() : ""] as const) }));
+	return { odd: answers.flatMap(({ moment, all }) => all.filter(([, text]) => ODD.test(text)).map(([, text]) => `${moment}: ${text}`)), whole: answers.length >= 4 && answers.every(({ all }) => all.every(([, text]) => /\bNONE\b/.test(text) || (text.match(/\p{Ll}{2,}/gu)?.length ?? 0) >= 2)) };
+}
 const FORM = `"wrong": "", "kind": "", "denied": [],
 "fix": {"title": "", "say": "", "steps": [{"caption": "", "look": "", "params": {}, "compare": {"params": {}, "name": "", "other": ""}}]}}`;
 const RULES = `"wrong" is "" when none of these is so; then leave the rest out. Otherwise it names in one sentence the gravest that you find, "kind" is the word before it:
-- "picture": a half is FALSE; the drawing shows something untrue, or something else than the words, and new numbers or another picture would show it right; or two pictures here contradict each other.
+- "picture": a half or a line aloud is FALSE; the drawing shows something untrue, or something else than the words, and new numbers or another picture would show it right; or two pictures here contradict each other.
 - "clash": what you noted under "clash", "short" or "color". Mend the one that is untrue, where it stands: in SAY, a caption, or a name in "params". A name that denies the color it stands in needs another picture: "other".
 - "opposite": the title, "say", a caption or a name says something that the picture or its numbers deny: another direction, order, winner or amount, at any moment; an analogy says of the known thing what it does not do.
 - "not there": a LOOK or a caption sends them to something that its own picture does not have.
@@ -40,7 +55,7 @@ const RULES = `"wrong" is "" when none of these is so; then leave the rest out. 
 - "lost": a thing they named is missing.
 - "language": a word belongs to another subject, or is in another language than the one given.
 - "no answer": the first sentence of "say" does not answer what they asked.
-- "denies them": what they saw or felt is LEFT OUT or DENIED in "told". It is true, and "say" tells how it comes about. A wrong belief is answered too.
+- "denies them": what they saw or felt is LEFT OUT or DENIED in "told". It is true, and "say" tells how it comes about. A wrong belief is answered too. What is added for one LEFT OUT rests only on their words and SAY, or stays out.
 - "found": something under THE PROGRAM FOUND is still so.
 - "wording": broken grammar, a word cut short, or a caption that says nothing. Mend that and nothing else.
 NOT wrong: a reason, an explanation or a known fact that the picture does not draw, as long as nothing denies it. It stays. Nor are style and rounding. When in doubt, it stays as it is.
@@ -307,6 +322,20 @@ export function drawnWords(rows: readonly FactRow[]): string[] {
 }
 /** The name of a drawn thing with the color that the thing has. */
 const tinted = (row: FactRow | undefined) => (word: string): string => { const color = row?.tints?.find(({ name }) => brief(name) === word)?.color; return color ? `${word} ${color === "empty outline" ? "at an empty outline" : `at something ${color}`}` : word; };
+/** Pictures whose lines say that one thing comes from, belongs to or lies in another. Such a line is a claim, and nobody hears it: a root was called "common ancestor", and the tree under it made two words
+ * into relatives that are none. Each line is written out as the sentence that a learner reads off it, brothers together, for it is what they share that is claimed. */
+export function aloud({ box, params }: Pick<PlanStep, "box" | "params">): string[] {
+	const list = (name: string) => (Array.isArray(params[name]) ? (params[name] as unknown[]).map(String).filter((item) => item.trim()) : []), and = (all: string[]) => all.map(brief).join(" and ");
+	if (box === "tree") {
+		const under = new Map<string, { of: string; all: Set<string> }>();
+		for (const path of list("paths")) { const names = path.split(/\s*(?:>|→|\/)\s*/).map((name) => name.trim()).filter(Boolean).slice(0, 4); for (let k = 1; k < names.length; k++) { const at = names.slice(0, k).join(" > "); if (!under.has(at)) under.set(at, { of: names[k - 1]!, all: new Set() }); under.get(at)!.all.add(names[k]!); } }
+		return [...under.values()].map(({ of, all }) => (all.size > 1 ? `${and([...all])} come from, or are parts or kinds of, one and the same thing: ${brief(of)}, so they are related through it` : `${and([...all])} comes from, or is a part or kind of, ${brief(of)}`));
+	}
+	if (box === "parts_of_whole") { const parts = list("parts"), values = list("values").map(Number); return list("wholes").flatMap((whole, i) => { const has = parts.filter((_, k) => values[i * parts.length + k]! > 0); return has.length ? [`${brief(whole)} is made up of ${and(has)} and of nothing else`] : []; }); }
+	if (box === "cut_open") return list("layers").slice(1).map((layer, i) => `${brief(layer)} lies right under ${brief(list("layers")[i])}`);
+	if (box === "sets_overlap") { const [left, right] = [params.left, params.right].map(brief); return [...list("both").map((item) => `${brief(item)} is true of ${left} and of ${right}, in the same sense`), ...list("only_left").map((item) => `${brief(item)} is true of ${left} and not of ${right}`), ...list("only_right").map((item) => `${brief(item)} is true of ${right} and not of ${left}`)]; }
+	return [];
+}
 /** Every word of the board in one numbered list, so that any two of them can be held against each other. */
 export function everyWord(r: Reading): string {
 	const rows = sides(r.plan.steps, r.rows), out: string[] = [], many = r.plan.steps.length > 1;
@@ -333,6 +362,7 @@ export function checkPrompt(r: Reading): string {
 		`TITLE: ${brief(r.plan.title)}\nSAY: ${brief(r.plan.say)}`,
 		...(r.plan.missing ? [`No ready picture shows all of it, and they are told so elsewhere. An explanation that goes beyond the picture is allowed; do not remove it. What a full picture would show, for the answer: ${quoted(r.plan.missing.slice(0, 400))}`] : []),
 		`EVERY WORD, numbered${r.rows.some((row) => row.texts?.length || row.tints?.length) ? "; behind a word its color or that of the thing it stands at, and where known its place in % from the left and from below" : ""}:\n${everyWord(r)}`,
+		...(r.plan.steps.some((step) => aloud(step).length) ? [`SAID ALOUD, what a learner reads off the lines, circles and layers, together with the title and the caption:\n${r.plan.steps.flatMap((step) => [...aloud(step), ...(step.compare ? aloud({ ...step, params: { ...step.params, ...step.compare.params } }).filter((one) => !aloud(step).includes(one)) : [])]).slice(0, 24).map((line, k) => `${k + 1} ${line}`).join("\n")}`] : []),
 		...(certain.length ? [`THE PROGRAM FOUND:\n${list(certain)}`] : []),
 		...(look.length ? [`LOOK AT THIS, it may be right:\n${list(look)}`] : []),
 		`LANGUAGE of the words: ${r.lang ? NAMES[r.lang] : "the one they asked in"}.`,
@@ -507,7 +537,7 @@ export function deniedIn(plan: Plan, said: readonly string[]): Denied | undefine
 }
 /** Something the reader wrote down under its own notes, and then called all well. */
 export interface Note { id: "denied" | "against" | "left" | "clash"; what: string }
-export type Verdict = ({ ok: true } | { ok: false; why: string; kind: string; /** False sentences, copied. */ denied: string[]; /** Laid over the planner's answer. */ fix?: Record<string, unknown>; other?: string }) & { notes: Note[]; /** What they asked to see is only named: what a drawing of it would show, "" when that was not written. */ named?: string };
+export type Verdict = ({ ok: true } | { ok: false; why: string; kind: string; /** False sentences, copied. */ denied: string[]; /** Laid over the planner's answer. */ fix?: Record<string, unknown>; other?: string }) & { notes: Note[]; /** What they asked to see is only named: what a drawing of it would show, "" when that was not written. */ named?: string; /** They asked for amounts, dates, an order or a choice, and that is what stands there: nothing is left to be drawn. */ full?: true };
 /** Asked for when what a picture does is not so in life, and no other one is proposed. */
 const ANOTHER = "another box, each moving part, side and ending of which is true of their own thing. When there is none, leave this picture out, keep those that are true, and say by \"fit\" and \"missing\" what is not shown";
 /** Undefined: no answer that can be read. */
@@ -523,16 +553,18 @@ export function verdictOf(answer: string): Verdict | undefined {
 	for (const key of ["clash", "short", "color"]) { const what = typeof said[key] === "string" ? (said[key] as string).trim() : ""; if (what && !/^\W*(?:none|no|nothing|brak|null|n\/a|ok|-)\b/i.test(what) && /\p{L}{3}/u.test(what)) notes.push({ id: "clash", what: what.slice(0, 300) }); }
 	let why = typeof said.wrong === "string" ? said.wrong.trim() : said.wrong ? brief(said.wrong) : "";
 	const thing = typeof said.thing === "string" ? said.thing : "", named = /\bNAMED\b/.test(thing) && !/\b(?:DRAWN|NONE)\b/.test(thing) ? { named: typeof said.order === "string" ? said.order.trim().slice(0, 2000) : "" } : {};
-	const untrue = isObject(said.halves) ? Object.entries(said.halves).filter(([, value]) => typeof value === "string" && /\bFALSE\b/.test(value) && !/\bREAL\b/.test(value)).map(([half, value]) => `${half}: ${value as string}`).join("; ").slice(0, 600) : "";
+	const falseIn = (all: unknown, but: RegExp, name = "") => (isObject(all) ? Object.entries(all).filter(([, value]) => typeof value === "string" && /\bFALSE\b/.test(value) && !but.test(value)).map(([one, value]) => `${name}${one}: ${value as string}`) : []);
+	const untrue = [...falseIn(said.halves, /\bREAL\b/), ...falseIn(said.aloud, /\bTRUE\b/, "said aloud, line ")].join("; ").slice(0, 600);
+	const full = { ...named, ...(/\bNONE\b/.test(thing) && !/\b(?:DRAWN|NAMED)\b/.test(thing) && typeof said.asked === "string" && /^\W*YES\b/.test(said.asked) ? { full: true as const } : {}) };
 	// Small models write the word for "nothing" instead of nothing.
 	if (!why || /^\W*(?:none|nothing|no|ok|n\/a|null|nic|brak|-)\W*$/i.test(why)) {
-		if (!untrue) return { ok: true, notes, ...named };
+		if (!untrue) return { ok: true, notes, ...full };
 		why = "";
 	}
 	const redrawn = isObject(said.fix) && Array.isArray(said.fix.steps) && said.fix.steps.some((step) => isObject(step) && !(isBlank(step.params ?? "") && isBlank(step.compare ?? "")));
 	// Noted as untrue and then forgotten, or only its words mended: noted counts.
 	const other = typeof said.other === "string" && said.other.trim() ? said.other.trim() : untrue && !redrawn ? ANOTHER : "", denied = (Array.isArray(said.denied) ? said.denied : [said.denied]).filter((one): one is string => typeof one === "string" && !!one.trim()).slice(0, 8);
-	return { ok: false, notes, ...named, denied, why: [why, untrue && !redrawn ? untrue : ""].filter(Boolean).join(" ").slice(0, 900), kind: untrue && !redrawn ? "picture" : typeof said.kind === "string" ? said.kind.trim().toLowerCase() : "", ...(other ? { other: other.slice(0, 600) } : isObject(said.fix) ? { fix: said.fix } : {}) };
+	return { ok: false, notes, ...full, denied, why: [why, untrue && !redrawn ? untrue : ""].filter(Boolean).join(" ").slice(0, 900), kind: untrue && !redrawn ? "picture" : typeof said.kind === "string" ? said.kind.trim().toLowerCase() : "", ...(other ? { other: other.slice(0, 600) } : isObject(said.fix) ? { fix: said.fix } : {}) };
 }
 /** What it shows or says is untrue, or is about something else. The rest is only badly put, or incomplete. */
 export const isGrave = (verdict: Verdict & { ok: false }): boolean => verdict.denied.length > 0 || /^(?:picture|opposite|clash|not there|question)$/.test(verdict.kind);
@@ -541,6 +573,11 @@ export const isGrave = (verdict: Verdict & { ok: false }): boolean => verdict.de
 export function sentenceIn(answer: string): string {
 	const said = jsonIn(answer, "sentence"), text = isObject(said) ? (typeof said.sentence === "string" ? said.sentence.trim() : "") : answer.trim();
 	return /^\W*(?:no|nie|none)\W*$/i.test(text) ? "NO" : isObject(said) ? text : "";
+}
+/** Whether every claim of a sentence that was added rests on words that are there: "from" copies them, and what was not said by them or by the answer is a claim that nobody checks. */
+function rests(answer: string, r: Reading): boolean {
+	const said = jsonIn(answer, "sentence"), from = isObject(said) && isObject(said.from) ? Object.values(said.from) : [], has = subject([r.text, r.about, r.plan.title, r.plan.say, ...r.plan.steps.flatMap((step) => [step.caption, step.look ?? ""])].join(" "));
+	return from.length > 0 && from.every((one) => { const words = typeof one === "string" && !/\bNEW\b/.test(one) ? subject(one) : []; return words.length > 0 && words.filter((word) => has.some((it) => alike(it, word))).length >= 0.75 * words.length; });
 }
 /** Most of its words stand in the picture or beside it: the topic, or a thing that is dealt with. */
 function stands(thing: string, plan: Plan): boolean {
@@ -558,8 +595,9 @@ export function openNote(verdict: Verdict, r: Reading): { ask: string; say(answe
 	if (note.id === "denied") return { ask: `SAY denies what they saw or felt: ${brief(note.what)}. It is true. ${anew} Answer NO if it is only something they believe, and wrong.`, say: (answer) => written(answer, 500) };
 	if (note.id === "against") return { ask: `You noted that the reason in SAY proves the opposite of what it is given for: ${brief(note.what)}. ${anew} Answer NO if the reason does support it.`, say: (answer) => written(answer, 500) };
 	return {
-		ask: `They told this, and SAY leaves it out: ${brief(note.what)}. Write one short sentence for SAY about it. What they saw or felt: how it comes about. What they believe, and it is wrong, although it would explain what they saw: how much of it is true, in a kind way. Answer NO only if it is the topic itself, or if SAY answers it already.`,
+		ask: `They told this, and SAY leaves it out: ${brief(note.what)}. Write one short sentence for SAY about it. What they saw or felt: how it comes about. What they believe, and it is wrong, although it would explain what they saw: how much of it is true, in a kind way. Use only what they said and what SAY holds already; bring no fact of your own. Behind "sentence" write "from": {"each claim in it": "the words of THEY ASKED or SAY on which it rests, copied; or NEW"}. Answer NO if it cannot be said without something new, if it is the topic itself, or if SAY answers it already.`,
 		say(answer) {
+			if (!rests(answer, r)) return "";
 			const text = wholeSentences(written(answer, 240), 160), all = sentences(say), at = all.findIndex((part, i) => i > 0 && pointsAtPicture(part));
 			// After the answer, before what sends the eye to the picture.
 			if (text) all.splice(at === -1 ? all.length : at, 0, text);

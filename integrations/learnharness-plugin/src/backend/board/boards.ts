@@ -420,7 +420,7 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			// "Show me this" next to a marked passage is about the passage.
 			const subjectText = another && !request.fresh ? "" : keyOf(text) && !pointsElsewhere(text) ? text : about.length <= 160 ? about : "";
 			engine.warm(); // the second worker too, while the model thinks
-			const boxes = await catalog();
+			const open = offeredInDoubt(), boxes = (await catalog()).filter(({ id }) => !open.has(id) || before?.steps.some((step) => step.box === id));
 			signal.throwIfAborted();
 			const manifestOf = (id: string) => boxes.find((m) => m.id === id);
 			const known = !another && subjectText && !(about && subjectText === text) ? memory.recall(subjectText, before) ?? ready(text) : undefined;
@@ -562,6 +562,8 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 			await draw(board, signal, () => {}, false);
 		}
 	}
+	/** Boxes that are only offered, because something in them is in doubt: no other board is planned with one until the learner has taken it. */
+	const offeredInDoubt = (): ReadonlySet<string> => new Set([...boards.values()].flatMap(({ author }) => (author?.box?.origin === "user" && !author.shown && (author.doubt !== undefined || author.differs !== undefined) ? [author.box.id] : [])));
 	const judged = (board: Board) => ({ concept: board.concept, steps: board.steps.map(planStep), title: board.title, say: board.say, fit: board.fit });
 	/** Our own picture for one of our own examples, unless the learner did not want it. */
 	const ready = (text: string) => { const plan = readyPlan(text); return plan && memory.near(text, 50).some((past) => past.concept === plan.label && past.rejected > past.kept) ? undefined : plan; };
@@ -582,9 +584,9 @@ export async function openBoards(s: Services, engine: Engine, catalog: () => Pro
 		if (board.concept) void memory.record({ plan: { concept: board.concept, title: board.title, say: board.say, fit: "exact", steps: (board.steps as Step[]).map(planStep) }, wordings: [] }).catch(() => {});
 	}
 	/** A picture that only comes close and that the learner has only looked at makes room by itself for the one made for their question, once somebody has looked at that
-	 * one too; words in frames do in any case. With a slider moved, a verdict given, a comparison
+	 * one too, moment by moment, and nothing in it is in doubt; words in frames do no less. With a slider moved, a verdict given, a comparison
 	 * open, something being asked or another board on the screen it is their place, and the new box is only offered. */
-	const untouched = (board: Board) => isShown(board) && board.author?.differs === undefined && board.phase === "ready" && !runs.has(board.scope) && !board.verdict && !board.moved && (wordsOnly(board.steps) || (board.fit !== "exact" && !!board.author?.seen)) && board.steps.every((step) => step.comparedBy !== "learner");
+	const untouched = (board: Board) => isShown(board) && !!board.author?.seen && board.author.differs === undefined && board.author.doubt === undefined && board.phase === "ready" && !runs.has(board.scope) && !board.verdict && !board.moved && (wordsOnly(board.steps) || board.fit !== "exact") && board.steps.every((step) => step.comparedBy !== "learner");
 	async function swap(board: Board) {
 		const job = board.author, version = pastOf(board).now, mine = () => untouched(board) && board.author === job && pastOf(board).now === version && !s.signal.aborted;
 		if (job?.state !== "ready" || !job.box || !mine()) return;

@@ -139,7 +139,7 @@ test("words that point at a crossing the picture does not have are told", () => 
 });
 
 test("a colour of the thing itself does not take the answer away with the old picture", () => {
-	assert.equal(wordsStay("Czerwone wino ma garbniki ze skórek, a białe prawie nie. Czerwona linia rośnie szybciej."), "Czerwone wino ma garbniki ze skórek, a białe prawie nie.");
+	assert.equal(wordsStay("Czerwone wino ma garbniki ze skórek, a białe prawie nie. Czerwona linia rośnie szybciej.", { goes: new Set(["Czerwona linia rośnie szybciej."]) }), "Czerwone wino ma garbniki ze skórek, a białe prawie nie.");
 	assert.equal(wordsStay("Green tea is the same leaf. Watch the green line."), "Green tea is the same leaf.");
 });
 
@@ -158,9 +158,10 @@ test("a reason that proves the opposite is asked about once more", async () => {
 	assert.deepEqual([await calm.draft.check(), calm.reading.length], [undefined, 1]);
 });
 test("a wrong belief that would explain what they saw gets its sentence", () => {
-	const r = reading({ box: "bars", params: { names: ["a"], values: [1] }, caption: "Patrz" }), open = openNote(verdictOf('{"told":{"to wina taniego głośnika":"LEFT OUT"},"wrong":""}')!, r)!;
+	const r = reading({ box: "bars", params: { names: ["a"], values: [1] }, caption: "Patrz" }); r.text = "trzeszczy, to wina taniego głośnika";
+	const open = openNote(verdictOf('{"told":{"to wina taniego głośnika":"LEFT OUT"},"wrong":""}')!, r)!;
 	assert.match(open.ask, /What they believe, and it is wrong.*how much of it is true/);
-	assert.equal(open.say('{"sentence":"Głośnik zmienia tu niewiele, dobry da to samo."}'), "Tak to działa. Głośnik zmienia tu niewiele, dobry da to samo.");
+	assert.equal(open.say('{"sentence":"Głośnik zmienia tu niewiele, dobry da to samo.","from":{"it changes little":"to wina taniego głośnika","a good one does the same":"Tak to działa"}}'), "Tak to działa. Głośnik zmienia tu niewiele, dobry da to samo.");
 	assert.equal(open.say('{"sentence":"NO"}'), "");
 });
 
