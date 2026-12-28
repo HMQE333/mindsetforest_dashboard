@@ -1,7 +1,9 @@
 """How machines learn, halving, close starts and rings that meet: each checked against its law, written here a second time, and against what is drawn."""
 
 import math
+import os
 import sys
+import tempfile
 
 import numpy as np
 import pytest
@@ -431,3 +433,23 @@ def test_on_the_marked_lines_the_water_is_still(view):
         x, y = (points[:, 0] - b.left) / b.wave, (points[:, 1] - b.field.cy) / b.wave
         assert len(points) > 100 and cls._strength(p, x, y).max() < 0.01
         assert not b._lines(kit.normalize(cls.manifest, {"apart": 0.4}), 1)
+
+
+def test_the_rings_are_no_heavier_than_a_slow_mac_can_draw():
+    """It counts, instead of taking the time: 9,072 triangles in 97 pictures were 6.9 s on a build Mac, where 6 is the limit."""
+    futures = sys.modules["board_boxes_futures"]
+    calls = []
+
+    class Counted(futures.Sheet):
+        def paint(self, z):
+            calls.append(len(self.mob.triangles))
+            return super().paint(z)
+
+    old, futures.Sheet = futures.Sheet, Counted
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            cls = SHELF.builtin["ripples_meet"]
+            studio.film(cls, cls.manifest["example"], os.path.join(folder, "film.mp4"))
+    finally:
+        futures.Sheet = old
+    assert sum(calls) < 650_000, (len(calls), max(calls), sum(calls))

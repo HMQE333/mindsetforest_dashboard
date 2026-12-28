@@ -255,7 +255,7 @@ class RipplesMeet(Box):
         spans = [(q.sources - 1) * q.apart for q in same_scale(self, p)]
         self.wave = min(0.95, 0.86 * f.h / max(max(spans), 1e-9))          # so long that all sources stand in the picture
         self.left = f.x0 + 0.35
-        cell = max(self.wave / 7.5, 0.085)        # colors flow between the points; more of them are not seen and make a film slow
+        cell = max(self.wave / 6.5, 0.1)        # colors flow between the points; more of them are not seen and make a film slow
         self.px, self.py = np.linspace(f.x0, f.x1, int(f.w / cell) + 1), np.linspace(f.y0, f.y1, int(f.h / cell) + 1)
         self.grid = np.meshgrid((self.px - self.left) / self.wave, (self.py - f.cy) / self.wave)
         self.far = float(max(np.hypot(self.grid[0], np.abs(self.grid[1]) + max(spans) / 2).max(), 1))
@@ -335,4 +335,4 @@ class RipplesMeet(Box):
         # The rings spread; once they have come to the screen the stripes are marked. Very short waves are already on their way when it begins.
         live = Live(lambda t: self._draw(p, t, ease((t - there) / (0.75 * (end - there)))), max(end - 16.0, 0.0))
         scene.add(*self.base, live)
-        scene.play(live.to(end, 3.9, linear))
+        scene.play(live.to(end, 3.4, linear))
