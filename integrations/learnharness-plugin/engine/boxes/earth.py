@@ -8,6 +8,7 @@ import numpy as np
 
 from box import *
 from boxes.common import ease, plate
+from boxes.seaways import by_sea
 
 NIGHT = real("#0B0F1C")
 
@@ -23,6 +24,10 @@ def _coast():
 
 
 _coast.read = {}
+
+
+def _lands():
+    return _coast()["land"]
 
 
 def _inside(points, a):
@@ -61,14 +66,21 @@ def _pieces(points, a):
     return [*out, run] if len(run) > 1 else out
 
 
+def _dashes(way, dash=0.17, gap=0.12):
+    """The way in pieces: over the sea."""
+    way = np.asarray(way, dtype=float)
+    size = float(np.hypot(*np.diff(way, axis=0).T).sum())
+    return [trim(way, start, max(size - start - dash, 0)) for start in np.arange(0, max(size - 0.1, 0.01), dash + gap)]
+
+
 class PlacesOnMap(Box):
     manifest = {
         "id": "places_on_map",
         "title": {"en": "From place to place on a map", "pl": "Z miejsca na miejsce na mapie"},
         "says": {"en": "Which way it went over the map; what was reached first and last.",
                  "pl": "Którędy to szło po mapie, co było pierwsze, a co ostatnie."},
-        "always": {"en": "true spots; a line joins them, it is not the road",
-                   "pl": "każde miejsce tam, gdzie leży naprawdę; linia mówi skąd dokąd, a nie którą drogą"},
+        "always": {"en": "true spots, straight lines, not roads; by sea dashed, round the capes",
+                   "pl": "każde miejsce tam, gdzie leży naprawdę; linie są proste i mówią skąd dokąd, a nie którą drogą; morzem: przerywane, po wodzie, dookoła lądów"},
         "regime": "earth=false: your own plan, 0..100 from bottom left",
         "good_for": ["spread of an epidemic", "voyage", "trade route", "migration", "campaign", "expansion", "where a word or a food came from", "history on a map", "geography",
                      "mapa", "którędy szło", "podróż", "wyprawa", "szlak handlowy", "wędrówka", "rozprzestrzenianie", "skąd przyszło", "epidemia", "marsz wojska", "gdzie leży", "plan mieszkania"],
@@ -80,6 +92,9 @@ class PlacesOnMap(Box):
             "north": items([45.4, 32.9, 27.1, 39.5, 39.9], "Latitudes, south below 0", "Szerokość geograficzna, południowa ujemna", 2, 9, item="number"),
             "when": items([], "When reached", "Kiedy dotarło do każdego", 0, 9, max=14),
             "came_from": items([], "Place it came from (empty = previous, 0 = none)", "Numer miejsca, z którego przyszło (puste = z poprzedniego, 0 = nowy początek)", 0, 9, item="number"),
+            "sea": items([], "Places reached by sea, by number", "Numery miejsc, do których dotarło morzem", 0, 9, item="number"),
+            "canals": switch(False, "Suez and Panama open", "Kanały Sueski i Panamski otwarte"),
+            "sea_name": words("by sea", "Word: by sea", "Słowo: morzem", max=16, used_when={"earth": [True]}),
             "earth": switch(True, "Real coastlines", "Prawdziwe wybrzeża"),
             "borders": switch(False, "Today's borders", "Dzisiejsze granice"),
             "moment": integer(0, 9, 9, "Places reached", "Ile miejsc już osiągnięto"),
@@ -87,12 +102,12 @@ class PlacesOnMap(Box):
         "facts": {
             "reached": fact("places reached", "ile miejsc osiągnięto"), "last": fact("the last one reached", "ostatnie osiągnięte"),
             "heads": fact("where the last one lies from the first", "gdzie leży ostatnie, patrząc z pierwszego"),
-            "straight_km": fact("the drawn lines together, as the crow flies", "narysowane linie razem, w linii prostej", unit="km"),
+            "straight_km": fact("the drawn lines together, straight ones as the crow flies", "narysowane linie razem, proste w linii prostej", unit="km"),
             "longest_leg": fact("the longest line", "najdłuższa linia"),
             "without_spot": fact("places without a longitude or a latitude", "miejsca bez współrzędnych", max=0, why="give every place its own number in east and in north"),
         },
         "main": ["moment", "borders"], "ghost": [],
-        "example": {"places": ["Lisbon", "Cape Verde", "Good Hope", "Malindi", "Calicut"], "east": [-9.1, -23.5, 18.5, 40.1, 75.8], "north": [38.7, 14.9, -34.4, -3.2, 11.3],
+        "example": {"places": ["Lisbon", "Cape Verde", "Good Hope", "Malindi", "Calicut"], "east": [-9.1, -23.5, 18.5, 40.1, 75.8], "north": [38.7, 14.9, -34.4, -3.2, 11.3], "sea": [2, 3, 4, 5],
                     "when": ["July 1497", "July", "November", "April 1498", "May 1498"]},
     }
 
@@ -116,6 +131,20 @@ class PlacesOnMap(Box):
             out.append(None if given == 0 else given - 1 if 0 < given <= k else k - 1)
         return out
 
+    def _ways(self, p, n, spots):
+        """{place k: its leg in degrees (or on the plan), from the place it was reached from}, and which of them go by sea."""
+        by, ways, sea = {int(round(v)) for v in p.sea if abs(v) < 99}, {}, set()
+        for k, a in enumerate(self._from(p, n)):
+            if a is None:
+                continue
+            ways[k] = np.array([spots[a], spots[k]])
+            if p.earth and k + 1 in by and self._km(spots[a], spots[k]) > 1:
+                sea.add(k)
+                if self._km(spots[a], spots[k]) > 250:
+                    ends = int(round((spots[:, 0].min() + spots[:, 0].max()) / 20)) * 10 + 180       # the far side of the globe is not in the picture
+                    ways[k] = np.array(by_sea(_lands, tuple(np.round(spots[a], 2)), tuple(np.round(spots[k], 2)), p.canals, ends))
+        return ways, sea
+
     @staticmethod
     def _km(a, b):
         """Along the surface of the Earth."""
@@ -126,7 +155,9 @@ class PlacesOnMap(Box):
     def facts(self, p):
         n, spots = self._spots(p)
         now = min(p.moment, n)
-        legs = [(self._km(spots[a], spots[k]) if p.earth else float(np.hypot(*(spots[a] - spots[k]))), a, k) for k, a in enumerate(self._from(p, n)[:now]) if a is not None]
+        ways, _ = self._ways(p, n, spots)
+        size = lambda way: sum(self._km(a, b) if p.earth else float(np.hypot(*(a - b))) for a, b in zip(way, way[1:]))        # noqa: E731
+        legs = [(size(ways[k]), a, k) for k, a in enumerate(self._from(p, n)[:now]) if a is not None]
         longest = max(legs, default=None)
         heads = None
         if now > 1:
@@ -138,14 +169,32 @@ class PlacesOnMap(Box):
                 "longest_leg": f"{p.places[longest[1]]} - {p.places[longest[2]]}" if longest and longest[0] > 0 else None, "without_spot": len(p.places) - n}
 
     def _setup(self, p):
-        area = body(p)
         self.n, spots = self._spots(p)
         self.now, self.origin = min(p.moment, self.n), self._from(p, self.n)
+        self.ways, self.sea = self._ways(p, self.n, spots)
+        listed = []
+        for _ in range(self.n + 1):          # a name that cannot stand near its place goes under the map, with a number
+            self._place(p, spots, listed)
+            far = [k for k in range(self.n) if self.names[k] is None]
+            if not far:
+                break
+            listed = sorted({*listed, *far})
+
+    def _place(self, p, spots, listed):
+        area = body(p)
+        self.listed = {k: i + 1 for i, k in enumerate(listed)}
+        if listed:
+            longest = max(text_width(f"9 = {clean(p.places[k])}" + (f", {clean(p.when[k])}" if k < len(p.when) and clean(p.when[k]) else ""), 0.32) for k in listed)
+            across, high = min(max(int((area.w + 0.15) / (longest + 0.2)), 1), 3), sized(0.32) * 1.35
+            foot, area = area.cut("bottom", high * -(-len(listed) // across), 0.1)
+            rows = foot.rows(-(-len(listed) // across))
+            self.key = {k: rows[i // across].columns(across, 0.15)[i % across] for k, i in zip(listed, range(len(listed)))}
         self.field = area
         self.base = [title(p.title)]
         inner = area.inset(0.5, 0.45)
         if p.earth:
-            low, high = spots.min(0), spots.max(0)
+            every = np.concatenate([spots, *self.ways.values()])
+            low, high = every.min(0), every.max(0)
             middle = (low + high) / 2
             flat = max(math.cos(math.radians(middle[1])), 0.2)          # a degree of longitude is that much shorter there
             need = np.maximum((high - low) * (flat, 1) * 1.12, (4 * flat, 2.4))
@@ -172,31 +221,72 @@ class PlacesOnMap(Box):
             grid = [[(x, area.y0), (x, area.y1)] for x in np.linspace(inner.x0, inner.x1, 11)] + [[(area.x0, y), (area.x1, y)] for y in np.linspace(inner.y0, inner.y1, 6)]
             self.base += [card(area, MUTED, PANEL, 1, 2.5, 0.06), segments(grid, FAINT, 1.5, 0.6)]
         self.at = place(spots)
+        self.legs = {k: place(way) for k, way in self.ways.items()}
+        if self.sea and len(self.sea) < len(self.legs) and clean(p.sea_name):        # what the dashes mean, where some lines have none
+            word = label(p.sea_name, 0.32, INK, width=3)
+            wide = word.get_width() + 1.1
+            corners = [Area(x, y, x + wide, y + sized(0.32) * 1.5) for y in (area.y0 + 0.1, area.y1 - 0.1 - sized(0.32) * 1.5) for x in (area.x0 + 0.1, area.x1 - 0.1 - wide)]
+            ways = np.concatenate([self.at, *(point_along(way, s)[None] for way in self.legs.values() for s in np.linspace(0, 1, 60))])
+            free = min(corners, key=lambda c: int(((np.abs(ways - c.center) < (c.w / 2 + 0.25, c.h / 2 + 0.25)).all(1)).sum()))
+            self.base += [card(free, BG, BG, 0.78, 0, 0.06), segments(_dashes([(free.x0 + 0.12, free.cy), (free.x0 + 0.85, free.cy)]), INK, 5),
+                          word.shift(np.array([free.x0 + 0.97 + word.get_width() / 2, free.cy, 0.0]))]
+            self.taken = [(np.array(free.center), np.array([free.w / 2, free.h / 2]))]
+        else:
+            self.taken = []
         self.color = [mix(YELLOW, RED, k / max(self.n - 1, 1)) for k in range(self.n)]
         self.names = self._names(p, area.inset(0.08))
 
     def _path(self, k):
-        a, b = self.at[self.origin[k]], self.at[k]
-        far = float(np.hypot(*(b - a)))
-        return trim(bend_path(a, b, 0.1), min(0.16, far * 0.3), min(0.2, far * 0.3)) if far > 0.05 else None
+        """The leg to place k in the picture. Straight; only where two would lie on each other, there and back or over the same ground, they part a little."""
+        way = self.legs[k]
+        a, b = way[0], way[-1]
+        far = float(np.hypot(*np.diff(way, axis=0).T).sum())
+        if far <= 0.05:
+            return None
+        if len(way) == 2 and any(self._along(way, other, j < k) for j, other in self.legs.items() if j != k and j < self.now):
+            way = bend_path(a, b, 0.07)
+        return trim(way, min(0.16, far * 0.3), min(0.2, far * 0.3))
+
+    @staticmethod
+    def _along(way, other, earlier) -> bool:
+        """Whether a leg lies on another one: on one that was there before, or on its own way back."""
+        a, b = way[0], way[-1]
+        if min(np.hypot(*(a - other[-1])), np.hypot(*(b - other[0]))) < 0.05 and np.hypot(*(a - other[-1])) + np.hypot(*(b - other[0])) < 0.1:
+            return True
+        if not earlier:
+            return False
+        c, d = other[0], other[-1]
+        size = float((d - c) @ (d - c))
+        if size < 1e-6:
+            return False
+        points = a + (b - a) * np.linspace(0.05, 0.95, 40)[:, None]
+        s = (points - c) @ (d - c) / size
+        off = np.hypot(*(points - c - np.clip(s, 0, 1)[:, None] * (d - c)).T)
+        return float((off < 0.07).mean()) > 0.35
 
     def _names(self, p, area):
         """The words of every place near its dot: clear of the other words and dots, and of the lines where that can be."""
         lines_ = [self._path(k) for k in range(1, self.n) if self.origin[k] is not None]
         lines_ = np.concatenate([way for way in lines_ if way is not None] or [np.zeros((0, 2))])
-        taken = [(at, np.array([0.16, 0.16])) for at in self.at]
+        taken = [*self.taken, *((at, np.array([0.16, 0.16])) for at in self.at)]
+        near_enough = 0.7
         out = []
-        around = [(r, np.array([math.cos(a), math.sin(a)])) for r in (0.0, 0.35, 0.8, 1.4, 2.2) for a in np.radians([0, 180, 45, 135, -45, -135, 90, -90, 20, 160, -20, -160])]
+        around = [(r, np.array([math.cos(a), math.sin(a)])) for r in (0.0, 0.35, 0.7, 1.4, 2.2) for a in np.radians([0, 180, 45, 135, -45, -135, 90, -90, 20, 160, -20, -160])]
         for k in range(self.n):
-            name = label(p.places[k], 0.34, INK, weight="SemiBold")
-            when = label(p.when[k], 0.32, self.color[k], weight="SemiBold") if k < len(p.when) else label("", 0.32)
+            said, row = clean(p.when[k]) if k < len(p.when) else "", []
+            if not said and any(p.places[j] == p.places[k] and np.hypot(*(self.at[j] - self.at[k])) < 0.05 for j in range(k)):     # back where it was: the name stands there
+                out.append([])
+                continue
+            if k in self.listed:
+                row = [label(f"{self.listed[k]} = {clean(p.places[k])}" + (f", {said}" if said else ""), 0.32, INK, at=(self.key[k].x0, self.key[k].cy), width=self.key[k].w, align="left")]
+            name = label(str(self.listed[k]) if row else p.places[k], 0.34, INK, weight="SemiBold")
+            when = label("" if row else said, 0.32, self.color[k], weight="SemiBold")
             high = [m.get_height() if len(m.submobjects) else 0.0 for m in (name, when)]
             half = np.array([max(m.get_width() if len(m.submobjects) else 0.0 for m in (name, when)) / 2 + 0.05, (sum(high) + 0.1 * bool(high[1])) / 2 + 0.05])
             low, top = np.array([area.x0, area.y0]) + half, np.array([area.x1, area.y1]) - half
-            near = [(r, self.at[k] + way * (half + 0.17 + r)) for r, way in around]
-            wide = [(3.0 + float(np.hypot(*(spot - self.at[k]))), spot) for spot in ((x, y) for y in np.linspace(low[1], top[1], 25) for x in np.linspace(low[0], top[0], 25))]
+            near = [(r, self.at[k] + way * (half + 0.17 + r)) for r, way in around if r <= near_enough or k in self.listed]
             best = None
-            for r, spot in [*near, *wide]:
+            for r, spot in near:
                 if (spot < low - 1e-9).any() or (spot > top + 1e-9).any() or any((np.abs(spot - o) < half + h).all() for o, h in taken):
                     continue
                 cost = r + 0.12 * float((np.abs(lines_ - spot) < half).all(1).sum())
@@ -205,7 +295,7 @@ class PlacesOnMap(Box):
                 if cost == 0:
                     break
             if best is None:
-                out.append([])
+                out.append(None if not row else row)
                 continue
             _, spot, r = best
             taken.append((spot, half))
@@ -219,7 +309,7 @@ class PlacesOnMap(Box):
                 if h:
                     parts.append(m.shift(np.array([spot[0], y - h / 2, 0.0])))
                     y -= h + 0.1
-            out.append(parts)
+            out.append([*parts, *row])
         return out
 
     def _draw(self, p, t):
@@ -231,7 +321,8 @@ class PlacesOnMap(Box):
                 break
             if self.origin[k] is not None and (way := self._path(k)) is not None:
                 far = float(np.hypot(*np.diff(way, axis=0).T).sum())
-                parts.append(arrow_on(trim(way, 0, far * (1 - max(ease(s / 0.75), 0.03))), self.color[k], 5, 0.24))
+                there = trim(way, 0, far * (1 - max(ease(s / 0.75), 0.03)))
+                parts += [segments(_dashes(there), self.color[k], 5), arrow_on(trim(there, max(far * max(ease(s / 0.75), 0.03) - 0.24, 0), 0), self.color[k], 5, 0.24)] if k in self.sea else [arrow_on(there, self.color[k], 5, 0.24)]
             if s > 0.75 or self.origin[k] is None:
                 here = s if self.origin[k] is None else (s - 0.75) / 0.25
                 over += [dot(self.at[k], 0.13, self.color[k]), ring(self.at[k], 0.13, BG, 2)]
