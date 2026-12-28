@@ -62,7 +62,11 @@ class _Real(str):
 
 def real(color) -> str:
     """For what is bright or dark by nature: sunlight, a shadow, blood. `real("#FFF3C4")` is not changed for a light page."""
+    own_colors.add(str(color))
     return _Real(color)
+
+
+own_colors: set = set()         # every one that `real` was asked for, for the check of a new box
 
 
 def set_theme(name: str) -> None:
@@ -365,6 +369,7 @@ def normalize(manifest: dict, params: Any) -> Params:
 
 
 MOVABLE = ("number", "int", "bool", "choice")
+LINKS = ("moves", "along", "through", "joined to", "locked to", "as wide as", "as tall as")      # what a new box may declare: links.py
 
 
 def complete_manifest(m: dict) -> dict:
@@ -463,6 +468,26 @@ def check_manifest(m: Any, full: bool = False) -> None:
                  and all(n in allowed for n in m[key]),
                  f"{key} must be a list of at most {most} of the box's own " + ("sliders, choices or switches" if key == "main" else "parameters"))
     need(not full or m["main"] or not movable, "main must name 1 to 3 parameters worth moving first")
+
+
+def check_declared(m: dict) -> None:
+    """What a box that a model writes now has to say besides: words for its choices, and what of it touches, passes or equals what."""
+    def need(ok, what):
+        if not ok:
+            raise ValueError("manifest: " + what)
+
+    options, names = [o for s in m["params"].values() if s["type"] == "choice" for o in s["options"]], m.get("option_names", {})
+    good = lambda v: isinstance(v, dict) and set(v) == {"en", "pl"} and all(isinstance(t, str) and t.strip() and len(t) <= 60 for t in v.values())      # noqa: E731
+    unnamed = [o for o in options if not (isinstance(names, dict) and good(names.get(o)))]
+    need(not unnamed, f"a person chooses between {', '.join(options[:6])} on the page, in their own language, and {', '.join(unnamed[:6])} has no words for that: "
+         f'add "option_names": {{"{(unnamed or [""])[0]}": {{"en": "...", "pl": "..."}}, ...}} with every option of every choice')
+    links = m.get("links")
+    need(isinstance(links, str) and len(links.strip()) >= 12 or isinstance(links, list) and 1 <= len(links) <= 8,
+         'links is missing: a list of 1 to 8 such as ["hand", "moves", "door"], or a sentence that says why nothing in this picture touches, passes or equals another thing')
+    for link in links if isinstance(links, list) else ():
+        need(isinstance(link, list) and len(link) >= 3 and all(isinstance(w, str) and w.strip() for w in link) and link[1] in LINKS and (len(link) == 3 or link[1] == "along")
+             and len({link[0], *link[2:]}) == len(link) - 1,
+             f'links: each is ["one part", verb, "another part"], and the verb is one of {", ".join(LINKS)}; only "along" names several')
 
 
 # --- Places ------------------------------------------------------------------------------------
@@ -1054,6 +1079,27 @@ def shows_state(**values) -> VMobject:
     return mob
 
 
+def locked(one: str, other: str, number_: float, other_number: float) -> VMobject:
+    """Draws nothing. In this picture the two go as one, so the numbers written of them (speed, height, turns) are the same."""
+    mob = VMobject()
+    mob.is_locked = (str(one), str(other), float(number_), float(other_number))
+    return mob
+
+
+def phases(t: float, *lengths) -> list:
+    """`reach, act = phases(t, 2, 1)`: t from 0 to 1 cut into stages of these lengths, one after the other. Each goes from 0 to 1 in its own time and stays there."""
+    ends = np.cumsum([0.0, *(max(float(n), 0.0) for n in lengths)])
+    at = min(max(float(t), 0.0), 1.0) * ends[-1]
+    return [min(max((at - a) / (b - a), 0.0), 1.0) if b > a else float(at >= b) for a, b in zip(ends, ends[1:])]
+
+
+def one_by_one(t: float, many: int) -> tuple:
+    """`landed, way = one_by_one(t, 20)`: things sent one after another, t counts them. So many have landed, and the next one is on its way at this share of it,
+    or None when none is."""
+    landed = min(max(int(t + 1e-9), 0), int(many))
+    return landed, None if landed >= many or t - landed < 1e-6 else float(t - landed)
+
+
 TOUCHES = 0.06            # units: a gap that nobody sees
 
 
@@ -1577,7 +1623,9 @@ def picture_problems(mobjects, strict: bool = False, whole: bool = False, room: 
                     if strict and mob.seen_size() < least - 1e-3:
                         out.append(f'the words "{mob.text[:40]}" are too small to read: {mob.seen_size():.2f} units, at least {least:.2f}')
                     if whole and mob.cut:
-                        out.append(f'the words "{mob.text[:40]}" were cut: give them more width or lines')
+                        rows = mob.rows_needed()
+                        out.append(f'the words "{mob.text[:40]}" were cut: ' + (f"whole they stand on {rows} lines, so give them lines={rows} and a place for {rows}" if rows else "give them more width")
+                                   + ', or write the word that several of them share once, above them; never leave out the word that says what is measured ("driver: pressure" may not become "driver: fell")')
             return
         if len(mob.data) and isinstance(mob, VMobject):
             seen = mob.data["fill_rgba"][:, 3].max() > 0.05 or (
@@ -1694,4 +1742,4 @@ def _covered(apart, small, big) -> float:
     return (small ** 2 * (a - math.sin(2 * a) / 2) + big ** 2 * (b - math.sin(2 * b) / 2)) / (math.pi * small ** 2)
 
 
-__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "lru_cache", "rgb_to_hex", "hex_to_rgb", "Any", "Callable", "Iterable", "after_number", "is_counted", "axis_problems", "pile_problems", "drawing_remarks", "contacts", "contact_problems", "gap_between", "TOUCHES", "resting", "contextlib", "dressed", "color_word", "colors_in", "is_gone", "name_color", "only_color")]
+__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "lru_cache", "rgb_to_hex", "hex_to_rgb", "Any", "Callable", "Iterable", "after_number", "is_counted", "axis_problems", "pile_problems", "drawing_remarks", "contacts", "contact_problems", "gap_between", "TOUCHES", "resting", "LINKS", "own_colors", "check_declared", "contextlib", "dressed", "color_word", "colors_in", "is_gone", "name_color", "only_color")]

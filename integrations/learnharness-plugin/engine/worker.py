@@ -209,6 +209,7 @@ def main() -> int:
             if cls.manifest["id"] in shelf.builtin or cls.manifest["id"] in shelf.packs:
                 raise ValueError(f"{cls.manifest['id']} is the name of a built-in box: choose another id")
             kit.check_manifest(studio.manifest_of(cls), full=True)
+            kit.check_declared(studio.manifest_of(cls))
             stage = "facts"
             table = studio.fact_table(cls, True, on_kill)
             stage, image = "frame", None
@@ -224,6 +225,8 @@ def main() -> int:
                 problems = studio.watch(cls, cls.manifest["example"], view, True, on_kill)
                 if problems:
                     raise ValueError(f"during the film in the {view} view: " + "; ".join(problems[:3]))
+            if wrong := studio.broken_links(cls, on_kill):
+                raise ValueError("; ".join(wrong[:3]))
             with fence.limits(studio.GENERATED_SECONDS["frame"], on_kill):
                 table[0]["moves"], table[0]["touching"] = studio.moves(cls, cls.manifest["example"])
                 table[0]["warnings"] += studio.example_remarks(cls, request_lang, (table[0]["moves"], table[0]["touching"]))
@@ -232,7 +235,8 @@ def main() -> int:
                 made = os.path.join(folder, "check.mp4")
                 seconds, _ = studio.film(cls, cls.manifest["example"], made, "draft", True, on_kill, lang=request_lang)
                 sheet = studio.contact_sheet(cls, cls.manifest["example"], made, lang=request_lang, many=5, ends=True, generated=True, on_kill=on_kill)[0]
-            return {"manifest": {**kit.complete_manifest(studio.manifest_of(cls)), "origin": "user"}, "jpeg": studio.jpeg(image), "sheet": sheet,
+                narrow = studio.contact_sheet(cls, cls.manifest["example"], view="compact", lang=request_lang, generated=True, on_kill=on_kill)[0]
+            return {"manifest": {**kit.complete_manifest(studio.manifest_of(cls)), "origin": "user"}, "jpeg": studio.jpeg(image), "sheet": sheet, "narrow": narrow,
                     "texts": studio.texts_of(cls, cls.manifest["example"], request_lang), "table": table, "seconds": round(seconds, 3)}
         except (Exception, fence.FenceTimeout) as err:
             return {"ok": False, "error": studio.explain(err), "stage": stage}

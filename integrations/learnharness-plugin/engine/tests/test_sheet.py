@@ -47,10 +47,19 @@ def test_a_new_box_comes_with_five_moments_the_ends_of_its_slider_and_the_narrow
     assert reply["ok"], reply
     image, size = opened(reply["sheet"])
     assert size < 300_000 and image.width > 1200
+    # The narrow film too: its first and its middle picture were seen by nobody.
+    small, size = opened(reply["narrow"])
+    assert size < 300_000 and small.width > 1200 and small.tobytes() != image.tobytes()
     again = worker.ask(op="sheet", box="good_box", params={}, moments=5, ends=True)
     assert again["ok"], again
     assert [m["what"] for m in again["moments"]] == ["start", "1/4 of the way", "2/4 of the way", "3/4 of the way", "end", "x = -4", "x = 4", "narrow view"]
     assert all("at" in m for m in again["moments"][:5])
+
+
+def test_the_start_and_the_middle_of_five_moments_are_large():
+    page = sheet.compose([(str(k), Image.new("RGB", (854, 480), (40 * k + 40, 0, 0))) for k in range(5)])
+    many = {k: sum(n for n, c in page.getcolors(1 << 24) if abs(c[0] - 40 * k - 40) < 3 and c[1] < 3) for k in range(5)}
+    assert min(many[0], many[2]) > 1.9 * max(many[1], many[3])
 
 
 def test_what_cannot_be_looked_at_is_an_answer_and_not_an_end(worker, tmp_path):  # noqa: F811

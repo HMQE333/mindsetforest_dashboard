@@ -88,10 +88,10 @@ def compose(shots, extra=(), beside=None, close=()):
         each = (inner - GAP * (many - 1)) // max(many, 3)
         rows = [[[(c, image, each)] for c, image in [*shots, *([beside] if beside else [])]]]
     else:
-        above, left = early[:-2] if len(early) > 2 else [], early[-2:]
-        if len(early) > 3:
-            above, left = early[:3], early[3:]
-        rows = [[[(c, image, third)] for c, image in above]] if above else []
+        above, left, each = early[:-2] if len(early) > 2 else [], early[-2:], third
+        if len(early) > 3:          # the start and the middle large: what is wrong on the way is often right at the end
+            above, left, each = [early[0], early[2]], [early[1], *early[3:]], (inner - GAP) // 2
+        rows = [[[(c, image, each)] for c, image in above]] if above else []
         column = [(c, image, third) for c, image in left]
         if beside:
             small = min(third, max(230, round(third * end.height / end.width * beside[1].width / beside[1].height)))

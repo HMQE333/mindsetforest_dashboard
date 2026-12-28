@@ -255,11 +255,16 @@ def test_errors_name_the_line():
 def test_the_guide_for_authors_is_true():
     """The example in AUTHORING.md must pass, and every helper it names must exist."""
     import re
+
+    import box as kit
     text = open(os.path.join(ENGINE, "AUTHORING.md"), encoding="utf-8").read()
     code = re.search(r"```python\n(.*?)```", text, re.S).group(1)
     cls = fence.load(code)
     for params in studio.extremes(cls.manifest):
         studio.picture(cls, params, 320, generated=True, strict=True)
+    kit.check_declared(cls.manifest)
+    assert studio.broken_links(cls) == []
+    assert all(f'"{verb}"' in text for verb in kit.LINKS)
     names = set(fence.namespace())
     spoken = set(re.findall(r"`([a-z_]+)\(", text.split("## Frame")[1].split("## Not allowed")[0])) - {
         "play", "wait", "add", "remove", "build", "animate"}

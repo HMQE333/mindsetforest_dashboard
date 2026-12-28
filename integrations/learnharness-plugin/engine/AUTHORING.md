@@ -23,6 +23,7 @@ class SpringLoad(Box):
         },
         "facts": {"stretch": {"label": {"en": "how far it stretches", "pl": "o ile się wydłuża"}, "unit": "cm"}},
         "main": ["load"], "ghost": [],
+        "links": [["weight", "joined to", "spring"]],
         "example": {"load": 7, "load_name": "pressure"},
     }
 
@@ -40,8 +41,8 @@ class SpringLoad(Box):
         turns = [(left.cx + (0.3 if k % 2 else -0.3), left.y1 - (left.y1 - y) * k / 16) for k in range(17)]
         x = np.linspace(0, load, 40)
         return [
-            title(p.title), plot.mob, line(turns, INK, 4),
-            card(Area(left.cx - 0.5, y - 0.8, left.cx + 0.5, y), BLUE, BLUE, 0.8),
+            title(p.title), plot.mob, name_part("spring", line(turns, INK, 4)),
+            name_part("weight", card(Area(left.cx - 0.5, y - 0.8, left.cx + 0.5, y), BLUE, BLUE, 0.8)),
             reading(p.load_name, fmt(load), 0.36, YELLOW, at=(left.cx, left.y0 + 0.3), width=left.w),
             plot.curve(x, self.stretch(x), BLUE), dot(plot.at(load, self.stretch(load)), 0.12, YELLOW),
             shows_state(load=load),
@@ -91,6 +92,8 @@ A read-out stands beside the thing it measures, in its half or its row, and name
   draw it. A yes or no and a word such as "grows" say what is seen there, not what would happen after the end. They do not depend on the view or on words, and at least one changes with the sliders. Where numbers make the picture
   misleading, add `"min"`, `"max"` or `"is"` and `"why"`: `{"label": ..., "max": 0.05, "why": "cut flat at its limit; lower gain"}`.
 - `main`: 1 to 3 parameters worth moving first (numbers, choices, switches). `ghost`: `[]`, unless the box draws `self.versus`.
+- `links`: what the parts do to each other, measured on the film: see "What touches what". Never leave it out.
+- `option_names`: words for every option of every `choice`, in both languages, for the page: `"option_names": {"steep": {"en": "steep slope", "pl": "stromy stok"}, ...}`.
 - A number's label may name a text parameter: `"{load_name}, kg"` becomes "pressure, kg".
 - `params` (at most 16): `number` and `int` (min, max, step, default), `choice` (options, default),
   `text` (max, default), `list` (item "text" or "number", minItems, maxItems, default, for texts also max), `bool` (default).
@@ -114,7 +117,8 @@ code draws both, so take every place from `body(p)` or `BODY` and never write an
 
 - `label(text, size=0.34, color=INK, at=(0, 0), width=None, lines=1, align="center", weight="Regular", smallest=0.28)`
   Always give `width`: the text then wraps to `lines`, or to as many lines as stand in `height`, shrinks to `smallest` (nothing gets
-  smaller than can be read), and is cut at the end; a cut word in the example is refused. Give every text parameter the `max` that fits. One line takes about 1.3 x size. `align="left"`
+  smaller than can be read), and is cut at the end; a cut word in the example is refused. Then give it a second line (`lines=2` and the height for it), or write what several labels share once
+  above them, as a heading; never drop the noun: "driver: pressure fell" may not become "driver: fell". Give every text parameter the `max` that fits. One line takes about 1.3 x size. `align="left"`
   puts the left edge at `at`. `weight="SemiBold"` for headings.
 - `reading(name, value, size, color, at, width)` "name: value" that never cuts the value. `title(p.title)`.
 - `formula(r"\frac{a}{b}", size, color, at, width)` everyday TeX without environments.
@@ -157,7 +161,25 @@ between two. Only what is bright or dark by nature (sunlight, a shadow) is `real
 ## What touches what
 
 A sentence that one thing holds, catches, pushes, carries or is fastened to another is only true when the picture shows them touching. Compute the place of the one
-from the place of the other, beginning at the point where they meet, and never place both by eye. Then say it, so that it is measured:
+from the place of the other, beginning at the point where they meet, and never place both by eye. Then declare it: go through the request and your own words, and for each thing that
+presses, carries, feeds, passes, is fastened to, locked with or as large as another one write a line of `links` in the manifest. Its names are those of `name_part`; the film is held against it in both views, and what it does not do is refused:
+
+```python
+"links": [["hammer", "moves", "bell"],                  # nothing happens to the bell before the hammer touches it: no bend, no step, no other color
+          ["water", "along", "spring", "pipe", "tap"],  # it runs through each of these, and each one touches the next: the go-between carries it, it is not drawn beside
+          ["ball", "through", "wall"],                  # it gets to the other side by the opening; "wall" is only what is solid
+          ["handle", "joined to", "cup"],               # in every picture there is no gap
+          ["gear", "locked to", "axle"],                # locked("gear", "axle", its number, the other's number) in the pictures in which they go as one: equal numbers
+          ["plank", "as wide as", "bridge"]]            # what is called the same (gap, load, size) is the same in either view; also "as tall as"
+```
+
+If nothing in the picture does any of this, `links` is a sentence that says why: `"links": "two curves over time, no things"`.
+
+- `reach, act = phases(t, 2, 1)` cuts t (0 to 1) into stages, each with its own share from 0 to 1: the hand comes with `reach` and has arrived when `act` begins. Never let one number drive both the way there and what comes of it.
+- `landed, way = one_by_one(t, 20)` for things that are sent one after another: `landed` lie there and are the count that is written, one more is on its way at the share `way`, or none (`None`). A thing is in one place at a time.
+- A thing keeps its real color from the first picture to the last. Tell neighbours apart by a gap, an edge or a darker shade of it, not by another color.
+
+For what holds only at some moments there are marks for single pictures:
 
 - `name_part("anchor", mob, ...)` returns the part (several become one) with a name. Name everything that travels too: the check returns where each named
   part is at the start, half way and at the end, in % of the picture, and somebody compares that with the words.

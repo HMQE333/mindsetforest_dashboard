@@ -22,6 +22,7 @@ import box as kit
 import extras
 import fence
 import headless
+import links
 import moments
 import shelf
 from hues import color_word, name_color, only_color
@@ -615,47 +616,85 @@ def turning_points(changes, seconds, most=2) -> list[float]:
     return sorted(chosen[:most])
 
 
+def _run(cls, p, view, look) -> None:
+    """Plays the film without drawing it and gives every picture to `look(second, mobjects)`."""
+    class Looked(headless.BoardScene):
+        def update_frame(self, dt=0, force_draw=False):
+            headless.check_wanted()
+            self.increment_time(dt)
+            if self.time > MAX_FILM:
+                raise RuntimeError(f"the animation is longer than {MAX_FILM:.0f} s")
+            self.update_mobjects(dt)
+            look(float(self.time), self.mobjects)
+
+        def emit_frame(self):
+            pass
+
+        def wait(self, duration=None, *_, **__):
+            self.update_frame(0)
+            self.increment_time(self.default_wait_time if duration is None else float(duration))
+
+    scene = Looked(160, 90, 12, kit.BG, None, SHAPES[view])
+    try:
+        _box(cls).animate(fence.Stage(scene), p)
+    finally:
+        scene.camera.release()
+
+
 def moments_of(cls, params, on_kill=None) -> list[str]:
     """What the numbers and the solid things of a film say against each other on the way: moments.py."""
     p = kit.normalize(manifest_of(cls), params)
-
-    def play(look):
-        class Looked(headless.BoardScene):
-            def update_frame(self, dt=0, force_draw=False):
-                headless.check_wanted()
-                self.increment_time(dt)
-                if self.time > MAX_FILM:
-                    raise RuntimeError(f"the animation is longer than {MAX_FILM:.0f} s")
-                self.update_mobjects(dt)
-                look(float(self.time), self.mobjects)
-
-            def emit_frame(self):
-                pass
-
-            def wait(self, duration=None, *_, **__):
-                self.update_frame(0)
-                self.increment_time(self.default_wait_time if duration is None else float(duration))
-
-        scene = Looked(160, 90, 12, kit.BG, None, SHAPES["wide"])
-        try:
-            _box(cls).animate(fence.Stage(scene), p)
-        finally:
-            scene.camera.release()
-
     with _Guarded(True, GENERATED_SECONDS["render"], on_kill), seen_in(cls, "wide"):
-        return moments.looked_at(cls, p, play, lambda: _parts(cls, p))
+        play = lambda look: _run(cls, p, "wide", look)      # noqa: E731
+        kit.own_colors.clear()
+        parts = _parts(cls, p)
+        return [*links.early_effects(play), *links.odd_colors(parts, kit.own_colors), *moments.looked_at(cls, p, play, lambda: parts)][:6]
 
 
-def side_faults(cls, on_kill=None) -> list[str]:
-    """`course_of` for the example and for each main parameter at its other ends: what goes wrong only when somebody brakes is not in the example."""
-    m, out = manifest_of(cls), {}
+def _other_ways(m) -> list:
+    """The example, and each main parameter alone at its other ends: [(what is set, parameters)]."""
     ways = [("", {})]
     for name in complete_main(m)[:3]:
         spec, now = m["params"][name], kit.normalize(m, m["example"])[name]
         values = spec["options"] if spec["type"] == "choice" else (False, True) if spec["type"] == "bool" else [int(v) if spec["type"] == "int" else v for v in _ends(spec, now)]
         ways += [(f"with {name} = {value}: ", {name: value}) for value in values if value != now][:3]
+    return ways
+
+
+def broken_links(cls, on_kill=None) -> list[str]:
+    """What the manifest declares of the parts (`links`) and the film or the last picture does not do: links.py."""
+    m = manifest_of(cls)
+    declared, out, held = m.get("links"), [], set()
+    if not isinstance(declared, list):
+        return []
     start = time.perf_counter()
-    for said, other in ways:
+    for k, (said, other) in enumerate(_other_ways(m)):
+        for view in ("wide", "compact") if k == 0 else ("wide",):
+            if out or k and time.perf_counter() - start > 12:
+                break
+            p = kit.normalize(m, {**m["example"], **other})
+            try:
+                with _Guarded(True, GENERATED_SECONDS["render"], on_kill), seen_in(cls, view):
+                    def run(look):
+                        last = [0.0]
+                        _run(cls, p, view, lambda at, mobjects: (last.__setitem__(0, at), look(at, mobjects)))      # noqa: B023
+                        look(last[0] + links.LOOKS, _parts(cls, p))      # noqa: B023
+                    wrong, pairs = links.in_film(declared, run, k == 0)
+                    wrong += links.sizes(declared, _parts(cls, p), view)
+            except (ValueError, ArithmeticError, IndexError, KeyError, TypeError):
+                if k == 0:
+                    raise
+                continue            # the stills at the ends have been checked before
+            held |= pairs
+            out += [f"{said}in the {view} view, {text}" if not text.startswith("in the") else said + text for text in wrong]
+    return out or links.never_locked(declared, held)
+
+
+def side_faults(cls, on_kill=None) -> list[str]:
+    """`course_of` for the example and for each main parameter at its other ends: what goes wrong only when somebody brakes is not in the example."""
+    m, out = manifest_of(cls), {}
+    start = time.perf_counter()
+    for said, other in _other_ways(m):
         if time.perf_counter() - start > 12:      # a slow box: the example has been looked at
             break
         try:
@@ -983,7 +1022,7 @@ def example_remarks(cls, lang=None, moving=None) -> list[str]:
     words_of_place = place_words(cls, p, lang)
     with speaking(lang, p):
         sums = false_sums(texts_of(cls, p, lang), kit._type.language() == "en")
-    return [*out.values(), *words_of_place, *sums, *same_beginnings(cls), *against_the_stream(travel), *([] if said else untold_contacts(cls))]
+    return [*out.values(), *words_of_place, *sums, *same_beginnings(cls), *against_the_stream(travel), *([] if said or isinstance(manifest_of(cls).get("links"), list) else untold_contacts(cls))]
 
 
 _SIDES = re.compile(r"\b(?:po (?:prawej|lewej)(?: stronie)?|z (?:prawej|lewej)(?: strony)?|(?:prawa|lewa) (?:strona|połowa)|(?:na|u) (?:górze|dole)|on the (?:right|left)|(?:right|left)[- ]hand|"
@@ -1039,7 +1078,7 @@ def untold_contacts(cls) -> list[str]:
     found = next((hit.group() for text in words if (hit := _CONTACT.search(text))), None)
     if not found:
         return []
-    return [f'the words say "{found}", but no picture says which parts touch: give both a name_part(...) and add touching("one", "other") to every picture in which they do, so that the gap is measured']
+    return [f'the words say "{found}", but nothing says which parts touch: give both a name_part(...) and declare it in "links", ["one", "moves", "other"] or ["one", "joined to", "other"], so that the gap is measured']
 
 
 def beginning(cls, params, versus=None, view="compact") -> bytes:

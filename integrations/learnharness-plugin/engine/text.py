@@ -245,6 +245,14 @@ class Label(VGroup):
             offset = np.array([at[0] + x0 + dx, at[1] + (top - i * LEADING) * size, 0])
             self.add(Glyphs(points * size + offset, starts, color))
         self.born = self.reach()
+        self.room = None        # (weight, width) of the place it was given
+
+    def rows_needed(self) -> int:
+        """On how many lines, up to four, all the words of a label that was cut would stand; 0 when it is not cut, or not even so."""
+        if not self.cut or not self.room or not self.room[1]:
+            return 0
+        weight, width = self.room
+        return next((n for n in (2, 3, 4) if "…" not in "".join(fit_text(self.asked, self.size, width, n, self.size, weight)[0])), 0)
 
     def reach(self) -> float:
         """The diagonal of the drawn words. It tells how much a label was scaled after it was made."""
@@ -410,7 +418,9 @@ def label(text, size=0.34, color="#E8ECF2", at=(0, 0), width=None, lines=1, alig
     text = [local_numbers(t) for t in text] if isinstance(text, list) else local_numbers(str(text))
     got, s = fit_text(text, sized(size), width, int(lines), sized(smallest), weight, height)
     asked = clean(" ".join(text) if isinstance(text, list) else text)
-    return Label(got, s, INK_OF(color), weight, align, (float(at[0]), float(at[1])), "".join(got).count("…") > asked.count("…"), asked)
+    mob = Label(got, s, INK_OF(color), weight, align, (float(at[0]), float(at[1])), "".join(got).count("…") > asked.count("…"), asked)
+    mob.room = weight, width
+    return mob
 
 
 def reading(name, value, size=0.34, color="#E8ECF2", at=(0, 0), width=None, align="center", join=": ", smallest=0.28, height=None):

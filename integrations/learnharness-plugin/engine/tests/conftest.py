@@ -68,7 +68,7 @@ def source(build="return dot((0, 0), 1)", animate="", params="", head="", extra=
 class Test(Box):
     manifest = {{"id": "{name}", "title": {{"en": "t", "pl": "t"}}, "says": {{"en": "s", "pl": "s"}},
                 "good_for": ["x"], "shape": ["y"], "params": {{{params}}}, "example": {{}}, "always": {{"en": "a", "pl": "a"}}, "main": [],
-                "facts": {{{spec or '"size": {"label": {"en": "size", "pl": "rozmiar"}}'}}}{more}}}
+                "facts": {{{spec or '"size": {"label": {"en": "size", "pl": "rozmiar"}}'}}}, {more or '"links": "nothing here touches anything"'}}}
 
     def facts(self, p):
 {block(facts or 'return {"size": 1}', 8)}
