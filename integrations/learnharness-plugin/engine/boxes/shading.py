@@ -114,6 +114,9 @@ class Sheet:
         n, m = len(ys), len(xs)
         i, j = (k.ravel() for k in np.meshgrid(np.arange(n - 1), np.arange(m - 1), indexing="ij"))
         a, b, c, d = i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j
+        # Every other cell is cut the other way: all alike, stripes that run across the cuts look like stairs.
+        turn = (i + j) % 2 == 1
+        a, b, c, d = np.where(turn, b, a), np.where(turn, c, b), np.where(turn, d, c), np.where(turn, a, d)
         self.mob = _Cells().set_grid(np.stack([np.tile(xs, n), np.repeat(ys, m)], 1), np.concatenate([np.stack([a, b, c], 1), np.stack([a, c, d], 1)]), middle)
         # The colors as they are drawn on this page: what changes them for a light one does not see single points.
         self.tones = np.array([[int(shown(tone).lstrip("#")[k:k + 2], 16) / 255 for k in (0, 2, 4)] for tone in (low, middle, high)])

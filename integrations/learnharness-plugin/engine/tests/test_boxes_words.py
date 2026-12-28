@@ -387,7 +387,7 @@ NO_CLAIM = {"area_under_curve", "balance_point", "cycle", "exchange", "flow_fiel
 
 
 def test_no_box_is_forgotten():
-    assert set(CHECKS) | NO_CLAIM == set(IDS) and not set(CHECKS) & NO_CLAIM
+    assert set(CHECKS) | NO_CLAIM == set(IDS) - set(SHELF.packs) and not set(CHECKS) & NO_CLAIM
 
 
 @pytest.mark.parametrize("box_id", sorted(CHECKS))

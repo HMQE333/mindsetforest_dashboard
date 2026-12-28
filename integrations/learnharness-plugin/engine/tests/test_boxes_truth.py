@@ -60,7 +60,7 @@ def test_new_boxes_are_the_ones_agreed_on(box_id):
 def test_ghosts_and_new_parameters():
     for box_id, names in GHOSTS.items():
         assert names <= set(SHELF.builtin[box_id].manifest["ghost"]), box_id
-    assert {b for b in IDS if SHELF.builtin[b].manifest["ghost"]} == set(GHOSTS)
+    assert {b for b in IDS if b not in SHELF.packs and SHELF.builtin[b].manifest["ghost"]} == set(GHOSTS)
     ranges = {("stock_and_flow", "start"): 100000, ("stock_and_flow", "inflow"): 100000, ("balance_point", "rising_slope"): 10,
               ("wave_sum", "waves_a"): 40, ("analogy_bridge", "breaks"): 240, ("network_spread", "draw"): 20}
     for (box_id, name), most in ranges.items():

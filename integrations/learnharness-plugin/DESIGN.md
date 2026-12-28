@@ -100,8 +100,7 @@ Formulas go through `formula.py` (matplotlib mathtext -> SVG), never LaTeX.
 - A pack is trusted like our own files, not fenced. Without licence, notice, credit or a readable `pack.json` it is left out whole; a file that does not load
   (15 s at most) or a box with the name of one we have is left out alone. If the learner already has a box of that name, theirs is shown.
   The reply to `catalog` names all of it in `problems`, the worker on stderr and the app in its log; the board starts all the same.
-- Every test over the whole shelf also takes the boxes of a pack: `BOARD_PACKS=1 python -m pytest tests -k "one_box or another_box"`
-  (a run without `-k` also meets the lists of what our own shelf holds, and fails there). `tests/board-engine.test.ts` reads those that are there: at most 600
+- Every test over the whole shelf also takes the boxes of a pack: `BOARD_PACKS=1 python -m pytest tests`. `tests/board-engine.test.ts` reads those that are there: at most 600
   characters for a line in the prompt, at most 44,000 for all of it (38,500 without packs).
 
 ### Views

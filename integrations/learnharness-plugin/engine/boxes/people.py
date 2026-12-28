@@ -194,10 +194,10 @@ class PopulationGrid(Box):
         self._setup(p)
         live = Live(lambda t: self._draw(p, t), 0)
         scene.add(*self.base, live)
-        scene.play(live.to(1, 0.9, linear))
+        scene.play(live.to(1, 0.7, linear))
         scene.wait(0.3)
-        scene.play(live.to(2, 1.3, linear))
-        scene.play(live.to(3, 2.6, linear))
+        scene.play(live.to(2, 1.1, linear))
+        scene.play(live.to(3, 2.2, linear))
 
 
 class ValuesMeanMedian(Box):
