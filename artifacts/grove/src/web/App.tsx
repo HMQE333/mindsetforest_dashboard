@@ -214,13 +214,13 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
   return (
     <div className={`app at-${view}`} onPaste={paste} onDragOver={(e) => { if (!openId && [...e.dataTransfer.types].some((t) => t === "Files" || t === "text/uri-list")) { e.preventDefault(); setDrag(true); } }} onDragLeave={(e) => { if (e.currentTarget === e.target) setDrag(false); }} onDrop={drop}>
       <nav aria-label="Views">
-        <button className="logo" aria-label="Everything" aria-current={view === "all"} onClick={() => { go("all"); setText(""); }}><img src="/icon.svg" alt="" /><span>grove</span></button>
+        <button className="logo" aria-label="Everything" aria-current={view === "all"} onClick={() => { go("all"); setText(""); }}><img src="/icon.svg" alt="" /><span>grove</span><small aria-hidden>All</small></button>
         <div>
-          <button aria-label={theme === "dark" ? "Light" : "Dark"} title={theme === "dark" ? "Light" : "Dark"} onClick={flip}>{theme === "dark" ? <Sun /> : <Moon />}</button>
-          <button aria-label="Map" title="Map" aria-current={view === "map"} onClick={() => go(view === "map" ? "all" : "map")}><MapIcon /></button>
-          <button aria-label="Spaces" title="Spaces" aria-current={view === "spaces"} onClick={() => go(view === "spaces" ? "all" : "spaces")}><LayoutGrid /></button>
-          {!LOCAL && <button aria-label="MCP" title="MCP: connect your agents" aria-current={view === "mcp"} onClick={() => go(view === "mcp" ? "all" : "mcp")}><Bot /></button>}
-          <button aria-label="Settings" title="Settings" onClick={() => setSettings(true)}><Gear /></button>
+          <button aria-label={theme === "dark" ? "Light" : "Dark"} title={theme === "dark" ? "Light" : "Dark"} onClick={flip}>{theme === "dark" ? <Sun /> : <Moon />}<small aria-hidden>{theme === "dark" ? "Light" : "Dark"}</small></button>
+          <button aria-label="Map" title="Map" aria-current={view === "map"} onClick={() => go(view === "map" ? "all" : "map")}><MapIcon /><small aria-hidden>Map</small></button>
+          <button aria-label="Spaces" title="Spaces" aria-current={view === "spaces"} onClick={() => go(view === "spaces" ? "all" : "spaces")}><LayoutGrid /><small aria-hidden>Spaces</small></button>
+          {!LOCAL && <button aria-label="MCP" title="MCP: connect your agents" aria-current={view === "mcp"} onClick={() => go(view === "mcp" ? "all" : "mcp")}><Bot /><small aria-hidden>MCP</small></button>}
+          <button aria-label="Settings" title="Settings" onClick={() => setSettings(true)}><Gear /><small aria-hidden>Settings</small></button>
         </div>
       </nav>
       <main>

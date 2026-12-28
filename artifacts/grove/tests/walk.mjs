@@ -246,7 +246,7 @@ async function agents(p) {
 async function phone(url, web) {
   const m = JSON.parse(readFileSync(path.join(web, "manifest.webmanifest"), "utf8")); assert.ok(m.icons.every((i) => existsSync(path.join(web, i.src)))); assert.equal(m.share_target.action, "/share");
   sb.seed(); const all = () => sb.tables.archive_blocks, had = all().length;
-  const p = await open(url, { viewport: { width: 390, height: 844 }, hasTouch: true });
+  const p = await open(url, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await p.evaluate(() => { window.close = () => undefined; return navigator.serviceWorker.ready; }); await p.waitForFunction(() => !!navigator.serviceWorker.controller);
   const share = async (o) => { await Promise.all([p.waitForURL((u) => u.pathname === "/", { waitUntil: "load" }), p.evaluate(({ picture, ...o }) => {
     const f = Object.assign(document.createElement("form"), { method: "post", action: "/share", enctype: "multipart/form-data" });
@@ -266,5 +266,18 @@ async function phone(url, web) {
   sb.state.down = true; await share({ title: "A page", text: "", url: "https://example.org/a" }); await p.getByText("It is kept on this phone").waitFor({ timeout: 20000 }); await shot(p, "phone-3-offline"); sb.state.down = false;
   await p.goto(url); await p.getByRole("heading", { name: "Saved" }).waitFor({ timeout: 20000 }); assert.equal(all().filter((b) => b.title === "A page" && b.content === "https://example.org/a").length, 1);
   await p.getByRole("button", { name: "Undo" }).click(); await p.getByRole("heading", { name: "Taken back" }).waitFor(); assert.ok(!all().some((b) => b.title === "A page")); ok("phone: without a connection it waits and is saved once, and can be taken back");
+  // The board under a finger: a hold selects, a tap opens, a scroll does neither.
+  sb.seed(); await p.goto(url); await p.locator(".card.picture").first().waitFor(); await p.waitForTimeout(800); await shot(p, "phone-4-board");
+  const cdp = await p.context().newCDPSession(p), touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  const card = p.locator(".card.picture").first(), tick = card.locator(".tick"), seen = () => tick.evaluate((e) => getComputedStyle(e).opacity);
+  const press = async (ms, by = 0) => { const b = await card.boundingBox(), x = b.x + b.width - 20, y = b.y + 20; await touch("touchStart", x, y); for (let i = 1; i <= 5 && by; i++) await touch("touchMove", x, y + (by * i) / 5); await p.waitForTimeout(ms); await touch("touchEnd"); await p.waitForTimeout(350); };
+  assert.equal(await seen(), "0"); await press(700, -60); assert.equal(await p.locator(".selbar").count(), 0); assert.equal(await p.getByRole("dialog").count(), 0); await p.evaluate(() => scrollTo(0, 0));
+  await press(700); await p.getByText("1 selected").waitFor(); assert.equal(await p.getByRole("dialog").count(), 0); assert.equal(await seen(), "1"); await shot(p, "phone-5-held"); assert.ok(await p.evaluate(() => { const r = document.querySelector(".selbar button:last-child").getBoundingClientRect(); return r.right <= innerWidth && r.width >= 40; }));
+  await press(40); await p.locator(".selbar").waitFor({ state: "detached" }); assert.equal(await seen(), "0");
+  await press(40); await p.getByRole("dialog").waitFor(); ok("phone: holding a card selects it, a tap opens it, scrolling does neither"); await shot(p, "phone-6-open");
+  const small = (within) => p.evaluate((w) => [...document.querySelectorAll(`${w} button, ${w} input:not([type=checkbox])`)].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.height < 40 || r.width < 36) && !e.closest(".like") && !e.matches(".tick"); }).map((e) => `${e.ariaLabel || e.innerText} ${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`), within);
+  assert.deepEqual(await small(".detail"), []); await p.getByRole("button", { name: "Close" }).click(); assert.deepEqual(await small("nav"), []);
+  for (const name of ["Spaces", "Map", "MCP"]) { await p.getByRole("button", { name, exact: true }).click(); await p.waitForTimeout(500); assert.deepEqual(await small("main"), [], name); await shot(p, `phone-7-${name}`); }
+  await p.getByRole("button", { name: "Everything" }).click(); await p.setViewportSize({ width: 320, height: 640 }); await shot(p, "phone-8-narrow"); assert.ok(await p.evaluate(() => [...document.querySelectorAll("nav small")].every((e) => e.scrollWidth <= e.parentElement.clientWidth))); ok("phone: everything to press is as large as a fingertip, the bar is labelled");
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }

@@ -14,6 +14,7 @@ nav div { display: flex; flex-direction: column; gap: 6px; }
 nav button { min-width: 40px; min-height: 40px; display: grid; place-items: center; border-radius: 8px; }
 nav button:hover, nav [aria-current="true"] { color: var(--ink); }
 nav div [aria-current="true"] { color: var(--accent-text); }
+nav small { display: none; }
 nav .logo { gap: 10px; }
 nav .logo img { width: 26px; }
 nav .logo span { writing-mode: vertical-rl; font-size: 19px; letter-spacing: .02em; }
@@ -147,7 +148,21 @@ h3 { font-size: 12.5px; color: var(--soft); font-weight: 700; margin: 22px 0 8px
 @media (max-width: 760px) {
   .app { padding: 0 0 64px; } nav { inset: auto 0 0 0; width: auto; flex-direction: row; padding: 4px 12px max(4px, env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); } nav div { flex-direction: row; } nav .logo span { display: none; } nav button { min-width: 44px; min-height: 44px; }
   main { padding: 0 14px 30px; } header { padding-top: 8px; } header input { font-size: 34px; } .grid { gap: 12px; padding-top: 16px; } .col { gap: 14px; } .spaces { grid-template-columns: 1fr 1fr; gap: 16px 12px; } .grid > .empty { position: static; }
-  .at-map main { height: calc(100dvh - 66px); padding-bottom: 0; } .map { margin: 0 -14px; } .veil { padding: 0; } .detail { grid-template-columns: 1fr; grid-template-rows: minmax(38dvh, auto) auto; height: 100%; border-radius: 0; overflow-y: auto; } .stage { padding: 12px; min-height: 38dvh; } .stage .write { min-height: 46dvh; padding: 24px 18px; } aside { overflow: visible; } .sheet { border-radius: 0; height: 100%; } .selbar { bottom: 70px; max-width: 96vw; overflow-x: auto; gap: 12px; } .toast { bottom: 70px; left: 14px; } .tick { opacity: .55; width: 22px; height: 22px; } .selecting .tick { opacity: 1; }
+  .at-map main { height: calc(100dvh - 66px); padding-bottom: 0; } .map { margin: 0 -14px; } .veil { padding: 0; } .detail { grid-template-columns: 1fr; grid-template-rows: minmax(38dvh, auto) auto; height: 100%; border-radius: 0; overflow-y: auto; } .stage { padding: 12px; min-height: 38dvh; } .stage .write { min-height: 46dvh; padding: 24px 18px; } aside { overflow: visible; } .sheet { border-radius: 0; height: 100%; } .selbar { bottom: 70px; max-width: 96vw; overflow-x: auto; gap: 12px; } .toast { bottom: 70px; left: 14px; }
+  .app { --bar: calc(58px + env(safe-area-inset-bottom)); padding-bottom: var(--bar); }
+  nav { padding: 3px 6px calc(3px + env(safe-area-inset-bottom)); } nav div { display: contents; }
+  nav button { flex: 1 1 0; min-width: 0; min-height: 52px; gap: 3px; align-content: center; } nav .logo { gap: 3px; } nav .logo img { width: 22px; height: 22px; }
+  nav small { display: block; font-size: 11px; line-height: 1.2; } nav .logo[aria-current="true"] { color: var(--accent-text); }
+  .at-map main { height: calc(100dvh - var(--bar) - 2px); } .selbar, .toast { bottom: calc(var(--bar) + 8px); }
+  .selbar { left: 8px; right: 8px; max-width: none; transform: none; padding: 6px 4px 6px 12px; font-size: 14px; } .selbar form { flex: 1; min-width: 40px; } .selbar input { width: 100%; } .selbar button:last-child { flex: none; min-width: 40px; display: grid; place-items: center; }
+}
+/* A finger: a tick only once a card is held, and nothing to press smaller than a fingertip. */
+@media (hover: none) {
+  .card .open { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+  .card:not(.on):hover .tick { opacity: 0; } .tick, .card .tick { pointer-events: none; } .selecting .tick, .card.selecting:hover .tick, .card .tick:focus-visible { opacity: 1; pointer-events: auto; }
+  .detail .tag button, .whose button, .selbar button, .ways button { min-height: 40px; } .agents label:has([type="checkbox"]) { min-height: 40px; } .detail .tag button { padding: 0 12px; } .detail .tag button + button { min-width: 40px; padding: 0 12px 0 6px; display: grid; place-items: center; } .detail .tag svg { width: 15px; height: 15px; }
+  .quiet, .detail .tags input { min-height: 40px; } .detail aside button { min-width: 40px; min-height: 40px; } .detail .like button { min-width: 0; min-height: 0; }
+  .tags input, aside textarea, .selbar input, .agents input, .signin input { font-size: 16px; } /* under 16 px an iPhone zooms the page in */
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 .clash { background: var(--bg); border-radius: 8px; padding: 12px 14px; margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; } .clash p { margin: 0; flex-basis: 100%; }
