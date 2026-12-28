@@ -83,8 +83,8 @@ class FunctionPlot(Box):
         "title": {"en": "Function with movable parameters", "pl": "Funkcja z ruchomymi parametrami"},
         "says": {"en": "How the output follows the input, and what each parameter does.",
                  "pl": "Jak wynik zależy od wejścia i co każdy parametr robi z kształtem."},
-        "always": {"en": "one curve; in the film a sways to show what it does",
-                   "pl": "jedna krzywa jednego wzoru, prawdziwa w każdym x; w filmie a się waha, by pokazać, co robi"},
+        "always": {"en": "its formula stands above, unless off; in the film a sways",
+                   "pl": "nad wykresem stoi wzór, chyba że go wyłączono; jedna krzywa, prawdziwa w każdym x; w filmie a się waha, by pokazać, co robi"},
         "good_for": ["function", "graph of an equation", "effect of a coefficient", "sine", "parabola", "exponential",
                      "funkcja", "wykres", "równanie", "współczynnik", "funkcja kwadratowa", "sinus", "wzór"],
         "shape": ["curve", "input-output", "parameter"],
@@ -94,6 +94,7 @@ class FunctionPlot(Box):
             "a": number(-5, 5, 2, "a", "a", 0.05), "b": number(-5, 5, 1, "b", "b", 0.05),
             "c": number(-5, 5, 0, "c", "c", 0.05), "x_min": _x_from(-6), "x_max": _x_to(6),
             "x_label": words("x", "Horizontal axis", "Oś pozioma"), "y_label": words("y", "Vertical axis", "Oś pionowa"),
+            "show_formula": switch(True, "Write the formula", "Pokaż wzór"),
         },
         "facts": {
             "lowest": fact("lowest value (never = it runs out of the picture below)", "najmniejsza wartość (nigdy = ucieka z obrazu dołem)"),
@@ -149,9 +150,10 @@ class FunctionPlot(Box):
             left, right = top.rows(2) if used else (top, top)
         else:
             left, right = top.cut("left", top.w * (0.6 if used else 1.0), 0.3)
-        self.base = [title(p.title), self.plot.mob,
+        # A dip of light in time is no formula for whoever asked about a planet: it can be left out.
+        self.base = [title(p.title), self.plot.mob] + [
                      formula("y = " + to_tex(p.expression, ("x", "a", "b", "c")), 0.42, BLUE, at=(self.plot.area.x0, left.cy),
-                             width=left.w - 1, height=0.62, align="left")]
+                             width=left.w - 1, height=0.62, align="left")] * p.show_formula
         q = other_side(self)
         other = (self.xs, self.values(q.a, q)) if q else None
         self.names = CurveNames(self, self.plot, (self.xs, ys), other, BLUE)
@@ -162,7 +164,7 @@ class FunctionPlot(Box):
     def _readout(self, p, a):
         """The parameters the formula uses, with a moving value of a."""
         text = ("; " if language() == "pl" else ",  ").join(f"{n} = {fmt(a if n == 'a' else p[n])}" for n in self.used)
-        return [label(text, 0.36, YELLOW, at=self.spot[0], width=self.spot[1], align="left" if narrow() else "right")] if text else []
+        return [label(text, 0.36, YELLOW, at=self.spot[0], width=self.spot[1], align="left" if narrow() else "right")] if text and p.show_formula else []
 
     def values(self, a, p):
         return self.f(x=self.xs, a=float(a), b=float(p.b), c=float(p.c)) * np.ones(len(self.xs))
@@ -211,6 +213,7 @@ def _names(expression):
 
 
 class CompareCurves(Box):
+    sides = {"first_name": BLUE, "second_name": YELLOW}
     manifest = {
         "id": "compare_curves",
         "title": {"en": "Two curves compared", "pl": "Porównanie dwóch krzywych"},
@@ -687,6 +690,7 @@ class AreaUnderCurve(Box):
 
 
 class WaveSum(Box):
+    sides = {"first_name": BLUE, "second_name": YELLOW, "sum_name": GREEN}
     manifest = {
         "id": "wave_sum",
         "title": {"en": "Two waves added", "pl": "Suma dwóch fal"},
@@ -694,7 +698,7 @@ class WaveSum(Box):
                  "pl": "Dwa rytmy dodają się punkt po punkcie: wzmacniają się, znoszą albo dudnią."},
         "always": {"en": "two steady waves at one place",
                    "pl": "dwie jednostajne fale bez początku i końca, w tym samym miejscu i czasie, a pod nimi ich suma"},
-        "regime": "phase 0 doubles, 180 cancels; nearly equal ones beat; not for voices that come in one after another",
+        "regime": "phase 0 doubles, 180 cancels; nearly equal ones beat; not for voices one after another",
         "good_for": ["interference", "superposition", "beats", "noise cancelling", "sound", "cycles in and out of phase", "guitar tuning",
                      "interferencja", "dudnienia", "dźwięk", "fale", "strojenie gitary", "wygłuszanie hałasu", "faza"],
         "shape": ["wave", "sum", "phase"],

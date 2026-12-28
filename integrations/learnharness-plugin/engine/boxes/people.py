@@ -69,6 +69,7 @@ class _Crowd:
 
 
 class PopulationGrid(Box):
+    sides = {"trait_name": ORANGE, "other_name": BLUE, "flag_name": YELLOW}
     manifest = {
         "id": "population_grid",
         "title": {"en": "A test on a whole population", "pl": "Test na całej grupie ludzi"},
@@ -76,7 +77,7 @@ class PopulationGrid(Box):
                  "pl": "Ilu z całej grupy ma daną cechę i ilu z zaznaczonych naprawdę ją ma."},
         "always": {"en": "every figure is one of the same group",
                    "pl": "każda figurka to jedna osoba z tej samej grupy; zaznaczone są potem zebrane razem"},
-        "regime": "most marked are wrong when share x hit_rate < (100 - share) x false_alarm",
+        "regime": "most marked are wrong when share is small",
         "good_for": ["base rate", "false positive", "Bayes", "screening test", "medical test", "spam filter", "how many out of 1000", "conditional probability",
                      "test na chorobę", "fałszywy alarm", "wynik dodatni", "ilu na tysiąc", "prawdopodobieństwo", "badanie przesiewowe"],
         "shape": ["population", "part of a whole", "counting"],
@@ -208,7 +209,7 @@ class ValuesMeanMedian(Box):
                  "pl": "Średnia to punkt równowagi wartości, a mediana to wartość środkowa: ktoś bardzo daleko przesuwa średnią, a mediany prawie nie."},
         "always": {"en": "one mark per value",
                    "pl": "każda wartość to jeden znak na tej samej skali; średnia to punkt równowagi, mediana ma tyle samo wartości po obu stronach"},
-        "regime": "extra_times from 10: the mean is above almost everybody",
+        "regime": "extra_times from 10: the mean is above nearly all",
         "good_for": ["average", "median", "mean", "outlier", "income", "skewed data", "average salary", "typical value",
                      "średnia", "mediana", "zarobki", "średnia krajowa", "wartość odstająca", "przeciętny"],
         "shape": ["values on a scale", "balance", "outlier"],
@@ -340,6 +341,7 @@ class ValuesMeanMedian(Box):
 
 
 class SelectionPressure(Box):
+    sides = {"ordinary_name": BLUE, "tough_name": ORANGE, None: (RED,)}
     manifest = {
         "id": "selection_pressure",
         "title": {"en": "Selection: who is left over", "pl": "Selekcja: kto zostaje"},
@@ -347,7 +349,7 @@ class SelectionPressure(Box):
                  "pl": "Nikt się nie dostosowuje: kto jest odporniejszy, częściej przeżywa, i tak z rundy na rundę zmienia się udział obu grup."},
         "always": {"en": "it starts full",
                    "pl": "nikt się nie zmienia; na początku jest pełno; ci, którzy lepiej znoszą nacisk, stanowią coraz większą część"},
-        "regime": "a group shrinks when (1 - deaths) x (1 + growth) < 1",
+        "regime": "shrinks when (1 - deaths) x (1 + growth) < 1",
         "good_for": ["antibiotic resistance", "natural selection", "evolution", "pesticide", "survival of the fittest", "herbicide", "survivorship",
                      "oporność na antybiotyki", "antybiotyk", "bakterie", "dobór naturalny", "ewolucja", "selekcja"],
         "shape": ["population over time", "share that shifts", "selection"],

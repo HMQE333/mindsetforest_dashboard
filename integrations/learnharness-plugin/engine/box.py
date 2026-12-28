@@ -7,6 +7,7 @@ not touch. A box that uses both cannot overlap its own words, whatever the learn
 
 from __future__ import annotations
 
+import contextlib
 import math
 import re
 from functools import lru_cache
@@ -29,6 +30,7 @@ from manimlib.utils.color import hex_to_rgb, rgb_to_hex
 from manimlib.utils.rate_functions import linear, smooth
 import text as _type
 from text import THIN, Label, clean, label, language, reading, sized, text_width  # noqa: F401
+from hues import color_word, colors_in, is_gone, name_color, only_color
 from units import after_number, is_counted
 
 # --- Palette -----------------------------------------------------------------------------------
@@ -71,8 +73,46 @@ def set_theme(name: str) -> None:
     _theme = name
 
 
+# {a role: the color it has in the picture that is being drawn}, where a name says another one than the box gives it.
+_dress: dict = {}
+
+
+def dressed(color):
+    return _dress.get(str(color), color) if _dress and not isinstance(color, (_Real, _Empty)) else color
+
+
+@contextlib.contextmanager
+def wearing(sides, p):
+    """`sides`: {a text parameter: the role that its thing is drawn in}, `None`: the roles of things without a name of their own. While this holds a thing
+    that is called "red" is drawn in red wherever the box says BLUE, and what had red before gives way."""
+    global _dress
+    names = {role: name_color(clean(p[key])) for key, role in (sides or {}).items() if key is not None}
+    if not any(names.values()):
+        yield
+        return
+    taken = {color_word(_plain_rgb(tone)) for tone in names.values() if tone}
+    roles, out = [*names, *(sides.get(None) or ())], {}
+    spare = [c for c in SERIES if c not in roles and color_word(_plain_rgb(c)) not in taken]
+    tones = []
+    for role in roles:
+        tone = names.get(role)
+        if tone and tone not in tones:
+            tones.append(tone)
+            out[role] = seen_tone(real(tone))
+        elif tone:              # two things of one color: the second is a darker or a lighter one
+            out[role] = mix(real(tone), real("#000000" if _contrast(real(tone), real("#000000")) > 6 else "#FFFFFF"), 0.35)
+        elif color_word(_plain_rgb(role)) in taken and spare:
+            out[role] = spare.pop(0)
+    before, _dress = _dress, {str(k): v for k, v in out.items()}
+    try:
+        yield
+    finally:
+        _dress = before
+
+
 def shown(color) -> str:
     """The color that is really drawn in the current theme for one that a box names."""
+    color = dressed(color)
     return str(color) if _theme == "dark" or isinstance(color, _Real) else _on_light(str(color).upper())
 
 
@@ -103,9 +143,86 @@ def _lab(color: str) -> np.ndarray:
 
 def mix(a, b, share) -> str:
     """The color a `share` (0..1) of the way from a to b."""
+    a, b = dressed(a), dressed(b)
     pa, pb = _plain_rgb(a), _plain_rgb(b)
     out = "#" + "".join(f"{int(round(255 * v)):02X}" for v in pa + (pb - pa) * min(max(float(share), 0), 1))
     return _Real(out) if isinstance(a, _Real) and isinstance(b, _Real) else out
+
+
+class _Empty(str):
+    """What is not there has no color: `part_fill` draws an empty outline. Whatever does not know that sees a quiet grey."""
+
+
+EMPTY = _Empty(MUTED)
+
+
+def _contrast(one, two) -> float:
+    """1 (the same) to 21 (black on white), as the two are drawn in this theme."""
+    light = []
+    for color in (one, two):
+        rgb = _plain_rgb(shown(color))
+        light.append(float(np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4) @ (0.2126, 0.7152, 0.0722)))
+    return (max(light) + 0.05) / (min(light) + 0.05)
+
+
+def ink_on(color) -> str:
+    """BG or INK: the one that can be read on a surface of this color."""
+    return INK if isinstance(color, _Empty) or _contrast(color, BG) < min(4.5, _contrast(color, INK)) else BG
+
+
+def readable(color) -> str:
+    """The color, or INK where words in it could not be read on the page: the name of something black on a dark page."""
+    return color if _contrast(color, BG) >= 3 else INK
+
+
+def seen_tone(color) -> str:
+    """For a shape without an edge: black on a dark page, or white on a light one, as far from the page as it takes to see it."""
+    return next((c for c in (mix(color, real(shown(INK)), k / 20) for k in range(0, 12)) if _contrast(c, BG) >= 1.6), color) if isinstance(color, _Real) else color
+
+
+def faded(color, share=0.62) -> str:
+    """The color of a part that stands back, still told by its hue."""
+    if isinstance(color, _Empty):
+        return color
+    return mix(color, real(shown(PANEL)), 0.35 * share / 0.62) if isinstance(color, _Real) else mix(color, PANEL, share)
+
+
+def named_colors(names, others=(), palette=None) -> list:
+    """A color for each of these names, true to what they say. "red light" is red and "darkness" nearly black (`real` ones, the same on every page), what is
+    gone or missing is EMPTY, the others take the palette in order, without the hues that already mean something. `others`: the names in
+    the other half of a comparison; whatever has the same name there gets the same color here."""
+    key = lambda name: clean(name).casefold()       # noqa: E731
+    mine, theirs, palette = [key(n) for n in names], [key(n) for n in others], list(palette or SERIES)
+    lists = sorted([mine, theirs], key=lambda one: (-len(one), one)) if theirs else [mine]
+    every, out, given = list(dict.fromkeys(n for one in lists for n in one)), {}, {}
+    for name in every:
+        if is_gone(name):
+            out[name] = EMPTY
+        elif tone := name_color(name):          # a second red thing is a lighter or a darker red
+            many = given[tone] = given.get(tone, -1) + 1
+            light = _contrast(real(tone), real("#000000")) > 6
+            out[name] = mix(real(tone), real("#000000" if light == bool(many % 2) else "#FFFFFF"), min(0.32 * ((many + 1) // 2), 0.7)) if many else real(tone)
+    free = [c for c in palette if not _spoken_of(c, every)] or palette
+    for name in every:
+        if name not in out:
+            beside = {out.get(n) for one in lists if name in one for n in one}
+            out[name] = next((c for c in free if c not in out.values()), None) or next((c for c in [*free, *palette] if c not in beside), free[len(out) % len(free)])
+    return [out[n] for n in mine]
+
+
+def _spoken_of(color, names) -> bool:
+    """Whether one of these names speaks of the hue of a color, so that nothing else may have it."""
+    return color_word(_plain_rgb(color)) in {color_word(_plain_rgb(c)) for n in names for c in ([name_color(n)] if name_color(n) else colors_in(n))}
+
+
+def free_color(names, *wanted) -> str:
+    """The first of these colors, or else of SERIES, that none of the names speaks of."""
+    return next((c for c in (*wanted, *SERIES) if not _spoken_of(c, names)), wanted[0])
+
+
+def said_colors(names) -> list:
+    """Only what the names say: a color, EMPTY, or None where the box chooses."""
+    return [c if isinstance(c, (_Real, _Empty)) else None for c in named_colors(names)]
 
 
 # Every color of every shape passes through this one name when it is set.
@@ -113,6 +230,7 @@ _plain_rgb = _mobjects.color_to_rgb
 
 
 def _themed_rgb(color):
+    color = dressed(color)
     if _theme == "dark" or isinstance(color, _Real):
         return _plain_rgb(color)
     return _plain_rgb(shown(color if isinstance(color, str) and color.startswith("#") else rgb_to_hex(_plain_rgb(color))))
@@ -578,6 +696,16 @@ def polygon(points, color=BLUE, opacity=0.3, stroke=0.0, stroke_color=None) -> V
     return mob
 
 
+def part_fill(points, color=BLUE, opacity=0.92) -> VMobject:
+    """A closed filled shape of a named part, with what its color asks for: only a dashed outline where nothing is (EMPTY), and an edge where
+    the color is nearly that of the page, as darkness is on a dark one."""
+    if isinstance(color, _Empty):
+        pts = np.asarray(points, dtype=float)[:, :2]
+        return VGroup(*(dashed(a, b, color, 2.5, 0.1) for a, b in zip(pts, np.roll(pts, -1, 0)) if np.hypot(*(b - a)) > 1e-3))
+    edge = _contrast(color, BG) < 1.6
+    return polygon(points, color, opacity, 2.5 if edge else 0, MUTED if edge else None)
+
+
 def ellipse(at, rx, ry=None, color=BLUE, opacity=1.0, stroke=0.0, stroke_color=None) -> VMobject:
     n, ry = 8, rx if ry is None else ry
     angle = np.linspace(0, 2 * np.pi, 2 * n + 1)
@@ -739,6 +867,9 @@ def brace(a, b, color=MUTED, size=0.18, width=2.5) -> VMobject:
     return segments([(a, a + up / 2, m + up / 2, m + up), (m + up / 2, b + up / 2, b)], color, width)
 
 
+_type.INK_OF = lambda color: readable(dressed(color)) if dressed(color) is not color else color
+
+
 def title(text) -> Label:
     """The box's heading, in the strip above BODY: one line, or two smaller ones in the compact view."""
     text, width = clean(text), 2 * BODY.x1 - 0.4
@@ -770,8 +901,11 @@ def legend(entries, area: Area, size=0.3) -> VGroup:
         for i, w in zip(row, widths):
             text, color = entries[i]
             name = label(text, size, INK, at=(x + 0.42, place.cy), width=w - 0.62, align="left")
-            name.stands_for = color         # studio.curves: this is the name of the curve of that color
-            out.add(line([(x, place.cy), (x + 0.32, place.cy)], color, 6), name)
+            name.stands_for = dressed(color)         # studio.curves: this is the name of the curve of that color
+            if isinstance(color, _Empty) or _contrast(color, BG) < 1.6:      # what is not there, or as dark as the page: a small field with an edge
+                out.add(part_fill([(x, place.cy - 0.09), (x + 0.32, place.cy - 0.09), (x + 0.32, place.cy + 0.09), (x, place.cy + 0.09)], color), name)
+            else:
+                out.add(line([(x, place.cy), (x + 0.32, place.cy)], color, 6), name)
             x += w
     return out
 
@@ -892,6 +1026,31 @@ def in_air(name: str) -> VMobject:
     """Draws nothing. A part that lay on something at the start is in the air in this picture, and is meant to be: thrown, falling, afloat."""
     mob = VMobject()
     mob.in_the_air = str(name)
+    return mob
+
+
+def keep_apart(*names) -> list:
+    """Draws nothing. The named parts are solid: in no picture of the film does one reach into another."""
+    out = []
+    for k, one in enumerate(names):
+        for other in names[k + 1:]:
+            mob = VMobject()
+            mob.must_be_apart = (str(one), str(other))
+            out.append(mob)
+    return out
+
+
+def keep_inside(name: str, holder: str) -> VMobject:
+    """Draws nothing. The first part stays whole within the second one: a grain in its pot."""
+    mob = VMobject()
+    mob.must_be_inside = (str(name), str(holder))
+    return mob
+
+
+def shows_state(**values) -> VMobject:
+    """Draws nothing. "This picture is the one for load = 3": the check compares the numbers that stand in it with the facts for these values."""
+    mob = VMobject()
+    mob.is_state = {str(k): (float(v) if isinstance(v, (int, float, np.number)) and not isinstance(v, bool) else v) for k, v in values.items()}
     return mob
 
 
@@ -1230,7 +1389,7 @@ class Plot:
 
     def curve(self, xs, ys, color=BLUE, width=5, opacity=1.0) -> VMobject:
         if Plot.noted is not None and width >= 4 and opacity > 0.6 and color != FAINT:
-            Plot.noted.append((self, np.asarray(xs, dtype=float), np.asarray(ys, dtype=float), color))
+            Plot.noted.append((self, np.asarray(xs, dtype=float), np.asarray(ys, dtype=float), dressed(color)))
         runs = self.runs(np.asarray(xs, dtype=float), np.asarray(ys, dtype=float))
         if self.beneath and width >= 4 and opacity > 0.6:
             runs = [piece for run in runs for piece in self._opened(run)]
@@ -1361,6 +1520,8 @@ class Box:
     """One visualization with parameters. Subclasses set `manifest` and `build`, usually `animate` too."""
 
     manifest: dict = {}
+    # {a text parameter: the role its thing is drawn in}, for `wearing`: its color follows its name where that says one.
+    sides: dict = {}
     # The other side of a comparison, or None. A box with a "ghost" list draws it faint, still, from the
     # first frame, and writes both names, unless versus.halves.
     versus: "Versus | None" = None
@@ -1492,16 +1653,24 @@ def drawing_remarks(mobjects) -> list[str]:
         out.append(f"without its words the drawing takes only {100 * share:.0f}% of the picture: the place that answers the question should fill at least a third; "
                    "draw it larger, with fewer and shorter words")
     neutral = [np.array(hex_to_rgb(shown(c))) for c in (INK, MUTED, FAINT, PANEL, BG, GHOST)]
-    far = []
+    far, lost = [], []
     for mob in (m for part in mobjects for m in part.get_family() if isinstance(m, Label) and len(m.submobjects)):
         color = np.array(hex_to_rgb(shown(mob.tint)))
-        if re.search(r"\d|:", mob.text) or len(mob.text) < 3 or any(np.abs(color - n).max() < 0.02 for n in neutral):
+        reads = re.search(r"\d", mob.text) and re.search(r"[^\W\d_]{3}", mob.text)
+        if re.search(r"\d|:", mob.text) and not reads or len(mob.text) < 3 or any(np.abs(color - n).max() < 0.02 for n in neutral):
             continue
         x0, y0, x1, y1 = (*mob.get_corner((-1, -1, 0))[:2], *mob.get_corner((1, 1, 0))[:2])
         away = [(float(np.hypot(max(lo[0] - x1, x0 - hi[0], 0), max(lo[1] - y1, y0 - hi[1], 0))), np.abs(c - color).max() < 0.02) for lo, hi, c, *_ in parts]
         own = min((d for d, same in away if same), default=0.0)
+        if reads:
+            if own > 2.2 and min(d for d, _ in away) < 0.6:
+                lost.append(f'"{mob.text[:30]}" ({own:.1f} units)')
+            continue
         if own > 1.5 and min(d for d, _ in away) > 0.5:
             far.append(f'"{mob.text[:30]}" ({own:.1f} units)')
+    if lost:
+        out.append("read-outs that stand under another thing than the one in their color: " + ", ".join(lost[:3]) + ": write a number beside what it measures, in the same half or row, with the name of that thing in its words, "
+                   "and give the others a number of their own (0 is one)")
     if far:
         out.append("words that stand away from what is drawn in their color: " + ", ".join(far[:4]) + ": "
                    "write each name at its place, or join them with a thin line; the same goes for every other name in a list beside the drawing")
@@ -1525,4 +1694,4 @@ def _covered(apart, small, big) -> float:
     return (small ** 2 * (a - math.sin(2 * a) / 2) + big ** 2 * (b - math.sin(2 * b) / 2)) / (math.pi * small ** 2)
 
 
-__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "lru_cache", "rgb_to_hex", "hex_to_rgb", "Any", "Callable", "Iterable", "after_number", "is_counted", "axis_problems", "pile_problems", "drawing_remarks", "contacts", "contact_problems", "gap_between", "TOUCHES", "resting")]
+__all__ = [n for n in dir() if not n.startswith("_") and n not in ("annotations", "headless", "lru_cache", "rgb_to_hex", "hex_to_rgb", "Any", "Callable", "Iterable", "after_number", "is_counted", "axis_problems", "pile_problems", "drawing_remarks", "contacts", "contact_problems", "gap_between", "TOUCHES", "resting", "contextlib", "dressed", "color_word", "colors_in", "is_gone", "name_color", "only_color")]

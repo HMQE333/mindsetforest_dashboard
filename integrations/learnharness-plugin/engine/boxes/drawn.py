@@ -6,7 +6,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import ease, same_scale
+from boxes.common import colors_of, ease, same_scale
 from boxes.placing import along, beside
 
 
@@ -25,7 +25,7 @@ class TrueSize(Box):
                  "pl": "Rzeczy obok siebie w prawdziwej skali, a najmniejsza narysowana jeszcze raz w największej."},
         "always": {"en": "one scale; sizes are widths, of posts heights",
                    "pl": "wszystkie w jednej skali; liczba to szerokość, a przy słupku wysokość"},
-        "regime": "under 12% apart, or 10 times: a detail is enlarged; not for amounts (bars), over 300 times: scale_ladder",
+        "regime": "not for amounts (bars), nor over 300 times: scale_ladder",
         "good_for": ["true size", "compare two objects", "how big is it", "Sun and Moon", "size of planets", "pizza sizes", "screen sizes", "coin", "optical illusion of size", "height of buildings",
                      "prawdziwy rozmiar", "wielkość", "która większa", "dwie rzeczy obok siebie", "Ziemia i Księżyc", "średnica", "rozmiar pizzy", "przekątna", "złudzenie wielkości", "wysokość"],
         "shape": ["two things", "true scale", "enlarged detail"],
@@ -74,6 +74,7 @@ class TrueSize(Box):
             stage, self.lens = stage.split(0.6 if narrow() else 0.62, 0.5)
             side = min(self.lens.h - (0 if narrow() else 1.0), self.lens.w)
             self.lens = Area(self.lens.cx - min(self.lens.w, side * 1.5) / 2, self.lens.cy - side / 2, self.lens.cx + min(self.lens.w, side * 1.5) / 2, self.lens.cy + side / 2)
+        self.tints = [seen_tone(c) for c in colors_of(self, p, "names", palette=[*self.COLORS, *SERIES[3:]])]
         foot, place = stage.cut("bottom", 1.75 if max(len(clean(n)) for n, _ in things) > 9 and narrow() else 1.2, 0.15)
         gap = 0.7 if len(sizes) == 2 else 0.5
         least = min(2.5 if len(sizes) == 3 else 2.9, (place.w - gap * (len(sizes) - 1)) / len(sizes))
@@ -88,14 +89,14 @@ class TrueSize(Box):
             x += slot + gap
         self.ground = place.y0 + max((place.h - max(self.high)) / 2, 0) * (0 if p.form == "post" else 0.6)
         self.base = [title(p.title), segments([[(stage.x0, self.ground), (stage.x1, self.ground)]], MUTED, 2.5)]
-        for (name, size), x, slot, color in zip(things, self.at, slots, self.COLORS):
+        for (name, size), x, slot, color in zip(things, self.at, slots, self.tints):
             here = Area(x - slot / 2 - gap * 0.4, foot.y0, x + slot / 2 + gap * 0.4, self.ground - 0.1)
-            word = label(name, 0.36, color, width=here.w, height=here.h - sized(0.34) * 1.4, weight="SemiBold")
+            word = label(name, 0.36, readable(color), width=here.w, height=here.h - sized(0.34) * 1.4, weight="SemiBold")
             row = sized(0.36) * 1.25
             low = here.y1 - (max(math.ceil(word.get_height() / row - 0.15), 1) * row if len(word.submobjects) else 0)
             self.base += [word.shift(np.array([x, (here.y1 + low) / 2, 0.0])), label(amount(size, p.unit, here.w, 0.34), 0.34, INK, at=(x, low - sized(0.34) * 0.75), width=here.w)]
         self.first, self.last = sizes.index(self.big), sizes.index(self.small)
-        self.base += [self._thing(p, x, w, h, color) for x, w, h, color in zip(self.at, self.wide, self.high, self.COLORS)]
+        self.base += [self._thing(p, x, w, h, color) for x, w, h, color in zip(self.at, self.wide, self.high, self.tints)]
 
     def _thing(self, p, x, w, h, color, opacity=0.55, stroke=3):
         y = self.ground
@@ -110,7 +111,7 @@ class TrueSize(Box):
         w, h = self.wide[self.last], self.high[self.last]
         start, end = self.at[self.last], self.at[self.first] if p.form == "post" else self.at[self.first] - self.wide[self.first] / 2 + w / 2
         lift = 0 if p.form != "disc" else (self.high[self.first] - h) / 2 * u
-        return [self._thing(p, start + (end - start) * u, w, h, self.COLORS[self.last], 0.12, 5).shift(np.array([0, lift, 0]))]
+        return [self._thing(p, start + (end - start) * u, w, h, self.tints[self.last], 0.12, 5).shift(np.array([0, lift, 0]))]
 
     def _times(self, p):
         """How many times the detail is enlarged, against the picture beside it."""
@@ -122,7 +123,7 @@ class TrueSize(Box):
 
     def _detail(self, p, u):
         """The lens: it opens at the place that it enlarges."""
-        a, small, big = self.lens, self.COLORS[self.last], self.COLORS[self.first]
+        a, small, big = self.lens, self.tints[self.last], self.tints[self.first]
         times = float(f"{self._times(p):.1g}") if self.kind == "small" else self._times(p)
         x = self.at[self.last] if self.kind == "small" else self.at[self.first] + (0 if p.form == "post" else self.wide[self.first] / 2)
         y = self.ground + (self.high[self.last] / 2 if self.kind == "small" else self.high[self.first] if p.form == "post" else self.high[self.first] / 2)
@@ -214,6 +215,7 @@ def _bends(points, off=0.003):
 
 
 class StreamPast(Box):
+    sides = {"stream_name": BLUE, "obstacle_name": ORANGE, None: (YELLOW, RED)}
     manifest = {
         "id": "stream_past",
         "title": {"en": "A stream meets something in its way", "pl": "Strumień trafia na przeszkodę"},
@@ -221,7 +223,7 @@ class StreamPast(Box):
                  "pl": "Wiele naraz leci obok siebie i trafia na jedną przeszkodę: co stanie się z każdym, zależy od tego, jak blisko niej przechodzi."},
         "always": {"en": "all come from the left, alike, evenly spread",
                    "pl": "wszystkie nadlatują z lewej, jednakowe, równo rozłożone, każda osobno; przekrój przez środek"},
-        "regime": "repels: with size 1 and an odd count one is sent back, nearly all go straight; not for holes: sieve_by_size",
+        "regime": "repels: with size 1 and an odd count one is sent back; not for holes: sieve_by_size",
         "good_for": ["alpha particles", "Rutherford scattering", "gold foil", "air around a wing", "water around a stone", "crowd around a pillar", "shadow", "shielding", "rain on a post", "wind behind a building", "comet and solar wind",
                      "cząstki alfa", "doświadczenie Rutherforda", "złota folia", "opływ", "woda wokół kamienia", "tłum wokół słupa", "cień", "osłona", "przeszkoda", "zderzenie", "rozpraszanie", "odbicie"],
         "shape": ["many particles", "obstacle", "paths", "rare hit"],
@@ -363,6 +365,7 @@ class StreamPast(Box):
 
 
 class PushedDivider(Box):
+    sides = {"left_name": BLUE, "right_name": ORANGE, "divider_name": YELLOW}
     manifest = {
         "id": "pushed_divider",
         "title": {"en": "What stands between two rooms gives way", "pl": "Przegroda między dwiema komorami"},
@@ -514,7 +517,7 @@ class WheelAndCatch(Box):
         "title": {"en": "A wheel and its catch", "pl": "Koło z zapadką"},
         "says": {"en": "A catch between the teeth decides whether the wheel may turn.",
                  "pl": "Zapadka między zębami decyduje, czy koło może się obrócić."},
-        "always": {"en": "what is caught stands, tooth against catch; what trips the catch is not drawn",
+        "always": {"en": "what is caught stands; what trips the catch is not drawn",
                    "pl": "co złapane, to stoi, ząb oparty o zapadkę; nie widać, co ją uruchamia"},
         "regime": "WEIGHT on a rope: ratchet lifts it and lets go, escapement (clock) half a tooth a tick, rail (lift) its rope breaks; without catch it FALLS. reel: no weight, a hand pulls out a belt or cord, the catch STOPS it, else more comes out",
         "good_for": ["escapement", "pendulum clock", "what ticks in a clock", "ratchet", "winch", "jack", "lift brake", "elevator safety", "why the lift does not fall", "seat belt lock", "dog lead", "tape measure", "hose reel", "one-way mechanism", "zip tie",

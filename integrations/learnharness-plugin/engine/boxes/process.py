@@ -6,6 +6,7 @@ import numpy as np
 
 from box import *
 from boxes.common import ease, two_words
+from hues import COLORS
 
 
 class CallStack(Box):
@@ -16,7 +17,7 @@ class CallStack(Box):
                  "pl": "Każde wywołanie otwiera następne i czeka; od najgłębszego wyniki wracają w górę, jeden po drugim."},
         "always": {"en": "until the one it made returns",
                    "pl": "każde wywołanie czeka, aż wróci to, które samo otworzyło; wyniki wracają w odwrotnej kolejności"},
-        "regime": "moment up to the number of calls goes down, then back",
+        "regime": "moment up to the number of calls: down, then back",
         "good_for": ["recursion", "call stack", "factorial", "function calls", "nested tasks", "delegation", "divide and conquer",
                      "rekurencja", "silnia", "stos wywołań", "zagnieżdżenie", "funkcja woła funkcję", "programowanie"],
         "shape": ["nesting", "there and back", "waiting"],
@@ -282,19 +283,6 @@ class TemplateCopy(Box):
         scene.play(live.to(max(self.end, 0.0), 4.4, linear))
 
 
-# What a thing is called says its color, where it says one. Whole words only: "białko" and "szarpie" name no color.
-_COLORS = [(re.compile(rf"\b(?:{words_})\b", re.I), re.compile(rf"\b(?:{verbs})\b", re.I), hex_) for words_, verbs, hex_ in (
-    (r"zielon\w*|zieleń|green", r"(?:z|za|po)?ziele(?:ni|nie)\w*", "#4CA64C"),
-    (r"czerwon\w*|czerwień|red", r"(?:s|za|po)?czerwien\w*|reddens", "#D94A44"),
-    (r"niebiesk\w*|blue", r"(?:z|po)?niebieszcz\w*", "#4A8FE0"),
-    (r"żółt\w*|yellow", r"(?:z|po|za)?żółk\w*|yellows", "#F0CB3C"),
-    (r"pomarańczow\w*|orange", r"(?:s)?pomarańczowi\w*", "#EE8A32"),
-    (r"fiolet\w*|purple|violet", r"(?:s|z)?fiolet?owi\w*", "#9660C8"),
-    (r"różow\w*|pink", r"(?:z|po|za)?różowi\w*", "#EE8FB4"),
-    (r"brązow\w*|brown", r"(?:z|po|za)?brązowi\w*|(?:z)?brunatni\w*|browns", "#8C5E3A"),
-    (r"czarn(?:y|a|e|ego|ej|ą|ym|ych|o)|czerń|black", r"(?:s|po|za)?czerni\w*|blackens", "#0B0B0D"),
-    (r"biał(?:y|a|e|ego|ej|ą|ym|ych)|biel|biało|white", r"(?:z|po)?biel(?:e|a)\w*|whitens", "#F6F6F2"),
-    (r"szar(?:y|a|e|ego|ej|ą|ym|ych|ość|o)|grey|gray", r"(?:po|z)?szarz\w*", "#8E9299"))]
 _NEUTRAL = "#8391A5"
 UNSURE = "unsure"
 _DENIED = re.compile(r"\b(?:nie|bez|już|traci|z|od|ze|not|no|never|without|loses|from|than)\b", re.I)
@@ -308,7 +296,7 @@ _PART = re.compile(r"\b(?:reszt\w*|częś\w+|tylko|brzeg\w*|środek|środku|skó
 def color_named(text):
     """The one color that these words give a thing, or None: none is named, several are, or one is denied or lost."""
     said = clean(text)
-    found = [hex_ for noun, verb, hex_ in _COLORS if noun.search(said) or verb.search(said)]
+    found = [hex_ for noun, verb, hex_ in COLORS if noun.search(said) or verb.search(said)]
     return found[0] if len(found) == 1 and not _DENIED.search(said) else None
 
 
@@ -316,8 +304,8 @@ def color_after(stage, change):
     """What a stage does to the color of the thing: a color, None when it does nothing to it, UNSURE when it does something that these words
     leave open. "wax on yellow" and "red cells arrive" speak of a color that is not the thing's own."""
     stage, change = clean(stage), clean(change)
-    found = [(noun, verb, hex_) for noun, verb, hex_ in _COLORS if noun.search(change) or verb.search(change)]
-    bath = [hex_ for noun, verb, hex_ in _COLORS if noun.search(stage) or verb.search(stage)]
+    found = [(noun, verb, hex_) for noun, verb, hex_ in COLORS if noun.search(change) or verb.search(change)]
+    bath = [hex_ for noun, verb, hex_ in COLORS if noun.search(stage) or verb.search(stage)]
     if not found:
         if _PART.search(change) and (bath or _COLORING.search(stage)):
             return UNSURE
@@ -338,7 +326,7 @@ def colors_through(start, stages, changes, end, amount=False):
     """The color of the thing at the start, after every stage and at the end; None where none is known. Right or none at all: a color that is carried on
     after a stage that did something else to it says something untrue, and so does one that is suddenly gone. `amount`: what is
     left of light or water does not have the color of what it is in."""
-    names = [UNSURE if color_named(name) is None and (any(noun.search(clean(name)) for noun, *_ in _COLORS) or _COLORING.search(clean(name))) else color_named(name) for name in (start, end)]
+    names = [UNSURE if color_named(name) is None and (any(noun.search(clean(name)) for noun, *_ in COLORS) or _COLORING.search(clean(name))) else color_named(name) for name in (start, end)]
     after = [color_after(*pair) for pair in zip(stages, changes)]
     if UNSURE in [*names, *after]:
         return [None] * (len(after) + 1), None
@@ -356,7 +344,7 @@ class ProcessSteps(Box):
                  "pl": "Jedna rzecz przechodzi kolejne etapy; za każdym widać, co z niej zostało i co się w niej zmieniło."},
         "always": {"en": "one thing in this order; its color is drawn only when every stage tells it",
                    "pl": "jedna rzecz przechodzi etapy w tej kolejności; wraca tylko tam, gdzie narysowano drogę powrotną"},
-        "regime": "offices, procedures, data; a stretch where shape or place changes. moment k holds it after stage k",
+        "regime": "offices, data; a stretch where shape or place changes. moment k holds it after stage k",
         "good_for": ["process", "stages", "how it is made", "digestion", "signal path", "recipe", "from raw to finished", "law making", "procedure", "appeal",
                      "proces", "etapy", "jak powstaje", "trawienie", "krok po kroku", "przetwarzanie", "droga ustawy", "procedura", "odwołanie", "ile zostaje"],
         "shape": ["sequence", "transformation step by step", "one way"],

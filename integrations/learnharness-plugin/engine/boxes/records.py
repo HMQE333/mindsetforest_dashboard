@@ -24,7 +24,7 @@ class LinkedRecords(Box):
         "title": {"en": "Entries that seal each other", "pl": "Wpisy, które się pieczętują"},
         "says": {"en": "Every entry carries the mark before it: change one and its mark no longer fits, mend that and the next one does not, to the very end.",
                  "pl": "Każdy wpis nosi znak poprzedniego: zmień jeden, a jego znak przestaje pasować; popraw go, a nie pasuje następny, i tak do końca."},
-        "always": {"en": "a mark comes from the words and the mark before; others hold a copy of the last",
+        "always": {"en": "a mark comes from the words and the mark before",
                    "pl": "znak wpisu liczy się z jego słów i ze znaku poprzedniego; inni mają kopię ostatniego znaku"},
         "regime": "a mark redone moves the misfit on; all redone: only the copy tells",
         "good_for": ["blockchain", "tamper evidence", "git history", "audit log", "chain of custody", "ledger", "why it cannot be forged", "hash", "checksum",

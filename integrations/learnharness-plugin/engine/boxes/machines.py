@@ -19,7 +19,7 @@ class MeshingRows(Box):
                  "pl": "W środku suwaka klin rozchyla dwa rzędy, a ścianki je ściskają, więc każda część zaczepia się między dwiema z drugiego rzędu."},
         "always": {"en": "hooked behind the slider, apart ahead of it; no sideways pull frees them",
                    "pl": "za suwakiem części są spięte, przed nim osobno; ciągnięcie w bok nie wyrywa spiętej części"},
-        "regime": "position > start joins, < start opens; not for pairs that fit each other: template_copy",
+        "regime": "position > start joins, < opens; not for pairs that fit: template_copy",
         "good_for": ["zip", "zipper", "zip bag", "seam", "interlocking", "what is inside the slider", "opening and closing",
                      "suwak", "zamek błyskawiczny", "ekspres w kurtce", "woreczek strunowy", "zazębienie", "co jest w środku suwaka", "rozpinanie"],
         "shape": ["two rows joined", "moving part", "wedge", "inside of a thing"],
@@ -136,12 +136,13 @@ class MeshingRows(Box):
 
 
 class LeverBalance(Box):
+    sides = {"left_name": BLUE, "right_name": ORANGE, None: (YELLOW,)}
     manifest = {
         "id": "lever_balance",
         "title": {"en": "A lever: weight times distance", "pl": "Dźwignia: ciężar razy odległość"},
         "says": {"en": "What counts is weight times distance from the pivot: the side with more of it goes down, equal sides stay level.",
                  "pl": "Liczy się ciężar razy odległość od podpory: strona, która ma tego więcej, opada, a równe trzymają poziom."},
-        "always": {"en": "a stiff weightless beam, one weight or push on each side",
+        "always": {"en": "a weightless beam, one weight or push on each side",
                    "pl": "sztywna belka na jednej podporze, po jednym ciężarze z każdej strony; sama belka nic nie waży"},
         "regime": "TIPS to the larger weight x arm, level when equal; not for both on one side",
         "good_for": ["seesaw", "lever", "crowbar", "scales", "scissors", "pliers", "crane counterweight", "torque", "moment of force", "Archimedes",
@@ -261,6 +262,7 @@ class LeverBalance(Box):
 
 
 class TurningWheels(Box):
+    sides = {"first_name": BLUE, "second_name": ORANGE}
     manifest = {
         "id": "turning_wheels",
         "title": {"en": "Two wheels turn each other", "pl": "Dwa koła obracają się nawzajem"},
@@ -399,7 +401,7 @@ class SieveBySize(Box):
         "title": {"en": "What fits through the holes", "pl": "Co mieści się w otworach"},
         "says": {"en": "A wall with holes: what is smaller than a hole goes through, what is larger stays in front of it.",
                  "pl": "Ściana z otworami: co mniejsze od otworu, przechodzi, co większe, zostaje przed nią."},
-        "always": {"en": "only size decides, not kind or charge",
+        "always": {"en": "only size decides",
                    "pl": "decyduje tylko wielkość, nie rodzaj ani ładunek; nic się nie zmienia; bardzo różne wielkości są narysowane bliżej siebie"},
         "regime": "through when size < hole; not for a wall that chooses by kind",
         "good_for": ["filter", "sieve", "kidney", "coffee filter", "face mask", "water filter", "membrane", "gut wall", "dialysis", "spaghetti strainer", "dust",
@@ -449,7 +451,7 @@ class SieveBySize(Box):
         most, least = min(lane * 0.74, 1.25), 0.13
         power = min(1.0, math.log(most / least) / math.log(big / small)) if big / small > most / least else 1.0
         self.drawn = lambda s: most * (max(s, small * 0.5) / big) ** power        # noqa: E731
-        self.base = [title(p.title)]
+        self.base, self.tints = [title(p.title)], named_colors([name for name, _ in self.things], self.versus.p.names if self.versus and self.versus.halves else ())
         hole = self.drawn(p.hole)
         half = 0.14
         for r in self.lanes:
@@ -457,7 +459,7 @@ class SieveBySize(Box):
             self.base += [card(Area(self.wall - half, r.cy + hole / 2, self.wall + half, high), MUTED, MUTED, 1, 0, 0.05), card(Area(self.wall - half, low, self.wall + half, r.cy - hole / 2), MUTED, MUTED, 1, 0, 0.05)]
         for (name, size), r, k in zip(self.things, self.lanes, range(9)):
             row = Area(names.x0, r.y0, names.x1, r.y1)
-            text = label(name, 0.36, SERIES[k], width=row.w, height=max(r.h - sized(0.32) * 1.35, 0.45), align="left", weight="SemiBold")
+            text = label(name, 0.36, readable(self.tints[k]), width=row.w, height=max(r.h - sized(0.32) * 1.35, 0.45), align="left", weight="SemiBold")
             value = label(amount(size, p.unit), 0.32, MUTED, width=row.w, align="left")
             high = text.get_height() + 0.1 + value.get_height()
             text.shift(np.array([row.x0, r.cy + high / 2 - text.get_height() / 2, 0]))
@@ -490,7 +492,7 @@ class SieveBySize(Box):
                     end = self.wall - 0.17 - d / 2 - step * j
                 x = start + (end - start) * ease(min(max(t * 1.35 - 0.35 * j / count, 0), 1))
                 spots.append((max(x, f.x0 + d / 2), r.cy))
-            parts.append(dots(spots, d / 2, SERIES[k]))
+            parts.append(dots(spots, d / 2, seen_tone(self.tints[k])))
         return parts
 
     def build(self, p):

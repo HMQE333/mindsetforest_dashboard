@@ -5,7 +5,7 @@ import pytest
 import studio
 from conftest import SHELF
 
-WITH_BOTH = [i for i, c in SHELF.builtin.items() if {"unit", "sketch"} <= set(c.manifest["params"])]
+WITH_BOTH = [i for i, c in SHELF.builtin.items() if {"unit", "sketch"} <= set(c.manifest["params"]) and i != "cut_open"]        # a sketch of layers has no scale at all
 
 
 def words(box_id, view, **params):

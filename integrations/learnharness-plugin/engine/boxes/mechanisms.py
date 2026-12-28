@@ -320,7 +320,7 @@ class SameRecipe(Box):
         "title": {"en": "Made the same way and compared", "pl": "Zrobione tak samo i porównane"},
         "says": {"en": "Two texts through one mill, only the results are compared: the same pattern lets in, another one does not.",
                  "pl": "Dwa teksty idą przez ten sam młynek i porównuje się tylko to, co wyszło: taki sam wzór wpuszcza, inny nie."},
-        "always": {"en": "equal texts give equal patterns, one other letter changes about half",
+        "always": {"en": "equal texts, equal patterns; one other letter changes about half",
                    "pl": "jeden przepis dla obu; równe teksty dają równe wzory, a jedna inna litera zmienia około połowy wzoru"},
         "regime": "nobody gets the text back",
         "good_for": ["password check", "login", "hash", "checksum", "digital signature", "integrity of a download", "salted hash", "fingerprint of a file", "forgery",

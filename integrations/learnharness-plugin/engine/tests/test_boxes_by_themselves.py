@@ -247,7 +247,7 @@ def test_what_a_stage_does_to_the_color(stage, change, seen):
 def test_a_color_that_the_words_leave_open_is_drawn_nowhere(params, view):
     b, _, mobs = ready("process_steps", view, start_name="white cloth", **params)
     assert b.tints == [None] * 4 and b.end_tint is None
-    named = {hex_.lower() for *_, hex_ in process._COLORS}
+    named = {hex_.lower() for *_, hex_ in process.COLORS}
     assert not named & {str(m.get_fill_color()).lower() for m in mobs if hasattr(m, "disc")}
 
 

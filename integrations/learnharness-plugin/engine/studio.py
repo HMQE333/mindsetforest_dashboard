@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import colorsys
 import contextlib
 import functools
 import importlib.util
@@ -23,7 +22,9 @@ import box as kit
 import extras
 import fence
 import headless
+import moments
 import shelf
+from hues import color_word, name_color, only_color
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOLD = 0.8                # the final picture stays this long at the end of a film
@@ -202,7 +203,8 @@ def _box(cls, versus=None):
 
 
 def _parts(cls, p, versus=None) -> list:
-    parts = kit.layers(_box(cls, versus).build(p))
+    with kit.wearing(cls.sides, p):
+        parts = kit.layers(_box(cls, versus).build(p))
     if not any(m.family_members_with_points() for m in parts):
         raise ValueError("build returned nothing to draw")
     return parts
@@ -387,10 +389,11 @@ def _play(cls, p, versus, view, out, size, encode, generated) -> float:
             scene.max_seconds = MAX_FILM
             try:
                 box = _box(cls, versus)
-                box.animate(fence.Stage(scene), p)
-                scene.clear()
-                scene.add(*kit.layers(box.build(p)))
-                scene.wait(HOLD)
+                with kit.wearing(cls.sides, p):
+                    box.animate(fence.Stage(scene), p)
+                    scene.clear()
+                    scene.add(*kit.layers(box.build(p)))
+                    scene.wait(HOLD)
                 return writer.close()
             finally:
                 scene.camera.release()
@@ -549,7 +552,7 @@ def course_of(cls, params, generated=False, on_kill=None, versus=None) -> tuple[
             under = kit.resting(self.mobjects, None if not pictures else self.lay) if not pictures or self.lay else {}
             if not pictures:
                 self.lay = {name for name, room in under.items() if room <= kit.TOUCHES}
-            words = frozenset(re.sub(r"[-−\d.,]+", "#", m.text) for m in family if isinstance(m, kit.Label) and m.text and m.get_fill_opacity() > 0.5)
+            words = frozenset(re.sub(r"[-−\d.,]+", "#", m.text) for m in family if isinstance(m, kit.Label) and m.text and moments.seen(m))
             holds = frozenset(m.must_touch for m in family if hasattr(m, "must_touch"))
             pictures.append((float(self.time), places, {n: room for n, room in under.items() if n in self.lay and n not in free}, words, holds))
 
@@ -597,7 +600,7 @@ def course_of(cls, params, generated=False, on_kill=None, versus=None) -> tuple[
                          "that begins when the thing does; a mark that only goes to the next place may leap")
     for (_, before, _, words, holds), (at, after, _, words2, holds2) in zip(pictures, pictures[1:]):
         named = {n for n in before if isinstance(n, str)} ^ {n for n in after if isinstance(n, str)}
-        much = 3 * len(holds ^ holds2) + 2 * min(len(words ^ words2), 3) + len(named) + (3 if any(at == b for _, b, *_ in leaps) else 0)
+        much = 3 * len(holds ^ holds2) + min(len(words ^ words2), 2) + len(named) + (3 if any(at == b for _, b, *_ in leaps) else 0)
         if much:
             changes.append((at, much))
     return wrong[:5], changes
@@ -610,6 +613,37 @@ def turning_points(changes, seconds, most=2) -> list[float]:
         if much >= 2 and 0.05 < at < seconds - 0.02 and all(abs(at - other) >= 0.5 for other in chosen):
             chosen.append(at)
     return sorted(chosen[:most])
+
+
+def moments_of(cls, params, on_kill=None) -> list[str]:
+    """What the numbers and the solid things of a film say against each other on the way: moments.py."""
+    p = kit.normalize(manifest_of(cls), params)
+
+    def play(look):
+        class Looked(headless.BoardScene):
+            def update_frame(self, dt=0, force_draw=False):
+                headless.check_wanted()
+                self.increment_time(dt)
+                if self.time > MAX_FILM:
+                    raise RuntimeError(f"the animation is longer than {MAX_FILM:.0f} s")
+                self.update_mobjects(dt)
+                look(float(self.time), self.mobjects)
+
+            def emit_frame(self):
+                pass
+
+            def wait(self, duration=None, *_, **__):
+                self.update_frame(0)
+                self.increment_time(self.default_wait_time if duration is None else float(duration))
+
+        scene = Looked(160, 90, 12, kit.BG, None, SHAPES["wide"])
+        try:
+            _box(cls).animate(fence.Stage(scene), p)
+        finally:
+            scene.camera.release()
+
+    with _Guarded(True, GENERATED_SECONDS["render"], on_kill), seen_in(cls, "wide"):
+        return moments.looked_at(cls, p, play, lambda: _parts(cls, p))
 
 
 def side_faults(cls, on_kill=None) -> list[str]:
@@ -746,6 +780,8 @@ def fact_rows(cls, many, generated=False, on_kill=None, strict=False, words=Fals
             with speaking(lang, p):
                 if words:
                     rows[-1]["cuts"] = cuts(cls, p)
+                    rows[-1]["tints"], wrong = tints(cls, p)
+                    rows[-1]["warnings"] += wrong
                     rows[-1]["turned"] = turned(cls, p)
                 if course and (seen := curves(cls, p)):
                     rows[-1]["course"] = seen
@@ -891,18 +927,29 @@ def false_sums(texts, english=True, exact=False) -> list[str]:
     return out
 
 
-_HUES = ((15, "red"), (42, "orange"), (68, "yellow"), (165, "green"), (190, "teal"), (250, "blue"), (290, "purple"), (345, "pink"), (361, "red"))
+# Neighbours that somebody may call by one name: a dim white is grey, a dark orange brown.
+_ALIKE = ({"white", "grey", "black"}, {"brown", "orange", "red"}, {"pink", "red", "purple"}, {"teal", "blue", "green"}, {"orange", "yellow"}, {"blue", "purple"})
 
 
-def color_word(rgb) -> str:
-    """What a color is called when somebody speaks of it."""
-    h, s, v = colorsys.rgb_to_hsv(*(float(c) for c in rgb))
-    if v < 0.2:
-        return "black"
-    if s < (0.28 if v > 0.4 else 0.4):
-        return "white" if v > 0.85 else "grey"
-    word = next(name for end, name in _HUES if 360 * h < end)
-    return "brown" if word == "orange" and v < 0.62 else word
+def tints(cls, p) -> tuple[list, list]:
+    """([{"name": a name in the picture, "color": the color its thing has there, or "empty outline"}], [a sentence for each name of a color
+    that is written or drawn in another one])."""
+    try:
+        with seen_in(cls, "wide"):
+            labels = [m for part in _parts(cls, p) for m in part.get_family() if isinstance(m, kit.Label) and m.asked and len(m.submobjects)]
+    except (ValueError, ArithmeticError, IndexError, KeyError, TypeError):      # the picture itself will say what is wrong
+        return [], []
+    neutral, out, wrong = {kit.shown(c) for c in (kit.INK, kit.MUTED, kit.FAINT, kit.PANEL, kit.BG, kit.GHOST)}, {}, []
+    for m in labels:
+        color = getattr(m, "stands_for", m.tint)
+        name = re.sub(r"\s*[:=(].*$|(?<=\w),? [-−+~≈]?\d.*$", "", m.asked).strip()
+        if name and len(re.findall(r"[^\W\d_]", name)) > 1 and (hasattr(m, "stands_for") or isinstance(color, type(kit.EMPTY)) or kit.shown(color) not in neutral and kit._contrast(color, kit.BG) > 1.6):
+            out.setdefault(name[:60], "empty outline" if isinstance(color, type(kit.EMPTY)) else color_word(kit.hex_to_rgb(kit.shown(color))))
+    for name, seen in out.items():
+        means = color_word(kit.hex_to_rgb(name_color(name))) if only_color(name) else seen
+        if means != seen and not any({means, seen} <= group for group in _ALIKE):
+            wrong.append(f'"{name}" is the name of a color, and this picture draws it in {seen}: take a box that shows the color, or name the thing without it')
+    return [{"name": n, "color": c} for n, c in list(out.items())[:24]], wrong
 
 
 def drawn_things(cls, params) -> list[dict]:

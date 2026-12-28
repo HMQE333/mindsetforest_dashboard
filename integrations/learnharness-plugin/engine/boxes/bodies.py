@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import ease, same_scale
+from boxes.common import SKETCH, colors_of, ease, said_a_sketch, same_scale
 from boxes.placing import along, beside
 
 def _power(unit, n):
@@ -15,6 +15,7 @@ def _power(unit, n):
 
 
 class ScaledSolid(Box):
+    sides = {"small_name": BLUE, "big_name": ORANGE, None: (YELLOW, PINK, GREEN)}
     manifest = {
         "id": "scaled_solid",
         "title": {"en": "A body scaled up", "pl": "Ciało powiększone"},
@@ -167,9 +168,9 @@ class CutOpen(Box):
         "title": {"en": "Cut open: what lies inside", "pl": "Przekrój: co jest w środku"},
         "says": {"en": "A body cut through: its layers from the outside in, each as thick as it is.",
                  "pl": "Przecięte ciało: warstwy od zewnątrz do środka, każda tak gruba, jak jest."},
-        "always": {"en": "layers without gaps, equally thick all round, to scale",
-                   "pl": "warstwy leżą jedna pod drugą bez przerw, każda wszędzie jednakowo gruba; grubości w skali"},
-        "regime": "ball: a ball or stem; else flat layers from the top; not for parts side by side",
+        "always": {"en": "it truly has these layers, no gaps, equally thick all round, to scale",
+                   "pl": "rzecz naprawdę składa się z takich warstw; leżą jedna pod drugą bez przerw, każda wszędzie jednakowo gruba"},
+        "regime": "ball=false: flat, from the top; not for a body alike inside, nor parts side by side",
         "good_for": ["inside of the Earth", "layers of the skin", "tree trunk", "tooth", "onion", "cable", "soil", "roof", "wall insulation", "ocean depth", "atmosphere", "planet", "artery", "egg", "how deep",
                      "wnętrze Ziemi", "warstwy skóry", "pień drzewa", "ząb", "cebula", "kabel", "gleba", "dach", "ocieplenie ściany", "głębokość oceanu", "atmosfera", "tętnica", "jajko", "przekrój", "co jest w środku"],
         "shape": ["cross-section", "layers inside", "depth"],
@@ -182,6 +183,7 @@ class CutOpen(Box):
             "reaches": number(0, 100000, 0, "{reach_name}: how deep", "{reach_name}: jak głęboko (0 = nic)", 0.1, wide=True),
             "reach_name": words("reaches here", "What goes in", "Co wchodzi do środka", max=20),
             "highlight": integer(0, 7, 0, "Layer stressed (0 = none)", "Wyróżniona warstwa (0 = żadna)"),
+            **SKETCH,
         },
         "facts": {
             "total": fact("from the outside to the end", "od zewnątrz do końca"), "thickest": fact("the thickest layer", "najgrubsza warstwa"),
@@ -223,7 +225,8 @@ class CutOpen(Box):
     COLORS = (ORANGE, YELLOW, PINK, RED, PURPLE, TEAL, GREEN)
 
     def _setup(self, p):
-        area = body(p).inset(0, 0.05)
+        said, area = said_a_sketch(p, body(p).inset(0, 0.05))
+        self.tints = colors_of(self, p, "layers", palette=[*self.COLORS, BLUE])
         self.sizes = sizes = self._sizes(p)
         total = sum(sizes) or 1.0
         self.edges = np.concatenate([[0], np.cumsum(sizes)]) / total
@@ -232,7 +235,7 @@ class CutOpen(Box):
         reach, area = area.cut("left", (2.2 if narrow() else 3.0) if p.reaches else 0.4, 0.2)
         names, area = area.cut("right", column if narrow() else column - 0.4, 0.45)
         self.reach, self.names, self.area = reach, names, area
-        self.base = [title(p.title)]
+        self.base = [title(p.title), *said]
         share = total / one_axis(p.unit, 0, total)[1]        # in a comparison a thinner body is drawn thinner
         self.area = area if p.ball else Area(area.x0, area.y1 - area.h * share, area.x1, area.y1)
         if p.ball:
@@ -245,16 +248,23 @@ class CutOpen(Box):
         a, b = self.edges[k], min(self.edges[k + 1], shown)
         if b <= a:
             return []
-        color = self.COLORS[k % len(self.COLORS)]
-        tone = mix(BG, color, 0.72 if self.bright[k] else 0.3)
+        color = self.tints[k]
+        own = isinstance(color, type(real("")))        # the color of its name stays itself, on a light page too
+        tone = (color if self.bright[k] else faded(color)) if own else mix(BG, color, 0.72 if self.bright[k] else 0.3)
+        gone = color is EMPTY
         if not p.ball:
             f = self.area
             y0, y1 = f.y1 - f.h * a, f.y1 - f.h * b
-            return [polygon([(f.x0, y0), (f.x1, y0), (f.x1, y1), (f.x0, y1)], tone, 1), line([(f.x0, y0), (f.x1, y0)], color, 3)]
+            if gone:
+                return [part_fill([(f.x0, y0), (f.x1, y0), (f.x1, y1), (f.x0, y1)], color)]
+            return [polygon([(f.x0, y0), (f.x1, y0), (f.x1, y1), (f.x0, y1)], tone, 1), line([(f.x0, y0), (f.x1, y0)], readable(color), 3)]
         r0, r1 = self.r * (1 - a), self.r * (1 - b)
         turn = np.linspace(-np.pi / 2, np.pi / 2, 61)
         ways = np.stack([np.cos(turn), np.sin(turn)], 1)
-        return [band(np.array(self.o) + ways * r0, np.array(self.o) + ways * r1, tone, 1), line(np.array(self.o) + ways * r0, color, 3)]
+        if gone:
+            rim = np.array(self.o) + ways * r0
+            return [segments([rim[i:i + 2] for i in range(0, 60, 3)], color, 2.5)]
+        return [band(np.array(self.o) + ways * r0, np.array(self.o) + ways * r1, tone, 1), line(np.array(self.o) + ways * r0, readable(color), 3)]
 
     def _middle(self, p, k):
         """A place in the layer for the line of its name."""
@@ -272,8 +282,8 @@ class CutOpen(Box):
         names = []
         for k, size in enumerate(self.sizes):
             if shown >= self.edges[k + 1] - 1e-9 and size > 0:
-                color = self.COLORS[k % len(self.COLORS)]
-                names.append((f"{p.layers[k]}: {amount(size, p.unit)}", color if self.bright[k] else MUTED, self._middle(p, k)))
+                color = self.tints[k] if not isinstance(self.tints[k], type(real(""))) else INK
+                names.append((p.layers[k] if p.sketch else f"{p.layers[k]}: {amount(size, p.unit)}", color if self.bright[k] else MUTED, self._middle(p, k)))
         parts += beside(names, self.names, "right", 0.34, 0.1)
         goal = self._goal(p)
         if deep > 0:
@@ -286,7 +296,7 @@ class CutOpen(Box):
             out = p.reaches > self.total * (2 if p.ball else 1) * 1.0001 and deep >= goal - 1e-9
             parts.append(polygon([(x - 0.17, low + 0.02), (x + 0.17, low + 0.02), (x, low - 0.2)], INK, 1) if out else dot((x, low), 0.12, INK))
             if deep >= goal - 1e-9:
-                parts += beside([(f"{p.reach_name}: {amount(p.reaches, p.unit)}" if clean(p.reach_name) else amount(p.reaches, p.unit), INK, (x, low))], self.reach, "left", 0.36)
+                parts += beside([(p.reach_name if p.sketch else f"{p.reach_name}: {amount(p.reaches, p.unit)}" if clean(p.reach_name) else amount(p.reaches, p.unit), INK, (x, low))], self.reach, "left", 0.36)
         return parts
 
     def _goal(self, p):
@@ -307,14 +317,15 @@ class CutOpen(Box):
 
 
 class FloatingBody(Box):
+    sides = {"body_name": ORANGE, "liquid_name": BLUE, None: (RED, GREEN)}
     manifest = {
         "id": "floating_body",
         "title": {"en": "How deep it floats", "pl": "Jak głęboko pływa"},
         "says": {"en": "A body sinks in until it has pushed aside its own weight of liquid; if that never happens, it goes to the bottom.",
                  "pl": "Ciało zanurza się, aż wyparta przez nie ciecz waży tyle co ono; jeśli to się nie stanie, idzie na dno."},
-        "always": {"en": "still liquid; an upright watertight block",
+        "always": {"en": "still liquid; a watertight block",
                    "pl": "spokojna ciecz z otwartą powierzchnią; prosty klocek, pełny albo pusty w środku, szczelny"},
-        "regime": "floats when density x (1 - hollow/100) < liquid, else sinks; sea 1.03, ice 0.92, steel 7.8; not for balloons",
+        "regime": "floats when density x (1 - hollow/100) < liquid; sea 1.03, ice 0.92, steel 7.8; not for balloons",
         "good_for": ["why ships float", "iceberg", "egg in salt water", "Archimedes", "buoyancy", "submarine", "swimming in the Dead Sea", "wood on water", "oil on water", "density",
                      "dlaczego statek pływa", "góra lodowa", "jajko w słonej wodzie", "Archimedes", "wyporność", "okręt podwodny", "Morze Martwe", "drewno na wodzie", "olej na wodzie", "gęstość"],
         "shape": ["floating", "two forces in balance", "density"],
@@ -420,9 +431,9 @@ class RisingParcel(Box):
         "title": {"en": "Air rises, spreads and cools", "pl": "Powietrze wznosi się, rozpręża i stygnie"},
         "says": {"en": "Rising air spreads out and cools by that alone; where it is cold enough, cloud forms.",
                  "pl": "Wyżej ciśnienie jest mniejsze, więc wznoszące się powietrze rozpręża się i samo od tego stygnie; gdzie jest dość zimne, powstaje chmura."},
-        "always": {"en": "one parcel, takes no heat from around",
+        "always": {"en": "takes no heat from around",
                    "pl": "jedna porcja powietrza idzie w górę i nie bierze ciepła z otoczenia; do chmury stygnie o prawie 10 stopni na kilometr, potem wolniej"},
-        "regime": "9.8 degrees per km, less in cloud; STOPS where it is no longer warmer (push_name) unless pushed by wind or a slope; not for what is heated",
+        "regime": "9.8 degrees per km, less in cloud; STOPS where it is no longer warmer unless pushed; not for what is heated",
         "good_for": ["why it is colder in the mountains", "clouds", "thunderstorm", "rain on one side of the mountains", "foehn", "hot air", "inversion", "smog", "weather", "adiabatic",
                      "dlaczego w górach jest zimniej", "chmury", "burza", "deszcz po jednej stronie gór", "halny", "inwersja", "smog", "pogoda", "powietrze się rozpręża"],
         "shape": ["rising through layers", "expanding and cooling", "warmer than the surroundings"],

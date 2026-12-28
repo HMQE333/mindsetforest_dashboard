@@ -6,7 +6,7 @@ import numpy as np
 
 from box import *
 from units import after_number
-from boxes.common import SKETCH, ease, no_unit, said_a_sketch, same_scale, scale_head, two_words
+from boxes.common import SKETCH, colors_of, ease, no_unit, said_a_sketch, same_scale, scale_head, two_words
 
 
 class Cycle(Box):
@@ -15,7 +15,7 @@ class Cycle(Box):
         "title": {"en": "Cycle", "pl": "Cykl"},
         "says": {"en": "Each stage leads to the next, round and round.",
                  "pl": "Każdy etap prowadzi do następnego, a ostatni z powrotem do pierwszego."},
-        "always": {"en": "the last leads back to the first, for ever",
+        "always": {"en": "the last leads back to the first",
                    "pl": "etapy następują po sobie w tej kolejności bez końca, każdy obieg jest taki sam, a ostatni prowadzi do pierwszego"},
         "good_for": ["cycle", "seasons", "cell cycle", "water cycle", "learning loop", "daily routine", "business cycle",
                      "cykl", "pory roku", "obieg wody", "cykl komórkowy", "krążenie", "rutyna dnia"],
@@ -50,8 +50,9 @@ class Cycle(Box):
             angles = [np.pi / 2 - 2 * np.pi * k / n for k in range(n)]
             self.paths = [np.array([turn(a) for a in np.linspace(at, at - 2 * np.pi / n, 121)]) for at in angles]
         self.arrows, self.cards = [], []
+        tints = colors_of(self, p, "stages")
         for k in range(n):
-            color = SERIES[k % len(SERIES)]
+            color = seen_tone(tints[k])
             arc = self.paths[k]
             free = np.ones(len(arc), bool)
             for spot in (arc[0], arc[-1]):
@@ -98,7 +99,7 @@ class Timeline(Box):
         "title": {"en": "Timeline", "pl": "Oś czasu"},
         "says": {"en": "What came after what.",
                  "pl": "Co było po czym."},
-        "always": {"en": "in order of time; with numbers as dates the gaps are true",
+        "always": {"en": "with numbers as dates the gaps are true",
                    "pl": "wydarzenia stoją w kolejności; gdy daty to liczby, odstępy są prawdziwe"},
         "good_for": ["history", "order of events", "plan", "stages of a project", "biography", "evolution",
                      "historia", "kolejność wydarzeń", "oś czasu", "biografia", "ewolucja", "harmonogram", "daty"],
@@ -341,7 +342,7 @@ class Bars(Box):
         "title": {"en": "Amounts compared", "pl": "Porównanie wielkości"},
         "says": {"en": "How much of each, side by side.",
                  "pl": "Ile czego, obok siebie od tej samej linii."},
-        "always": {"en": "one unit, from zero; portions may differ if the names say so",
+        "always": {"en": "one unit, from zero",
                    "pl": "wszystkie wielkości są w jednej jednostce i zaczynają się od zera; porcje mogą być różne, jeśli mówią o tym nazwy"},
         "good_for": ["comparison of amounts", "ranking", "budget", "survey results", "before and after", "average of a few amounts",
                      "porównanie wielkości", "budżet", "wydatki", "wyniki ankiety", "ile czego", "przed i po"],
@@ -466,9 +467,13 @@ class Bars(Box):
         self.zero = zero = field.x0 + (room if low < 0 else 0) - low * scale
         self.scale, self.unit, self.field = scale, p.unit, field
         self.rows, self.names = [], (words_ := [])
+        # A bar named after a color has that color; the others share one, and the stressed one stands out by its words too.
+        called = [r[0] for r in rows]
+        own = self.own = said_colors(called)
+        plain, stressed = free_color(called, BLUE, TEAL, PURPLE), free_color(called, YELLOW)
         for k, (name, value, strong) in enumerate(rows):
-            color = YELLOW if strong else BLUE if not p.highlight else "#3F7F92"
-            ink = YELLOW if strong else INK
+            color = own[k] if own[k] else stressed if strong else plain if not p.highlight else "#3F7F92"
+            ink = stressed if strong else INK
             number_ = numbers[k]
             top = area.y1 - strip * k
             if above:
@@ -484,6 +489,7 @@ class Bars(Box):
                 words_.append(label(name, 0.36, ink, at=(names.x1, y), width=names.w, height=max(strip - 0.06, 0.4), align="right"))
                 way = 1 if value >= 0 else -1
                 word = label(number_, 0.34, INK, at=(zero + value * scale + way * 0.15, y), width=room - 0.2, align="left" if way > 0 else "right")
+            words_[-1].stands_for = color
             self.rows.append((y, value, color, thick, word))
         # In the compact view the line of zero stands only beside the bars: it would cross the names.
         zero_line = [[(zero, y - t / 2 - 0.04), (zero, y + t / 2 + 0.04)] for y, _, _, t, _ in self.rows] if above else [[(zero, area.y0), (zero, area.y1)]]
@@ -504,7 +510,7 @@ class Bars(Box):
             s = ease(min(t, 1) * (1 + 0.12 * n) - 0.12 * k)
             end = self.zero + value * self.scale * s
             if abs(end - self.zero) > 0.01:
-                parts.append(polygon([(self.zero, y - thick / 2), (end, y - thick / 2), (end, y + thick / 2), (self.zero, y + thick / 2)], color, 0.5 if p.sketch else 0.9))
+                parts.append(part_fill([(self.zero, y - thick / 2), (end, y - thick / 2), (end, y + thick / 2), (self.zero, y + thick / 2)], color, 0.5 if p.sketch and color not in self.own else 0.9))
             if s >= 0.999:      # a number only when it is true: 4.47 people never existed
                 parts.append(word)
         a = self.area
@@ -555,7 +561,7 @@ class Layers(Box):
         "title": {"en": "Signal through layers", "pl": "Sygnał przez warstwy"},
         "says": {"en": "Every layer passes on something more digested.",
                  "pl": "Każda warstwa czyta poprzednią i przekazuje dalej coś bardziej przetworzonego."},
-        "always": {"en": "every node reads the whole layer before; how bright a node is means nothing",
+        "always": {"en": "every node reads the whole layer before; brightness means nothing",
                    "pl": "każdy węzeł czyta całą poprzednią warstwę i nic nie wraca; jasność węzłów nic nie znaczy"},
         "regime": "not for real weights and numbers: neural_votes",
         "good_for": ["neural network", "layers of abstraction", "from senses to decision",
@@ -644,6 +650,7 @@ class Layers(Box):
 
 
 class SetsOverlap(Box):
+    sides = {"left": BLUE, "right": YELLOW, None: (GREEN,)}
     manifest = {
         "id": "sets_overlap",
         "title": {"en": "What two things share", "pl": "Co łączy dwie rzeczy"},
@@ -842,7 +849,7 @@ class StackOrQueue(Box):
         "title": {"en": "Stack or queue", "pl": "Stos albo kolejka"},
         "says": {"en": "What came last leaves first, or what came first.",
                  "pl": "Stos oddaje to, co przyszło ostatnie; kolejka obsługuje tego, kto był pierwszy."},
-        "always": {"en": "one leaves at a time; a stack gives the newest, a queue the oldest",
+        "always": {"en": "one leaves at a time",
                    "pl": "naraz wychodzi jedna rzecz; stos oddaje najnowszą, kolejka najstarszą"},
         "good_for": ["stack", "queue", "LIFO", "FIFO", "order of service", "undo", "waiting line", "inbox",
                      "stos", "kolejka", "kolejność obsługi", "cofnij", "poczekalnia", "skrzynka"],
@@ -1069,6 +1076,7 @@ class ScaleLadder(Box):
     def _setup(self, p):
         area = body(p)
         pairs = self._pairs(p)
+        tints = [seen_tone(c) for c in named_colors([name for _, name in pairs], [name for _, name in self._pairs(self.versus.p)] if self.versus and self.versus.halves else ())]
         logs = [math.log10(v) for v, _ in pairs]
         lo, hi = math.floor(logs[0] - 1e-9), math.ceil(logs[-1] + 1e-9)
         if hi - lo < 1:
@@ -1084,10 +1092,10 @@ class ScaleLadder(Box):
             rows = spread([self.at(v)[1] for v in logs], min(1.0, (y1 - y0) / max(n - 1, 1)), y0, y1)
             self.marks = []
             for k, ((value, name), row) in enumerate(zip(pairs, rows)):
-                (_, y), color, left = self.at(logs[k]), SERIES[k % len(SERIES)], x + 0.95
+                (_, y), color, left = self.at(logs[k]), tints[k], x + 0.95
                 self.marks.append((logs[k], [
                     line([(x, y), (x + 0.35, y), (left - 0.25, row), (left - 0.08, row)], color, 2.5, 0.8), dot((x, y), 0.14, color),
-                    label(name, 0.38, color, at=(left, row), width=(area.x1 - left) * 0.56, align="left", weight="SemiBold", height=min(1.0, (y1 - y0) / max(n - 1, 1))),
+                    label(name, 0.38, readable(color), at=(left, row), width=(area.x1 - left) * 0.56, align="left", weight="SemiBold", height=min(1.0, (y1 - y0) / max(n - 1, 1))),
                     label(_with_unit(value, p.unit), 0.32, INK, at=(area.x1, row), width=(area.x1 - left) * 0.42, align="right")]))
             return
         x0, x1, y = area.x0 + 0.5, area.x1 - 0.5, area.cy
@@ -1108,13 +1116,13 @@ class ScaleLadder(Box):
             wide = min(area.w / len(group) - 0.2, 3.4)
             xs = spread([self.x(logs[k]) for k in group], wide + 0.2, area.x0 + wide / 2, area.x1 - wide / 2)
             for k, x in zip(group, xs):
-                at, color = self.x(logs[k]), SERIES[k % len(SERIES)]
+                at, color = self.x(logs[k]), tints[k]
                 base = y + way * 1.35 if way > 0 else y - 1.5
                 self.marks.append((logs[k], [
                     segments([[(at, y), (at, y + 0.65), (x, base - 0.1)]] if way > 0 else  # downwards it steps over the tick number
                              [[(at, y), (at, y - 0.18)], [(at, y - 0.54), (at, y - 0.75), (x, base + 0.1)]], color, 2.5, 0.8),
                     dot((at, y), 0.14, color),
-                    self._under(label(pairs[k][1], 0.4, color, width=wide, lines=3, weight="SemiBold"), x, base + way * 0.56, way),
+                    self._under(label(pairs[k][1], 0.4, readable(color), width=wide, lines=3, weight="SemiBold"), x, base + way * 0.56, way),
                     label(_with_unit(pairs[k][0], p.unit), 0.3, INK, at=(x, base + way * 0.25), width=wide)]))
         self.marks.sort(key=lambda m: m[0])
 

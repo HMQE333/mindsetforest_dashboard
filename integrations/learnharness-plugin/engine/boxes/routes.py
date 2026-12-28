@@ -7,7 +7,7 @@ from functools import lru_cache
 import numpy as np
 
 from box import *
-from boxes.common import ease, frame_of, plate
+from boxes.common import colors_of, ease, frame_of, plate
 
 
 def _key(name):
@@ -389,7 +389,7 @@ class Exchange(Box):
                  "pl": "Kilka stron i wiadomość po wiadomości: kto zaczyna, kto musi odpowiedzieć i co na co czeka."},
         "always": {"en": "an arrow is one message, sent after the one above it",
                    "pl": "czas biegnie w dół; każda strzałka to jedna wiadomość od strony do strony, wysłana dopiero po tej nad nią"},
-        "regime": "after a lost message nothing more is sent; not for things done at the same time",
+        "regime": "after a lost message nothing is sent; not for things done at the same time",
         "good_for": ["protocol", "handshake", "HTTPS", "court case", "who files what", "negotiation", "payment by card", "nerve signal", "doctor and patient", "e-mail delivery", "login",
                      "protokół", "sprawa w sądzie", "kto składa wniosek", "negocjacje", "płatność kartą", "sygnał nerwowy", "logowanie", "wymiana wiadomości", "procedura w urzędzie"],
         "shape": ["conversation", "order of messages", "several sides"],
@@ -451,7 +451,7 @@ class Exchange(Box):
         self.x = [c.cx for c in columns]
         half = min(columns[0].w / 2, 1.9)
         self.base = [title(p.title), segments([[(x, head.y0), (x, area.y0)] for x in self.x], FAINT, 4)]
-        self.color = [SERIES[k % len(SERIES)] for k in range(n)]
+        self.color = [seen_tone(c) for c in colors_of(self, p, "sides")]
         for k, x in enumerate(self.x):
             box = Area(x - half, head.y0, x + half, head.y1)
             self.base += [card(box, self.color[k], PANEL, 1, 3, 0.12), label(names[k], 0.36, INK, at=box.center, width=box.w - 0.14, height=box.h, weight="SemiBold")]

@@ -393,6 +393,11 @@ def fit_text(text, size, width, lines, smallest, weight="Regular", height=None):
     return got, s
 
 
+def INK_OF(color):
+    """Set by box.py: the color in which words are written that a box wants in this one."""
+    return color
+
+
 def label(text, size=0.34, color="#E8ECF2", at=(0, 0), width=None, lines=1, align="center",
           weight="Regular", smallest=0.28, height=None) -> Label:
     """Text that stays inside `width`: wrapped to at most `lines`, shrunk down to `smallest`, then cut.
@@ -405,7 +410,7 @@ def label(text, size=0.34, color="#E8ECF2", at=(0, 0), width=None, lines=1, alig
     text = [local_numbers(t) for t in text] if isinstance(text, list) else local_numbers(str(text))
     got, s = fit_text(text, sized(size), width, int(lines), sized(smallest), weight, height)
     asked = clean(" ".join(text) if isinstance(text, list) else text)
-    return Label(got, s, color, weight, align, (float(at[0]), float(at[1])), "".join(got).count("…") > asked.count("…"), asked)
+    return Label(got, s, INK_OF(color), weight, align, (float(at[0]), float(at[1])), "".join(got).count("…") > asked.count("…"), asked)
 
 
 def reading(name, value, size=0.34, color="#E8ECF2", at=(0, 0), width=None, align="center", join=": ", smallest=0.28, height=None):

@@ -22,6 +22,12 @@ def same_scale(box, p):
     return [p, box.versus.p] if box.versus else [p]
 
 
+def colors_of(box, p, *keys, palette=None):
+    """`named_colors` for the names in these parameters (a list, or one text each), the same in both halves of a comparison."""
+    names = lambda q: [n for k in keys for n in (q[k] if isinstance(q[k], list) else [q[k]])]        # noqa: E731
+    return named_colors(names(p), names(box.versus.p) if box.versus and box.versus.halves else (), palette)
+
+
 def ghost_curve(plot, xs, ys):
     """The other side's curve: as strong as the box's own, in a color nothing else has. Where the box's own curve lies
     on it, that one is dashed from now on."""

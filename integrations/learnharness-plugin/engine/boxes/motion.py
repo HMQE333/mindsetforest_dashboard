@@ -29,7 +29,7 @@ class Oscillator(Box):
                  "pl": "Wychylenie z równowagi wraca; tarcie decyduje, czy układ drga, uspokaja się czy pełznie."},
         "always": {"en": "let go once; the pull back grows with distance",
                    "pl": "raz puszczone z największego wychylenia; siła powrotna rosnąca z odległością i tarcie"},
-        "regime": "damping 0 never stops, from 1 creeps back; settles after about 0.5 / (damping x frequency); not for swings that something keeps driving",
+        "regime": "damping from 1 creeps back; settles after about 0.5 / (damping x frequency); not for swings that something keeps driving",
         "good_for": ["oscillation", "damping", "spring", "overshoot", "settling down after a shock", "suspension",
                      "drgania", "sprężyna", "tłumienie", "tarcie", "powrót do równowagi", "amortyzator"],
         "shape": ["oscillation", "return to balance", "decay"],
@@ -116,7 +116,7 @@ class Pendulum(Box):
                  "pl": "Energia przepływa między wysokością a prędkością; okres zależy od długości, nie od masy."},
         "always": {"en": "let go at rest; only friction takes energy",
                    "pl": "jeden ciężar na pręcie, puszczony bez pchnięcia; energia przechodzi między wysokością a prędkością, tarcie ją zabiera"},
-        "regime": "damping 0 never stops; period 2.0 s x sqrt(length), twice as long near 160 degrees",
+        "regime": "period 2.0 s x sqrt(length), twice as long near 160 degrees",
         "good_for": ["pendulum", "energy conservation", "potential and kinetic energy", "swinging between extremes", "clock", "swing",
                      "wahadło", "huśtawka", "zachowanie energii", "energia kinetyczna", "energia potencjalna", "zegar"],
         "shape": ["swing", "exchange", "period"],
@@ -243,8 +243,8 @@ class FlowField(Box):
         "title": {"en": "Field with particles", "pl": "Pole z cząstkami"},
         "says": {"en": "Every place has a push; particles show where it leads.",
                  "pl": "W każdym miejscu coś popycha; podążaj za cząstkami, by zobaczyć, dokąd to prowadzi."},
-        "always": {"en": "the arrows never change",
-                   "pl": "strzałki nie zmieniają się w czasie; każda cząstka idzie tylko za strzałką w swoim miejscu"},
+        "always": {"en": "number axes; the arrows never change",
+                   "pl": "osie z liczbami; strzałki nie zmieniają się w czasie; każda cząstka idzie tylko za strzałką w swoim miejscu"},
         "good_for": ["vector field", "attractor", "differential equation", "flow of air or water", "forces", "incentives",
                      "pole wektorowe", "przepływ", "atraktor", "równanie różniczkowe", "wir", "portret fazowy"],
         "shape": ["field", "flow", "attraction", "phase portrait"],
@@ -368,8 +368,8 @@ class MatrixTransform(Box):
         "title": {"en": "Matrix moves the whole plane", "pl": "Macierz przekształca całą płaszczyznę"},
         "says": {"en": "A matrix is a movement of space: watch where the two unit arrows land and how area changes.",
                  "pl": "Macierz to ruch przestrzeni: patrz, gdzie lądują dwie strzałki jednostkowe i jak zmienia się pole."},
-        "always": {"en": "straight lines stay straight, the middle stays",
-                   "pl": "proste zostają proste, środek stoi w miejscu, a każdy mały kwadrat zmienia się tak samo"},
+        "always": {"en": "a grid and a table of 4 numbers; straight lines stay straight",
+                   "pl": "zawsze stoi tam siatka i tabelka czterech liczb; proste zostają proste, środek stoi w miejscu, a każdy mały kwadrat zmienia się tak samo"},
         "regime": "area a d - b c; 0 flattens, below 0 turns over",
         "good_for": ["matrix", "linear transformation", "determinant", "basis change", "rotation", "shear", "scaling",
                      "macierz", "przekształcenie liniowe", "wyznacznik", "obrót", "algebra liniowa", "skalowanie"],
@@ -448,14 +448,15 @@ class MatrixTransform(Box):
 
 
 class Orbit(Box):
+    sides = {"center_name": ORANGE, "body_name": BLUE, None: (YELLOW, RED)}
     manifest = {
         "id": "orbit",
         "title": {"en": "Orbit", "pl": "Orbita"},
         "says": {"en": "Closer means a stronger pull and more speed: in equal times the line to the centre sweeps equal areas.",
                  "pl": "Bliżej znaczy silniejsze przyciąganie i większa prędkość: w równych czasach linia do środka zakreśla równe pola."},
-        "always": {"en": "one light body round one heavy centre",
+        "always": {"en": "one light body round a heavy one",
                    "pl": "jedno lekkie ciało na zamkniętej drodze wokół jednego ciężkiego środka; działa tylko grawitacja; wielkości nie są w skali"},
-        "regime": "eccentricity 0: a circle at one speed; 0.5: 3 times faster near than far, 0.8: 9 times",
+        "regime": "eccentricity 0: a circle; 0.5: 3 times faster near than far, 0.8: 9",
         "good_for": ["planet", "Kepler", "satellite", "angular momentum", "recurring close approach", "comet", "gravity",
                      "planeta", "kometa", "satelita", "grawitacja", "Słońce", "prawa Keplera", "księżyc"],
         "shape": ["orbit", "cycle with changing speed"],
@@ -575,6 +576,7 @@ class Orbit(Box):
 
 
 class Diffusion(Box):
+    sides = {"left_name": BLUE, "right_name": YELLOW}
     manifest = {
         "id": "diffusion",
         "title": {"en": "Particles spread out", "pl": "Cząstki się rozchodzą"},
@@ -582,7 +584,7 @@ class Diffusion(Box):
                  "pl": "Nikt nie steruje, a jednak sam losowy ruch przenosi cząstki przez otwór, aż obie strony się wyrównają."},
         "always": {"en": "all start on the left; each moves at random",
                    "pl": "wszyscy zaczynają po lewej; każdy porusza się losowo i nikt nie jest popychany w prawo"},
-        "regime": "opening 0 keeps all left, from 0.1 it ends even; not for what is pumped or held on one side",
+        "regime": "from opening 0.1 it ends even; not for what is pumped or held on one side",
         "good_for": ["diffusion", "entropy", "osmosis", "mixing", "concentration gradient", "spread of ideas or money",
                      "dyfuzja", "entropia", "osmoza", "mieszanie", "stężenie", "zapach w pokoju", "cząsteczki"],
         "shape": ["spreading", "evening out", "randomness"],

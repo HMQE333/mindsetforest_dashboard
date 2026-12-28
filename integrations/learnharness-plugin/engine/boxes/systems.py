@@ -15,8 +15,8 @@ class FeedbackLoop(Box):
         "says": {"en": "The result returns to the cause: a reinforcing loop runs away, a balancing one seeks its target, and a long delay makes it overshoot.",
                  "pl": "Skutek wraca do przyczyny: pętla wzmacniająca ucieka, równoważąca szuka celu, a duże opóźnienie sprawia, że go przestrzeliwuje."},
         "always": {"en": "a balancing loop starts far from its target",
-                   "pl": "ostatni krok działa z powrotem na pierwszy; pętla równoważąca zaczyna daleko od celu i do niego dąży"},
-        "regime": "balancing, gain x delay: under 0.4 calm, 0.6 to 1 overshoots, 1.2 to 1.7 fades slowly, from 2 swings on",
+                   "pl": "ostatni krok działa z powrotem na pierwszy; pętla równoważąca zaczyna daleko od celu i sprowadza go z powrotem"},
+        "regime": "balancing, gain x delay: under 0.4 calm, 0.6 to 1 overshoots, from 2 swings on",
         "good_for": ["feedback", "homeostasis", "thermostat", "insulin", "habit loop", "vicious circle", "virtuous circle", "delay", "overshoot",
                      "sprzężenie zwrotne", "homeostaza", "termostat", "błędne koło", "nawyk", "opóźnienie", "prysznic", "regulacja"],
         "shape": ["loop", "self-reinforcement", "regulation", "behaviour over time"],
@@ -30,6 +30,7 @@ class FeedbackLoop(Box):
             "level_name": words("level", "What rises and falls", "Co rośnie i spada"),
             "target_name": words("target", "Name of the target", "Nazwa celu", max=24),
             "x_label": words("time", "Horizontal axis", "Oś pozioma"),
+            "back_name": words("brings it back", "What the last step does to the first", "Co ostatni krok robi z pierwszym", max=24, used_when={"kind": ["balancing"]}),
         },
         "facts": {
             "overshoot": fact("how far it swings past the target", "jak daleko przelatuje za cel", unit="% of the start"),
@@ -110,14 +111,15 @@ class FeedbackLoop(Box):
             out = _outside(arc, spots[k], w + 0.08, hh + 0.08) & _outside(arc, spots[(k + 1) % n], w + 0.08, hh + 0.08)
             self.paths.append(arc)
             if out.sum() > 3:
-                arrows.append(arrow_on(arc[out], self.color, 4))
+                arrows.append(arrow_on(arc[out], ORANGE if balancing and k == n - 1 else self.color, 6 if balancing and k == n - 1 else 4))
             spot = spots[k]
             cards += [card(Area(spot[0] - w, spot[1] - hh, spot[0] + w, spot[1] + hh), self.color),
                       label(steps[k], 0.32, INK, at=spot, width=2 * w - 0.14, height=2 * hh - 0.06)]
         self.cover = [(*spot, w, hh) for spot in spots]
         self.base = [title(p.title), *arrows]
-        # The sign says what a round does: it adds to itself, or it works against itself.
-        self.over = [*cards, ring(c, 0.36, self.color, 3), label("+" if grow else "−", 0.56, self.color, at=c, weight="SemiBold"), self.plot.mob]
+        # What a round does: it adds to itself, or it works against itself. "Less hot water, so the head gets warm" would be read off an arrow
+        # that says nothing, so the last one of a balancing loop says what it does, in its own color.
+        self.over = [*cards, *([ring(c, 0.36, self.color, 3), label("+", 0.56, self.color, at=c, weight="SemiBold")] if grow else self._back(p, c, self.paths[-1], left)), self.plot.mob]
         a = self.plot.area
         self.over.append(label(p.level_name, 0.3, self.color, **level_at))
         if not grow:
@@ -127,6 +129,39 @@ class FeedbackLoop(Box):
         self.names = CurveNames(self, self.plot, (self.t, self.x), self._behaviour(other_side(self)) if other_side(self) else None, self.color)
         if other_side(self):
             self.over += [ghost_curve(self.plot, *self._behaviour(other_side(self))), *self.names.still]
+
+    def _back(self, p, c, arc, area):
+        """The words of the closing arrow, inside the ring or outside it, whole and as near to their arrow as the cards leave room."""
+        middle, best = np.array(arc[60]), None
+        for wide in (2.7, 2.1, 1.8, 1.6):
+            word = label(p.back_name, 0.34, ORANGE, width=wide, lines=3, weight="SemiBold")
+            if word.cut or not len(word.submobjects):
+                continue
+            half = np.array([word.get_width() / 2 + 0.08, word.get_height() / 2 + 0.06])
+            for s in sorted([*np.linspace(0.92, 0, 24), *np.linspace(1.08, 2, 24)], key=lambda s: abs(1 - s)):
+                at = np.array(c) + (middle - c) * s
+                if (np.abs(at - area.center) > np.array([area.w, area.h]) / 2 - half).any() or any((np.abs(at - (x, y)) < half + (w, h)).all() for x, y, w, h in self.cover) or any((np.abs(np.asarray(path) - at) < half).all(1).any() for path in self.paths):
+                    continue
+                far = abs(1 - s) + 2 * ("- " in word.text)          # a word cut in two only where there is no room at all
+                if best is None or far < best[0] - 0.05:
+                    best = far, word, at
+                break
+        if best is None:            # no room on that line: anywhere beside the ring, as near as it gets
+            for wide in (3.2, 2.4, 1.8):
+                word = label(p.back_name, 0.34, ORANGE, width=wide, lines=3, weight="SemiBold")
+                half = np.array([word.get_width() / 2 + 0.08, word.get_height() / 2 + 0.06])
+                for x in np.arange(area.x0 + half[0], area.x1 - half[0] + 0.01, 0.12):
+                    for y in np.arange(area.y0 + half[1], area.y1 - half[1] + 0.01, 0.12):
+                        at = np.array([x, y])
+                        if any((np.abs(at - (u, v)) < half + (w, h)).all() for u, v, w, h in self.cover):
+                            continue
+                        far = float(np.hypot(*(at - middle))) + 3 * any((np.abs(np.asarray(path)[::4] - at) < half).all(1).any() for path in self.paths) + 9 * word.cut
+                        if best is None or far < best[0]:
+                            best = far, word, at
+        if best is None:
+            return []
+        _, word, at = best
+        return [word.shift(np.array([*at, 0.0]))]
 
     def _pulse(self, u):
         laps = 4 * u * len(self.paths)
@@ -309,7 +344,7 @@ class StockAndFlow(Box):
                  "pl": "Poziom zmienia się tylko przez dopływ i odpływ i ustala się tam, gdzie są równe."},
         "always": {"en": "steady inflow; each step the same share leaves",
                    "pl": "stały dopływ, a w każdym kroku ubywa ta sama część poziomu; nic innego poziomu nie zmienia"},
-        "regime": "settles at 100 x inflow / drain; half-life: drain 50, inflow 0; not for a fixed amount leaving (alcohol, rent)",
+        "regime": "settles at 100 x inflow / drain; half-life: drain 50, inflow 0; not for a fixed amount leaving (alcohol)",
         "good_for": ["stock and flow", "accumulation", "savings", "body weight", "drug concentration", "debt", "inventory", "CO2 in the air", "half-life",
                      "dopływ i odpływ", "stężenie leku", "oszczędności", "waga ciała", "dług", "kofeina", "okres półtrwania", "gromadzenie"],
         "shape": ["reservoir", "accumulation", "steady state"],
@@ -455,7 +490,7 @@ class DisturbanceResponse(Box):
                  "pl": "Coś raz wytrąca poziom z równowagi; od tego, jak silna i jak późna jest odpowiedź, zależy, jak wróci."},
         "always": {"en": "it jumps at once; only the answer brings it back, then fades to zero",
                    "pl": "jedno pchnięcie: poziom skacze od razu; z powrotem sprowadza go tylko odpowiedź, która potem wygasa do zera"},
-        "regime": "swings past normal when strength x delay > 0.25. Not for a lasting loss, nor a gradual fall",
+        "regime": "swings past when strength x delay > 0.25. Not for a lasting loss, nor a gradual fall",
         "good_for": ["blood sugar after a meal", "insulin", "fever", "shock and recovery", "stress response", "homeostasis", "central bank", "immune response", "training and recovery", "blood loss", "supply shock", "sudden drop",
                      "cukier po posiłku", "insulina", "gorączka", "reakcja na stres", "powrót do normy", "zaburzenie", "homeostaza", "odporność", "trening i regeneracja", "nagły spadek", "szok"],
         "shape": ["event and response", "return to normal", "behaviour over time", "delay"],
@@ -578,12 +613,13 @@ class DisturbanceResponse(Box):
 
 
 class BalancePoint(Box):
+    sides = {"falling_name": BLUE, "rising_name": YELLOW}
     manifest = {
         "id": "balance_point",
         "title": {"en": "Where two forces balance", "pl": "Gdzie równoważą się dwie siły"},
         "says": {"en": "One line falls, one rises; they meet at the balance point, and shifting a line moves that point.",
                  "pl": "Jedna linia opada, druga rośnie; spotykają się w punkcie równowagi, a przesunięcie linii przesuwa ten punkt."},
-        "always": {"en": "two straight lines, crossing in the middle before a shift; no amounts",
+        "always": {"en": "straight lines, crossing in the middle before a shift; no amounts",
                    "pl": "dwie proste, jedna opada, druga rośnie; przed przesunięciem przecinają się w środku; bez liczb"},
         "regime": "slope from 8 is nearly fixed: a shift then moves the other axis",
         "good_for": ["supply and demand", "equilibrium", "price", "trade-off", "optimal effort", "cost against benefit",
@@ -712,7 +748,7 @@ class TippingPoint(Box):
                  "pl": "Pchasz powoli i prawie nic się nie dzieje, aż za progiem układ stacza się w inny stan."},
         "always": {"en": "past the threshold it goes there and stays",
                    "pl": "dwa stany spoczynku; za progiem przechodzi do drugiego i sam z niego nie wraca"},
-        "regime": "tips when push is above 0.55. Not for what goes back once the push is gone (ice, a nerve signal)",
+        "regime": "tips above 0.55. Not for what goes back once the push is gone (ice, a nerve signal)",
         "good_for": ["threshold", "tipping point", "burnout", "crisis", "habit change", "revolution", "point of no return",
                      "próg", "punkt krytyczny", "wypalenie", "kryzys", "rewolucja", "nagła zmiana", "nie ma powrotu"],
         "shape": ["threshold", "two stable states", "sudden change"],
@@ -806,6 +842,7 @@ class TippingPoint(Box):
 
 
 class CompoundGrowth(Box):
+    sides = {"linear_name": BLUE, "compound_name": YELLOW}
     manifest = {
         "id": "compound_growth",
         "title": {"en": "Compounding against steady growth", "pl": "Procent składany kontra stały przyrost"},
@@ -895,7 +932,7 @@ class NetworkSpread(Box):
                  "pl": "Przechodzi od sąsiada do sąsiada; mała zmiana szansy lub liczby połączeń decyduje, czy wygaśnie, czy dotrze do wszystkich."},
         "always": {"en": "one try per drawn link; who has it keeps it",
                    "pl": "przechodzi tylko po narysowanych połączeniach, jedna próba na połączenie; kto ma, ten zatrzymuje, nikt nie zdrowieje ani nie zapomina"},
-        "regime": "links x chance: under 1.3 mostly dies out, over 2.3 reaches most; between them luck (draw)",
+        "regime": "links x chance: under 1.3 mostly dies out, over 2.3 reaches most",
         "good_for": ["epidemic", "viral content", "rumour", "word of mouth", "contagion", "cascade", "innovation adoption",
                      "epidemia", "wirus", "plotka", "viral", "zarażanie", "rozprzestrzenianie", "poczta pantoflowa"],
         "shape": ["network", "spread", "critical mass"],

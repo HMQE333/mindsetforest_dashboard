@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from box import *
-from boxes.common import GIVEN, SKETCH, same_scale, sketch_word, frame_of, with_unit
+from boxes.common import GIVEN, SKETCH, colors_of, same_scale, sketch_word, frame_of, with_unit
 from boxes.placing import along, beside, eye
 
 
@@ -17,7 +17,7 @@ class ShiftedRows(Box):
                  "pl": "Każdy robi te same części w tej samej kolejności, razem albo każdy trochę później; linia pokazuje, co spotyka się w jednej chwili."},
         "always": {"en": "same parts and lengths",
                    "pl": "każdy rząd ma te same części, w tej samej kolejności i tak samo długie; każdy wchodzi o tyle samo później"},
-        "regime": "shift 0 = all together; not for one queue at one desk",
+        "regime": "not for one queue at one desk",
         "good_for": ["canon", "round singing", "fugue", "shift work", "assembly line", "pipeline", "crop rotation", "laundry loads", "relay", "traffic lights", "processor", "swimmers in lanes",
                      "kanon", "Panie Janie", "fuga", "zmiany w pracy", "taśma produkcyjna", "płodozmian", "pranie i suszenie", "zielona fala", "głosy wchodzą po kolei"],
         "shape": ["overlap in time", "same thing shifted", "what meets now"],
@@ -82,10 +82,10 @@ class ShiftedRows(Box):
         # Names in the parts themselves where they all stand there whole, else beside a swatch of their color.
         lane = (area.h - 1.2) / n
         self.inside = all(not label(t, 0.34, width=small - 0.12, height=lane * 0.6, weight="SemiBold").cut for t in p.parts) if small > 0.5 else False
-        self.base = [title(p.title)]
+        self.base, self.tints = [title(p.title)], colors_of(self, p, "parts")
         if not self.inside:
             foot, area = area.cut("bottom", strip, 0.05)
-            self.base.append(legend([(t, SERIES[k]) for k, t in enumerate(p.parts)], foot, 0.34))
+            self.base.append(legend(list(zip(p.parts, self.tints)), foot, 0.34))
         self.plot = Plot(area, (0, end), (0, n), p.x_label, "", y_ticks=False, margin=margin)
         a = self.plot.area
         self.lane = a.h / n
@@ -108,12 +108,13 @@ class ShiftedRows(Box):
                     x0, x1 = float(self.plot.px(t0)), float(self.plot.px(t1))
                     here = now[k] == j and t0 <= t < t1
                     box = Area(x0 + 0.03, y - half, max(x1 - 0.03, x0 + 0.05), y + half)
-                    parts.append(card(box, INK if here else SERIES[j], mix(BG, SERIES[j], 0.8 if here else 0.32), 1, 5 if here else 1.5, 0.08))
+                    parts.append(card(box, INK if here else seen_tone(self.tints[j]), mix(BG, self.tints[j], 0.8 if here else 0.32), 1, 5 if here else 1.5, 0.08))
                     if self.inside:
                         words_.append(label(p.parts[j], 0.34, BG if here else INK, at=box.center, width=x1 - x0 - 0.12, height=self.lane * 0.6, weight="SemiBold"))
+                        words_[-1].stands_for = self.tints[j]
         # The line goes behind the words, so that none is struck through.
         parts.append(line([(x_now, a.y0 - 0.02), (x_now, a.y1 + 0.12)], INK, 5))
-        met = [(p.parts[v], SERIES[v]) for v in now if v is not None]
+        met = [(p.parts[v], readable(self.tints[v])) for v in now if v is not None]
         parts += self._said(p, met)
         return parts + words_
 

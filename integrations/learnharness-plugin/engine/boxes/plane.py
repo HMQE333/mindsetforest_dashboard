@@ -38,9 +38,9 @@ class EigenDirections(Box):
         "title": {"en": "Directions that stay", "pl": "Kierunki, które zostają"},
         "says": {"en": "Few arrows stay on their own line when the plane is changed: nearly all others turn aside, these only stretch.",
                  "pl": "Zmiana płaszczyzny obraca prawie każdą strzałkę, ale kilka zostaje na swojej prostej i tylko się rozciąga."},
-        "always": {"en": "the same change at every repeat; arrows equally long, all round",
+        "always": {"en": "the same change at every repeat",
                    "pl": "przy każdym powtórzeniu ta sama zmiana; strzałki startują równej długości, we wszystkie strony"},
-        "regime": "none when (a - d)² + 4 b c < 0 (a turn); repeated, nearly all swing to the line that stretches most; not for area: matrix_transform",
+        "regime": "none when (a - d)² + 4 b c < 0 (a turn); repeated: most swing to the line that stretches most; not for area: matrix_transform",
         "good_for": ["eigenvector", "eigenvalue", "principal axis", "what a system settles into", "long-run mix", "PageRank idea", "power iteration",
                      "wektor własny", "wartość własna", "oś główna", "do czego układ zmierza", "macierz"],
         "shape": ["transformation", "invariant directions", "convergence by repeating"],
@@ -209,12 +209,13 @@ def _with_length(name, length, color):
 
 
 class ArrowsAgree(Box):
+    sides = {"first_name": BLUE, "second_name": YELLOW}
     manifest = {
         "id": "arrows_agree",
         "title": {"en": "How far two arrows agree", "pl": "Na ile dwie strzałki są zgodne"},
         "says": {"en": "Two arrows agree by the shadow of one on the other, times the length of the other: large when both point one way, zero at a right angle.",
                  "pl": "Zgodność dwóch strzałek to cień jednej na drugiej razy długość tej drugiej: duża, gdy patrzą w tę samą stronę, zero przy kącie prostym."},
-        "always": {"en": "only lengths and the angle between them count", "pl": "dwie strzałki z jednego punktu; liczą się tylko długości i kąt między nimi"},
+        "always": {"en": "only lengths and the angle count", "pl": "dwie strzałki z jednego punktu; liczą się tylko długości i kąt między nimi"},
         "regime": "under 90 degrees plus, over 90 minus; not for adding arrows",
         "good_for": ["dot product", "scalar product", "projection", "work of a force", "cosine similarity", "search by meaning", "similar tastes", "embeddings",
                      "iloczyn skalarny", "rzut", "praca siły", "podobieństwo", "wyszukiwanie według znaczenia", "zgodność"],
