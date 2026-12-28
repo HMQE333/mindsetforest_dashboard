@@ -4,21 +4,21 @@ import { tagsFor, type Filters, type Index } from "../core/find";
 import { arrange, byColour, byGroup, type Block, type Spot } from "../core/layout";
 import type { LinkPreview, Note, Vec } from "../core/types";
 import { faceText } from "./Card";
-import { backend, pictureSrc } from "./client";
+import { mapVectors, pictureSrc } from "./client";
 
 type By = "spaces" | "meaning" | "colour";
-const CELL = 100, GAP = 8, MOST = 3000;
+const CELL = 100, GAP = 8, MOST = 3000, SMALL = 200;
 
 /** Every card on one field you can zoom: by space, by meaning, or by colour. Pointing at a card shows what is like it. */
 export default function MapView({ notes, ix, previews, from, onOpen }: { notes: Note[]; ix: Index; previews: Record<string, LinkPreview | null>; from: Filters["tagsFrom"]; onOpen: (id: string) => void }) {
   const [by, setBy] = useState<By>("spaces"), [vecs, setVecs] = useState<Map<string, number[]> | null>(null), [problem, setProblem] = useState("");
-  const canvas = useRef<HTMLCanvasElement>(null), view = useRef({ x: 0, y: 0, k: 1 }), images = useRef(new Map<string, HTMLImageElement | "asked" | "gone">()), hover = useRef(-1);
+  const canvas = useRef<HTMLCanvasElement>(null), view = useRef({ x: 0, y: 0, k: 1 }), images = useRef(new Map<string, ImageBitmap | "asked" | "gone">()), sharp = useRef(new Map<string, HTMLImageElement | "asked">()), hover = useRef(-1), fitted = useRef("");
   const list = useMemo(() => notes.slice(0, MOST), [notes]);
 
   useEffect(() => {
     if (by !== "meaning" || vecs) return;
     let on = true;
-    backend.store.vectors().then((all: Vec[]) => {
+    mapVectors().then((all: Vec[]) => {
       const m = new Map<string, number[]>();
       // A picture is placed by what it shows, anything else by its words.
       for (const v of all) if (v.url ? !m.has(`p${v.id}`) : true) m.set(v.url ? `p${v.id}` : v.id, v.v);
@@ -71,13 +71,15 @@ export default function MapView({ notes, ix, previews, from, onOpen }: { notes: 
         g.save();
         g.beginPath(); g.roundRect(X, Y, side, side, Math.min(6, 6 * k)); g.clip();
         g.fillStyle = paper; g.fillRect(X, Y, side, side);
-        const img = url ? images.current.get(url) : undefined;
-        if (img instanceof HTMLImageElement) {
-          const r = Math.max(side / img.naturalWidth, side / img.naturalHeight), iw = side / r, ih = side / r;
-          g.drawImage(img, (img.naturalWidth - iw) / 2, (img.naturalHeight - ih) / 2, iw, ih, X, Y, side, side);
+        const small = url ? images.current.get(url) : undefined;
+        if (small instanceof ImageBitmap) {
+          const near = side * dpr > SMALL * 1.3 ? sharp.current.get(url!) ?? (loadSharp(url!), null) : null;
+          const img = near instanceof HTMLImageElement ? near : small, iw0 = near instanceof HTMLImageElement ? near.naturalWidth : small.width, ih0 = near instanceof HTMLImageElement ? near.naturalHeight : small.height;
+          const r = Math.max(side / iw0, side / ih0), iw = side / r, ih = side / r;
+          g.drawImage(img, (iw0 - iw) / 2, (ih0 - ih) / 2, iw, ih, X, Y, side, side);
         } else if (c.colours.length) c.colours.forEach((q, j) => { g.fillStyle = q; g.fillRect(X + (side / c.colours.length) * j, Y, side / c.colours.length + 1, side); });
         else {
-          if (url && !img) load(url);
+          if (url && !small) load(url);
           const tone = ix.metaByUrl.get(url ?? "")?.colors[0]?.hex;
           if (tone) { g.fillStyle = tone; g.fillRect(X, Y, side, side); }
           else if (side > 34) {
@@ -108,13 +110,23 @@ export default function MapView({ notes, ix, previews, from, onOpen }: { notes: 
     const pump = () => {
       while (busy < 8 && queue.length) {
         const url = queue.pop()!; busy++;
-        Promise.resolve(pictureSrc(url)).then((src) => new Promise<void>((ok) => { const i = new Image(); i.onload = () => { images.current.set(url, i); ok(); }; i.onerror = () => { images.current.set(url, "gone"); ok(); }; i.src = src; })).catch(() => images.current.set(url, "gone")).finally(() => { busy--; again(); pump(); });
+        Promise.resolve(pictureSrc(url)).then((src) => new Promise<void>((ok) => { const i = new Image(); i.onload = () => { createImageBitmap(i, { resizeWidth: Math.min(SMALL, i.naturalWidth), resizeQuality: "medium" }).then((b) => { images.current.set(url, b); }, () => { images.current.set(url, "gone"); }).finally(ok); }; i.onerror = () => { images.current.set(url, "gone"); ok(); }; i.src = src; })).catch(() => images.current.set(url, "gone")).finally(() => { busy--; draw.current(); pump(); });
       }
+    };
+    /** Full pictures only for the few cards seen close up. */
+    const loadSharp = (url: string) => {
+      const m = sharp.current;
+      for (const old of m.keys()) { if (m.size < 24) break; m.delete(old); }
+      m.set(url, "asked");
+      void Promise.resolve(pictureSrc(url)).then((src) => { const i = new Image(); i.onload = () => { m.set(url, i); draw.current(); }; i.src = src; }, () => undefined);
     };
     draw.current = again;
     const wide = Math.max(1, ...spots.map((s) => s.x + 1)), tall = Math.max(1, ...spots.map((s) => s.y + 1)), { w, h } = size();
+    // Fitted to the window only when the arrangement or the cards are others; a note changed elsewhere leaves you where you are.
+    const same = `${by}|${shown.map((n) => n.id).join()}`;
     const k = Math.min(1.6, (w - 60) / (wide * CELL), (h - 110) / (tall * CELL));
-    view.current = { k, x: (w - wide * CELL * k) / 2, y: 70 + Math.max(0, (h - 110 - tall * CELL * k) / 2) };
+    if (fitted.current !== same) view.current = { k, x: (w - wide * CELL * k) / 2, y: 70 + Math.max(0, (h - 110 - tall * CELL * k) / 2) };
+    fitted.current = same;
     again();
     const zoom = (f: number, cx: number, cy: number) => { const v = view.current, nk = Math.min(4, Math.max(0.03, v.k * f)); v.x = cx - ((cx - v.x) * nk) / v.k; v.y = cy - ((cy - v.y) * nk) / v.k; v.k = nk; again(); };
     const wheel = (e: WheelEvent) => { e.preventDefault(); zoom(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)), e.offsetX, e.offsetY); };
@@ -136,7 +148,8 @@ export default function MapView({ notes, ix, previews, from, onOpen }: { notes: 
     const evs: [string, EventListener][] = [["wheel", wheel as EventListener], ["pointerdown", pd as EventListener], ["pointermove", pm as EventListener], ["pointerup", pu as EventListener], ["pointercancel", pu as EventListener], ["keydown", key as EventListener]];
     for (const [t, f] of evs) el.addEventListener(t, f, { passive: false });
     return () => { ro.disconnect(); cancelAnimationFrame(frame); for (const [t, f] of evs) el.removeEventListener(t, f); hover.current = -1; };
-  }, [shown, spots, blocks, like, ix, previews, onOpen]);
+  }, [by, shown, spots, blocks, like, ix, previews, onOpen]);
+  useEffect(() => () => { for (const b of images.current.values()) if (b instanceof ImageBitmap) b.close(); }, []);
 
   const wait = by === "meaning" && !vecs;
   return (

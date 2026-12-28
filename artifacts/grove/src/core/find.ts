@@ -99,6 +99,10 @@ export function splitTags(n: Note, sources: ReadonlyMap<string, string> | undefi
   return { mine, ai, type };
 }
 
+interface Kept { sources: string; metas: PictureMeta[]; preview: LinkPreview | null | undefined; tags: NoteTags; own: string; seen: string; hues: Set<string> }
+/** Worked out once per note and again only when the note, its pictures, its tags' sources or its preview change. */
+const kept = new WeakMap<Note, Kept>();
+
 export function buildIndex(notes: readonly Note[], pictures: readonly PictureMeta[], sources: readonly TagSource[] = [], previews: Readonly<Record<string, LinkPreview | null>> = {}): Index {
   const metaByUrl = new Map(pictures.map((p) => [p.url, p]));
   const from = new Map<string, Map<string, string>>();
@@ -113,11 +117,17 @@ export function buildIndex(notes: readonly Note[], pictures: readonly PictureMet
     const c = cardOf(n);
     const metas = c.pictures.map((u) => metaByUrl.get(u)).filter((m): m is PictureMeta => !!m);
     const p = c.link ? previews[c.link] : null;
+    const sources = JSON.stringify([...(from.get(n.id) ?? [])]), had = kept.get(n);
+    if (had && had.sources === sources && had.preview === p && had.metas.length === metas.length && metas.every((m, i) => m === had.metas[i])) {
+      ix.tags.set(n.id, had.tags); ix.own.set(n.id, had.own); ix.seen.set(n.id, had.seen); ix.hues.set(n.id, had.hues);
+      continue;
+    }
     const tags = splitTags(n, from.get(n.id), metas);
     ix.tags.set(n.id, tags);
     ix.own.set(n.id, fold([n.title, n.content, ...tags.mine, tags.type, n.source_url, p?.title, p?.description, p?.site].filter(Boolean).join("\n")));
     ix.seen.set(n.id, fold([...metas.flatMap((m) => [m.kind, m.description, m.text_in_image, ...m.objects, ...m.tags]), ...tags.ai].filter(Boolean).join("\n")));
     ix.hues.set(n.id, new Set(metas.flatMap((m) => m.hues)));
+    kept.set(n, { sources, metas, preview: p, tags, own: ix.own.get(n.id)!, seen: ix.seen.get(n.id)!, hues: ix.hues.get(n.id)! });
   }
   return ix;
 }

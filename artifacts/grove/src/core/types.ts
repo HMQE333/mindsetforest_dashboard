@@ -14,6 +14,8 @@ export interface Note {
   smart?: unknown;
   /** Saved offline on this computer and not yet in the database (local version only). */
   waiting?: boolean;
+  /** Why it could not be sent. */
+  problem?: string;
 }
 
 /** What one picture shows: a row of archive_image_meta, written by ai-image-analyze. */
@@ -52,7 +54,8 @@ export interface Store {
   /** Changes exactly when the list or a note does. */
   stamp(): Promise<string>;
   add(n: NewNote): Promise<Note>;
-  update(id: string, patch: NotePatch): Promise<Note>;
+  /** `was` is the title and text the change was made from: when the note says something else by now, nothing is overwritten. */
+  update(id: string, patch: NotePatch, was?: { title: string; content: string }): Promise<Note>;
   /** To the trash all apps on this database share; 7 days. */
   trash(ids: string[]): Promise<void>;
   restore(ids: string[]): Promise<void>;

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { HOME, start } from "./server";
+import { HOME, start, ticket } from "./server";
 
 declare const __SUPABASE_URL__: string;
 declare const __SUPABASE_KEY__: string;
@@ -14,9 +14,9 @@ declare const __SUPABASE_KEY__: string;
  */
 const here = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.GROVE_PORT || 4747);
-const address = `http://127.0.0.1:${port}`;
+const base = `http://127.0.0.1:${port}`;
 const [major, minor] = process.versions.node.split(".").map(Number);
-const up = () => fetch(`${address}/icon.svg`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
+const up = () => fetch(`${base}/icon.svg`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false);
 
 if (major < 22 || (major === 22 && minor < 13)) {
   console.error(`Grove needs Node 22.13 or newer; this is ${process.versions.node}. Get it from nodejs.org.`);
@@ -26,13 +26,14 @@ if (process.argv[2] === "mcp") await bridge(); else await board();
 
 function openWindow() {
   if (process.env.GROVE_NO_OPEN) return;
+  const address = ticket(HOME(), base);
   const [cmd, args] = process.platform === "win32" ? ["cmd", ["/c", "start", "", address]] : process.platform === "darwin" ? ["open", [address]] : ["xdg-open", [address]];
   spawn(cmd as string, args as string[], { stdio: "ignore", detached: true, windowsHide: true }).on("error", () => undefined).unref();
 }
 async function board() {
-  if (await up()) { console.log(`Grove is already open at ${address}`); openWindow(); return; }
+  if (await up()) { console.log(`Grove is already open at ${base}`); openWindow(); return; }
   await start({ home: HOME(), web: path.join(here, "web"), port, url: process.env.GROVE_SUPABASE_URL || __SUPABASE_URL__, key: process.env.GROVE_SUPABASE_KEY || __SUPABASE_KEY__, eyeScript: path.join(here, "eye-worker.mjs") });
-  console.log(`Grove is open at ${address}\nYour copy is in ${HOME()}\nLeave this window open while you use it.`);
+  console.log(`Grove is open at ${base}\nYour copy is in ${HOME()}\nThe first time in a browser, open it from here, not by typing the address.\nLeave this window open while you use it.`);
   openWindow();
 }
 /** Passes each message on to the board, and starts the board when it is not running. Only messages go to stdout. */
@@ -54,7 +55,7 @@ async function bridge() {
       try {
         id = (JSON.parse(line) as { id?: unknown }).id ?? null;
         await run();
-        const res = await fetch(`${address}/mcp`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${existsSync(tokenFile) ? readFileSync(tokenFile, "utf8").trim() : ""}` }, body: line });
+        const res = await fetch(`${base}/mcp`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${existsSync(tokenFile) ? readFileSync(tokenFile, "utf8").trim() : ""}` }, body: line });
         if (res.status !== 202) process.stdout.write(`${JSON.stringify(await res.json())}\n`);
       } catch (e) {
         if (id !== null) process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message: e instanceof Error ? e.message : "The board does not answer" } })}\n`);

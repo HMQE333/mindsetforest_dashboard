@@ -40,11 +40,17 @@ const pick = <T extends string>(v: unknown, name: string, of: readonly T[]): T |
   return v as T;
 };
 
-async function library(ctx: Ctx) {
-  const all = await ctx.store.notes(), pictures = await ctx.store.pictures();
-  const ix = buildIndex(all, pictures, await ctx.store.tagSources());
-  const secret = (n: Note) => isSecret(n, cardOf(n).pictures.map((u) => ix.metaByUrl.get(u)?.text_in_image ?? "").join("\n"));
-  return { all, ix, open: (l: Note[]) => l.filter((n) => !secret(n)), secret };
+interface Library { rev: number; all: Note[]; ix: Index; hidden: Set<string> }
+const shelves = new WeakMap<LocalStore, Library>();
+/** What agents may read. A note with a password is taken out before anything is searched, so not even a count gives it away. */
+async function library(ctx: Ctx): Promise<Library> {
+  const had = shelves.get(ctx.store), rev = ctx.store.rev;
+  if (had?.rev === rev) return had;
+  const every = await ctx.store.notes(), pictures = await ctx.store.pictures(), text = new Map(pictures.map((p) => [p.url, p.text_in_image ?? ""]));
+  const hidden = new Set(every.filter((n) => isSecret(n, cardOf(n).pictures.map((u) => text.get(u) ?? "").join("\n"))).map((n) => n.id));
+  const all = every.filter((n) => !hidden.has(n.id)), made = { rev, all, hidden, ix: buildIndex(all, pictures, await ctx.store.tagSources()) };
+  shelves.set(ctx.store, made);
+  return made;
 }
 function brief(n: Note, ix: Index, chars = 280) {
   const c = cardOf(n), t = ix.tags.get(n.id);
@@ -55,14 +61,14 @@ function brief(n: Note, ix: Index, chars = 280) {
   };
 }
 async function noteOf(ctx: Ctx, id: unknown) {
-  const lib = await library(ctx), n = lib.all.find((x) => x.id === str(id, "id", 60, true));
+  const lib = await library(ctx), want = str(id, "id", 60, true), n = lib.all.find((x) => x.id === want);
+  if (lib.hidden.has(want)) throw new Problem("This note looks like it holds a password or a key, so it is not shown to agents");
   if (!n) throw new Problem("There is no note with this id");
-  if (lib.secret(n)) throw new Problem("This note looks like it holds a password or a key, so it is not shown to agents");
   return { n, ix: lib.ix };
 }
 /** Only pictures that are in a note agents may read: not any address on the web, not a hidden note's. */
 async function pictureFile(ctx: Ctx, url: string): Promise<{ file: PictureFile; note: Note; ix: Index }> {
-  const lib = await library(ctx), note = lib.open(lib.all).find((n) => cardOf(n).pictures.includes(url));
+  const lib = await library(ctx), note = lib.all.find((n) => cardOf(n).pictures.includes(url));
   if (!note) throw new Problem(`Not a picture on the board: ${url.slice(0, 120)}`);
   return { file: await ctx.store.pics.get(url).catch((e: Error) => { throw new Problem(`${e.message}: ${url.slice(0, 120)}`); }), note, ix: lib.ix };
 }
@@ -102,8 +108,7 @@ export const TOOLS: Tool[] = [
         note = m.problem;
         found = mergeMeaning(words, m, lib.all, q.filters, lib.ix, limit);
       }
-      const open = lib.open(found);
-      return text({ found: open.length, hidden: found.length - open.length || undefined, note, items: open.slice(0, limit).map((n) => brief(n, lib.ix)) });
+      return text({ found: found.length, note, items: found.slice(0, limit).map((n) => brief(n, lib.ix)) });
     },
   },
   {
@@ -138,7 +143,7 @@ export const TOOLS: Tool[] = [
     async run(ctx, a) {
       const { n, ix } = await noteOf(ctx, a.id), lib = await library(ctx);
       const hits = (await ctx.store.related(n.id)).map((h) => lib.all.find((x) => x.id === h.id)).filter((x): x is Note => !!x);
-      return text({ like: n.title, items: lib.open(hits).map((x) => brief(x, ix)) });
+      return text({ like: n.title, items: hits.map((x) => brief(x, ix)) });
     },
   },
   {
@@ -173,7 +178,7 @@ export const TOOLS: Tool[] = [
   {
     name: "get_selection", annotations: READ, description: "The cards the user has selected on the board right now. Use it when they say 'these' or 'the selected ones'.",
     inputSchema: object({}),
-    async run(ctx) { const lib = await library(ctx); return text({ selected: lib.open(lib.all.filter((n) => ctx.screen.selection.includes(n.id))).map((n) => brief(n, lib.ix)) }); },
+    async run(ctx) { const lib = await library(ctx); return text({ selected: lib.all.filter((n) => ctx.screen.selection.includes(n.id)).map((n) => brief(n, lib.ix)) }); },
   },
   {
     name: "show_on_board", description: "Show the user something on their open board: a search, or exactly these notes.",

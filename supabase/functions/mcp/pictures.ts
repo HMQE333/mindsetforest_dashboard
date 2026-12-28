@@ -16,7 +16,7 @@ const COLUMNS = "id,title,content,tags,source_url,created_at";
 const PUBLIC = "/storage/v1/object/public/archive-images/";
 const MAX_BYTES = 4 * 1024 * 1024, MAX_TOTAL = 10 * 1024 * 1024;
 
-export const secret = (n: { title: string; content: string }, extra = "") => looksLikeCredential(`${n.title}\n\n${n.content}\n${extra}`.slice(0, 10_000));
+export const secret = (n: { title: string; content: string }, extra = "") => looksLikeCredential(`${n.title}\n\n${n.content}\n${extra}`);
 
 /** The pictures of a note: addresses, and `private:` names for screenshots only the owner can open. */
 export function picturesIn(content: string): string[] {

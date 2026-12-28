@@ -14,7 +14,7 @@ export async function fakeSupabase(port = 0) {
   const objects = new Map<string, { type: string; bytes: Buffer }>();
   const t: Record<string, Row[]> = { archive_blocks: [], archive_image_meta: [], archive_tag_feedback: [], archive_trash: [], agent_keys: [], agent_actions: [] };
   const calls: string[] = [];
-  const state = { down: false };
+  const state = { down: false, refuse: "" };
   const token = `${b64({ alg: "none" })}.${b64({ sub: OWNER, exp: 4102444800, role: "authenticated" })}.x`;
 
   const vec = (topic: string) => { const v = new Array(1536).fill(0.001); for (const w of topic.toLowerCase().match(/[a-ząćęłńóśźż]{4,}/g) ?? []) { let h = 7; for (const c of w.slice(0, 5)) h = (h * 31 + c.charCodeAt(0)) >>> 0; v[h % 1536] += 1; } return v; };
@@ -137,12 +137,14 @@ export async function fakeSupabase(port = 0) {
       else return send(400, { message: `fake: ${k}=${v}` });
     }
     if (req.method === "POST") {
-      const add = [body()].flat().map((r: Row) => { const now = new Date().toISOString(); return { id: crypto.randomUUID(), pillars: [], is_pinned: false, is_starred: false, smart: null, embedding: null, created_at: now, updated_at: now, ...r }; });
+      const add = [body()].flat().map((r: Row): Row => { const now = new Date().toISOString(); return { id: crypto.randomUUID(), pillars: [], is_pinned: false, is_starred: false, smart: null, embedding: null, created_at: now, updated_at: now, ...r }; });
+      if (state.refuse === table || add.some((r) => String(r.content ?? "").startsWith("REFUSE"))) return send(400, { code: "22P05", message: "refused by the database" });
       if (add.some((r) => !mine(r))) return send(403, { message: "row rules" });
       if (add.some((r) => t[table].some((h) => h.id === r.id))) return send(409, { code: "23505", message: "duplicate key" });
       t[table].push(...add);
       return cols ? answer(add) : send(201);
     }
+    if (req.method === "PATCH" && state.refuse === table) return send(400, { code: "22P05", message: "refused by the database" });
     if (req.method === "PATCH") { for (const r of rows) Object.assign(r, body(), { updated_at: new Date().toISOString() }); return cols ? answer(rows) : send(204); }
     const total = rows.length;
     for (const o of (u.searchParams.get("order") ?? "").split(",").filter(Boolean).reverse()) { const [k, d] = o.split("."); rows = [...rows].sort((a, b) => String(a[k]).localeCompare(String(b[k])) * (d === "desc" ? -1 : 1)); }

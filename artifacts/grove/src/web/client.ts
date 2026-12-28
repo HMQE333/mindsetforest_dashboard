@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { extractPalette, huesOf } from "@app/image-palette";
 import { PRIVATE } from "../core/card";
 import { CloudStore } from "../core/cloud";
-import type { PictureMeta, Store } from "../core/types";
+import type { PictureMeta, Store, Vec } from "../core/types";
 
 declare const __GROVE_LOCAL__: boolean;
 export const LOCAL = __GROVE_LOCAL__;
@@ -40,7 +40,7 @@ function localBackend(): Backend {
 }
 let cloud: CloudStore | null = null;
 function cloudBackend(): Backend {
-  const store = (cloud ??= new CloudStore(createClient(URL_, KEY, { auth: { storageKey: "grove-auth" } })));
+  const store = (cloud ??= new CloudStore(createClient(URL_, KEY, { auth: { storageKey: "grove-auth" } }), () => localStorage.removeItem("grove-auth")));
   return {
     store,
     upload: (f) => store.upload(f, f.type),
@@ -84,4 +84,10 @@ export async function lookAt(blockId: string, url: string): Promise<PictureMeta 
   const colors = (await extractPalette(await pictureSrc(url))) ?? [];
   return backend.store.look(blockId, url, colors, huesOf(colors));
 }
-export function forgetPictures() { for (const p of blobs.values()) void p.then((u) => URL.revokeObjectURL(u), () => undefined); blobs.clear(); }
+/** The vectors are large, so the map keeps them for a while instead of asking each time it opens. */
+let vectors: { at: number; list: Promise<Vec[]> } | null = null;
+export function mapVectors(): Promise<Vec[]> {
+  if (!vectors || Date.now() - vectors.at > 1_800_000) { const list = backend.store.vectors(); vectors = { at: Date.now(), list }; list.catch(() => { vectors = null; }); }
+  return vectors.list;
+}
+export function forgetPictures() { vectors = null; for (const k of Object.keys(localStorage)) if (k.startsWith("grove.draft")) localStorage.removeItem(k); for (const p of blobs.values()) void p.then((u) => URL.revokeObjectURL(u), () => undefined); blobs.clear(); }

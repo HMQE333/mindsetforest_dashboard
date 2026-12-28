@@ -145,3 +145,5 @@ h3 { font-size: 12.5px; color: var(--soft); font-weight: 700; margin: 22px 0 8px
   .map { inset: 84px 0 56px; } .veil { padding: 0; } .detail { grid-template-columns: 1fr; grid-template-rows: minmax(38dvh, auto) auto; height: 100%; border-radius: 0; overflow-y: auto; } .stage { padding: 12px; min-height: 38dvh; } .stage .write { min-height: 46dvh; padding: 24px 18px; } aside { overflow: visible; } .sheet { border-radius: 0; height: 100%; } .selbar { bottom: 70px; max-width: 96vw; overflow-x: auto; gap: 12px; } .toast { bottom: 70px; left: 14px; } .tick { opacity: .55; width: 22px; height: 22px; } .selecting .tick { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.clash { background: var(--bg); border-radius: 8px; padding: 12px 14px; margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; } .clash p { margin: 0; flex-basis: 100%; }
+.stage.note .strip { padding: 14px 14px 0; align-self: flex-start; }

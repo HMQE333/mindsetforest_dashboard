@@ -8,7 +8,10 @@ export const COLUMNS = "id,title,content,tags,pillars,source_url,is_pinned,is_st
 const META = "block_id,url,kind,description,text_in_image,objects,tags,colors,hues";
 const PAGE = 1000;
 
-const fail = (e: { message?: string } | null) => { if (e) throw new Error(e.message || "The database did not answer"); };
+/** Carries the database's own code, so a refusal can be told from a lost connection. */
+export class DbError extends Error { constructor(message: string, readonly code = "") { super(message); } }
+const fail = (e: { message?: string; code?: string; statusCode?: string } | null) => { if (e) throw new DbError(e.message || "The database did not answer", e.code || e.statusCode || ""); };
+export const CONFLICT = "This note was changed somewhere else in the meantime";
 export const readVector = (v: unknown): number[] | null => {
   if (Array.isArray(v)) return v as number[];
   if (typeof v !== "string") return null;
@@ -27,10 +30,12 @@ export const shorten = (v: readonly number[], by = 8): number[] => {
  * browser and in the local server alike.
  */
 export class CloudStore implements Store {
-  constructor(readonly db: SupabaseClient) {}
+  constructor(readonly db: SupabaseClient, private readonly forgetSession: () => void = () => undefined) {}
 
   private async uid(): Promise<string> {
-    const { data } = await this.db.auth.getSession();
+    const { data, error } = await this.db.auth.getSession();
+    // Without a connection an old session cannot be renewed; that is not the same as being signed out.
+    if (!data.session && error?.name === "AuthRetryableFetchError") throw new Error("network: the session could not be renewed");
     if (!data.session) throw new Error("Sign in first");
     return data.session.user.id;
   }
@@ -42,7 +47,26 @@ export class CloudStore implements Store {
     const { error } = await this.db.auth.signInWithPassword({ email, password });
     fail(error);
   }
-  async signOut() { await this.db.auth.signOut({ scope: "local" }); }
+  async signOut() {
+    // Offline the library keeps the session, so it is removed here in any case.
+    await this.db.auth.signOut({ scope: "local" }).catch(() => undefined);
+    this.forgetSession();
+    this.kept.clear();
+    this.noteCache = null;
+  }
+
+  /** A list that is read again only when its count or newest date changed. */
+  private kept = new Map<string, { stamp: string; list: unknown[] }>();
+  private async fresh<T>(table: string, column: string, me: string, read: () => Promise<T[]>): Promise<T[]> {
+    const { data, count, error } = await this.db.from(table).select(column, { count: "exact" }).eq("user_id", me).order(column, { ascending: false }).limit(1);
+    fail(error);
+    const stamp = `${me}:${count}:${(data?.[0] as unknown as Record<string, string> | undefined)?.[column] ?? ""}`, had = this.kept.get(table);
+    if (had?.stamp === stamp) return had.list as T[];
+    const list = await read();
+    this.kept.set(table, { stamp, list });
+    return list;
+  }
+  private noteCache: { me: string; byId: Map<string, Note> } | null = null;
 
   private async pages<T>(read: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message?: string } | null }>, size = PAGE): Promise<T[]> {
     const out: T[] = [];
@@ -55,11 +79,22 @@ export class CloudStore implements Store {
     }
   }
 
+  /** The first call reads everything; later ones only what changed. */
   async notes() {
-    const me = await this.uid();
+    const me = await this.uid(), had = this.noteCache?.me === me ? this.noteCache.byId : null;
+    if (had) {
+      const stamps = await this.noteStamps(), get = stamps.filter((s) => had.get(s.id)?.updated_at !== s.updated_at).map((s) => s.id);
+      if (get.length <= 500) {
+        const here = new Set(stamps.map((s) => s.id));
+        for (const id of [...had.keys()]) if (!here.has(id)) had.delete(id);
+        for (let i = 0; i < get.length; i += 100) for (const n of await this.notesById(get.slice(i, i + 100))) had.set(n.id, n);
+        return [...had.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || a.id.localeCompare(b.id));
+      }
+    }
     const rows = await this.pages<Note>((a, b) => this.db.from("archive_blocks").select(COLUMNS).eq("user_id", me)
       .order("created_at", { ascending: false }).order("id", { ascending: true }).range(a, b));
-    return [...new Map(rows.map((r) => [r.id, r])).values()];
+    this.noteCache = { me, byId: new Map(rows.map((r) => [r.id, r])) };
+    return [...this.noteCache.byId.values()];
   }
   async noteStamps() {
     const me = await this.uid();
@@ -85,11 +120,11 @@ export class CloudStore implements Store {
   }
   async pictures() {
     const me = await this.uid();
-    return this.pages<PictureMeta>((a, b) => this.db.from("archive_image_meta").select(META).eq("user_id", me).order("url", { ascending: true }).range(a, b));
+    return this.fresh<PictureMeta>("archive_image_meta", "analyzed_at", me, () => this.pages<PictureMeta>((a, b) => this.db.from("archive_image_meta").select(META).eq("user_id", me).order("url", { ascending: true }).range(a, b)));
   }
   async tagSources() {
     const me = await this.uid();
-    return this.pages<TagSource>((a, b) => this.db.from("archive_tag_feedback").select("block_id,tag,accepted,source,created_at").eq("user_id", me).order("created_at", { ascending: true }).order("id", { ascending: true }).range(a, b));
+    return this.fresh<TagSource>("archive_tag_feedback", "created_at", me, () => this.pages<TagSource>((a, b) => this.db.from("archive_tag_feedback").select("block_id,tag,accepted,source,created_at").eq("user_id", me).order("created_at", { ascending: true }).order("id", { ascending: true }).range(a, b)));
   }
   async stamp() {
     const me = await this.uid();
@@ -111,9 +146,23 @@ export class CloudStore implements Store {
     void this.embed(note.id);
     return note;
   }
-  async update(id: string, patch: NotePatch) {
-    const { data, error } = await this.db.from("archive_blocks").update(patch).eq("id", id).eq("user_id", await this.uid()).select(COLUMNS).maybeSingle();
-    fail(error);
+  async update(id: string, patch: NotePatch, was?: { title: string; content: string }) {
+    const me = await this.uid();
+    let data: unknown = null;
+    // With `was` the write goes through only from the version it was made from; a version that
+    // differs in something else (a tag, a star) is tried again.
+    for (let i = 0; i < (was ? 3 : 1) && !data; i++) {
+      let q = this.db.from("archive_blocks").update(patch).eq("id", id).eq("user_id", me);
+      if (was) {
+        const [now] = await this.notesById([id]);
+        if (!now) break;
+        if ((patch.title !== undefined && now.title !== was.title) || (patch.content !== undefined && now.content !== was.content)) throw new Error(CONFLICT);
+        q = q.eq("updated_at", now.updated_at);
+      }
+      const r = await q.select(COLUMNS).maybeSingle();
+      fail(r.error);
+      data = r.data;
+    }
     if (!data) throw new Error("This note is no longer there");
     if (patch.title !== undefined || patch.content !== undefined) void this.embed(id);
     return data as unknown as Note;
@@ -148,7 +197,7 @@ export class CloudStore implements Store {
   async answerTags(id: string, answers: { tag: string; accepted: boolean; source: string }[]) {
     if (!answers.length) return;
     const me = await this.uid();
-    await this.db.from("archive_tag_feedback").insert(answers.map((a) => ({ ...a, user_id: me, block_id: id })));
+    fail((await this.db.from("archive_tag_feedback").insert(answers.map((a) => ({ ...a, user_id: me, block_id: id })))).error);
   }
 
   async look(blockId: string, url: string, colors: PictureMeta["colors"], hues: string[]) {
@@ -195,4 +244,4 @@ export class CloudStore implements Store {
 }
 
 /** A note agents do not get to read: it looks like it holds a password, a token or a key. */
-export const isSecret = (n: Pick<Note, "title" | "content">, extra = "") => looksLikeCredential(`${n.title}\n\n${n.content}\n${extra}`.slice(0, 10_000));
+export const isSecret = (n: Pick<Note, "title" | "content">, extra = "") => looksLikeCredential(`${n.title}\n\n${n.content}\n${extra}`);

@@ -37,7 +37,7 @@ export default memo(function Card({ note, preview, meta, selected, selecting, on
     <article className={`card ${c.kind}${selected ? " on" : ""}${selecting ? " selecting" : ""}`} data-id={note.id}>
       <button className="open" aria-label={`Open ${caption || note.title}`} onClick={(e) => (e.ctrlKey || e.metaKey || e.shiftKey || selecting ? onSelect(note.id) : onOpen(note.id))}>{face}</button>
       <button className="tick" aria-label={selected ? "Unselect" : "Select"} aria-pressed={selected} onClick={() => onSelect(note.id)}><Check /></button>
-      <footer>{note.is_pinned && <Pin className="mark" aria-label="Pinned" />}{note.is_starred && <Star className="mark" aria-label="Starred" />}{note.waiting && <span className="wait">waiting to be sent{caption && " · "}</span>}{caption}</footer>
+      <footer>{note.is_pinned && <Pin className="mark" aria-label="Pinned" />}{note.is_starred && <Star className="mark" aria-label="Starred" />}{note.waiting && <span className="wait" title={note.problem}>{note.problem ? "could not be sent" : "waiting to be sent"}{caption && " · "}</span>}{caption}</footer>
     </article>
   );
 });

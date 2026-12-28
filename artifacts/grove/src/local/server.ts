@@ -1,4 +1,4 @@
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { homedir } from "node:os";
@@ -21,9 +21,15 @@ export interface Options { home: string; web: string; port: number; url: string;
 /** One file, readable by its owner only (on Windows the user's own folder does that). */
 const secretFile = (file: string, make: () => string) => { if (!existsSync(file)) writeFileSync(file, make(), { mode: 0o600 }); return readFileSync(file, "utf8").trim(); };
 
+const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
+const pageKey = (home: string) => secretFile(path.join(home, "page-key"), () => randomBytes(32).toString("hex"));
+const sign = (key: string, what: string) => createHmac("sha256", key).update(what).digest("hex");
+/** The address that lets one browser in. Only someone who can read the owner's folder can make it, it works once and for two minutes. */
+export const ticket = (home: string, address: string) => { const what = `${Date.now()}.${randomBytes(8).toString("hex")}`; return `${address}/open?t=${what}.${sign(pageKey(home), what)}`; };
+
 export async function start(o: Options): Promise<{ server: Server; store: LocalStore; port: number; stop: () => Promise<void> }> {
   mkdirSync(o.home, { recursive: true });
-  const session = path.join(o.home, "session.json");
+  const session = path.join(o.home, "session.json"), page = pageKey(o.home), cookie = sign(page, "browser"), used = new Set<string>();
   const token = secretFile(path.join(o.home, "agent-token"), () => randomBytes(24).toString("hex"));
   const db = createClient(o.url, o.key, {
     auth: {
@@ -41,10 +47,10 @@ export async function start(o: Options): Promise<{ server: Server; store: LocalS
   const changed = () => { clearTimeout(soon); soon = setTimeout(() => tell("changed", {}), 150); };
   const ownOrigin = new URL(o.url).origin;
   const mirror = new Mirror(path.join(o.home, "grove.db"));
-  const cloud = new CloudStore(db);
+  const cloud = new CloudStore(db, () => rmSync(session, { force: true }));
   const pics = new Pictures(path.join(o.home, "pictures"), mirror, cloud, ownOrigin);
   const eye = o.eye ?? new Eye(o.home, o.eyeScript ?? "", () => { changed(); if (eye.state === "on") void store.sync(); });
-  const store: LocalStore = new LocalStore(mirror, cloud, pics, eye, changed);
+  const store: LocalStore = new LocalStore(mirror, cloud, pics, eye, changed, () => existsSync(session));
   const screen: Screen = { selection: [], show(v) { tell("show", v); return listeners.size > 0; } };
   const ctx = { store, screen, ownOrigin };
 
@@ -55,7 +61,8 @@ export async function start(o: Options): Promise<{ server: Server; store: LocalS
     return Buffer.concat(parts);
   };
   const json = (res: ServerResponse, code: number, v: unknown) => { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "no-store" }); res.end(JSON.stringify(v ?? null)); };
-  const sameToken = (h: string | undefined) => { const a = Buffer.from(h ?? ""), b = Buffer.from(`Bearer ${token}`); return a.length === b.length && timingSafeEqual(a, b); };
+  const sameToken = (h: string | undefined) => same(h ?? "", `Bearer ${token}`);
+  const letIn = (req: IncomingMessage) => (req.headers.cookie ?? "").split(/;\s*/).some((c) => c.startsWith("grove=") && same(c.slice(6), cookie));
 
   const route = async (req: IncomingMessage, res: ServerResponse) => {
     // Another page in the browser must not reach this: not through a name that points here (Host),
@@ -77,6 +84,15 @@ export async function start(o: Options): Promise<{ server: Server; store: LocalS
       if (!answer) { res.writeHead(202); return res.end(); }
       return json(res, 200, answer);
     }
+    if (u.pathname === "/open") {
+      const [at, nonce, mark] = (u.searchParams.get("t") ?? "").split("."), what = `${at}.${nonce}`;
+      const good = !!mark && same(mark, sign(page, what)) && Math.abs(Date.now() - Number(at)) < 120_000 && !used.has(nonce);
+      if (good) { used.add(nonce); res.setHeader("Set-Cookie", `grove=${cookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`); }
+      res.writeHead(303, { Location: "/", "Cache-Control": "no-store" });
+      return res.end();
+    }
+    // Another program or another account on this computer can reach the port, but not the key that made the cookie.
+    if (u.pathname.startsWith("/api/") && !letIn(req)) return json(res, 401, { error: "Open Grove with its own icon (Grove.cmd), so that this browser is let in." });
     if (u.pathname === "/api/events") {
       res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
       res.write(": hello\n\n");

@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -34,10 +35,46 @@ const open = async (url, o = {}) => {
   await p.goto(url);
   return p;
 };
+/** What the app's own icon does: an address that lets this browser in once. */
+const door = () => { const what = `${Date.now()}.${Math.random().toString(16).slice(2)}`; return `http://127.0.0.1:${port}/open?t=${what}.${createHmac("sha256", readFileSync(path.join(home, "page-key"), "utf8").trim()).update(what).digest("hex")}`; };
 const signIn = async (p) => { await p.getByLabel("Email").fill("owner@example.com"); await p.getByLabel("Password").fill("correct-horse"); await p.getByRole("button", { name: "Sign in" }).click(); await p.locator(".card.picture").first().waitFor(); };
 const search = (p) => p.getByLabel("Search my mind");
 const cards = (p) => p.locator(".grid .card:not(.new)");
 const shot = async (p, name) => { await p.waitForTimeout(500); await p.screenshot({ path: path.join(shots, `${name}.png`) }); };
+
+/** Editing must never lose or overwrite words: each of these did once. */
+async function edits(p, tag) {
+  const row = (t) => sb.tables.archive_blocks.find((b) => b.title === t), dialog = p.getByRole("dialog");
+  const openCard = async (t) => { await p.locator(".card .open", { hasText: t }).or(p.locator(".card", { hasText: t }).locator(".open")).first().click(); await dialog.waitFor(); };
+  const shut = async () => { await p.getByRole("button", { name: "Close" }).click(); await dialog.waitFor({ state: "detached" }); };
+  await openCard("Saturn study");
+  const head = row("Saturn study").content, long = "Rings of ice and dust. ".repeat(14).trim();
+  await p.getByLabel("Text", { exact: true }).fill(long); await p.waitForTimeout(1700);
+  await p.getByLabel("Text", { exact: true }).fill(`${long} More.`); await shut();
+  assert.equal(row("Saturn study").content, `${head}\n\n${long} More.`); row("Saturn study").content = head; row("Saturn study").updated_at = new Date().toISOString();
+  ok(`${tag}: a long note under a picture keeps the picture`);
+
+  await openCard("The most powerful outcomes");
+  Object.assign(row("Compounding"), { content: "From the phone", updated_at: new Date(Date.now() + 1000).toISOString() });
+  await p.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await p.waitForFunction(() => document.querySelector(".stage .write").value === "From the phone", null, { timeout: 15000 });
+  await p.locator(".stage .write").fill("Mine, typed here");
+  Object.assign(row("Compounding"), { content: "Phone again", updated_at: new Date(Date.now() + 2000).toISOString() });
+  await p.getByText("changed on another device").waitFor(); await shot(p, `${tag}-18-conflict`);
+  assert.equal(row("Compounding").content, "Phone again");
+  await p.getByRole("button", { name: "Keep mine" }).click(); await p.waitForTimeout(400); assert.equal(row("Compounding").content, "Mine, typed here"); await shut(); ok(`${tag}: a change from another device is taken over, or asked about`);
+
+  await openCard("Throw a man in water"); await p.locator(".stage .write").fill("Only here so far");
+  sb.state.refuse = "archive_blocks"; await p.keyboard.press("Escape"); await dialog.waitFor({ state: "detached" }); await p.getByText("Your words are kept here").waitFor(); sb.state.refuse = "";
+  await openCard("Throw a man in water"); assert.equal(await p.locator(".stage .write").inputValue(), "Only here so far"); await shut(); assert.equal(row("Throw a man in water").content, "Only here so far"); ok(`${tag}: words that could not be saved are still there`);
+
+  await openCard("Stephani phone"); await p.getByRole("button", { name: "Suggest" }).click(); await p.locator(".idea", { hasText: "idea" }).waitFor();
+  await p.evaluate(() => { for (const b of document.querySelectorAll(".idea")) b.querySelector("button").click(); });
+  await p.waitForTimeout(600); assert.deepEqual([...row("Stephani phone").tags].sort(), ["dom", "idea"]); await shut(); ok(`${tag}: two quick tags are both kept`);
+
+  await p.locator("#new-note").fill("First thought"); await p.keyboard.press("Control+Enter"); await p.keyboard.type(" and a second"); await p.locator(".card.note", { hasText: "First thought" }).waitFor(); await p.waitForTimeout(300);
+  assert.equal(await p.locator("#new-note").inputValue(), "and a second"); await p.locator("#new-note").fill(""); ok(`${tag}: typing on while saving loses nothing`);
+}
 
 async function common(p, tag) {
   await p.getByLabel("Email").fill("owner@example.com"); await p.getByLabel("Password").fill("wrong"); await p.getByRole("button", { name: "Sign in" }).click();
@@ -83,6 +120,7 @@ async function common(p, tag) {
   await p.locator(".title").fill("Chair for the flat"); await p.keyboard.press("Escape"); await p.getByRole("dialog").waitFor({ state: "detached" });
   await p.waitForTimeout(300); assert.ok(sb.tables.archive_blocks.some((b) => b.title === "Chair for the flat")); ok(`${tag}: a change is saved on closing`);
 
+  await edits(p, tag);
   await p.getByRole("button", { name: "Spaces", exact: true }).click(); await p.locator(".space").first().waitFor(); await shot(p, `${tag}-8-spaces`);
   await p.locator(".space", { hasText: "dom" }).first().click(); await p.locator(".space", { hasText: "meble" }).click(); await p.waitForFunction(() => document.querySelectorAll(".grid .card:not(.new)").length === 2); ok(`${tag}: a space opens its sub-space and its cards`);
   await p.locator(".active button").first().click();
@@ -103,7 +141,7 @@ try {
 finally { await browser.close(); app.kill(); await sb.stop(); rmSync(path.join(root, `tests/.fake-${process.pid}.mjs`), { force: true }); await new Promise((r) => setTimeout(r, 300)); rmSync(tmp, { recursive: true, force: true }); }
 
 async function localPart() {
-  const p = await open(`http://127.0.0.1:${port}/`);
+  const p = await open(door());
   await common(p, "local");
 
   // An agent that starts its own tools, as Claude Code does.

@@ -34,7 +34,7 @@ export default function Settings({ email, notes, ix, onClose, onSignOut, refresh
         {problem && <p className="problem" role="alert">{problem}</p>}
         <h3>Agents</h3>
         {LOCAL && ag ? <>
-          <p>Your agents can search this board, look at the pictures, use them in their work and save new things. They cannot delete or rewrite, and notes that look like they hold a password stay hidden from them.</p>
+          <p>Your agents can search this board, look at the pictures, use them in their work and save new things. These tools cannot delete or rewrite, and they leave out notes that look like they hold a password. An agent you let run commands on this computer can still open the files of the copy.</p>
           <p>Claude Code, once, in a terminal:</p>
           <Copy text={`claude mcp add grove --scope user -- ${q(ag.command)} ${q(ag.script)} mcp`} />
           <p>Any other agent (Codex, Cursor, Claude Desktop):</p>

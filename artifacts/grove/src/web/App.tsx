@@ -1,6 +1,9 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import { flushSync } from "react-dom";
 import { ArrowLeft, LayoutGrid, Map as MapIcon, Moon, Search, Settings as Gear, SlidersHorizontal, Sun, X } from "lucide-react";
 import { cardOf } from "../core/card";
+import { mergeTags, removeTags } from "@app/archive-tags";
+import { isSecret } from "../core/cloud";
 import { buildIndex, findWords, mergeMeaning, NO_FILTERS, readQuery, spacesOf, type Filters } from "../core/find";
 import { autoTitle } from "../core/card";
 import { justSaved, PICTURE_TYPES } from "../core/save";
@@ -25,6 +28,7 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
   const [view, setView] = useState<View>(viewNow), [inside, setInside] = useState(""), [openId, setOpenId] = useState<string | null>(null), [settings, setSettings] = useState(false);
   const [selected, setSelected] = useState<string[]>([]), [limit, setLimit] = useState(PAGE), [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null), [saving, setSaving] = useState(0), [drag, setDrag] = useState(false);
   const [theme, setTheme] = useState(document.documentElement.dataset.theme ?? "light"), [cols, setCols] = useState(4);
+  const latest = useRef(new Map<string, Note>());
   const search = useRef<HTMLInputElement>(null), grid = useRef<HTMLDivElement>(null), end = useRef<HTMLDivElement>(null);
 
   const say = useCallback((t: string, undo?: () => void) => setToast({ text: t, undo }), []);
@@ -36,12 +40,12 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
   const load = useCallback(async () => {
     try {
       const [n, p, s] = await Promise.all([backend.store.notes(), backend.store.pictures().catch(() => []), backend.store.tagSources().catch(() => [])]);
-      setNotes((old) => { const had = new Map(old?.map((o) => [o.id, o])); return n.map((x) => { const o = had.get(x.id); return o && o.updated_at === x.updated_at && !o.waiting === !x.waiting ? o : x; }); });
-      setPictures(p); setSources(s);
+      setNotes((old) => { const had = new Map(old?.map((o) => [o.id, o])); const next = n.map((x) => { const o = had.get(x.id); return o && o.updated_at === x.updated_at && o.waiting === x.waiting && o.problem === x.problem ? o : x; }); return old && next.length === old.length && next.every((x, i) => x === old[i]) ? old : next; });
+      setPictures((old) => same(old, p)); setSources((old) => (old.length === s.length && JSON.stringify(old) === JSON.stringify(s) ? old : s));
     } catch (e) { say(message(e)); setNotes((o) => o ?? []); }
   }, [say]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => backend.watch(() => void load(), (v) => { setView("all"); setOpenId(null); if (v.ids) { setOnly(v.ids); setText(""); } else { setOnly(null); setText(v.query ?? ""); void deep(v.query ?? ""); } }), [load]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => backend.watch(() => void load(), (v) => { setView("all"); setSettings(false); setOpenId(null); if (v.ids) { setOnly(v.ids); setText(""); } else { setOnly(null); setText(v.query ?? ""); void deep(v.query ?? ""); } }), [load]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const pop = () => { setView(viewNow()); setInside(""); }; window.addEventListener("popstate", pop); return () => window.removeEventListener("popstate", pop); }, []);
 
   const ix = useMemo(() => buildIndex(notes ?? [], pictures, sources, previews), [notes, pictures, sources, previews]);
@@ -50,6 +54,7 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
   const words = useMemo(() => (only ? (notes ?? []).filter((n) => only.includes(n.id)) : findWords(notes ?? [], q.words, q.filters, ix)), [notes, q, ix, only]);
   const list = useMemo(() => (!only && found && found.q === q.plain && !q.filters.exact ? mergeMeaning(words, found.r, notes ?? [], q.filters, ix) : words), [words, found, q, notes, ix, only]);
   const byId = useMemo(() => new Map((notes ?? []).map((n) => [n.id, n])), [notes]);
+  latest.current = byId;
   const tags = useMemo(() => spacesAll(notes ?? [], ix), [notes, ix]);
   const areas = useMemo(() => [...new Set((notes ?? []).flatMap((n) => n.pillars))].filter((p) => p !== "uncategorized").sort(), [notes]);
   const hues = useMemo(() => [...new Set(pictures.flatMap((p) => p.hues))], [pictures]);
@@ -107,11 +112,24 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
       catch (e) { say(message(e)); } finally { setSaving((s) => s - 1); }
     }
   }, [add, say, q.filters.tags]);
-  const update = useCallback(async (id: string, p: NotePatch) => {
-    try { const n = await backend.store.update(id, p); setNotes((o) => (o ?? []).map((x) => (x.id === id ? n : x))); return true; } catch (e) { say(message(e)); return false; }
-  }, [say]);
+  const update = useCallback(async (id: string, p: NotePatch, was?: { title: string; content: string }) => {
+    try { const n = await backend.store.update(id, p, was); latest.current.set(id, n); setNotes((o) => (o ?? []).map((x) => (x.id === id ? n : x))); return true; }
+    catch (e) { say(message(e)); if (was) void load(); return false; }
+  }, [say, load]);
+  /** Tag changes go one after another, each from the note as the last one left it: two quick clicks keep both. */
+  const line = useRef<Promise<unknown>>(Promise.resolve());
+  const retag = useCallback((id: string, add: string[], off: string[]): Promise<boolean> => {
+    const job = line.current.then(async () => {
+      const n = latest.current.get(id);
+      if (!n) return false;
+      const tags = removeTags(mergeTags(n.tags, add), off);
+      return JSON.stringify(tags) === JSON.stringify(n.tags) || update(id, { tags });
+    });
+    line.current = job.catch(() => undefined);
+    return job;
+  }, [update]);
   const answer = useCallback(async (id: string, a: { tag: string; accepted: boolean; source: string }[]) => {
-    try { await backend.store.answerTags(id, a); const at = new Date().toISOString(); setSources((s) => [...s, ...a.map((x) => ({ ...x, block_id: id, created_at: at }))]); } catch (e) { say(message(e)); }
+    try { await backend.store.answerTags(id, a); const at = new Date().toISOString(); setSources((s) => [...s, ...a.map((x) => ({ ...x, block_id: id, created_at: at }))]); return true; } catch (e) { say(message(e)); return false; }
   }, [say]);
   const remove = useCallback(async (ids: string[], quiet = false) => {
     try {
@@ -123,6 +141,8 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
 
   const typing = (t: EventTarget | null) => t instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(t.tagName);
   const paste = (e: ClipboardEvent) => {
+    // Excel and Word put a picture of the text beside the text: in a field the text is meant.
+    if (typing(e.target) && e.clipboardData.getData("text/plain").trim()) return;
     const files = [...e.clipboardData.files];
     if (files.length) { e.preventDefault(); void addFiles(files); return; }
     if (typing(e.target) || openId || settings) return;
@@ -171,8 +191,10 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
   const open = useCallback((id: string) => setOpenId(id), []);
   const step = (by: 1 | -1) => { const i = list.findIndex((n) => n.id === openId), n = list[i + by]; if (n) setOpenId(n.id); };
   const forAgent = () => {
-    const t = selected.map((id) => byId.get(id)).filter((n): n is Note => !!n).map((n) => { const c = cardOf(n); return [`## ${n.title}`, c.text, ...c.pictures.filter((u) => u.startsWith("http")).map((u) => `Picture: ${u}\n${ix.metaByUrl.get(u)?.description ?? ""}`), c.link ? `Link: ${c.link}` : ""].filter(Boolean).join("\n"); }).join("\n\n");
-    navigator.clipboard.writeText(t).then(() => say("Copied for your agent"), () => say("The browser did not allow copying"));
+    const all = selected.map((id) => byId.get(id)).filter((n): n is Note => !!n), open = all.filter((n) => !isSecret(n, cardOf(n).pictures.map((u) => ix.metaByUrl.get(u)?.text_in_image ?? "").join("\n")));
+    const left = all.length - open.length;
+    const t = open.map((n) => { const c = cardOf(n); return [`## ${n.title}`, c.text, ...c.pictures.filter((u) => u.startsWith("http")).map((u) => `Picture: ${u}\n${ix.metaByUrl.get(u)?.description ?? ""}`), c.link ? `Link: ${c.link}` : ""].filter(Boolean).join("\n"); }).join("\n\n");
+    navigator.clipboard.writeText(t).then(() => say(left ? `Copied. ${left} left out: ${left > 1 ? "they look" : "it looks"} like a password` : "Copied for your agent"), () => say("The browser did not allow copying"));
   };
   const flip = () => { const t = theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; localStorage.setItem("grove.theme", t); setTheme(t); };
   const spaces = useMemo(() => (view === "spaces" ? spacesOf(notes ?? [], ix, filters.tagsFrom, inside) : []), [view, notes, ix, filters.tagsFrom, inside]);
@@ -225,20 +247,29 @@ export default function App({ email, onSignOut }: { email: string; onSignOut: ()
             </div>
           )}
       </main>
-      {selected.length > 0 && <div className="selbar" role="toolbar" aria-label="Selected cards"><span>{selected.length} selected</span><button onClick={forAgent}>Copy for agent</button><form onSubmit={async (e) => { e.preventDefault(); const i = e.currentTarget.elements.namedItem("t") as HTMLInputElement, t = i.value.trim().replace(/^#/, "").toLowerCase().replace(/\s+/g, "-"); if (!t) return; i.value = ""; let ok = 0; for (const id of selected) { const n = byId.get(id); if (n && (n.tags.includes(t) || await update(id, { tags: [...n.tags, t] }))) { ok++; await answer(id, [{ tag: t, accepted: true, source: "manual" }]); } } say(`#${t} on ${ok}`); }}><input name="t" placeholder="Add a tag" aria-label="Add a tag to all" /></form><button onClick={() => void remove(selected)}>Delete</button><button aria-label="Unselect all" onClick={() => setSelected([])}><X /></button></div>}
-      {current && <Detail key={current.id} note={current} ix={ix} previews={previews} notes={byId} knownTags={tags} onClose={() => setOpenId(null)} onOpen={open} onStep={step} onTag={(t, ai) => { set({ tags: [t], ...(ai ? { tagsFrom: "all" as const } : {}) }); setText(""); setOpenId(null); go("all"); }} update={update} answer={answer} remove={(ids) => void remove(ids)} refresh={() => void load()} />}
+      {selected.length > 0 && <div className="selbar" role="toolbar" aria-label="Selected cards"><span>{selected.length} selected</span><button onClick={forAgent}>Copy for agent</button><form onSubmit={async (e) => { e.preventDefault(); const i = e.currentTarget.elements.namedItem("t") as HTMLInputElement, t = i.value.trim().replace(/^#/, "").toLowerCase().replace(/\s+/g, "-"); if (!t) return; i.value = ""; let ok = 0; for (const id of selected) { if (await retag(id, [t], [])) { ok++; await answer(id, [{ tag: t, accepted: true, source: "manual" }]); } } say(`#${t} on ${ok}`); }}><input name="t" placeholder="Add a tag" aria-label="Add a tag to all" /></form><button onClick={() => void remove(selected)}>Delete</button><button aria-label="Unselect all" onClick={() => setSelected([])}><X /></button></div>}
+      {current && <Detail key={current.id} note={current} ix={ix} previews={previews} notes={byId} knownTags={tags} onClose={() => setOpenId(null)} onOpen={open} onStep={step} onTag={(t, ai) => { set({ tags: [t], ...(ai ? { tagsFrom: "all" as const } : {}) }); setText(""); setOpenId(null); go("all"); }} update={update} retag={retag} say={say} answer={answer} remove={(ids) => void remove(ids)} refresh={() => void load()} />}
       {settings && <Settings email={email} notes={notes ?? []} ix={ix} onClose={() => setSettings(false)} onSignOut={onSignOut} refresh={() => void load()} />}
       {toast && <div className="toast" role="status">{toast.text}{toast.undo && <button onClick={() => { toast.undo!(); setToast(null); }}>Undo</button>}</div>}
       {drag && <div className="dropping">Drop it in your mind</div>}
     </div>
   );
 }
+/** The same descriptions keep their objects, so nothing is worked out again for them. */
+function same(old: PictureMeta[], now: PictureMeta[]): PictureMeta[] {
+  const had = new Map(old.map((p) => [p.url, p])), next = now.map((p) => { const o = had.get(p.url); return o && (o === p || JSON.stringify(o) === JSON.stringify(p)) ? o : p; });
+  return next.length === old.length && next.every((p, i) => p === old[i]) ? old : next;
+}
 const spacesAll = (notes: Note[], ix: ReturnType<typeof buildIndex>) => [...new Set(notes.flatMap((n) => ix.tags.get(n.id)?.mine ?? []))].sort();
 
 function NewCard({ onSave, busy }: { onSave: (t: string) => Promise<Note | null>; busy: boolean }) {
   const [t, set] = useState(() => localStorage.getItem("grove.draft") ?? "");
   useEffect(() => { localStorage.setItem("grove.draft", t); }, [t]);
-  const save = async () => { if (t.trim() && !busy && await onSave(t)) set(""); };
+  const save = async () => { 
+    if (!t.trim() || busy || !(await onSave(t))) return;
+    // What was typed meanwhile stays. At once, or the next key press would bring the saved words back.
+    flushSync(() => set((cur) => (cur.startsWith(t) ? cur.slice(t.length).trimStart() : cur)));
+  };
   return (
     <div className="card new"><div className="face">
       <label htmlFor="new-note">Add new note</label>

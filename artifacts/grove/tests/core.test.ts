@@ -86,10 +86,13 @@ describe("the map", () => {
 
 describe("saving", () => {
   it("editing the words never touches the picture's own line", () => {
-    const c = "[private-screenshot] shot-1.webp\nold words\nSource: https://a.b", s = splitBody(c, "picture");
-    expect(s.body).toBe("old words");
-    expect(joinBody(s.fixed, "new")).toBe("[private-screenshot] shot-1.webp\nSource: https://a.b\n\nnew");
-    expect(splitBody("https://a.b", "link")).toEqual({ fixed: [], body: "https://a.b" });
+    for (const head of ["[image] https://x.co/a", "[private-screenshot] shot-1.webp", "📎 a.pdf\nhttps://x.co/a.pdf"]) {
+      const long = `${"word ".repeat(80)}\nhttps://a.b\nSource: https://c.d`, one = joinBody(splitBody(`${head}\n\nold`).head, long), two = splitBody(one);
+      expect(two).toEqual({ head, body: long });
+      expect(joinBody(two.head, `${two.body}!`)).toBe(`${head}\n\n${long}!`);
+      expect(joinBody(two.head, "")).toBe(head);
+    }
+    expect(splitBody("https://a.b")).toEqual({ head: "", body: "https://a.b" });
   });
   it("hashtags in the text become tags once", () => { expect(rowFor({ content: "Fotel #Dom/Meble i #2", tags: ["dom/meble", "idea"] })).toMatchObject({ title: "Fotel #Dom/Meble i #2", tags: ["dom/meble", "idea"] }); });
   it("refuses nothing, and odd sources", () => { expect(() => rowFor({ content: "  " })).toThrow(); expect(() => rowFor({ content: "a", source_url: "javascript:1" })).toThrow(); });
