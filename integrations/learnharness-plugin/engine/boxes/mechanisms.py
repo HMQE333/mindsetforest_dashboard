@@ -394,7 +394,20 @@ class SameRecipe(Box):
             mill = np.array([grid.x0 - 0.55 - r - (0 if narrow() else 0.2), room.cy + 0.18])
             text = Area(room.x0, room.cy - min(room.h * 0.4, 0.75), mill[0] - r - (0.55 if narrow() else 0.8), room.cy + min(room.h * 0.4, 0.75))
             self.lanes.append((text, mill, r, grid, cell, color))
+        # What stands still lies under all that moves: the camera draws it once.
+        for k, (box, mill, r, grid, _, _) in enumerate(self.lanes):
+            self.base += [arrow((box.x1 + 0.08, mill[1]), (mill[0] - r - 0.08, mill[1]), MUTED, 4, tip=0.2), arrow((mill[0] + r + 0.08, mill[1]), (grid.x0 - 0.1, mill[1]), MUTED, 4, tip=0.2),
+                          card(Area(grid.x0 - 0.05, grid.y0 - 0.05, grid.x1 + 0.05, grid.y1 + 0.05), FAINT, BG, 1, 2, 0.05)]
+            if k or not p.forgotten:
+                self.base += self._entry(p, k)
         self.sheet = self._place(foot)
+
+    def _entry(self, p, k, gone=False):
+        """The text of a lane in its frame; a forgotten one leaves a question mark."""
+        box, *_, color = self.lanes[k]
+        text = "?" if gone else self.texts[k]
+        return [card(box, FAINT if gone else color, PANEL, 1, 2.5, 0.1),
+                label(f"{text} + {p.added}" if p.added else text, 0.36, MUTED if gone else INK, at=box.center, width=box.w - 0.16, height=box.h - 0.1)]
 
     def _place(self, foot):
         """Where the two patterns are laid over each other, and the words under or beside it."""
@@ -427,14 +440,11 @@ class SameRecipe(Box):
         parts = []
         for k, (box, mill, r, grid, cell, color) in enumerate(self.lanes):
             s = min(max(t - k, 0), 1)
-            gone = k == 0 and p.forgotten and t >= 1
-            text = "?" if gone else self.texts[k]
-            both = text if not p.added else f"{text} + {p.added}"
-            parts += [arrow((box.x1 + 0.08, mill[1]), (mill[0] - r - 0.08, mill[1]), MUTED, 4, tip=0.2), arrow((mill[0] + r + 0.08, mill[1]), (grid.x0 - 0.1, mill[1]), MUTED, 4, tip=0.2)]
             parts += self._mill(mill, r, s * 3, color, p.recipe_name)
-            parts += [card(box, FAINT if gone else color, PANEL, 1, 2.5, 0.1), label(both, 0.36, MUTED if gone else INK, at=box.center, width=box.w - 0.16, height=box.h - 0.1)]
+            if k == 0 and p.forgotten:
+                parts += self._entry(p, k, t >= 1)
             shown = int(round(ease((s - 0.45) / 0.55) * len(self.bits[k])))
-            parts += [card(Area(grid.x0 - 0.05, grid.y0 - 0.05, grid.x1 + 0.05, grid.y1 + 0.05), FAINT, BG, 1, 2, 0.05), *self._cells(grid, cell, self.bits[k], color, shown)]
+            parts += self._cells(grid, cell, self.bits[k], color, shown)
             if k == 1 and s > 0 and 0 < p.typo <= len(p.second_text):
                 parts.append(line([(box.x0 + 0.1, box.y0 + 0.1), (box.x1 - 0.1, box.y0 + 0.1)], RED, 4))
         a, words_, cell = self.sheet

@@ -335,4 +335,4 @@ class RipplesMeet(Box):
         # The rings spread; once they have come to the screen the stripes are marked. Very short waves are already on their way when it begins.
         live = Live(lambda t: self._draw(p, t, ease((t - there) / (0.75 * (end - there)))), max(end - 16.0, 0.0))
         scene.add(*self.base, live)
-        scene.play(live.to(end, 4.4, linear))
+        scene.play(live.to(end, 3.9, linear))
