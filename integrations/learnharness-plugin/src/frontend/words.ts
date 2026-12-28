@@ -2,6 +2,16 @@ import type { Board } from "../shared/types.ts";
 import { h, rewriter, type Life } from "./dom.ts";
 import { t } from "./i18n.ts";
 
+interface Said { say: string; steps: readonly { caption: string; look?: string }[] }
+const ended = (text: string) => (/[.!?…]["”)]?$/.test(text) ? text : `${text}.`);
+/** The sentences beside the board. With one picture, what to look at in it follows the answer, and its caption stands by itself (`more`);
+ * in a chain every picture has its own under it (`underPicture`), so nothing here speaks of one that is not on the screen. */
+export function besideBoard({ say, steps }: Said): { text: string; more: string } {
+	const { caption = "", look = "" } = steps.length === 1 ? steps[0]! : {}, first = say || caption;
+	return { text: look ? [first && ended(first), look].filter(Boolean).join(" ") : first, more: say && caption !== say ? caption : "" };
+}
+export const underPicture = (steps: Said["steps"], now: Said["steps"][number] | undefined): string => (steps.length > 1 && now ? (now.look ? [now.caption && ended(now.caption), now.look].filter(Boolean).join(" ") : now.caption) : "");
+
 /** What is said beside a picture: heading and sentences, and what they are worth by now. The same in the panel
  * and in a lesson card, where `heading` is a line of its own. */
 export function mountWords(life: Life, heading?: (text: string) => void) {
@@ -12,7 +22,7 @@ export function mountWords(life: Life, heading?: (text: string) => void) {
 	return {
 		root,
 		paint(board: Pick<Board, "id" | "version" | "title" | "say" | "moved"> & { steps: readonly { caption: string; look?: string }[] } | null) {
-			const has = !!board?.steps.length, name = has ? board.title : "", only = board?.steps.length === 1 ? board.steps[0]!.caption : "", look = board?.steps.length === 1 ? board.steps[0]!.look ?? "" : "", text = [has ? board.say || only : "", look].filter(Boolean).join(" "), more = has && board.say && only !== board.say ? only : "";
+			const has = !!board?.steps.length, name = has ? board.title : "", { text, more } = has ? besideBoard(board) : { text: "", more: "" };
 			const version = `${board?.id}/${board?.version ?? 1}`;
 			const settle = () => { corrected.hidden = correctedIn !== version || !!board?.moved; };
 			// Checked against the picture and put right while it was already there: said once, quietly, and it stays.

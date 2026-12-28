@@ -4,6 +4,7 @@ import { aspectOf, compareMode, viewFor } from "../shared/picture.ts";
 import { filmOf, videoIsOld, videoKey, type BoardStore } from "./board-store.ts";
 import { button, h, rewriter, type Life } from "./dom.ts";
 import { getLang, pick, t } from "./i18n.ts";
+import { underPicture } from "./words.ts";
 
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const speedText = (speed: number): string => `${String(speed).replace(".", getLang() === "pl" ? "," : ".")}×`;
@@ -166,7 +167,7 @@ export function mountStage(root: HTMLElement, store: BoardStore, life: Life, opt
 		progress.classList.toggle("mfc-working", thinking || state !== "failed");
 		progress.hidden = !progress.textContent; line.hidden = !progress.hidden; tempo.hidden = line.hidden;
 		// With one picture its sentences stand with the words below; in a chain every step has its own, and what to look at in it.
-		sayCaption(steps.length > 1 ? [now?.caption, now?.look].filter(Boolean).map((part) => /[.!?…]["”)]?$/.test(part!) ? part : `${part}.`).join(" ") : "", `${board?.id}/${board?.version ?? 1}/${now?.id}`);
+		sayCaption(underPicture(steps, now), `${board?.id}/${board?.version ?? 1}/${now?.id}`);
 		dots.hidden = steps.length < 2;
 		dots.replaceChildren(...(steps.length > 1 ? steps.map((s, i) => h("button", {
 			type: "button", class: "mfc-step", title: s.caption || pick(s.manifest.title),

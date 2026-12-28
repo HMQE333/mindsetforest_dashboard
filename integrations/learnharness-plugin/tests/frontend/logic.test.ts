@@ -13,6 +13,7 @@ import { keyAndAddress, rights } from "../../src/frontend/settings-page.ts";
 import { thinkingText, viewIn, waited } from "../../src/frontend/stage.ts";
 import { createSilence, talkKeys, voiceTrouble } from "../../src/frontend/voice.ts";
 import { widthFor } from "../../src/frontend/wide-panel.ts";
+import { besideBoard, underPicture } from "../../src/frontend/words.ts";
 import { isStopgap, WIDE_FROM } from "../../src/shared/picture.ts";
 
 const later = () => { let done!: (value: string) => void; const promise = new Promise<string>((r) => { done = r; }); return { promise, done }; };
@@ -24,6 +25,15 @@ test("words in frames count as a description only while the picture is being dra
 	assert.equal(isStopgap(board("bars", "writing")), false);
 	assert.equal(isStopgap(null), false);
 	assert.deepEqual([allWords.onlyWords!.pl, allWords.onlyWords!.en], ["Na razie opis. Obraz powstaje.", "Only a description for now. The picture is being drawn."]);
+});
+test("what to look at in a picture stands with that picture", () => {
+	const one = { caption: "Długo nic", look: "Porównaj oba słupki." }, two = { caption: "Potem nagle!", look: "" };
+	assert.deepEqual(besideBoard({ say: "Zbiera się powoli", steps: [one] }), { text: "Zbiera się powoli. Porównaj oba słupki.", more: "Długo nic" });
+	assert.deepEqual(besideBoard({ say: "", steps: [one] }), { text: "Długo nic. Porównaj oba słupki.", more: "" });
+	// In a chain each has its own under it, and the words of the board speak of none.
+	assert.deepEqual(besideBoard({ say: "Zbiera się powoli.", steps: [one, two] }), { text: "Zbiera się powoli.", more: "" });
+	assert.deepEqual([one, two].map((step) => underPicture([one, two], step)), ["Długo nic. Porównaj oba słupki.", "Potem nagle!"]);
+	assert.equal(underPicture([one], one), "");
 });
 test("a plan that takes long does not look like one that got stuck", () => {
 	assert.deepEqual([0, 7, 8, 24, 25, 90].map((seconds) => thinkingText(seconds, false)), ["thinking", "thinking", "thinkingOn", "thinkingOn", "thinkingLong", "thinkingLong"]);
