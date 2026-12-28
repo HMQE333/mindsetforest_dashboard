@@ -1,15 +1,17 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Download, ChevronLeft, ChevronRight, ImagePlus, Loader2 } from "lucide-react";
+import { X, Download, ChevronLeft, ChevronRight, ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { useArchivePillarsOn } from "@/hooks/useUserSettings";
 import { usePillars } from "@/hooks/usePillars";
 import PillarIcon from "@/components/shared/PillarIcon";
-import type { ArchiveBlock } from "@/lib/archive-data";
+import { shortTitle, type ArchiveBlock } from "@/lib/archive-data";
 import ArchiveEditModal from "./ArchiveEditModal";
 import { blockImages } from "./archive-index";
+import { noteWithoutImage, shortAddress } from "@/lib/note-images";
+import { useNoteRemovals } from "@/hooks/useNoteRemovals";
 import { useRemembered } from "./remembered";
 import TagFolderChips, { inTagFolder } from "@/components/shared/TagFolderChips";
 import DateFilterRow from "@/components/shared/DateFilterRow";
@@ -156,13 +158,23 @@ const ArchiveImagesView = ({ blocks, loading, updateBlock, deleteBlock, addBlock
   /** Both lists, for the lightbox's previous and next. */
   const gallery = useMemo(() => [...filtered, ...related], [filtered, related]);
 
+  /** One picture out of its note: its link goes from the text, the rest stays. A note that was only this picture goes to the Trash. */
+  const removeFromNotes = useNoteRemovals({ blocks, updateBlock, deleteBlock, addBlock });
+  const removePicture = (img: ImageItem) => void removeFromNotes([img.block.id], (b) => noteWithoutImage(b, img.url),
+    ([c]) => (c.after === null ? "Picture removed. The note held only this picture, so it is in the Trash." : `Picture removed from "${shortTitle(c.before.title, 40)}"`), 8000);
+
   /** A note opened from under one of its images: the reader steps through the notes in the gallery's order. */
   const readNote = (block: ArchiveBlock) => {
     const notes = [...new Map(filtered.map((img) => [img.block.id, img.block])).values()];
     setReading(readerRequest(block, notes));
   };
 
-  const lightboxUrl = lightboxIndex !== null ? gallery[lightboxIndex]?.url : null;
+  const lightbox = lightboxIndex !== null ? gallery[lightboxIndex] : undefined;
+  const lightboxUrl = lightbox?.url;
+  // A picture removed from the end of the list: the one before it takes its place.
+  useEffect(() => {
+    if (lightboxIndex !== null && lightboxIndex >= gallery.length) setLightboxIndex(gallery.length ? gallery.length - 1 : null);
+  }, [lightboxIndex, gallery.length]);
 
   const goNext = useCallback(() => {
     setLightboxIndex((i) => (i !== null && i < gallery.length - 1 ? i + 1 : i));
@@ -200,8 +212,16 @@ const ArchiveImagesView = ({ blocks, loading, updateBlock, deleteBlock, addBlock
                   initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ delay: i * 0.03 }}
-                  className="break-inside-avoid glass-card overflow-hidden group"
+                  className="relative break-inside-avoid glass-card overflow-hidden group"
                 >
+                  <button
+                    onClick={() => removePicture(img)}
+                    title="Remove this picture and its link from the note"
+                    aria-label={`Remove ${shortAddress(img.url)}`}
+                    className="absolute right-2 top-2 z-10 rounded-full bg-black/60 p-1.5 text-white transition-opacity hover:bg-destructive focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
+                  >
+                    <Trash2 size={14} />
+                  </button>
                   <button
                     onClick={() => setLightboxIndex(i)}
                     className="w-full block overflow-hidden"
@@ -223,6 +243,9 @@ const ArchiveImagesView = ({ blocks, loading, updateBlock, deleteBlock, addBlock
                     >
                       {displayTitle}
                     </button>
+                    {(picturesPerNote.get(img.block.id) ?? 0) > 1 && (
+                      <a href={img.url} target="_blank" rel="noopener noreferrer" title={img.url} className="block truncate text-[10px] text-muted-foreground hover:text-primary">{shortAddress(img.url)}</a>
+                    )}
                     <div className="text-[10px] text-muted-foreground/60">
                       {new Date(img.block.created_at).toLocaleDateString()}
                     </div>
@@ -343,6 +366,12 @@ const ArchiveImagesView = ({ blocks, loading, updateBlock, deleteBlock, addBlock
             </button>
             <a href={lightboxUrl} download target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="absolute top-4 right-16 z-10 p-2 rounded-full bg-black/60 text-white hover:bg-black/80 transition-colors">
               <Download size={20} />
+            </a>
+            <button onClick={(e) => { e.stopPropagation(); removePicture(lightbox!); }} title="Remove this picture and its link from the note" aria-label="Remove this picture" className="absolute top-4 right-28 z-10 p-2 rounded-full bg-black/60 text-white hover:bg-destructive transition-colors">
+              <Trash2 size={20} />
+            </button>
+            <a href={lightboxUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="absolute bottom-3 left-1/2 z-10 max-w-[90vw] -translate-x-1/2 truncate rounded-full bg-black/60 px-3 py-1 text-xs text-white/80 hover:text-white">
+              {lightboxUrl}
             </a>
             <span className="absolute top-5 left-4 z-10 text-sm text-white/60 font-medium">
               {lightboxIndex + 1} / {gallery.length}

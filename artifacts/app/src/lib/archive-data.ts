@@ -113,26 +113,31 @@ export function removeUrls(content: string, urls: Iterable<string>): string {
   const drop = new Set(urls);
   if (drop.size === 0) return content;
   const re = new RegExp(`(?:\\[image\\][ \\t]*)?(https?:\\/\\/${URL_CHAR}+)`, "g");
+  let hit = false;
+  const marked = content.replace(re, (match, url: string) => {
+    if (!drop.has(url)) return match;
+    hit = true;
+    return "\u0000";
+  });
+  return hit ? dropMarked(marked, "\u0000") : content;
+}
+
+/**
+ * The text without its marks, which stand where something was taken out: a
+ * line that held nothing else goes too, with one of the blank lines around it.
+ */
+export function dropMarked(marked: string, mark: string): string {
   const out: string[] = [];
   let dropBlank = false;
-  let changed = false;
-  for (const line of content.split("\n")) {
+  for (const line of marked.split("\n")) {
     if (dropBlank && line.trim() === "") { dropBlank = false; continue; }
     dropBlank = false;
-    let hit = false;
-    const rest = line.replace(re, (match, url: string) => {
-      if (!drop.has(url)) return match;
-      hit = true;
-      return "";
-    });
-    if (!hit) { out.push(line); continue; }
-    changed = true;
-    const tidy = rest.replace(/([^ \t])[ \t]{2,}/g, "$1 ").replace(/[ \t\r]+$/, "");
-    if (tidy.trim() !== "") { out.push(tidy); continue; }
-    // The whole line was links: drop it, and one of the blank lines around it.
+    if (!line.includes(mark)) { out.push(line); continue; }
+    const tidy = line.split(mark).join("").replace(/([^ \t])[ \t]{2,}/g, "$1 ").replace(/[ \t\r]+$/, "");
+    // A bullet or a number with nothing after it is an empty line as well.
+    if (!/^\s*(?:[-*+•]|\d+[.)])?\s*$/.test(tidy)) { out.push(tidy); continue; }
     dropBlank = out.length === 0 || out[out.length - 1].trim() === "";
   }
-  if (!changed) return content;
   // Blank lines left at the edges of the note go too.
   const result = out.join("\n").replace(/^(?:[ \t\r]*\n)+/, "").replace(/(?:\n[ \t\r]*)+$/, "");
   return result.trim() === "" ? "" : result;

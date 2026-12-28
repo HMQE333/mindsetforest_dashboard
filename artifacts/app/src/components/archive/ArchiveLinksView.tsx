@@ -13,6 +13,7 @@ import ArchiveEditModal from "./ArchiveEditModal";
 import LinkContextMenu, { DomainContextMenu, type ContextMenuState, type DomainMenuState } from "./LinkContextMenu";
 import VideoSummaryPanel, { type VideoPanelTarget } from "./VideoSummaryPanel";
 import WorkshopLibraryPanel from "./WorkshopLibraryPanel";
+import { useNoteRemovals } from "@/hooks/useNoteRemovals";
 import { summaryBusy, useLinkSummaryIndex, type LinkSummaryMeta } from "@/hooks/useLinkSummaries";
 import { youtubeId } from "@/lib/youtube";
 import { safeUrl } from "@/lib/safe-url";
@@ -364,78 +365,32 @@ const ArchiveLinksView = ({ blocks, loading, updateBlock, deleteBlock, addBlock,
     return c;
   }, [allLinks]);
 
-  // Removals run one at a time on the newest copy of each note, so two quick
-  // clicks in one note never write back a link the first one took out.
-  const blocksRef = useRef(blocks);
-  const written = useRef(new Map<string, ArchiveBlock>());
-  useEffect(() => { blocksRef.current = blocks; written.current.clear(); }, [blocks]);
-  const queue = useRef<Promise<void>>(Promise.resolve());
-  const current = (id: string) => written.current.get(id) ?? blocksRef.current.find((b) => b.id === id);
-
-  /** A note as it was before a removal, and its content after (null: the note was deleted). */
-  type Change = { before: ArchiveBlock; after: string | null };
-
-  const undoChanges = useCallback(async (changes: Change[]) => {
-    let restored = 0;
-    let moved = 0;
-    for (const { before, after } of changes) {
-      if (after === null) {
-        if (await addBlock(before)) restored++;
-        continue;
-      }
-      const now = current(before.id);
-      if (!now || now.content !== after) { moved++; continue; }
-      const back = { content: before.content, title: before.title, source_url: before.source_url };
-      if ((await updateBlock(before.id, back)) === false) continue;
-      written.current.set(before.id, { ...now, ...back });
-      restored++;
-    }
-    if (moved === 0) toast.success(changes.length === 1 ? "Restored" : `Restored ${restored} notes`);
-    else toast.error(`Restored ${restored}. ${moved} ${moved === 1 ? "note has" : "notes have"} changed since and ${moved === 1 ? "was" : "were"} left as ${moved === 1 ? "it is" : "they are"}.`);
-  }, [updateBlock, addBlock]);
-
   /**
    * Take links out of their notes: their text goes from the content (and from
    * source_url). A note left with nothing, under the title the inbox gave it,
-   * is deleted instead of kept empty. Each note is written once, and the whole
-   * removal can be undone from its toast.
+   * is deleted instead of kept empty.
    */
+  const removeFromNotes = useNoteRemovals({ blocks, updateBlock, deleteBlock, addBlock });
   const removeLinks = useCallback((targets: { url: string; blockId: string }[], domain?: string) => {
-    queue.current = queue.current.then(async () => {
-      const byBlock = new Map<string, string[]>();
-      for (const t of targets) byBlock.set(t.blockId, [...(byBlock.get(t.blockId) ?? []), t.url]);
-      const changes: Change[] = [];
-      for (const [blockId, urls] of byBlock) {
-        const block = current(blockId);
-        if (!block) continue;
-        const content = removeUrls(block.content, urls);
-        const source_url = block.source_url && urls.includes(block.source_url) ? null : block.source_url;
-        if (content === block.content && source_url === block.source_url) continue;
-        const titled = block.title === autoTitle(block.content);
-        if (!content && !source_url && titled) {
-          if ((await deleteBlock(block.id)) === false) break;
-          changes.push({ before: block, after: null });
-          continue;
-        }
-        const next = { content, source_url, title: titled ? autoTitle(content) || block.title : block.title };
-        if ((await updateBlock(block.id, next)) === false) break;
-        written.current.set(block.id, { ...block, ...next });
-        changes.push({ before: block, after: content });
-      }
-      if (changes.length === 0) return;
+    const byBlock = new Map<string, string[]>();
+    for (const t of targets) byBlock.set(t.blockId, [...(byBlock.get(t.blockId) ?? []), t.url]);
+    void removeFromNotes([...byBlock.keys()], (block) => {
+      const urls = byBlock.get(block.id)!;
+      const content = removeUrls(block.content, urls);
+      const source_url = block.source_url && urls.includes(block.source_url) ? null : block.source_url;
+      const titled = block.title === autoTitle(block.content);
+      if (!content && !source_url && titled) return null;
+      return { content, source_url, title: titled ? autoTitle(content) || block.title : block.title };
+    }, (changes) => {
       const deleted = changes.filter((c) => c.after === null).length;
-      const message = domain
+      return domain
         ? `Removed ${targets.length} ${targets.length === 1 ? "link" : "links"} from ${domain}` +
           (deleted > 0 ? `. ${deleted} ${deleted === 1 ? "note" : "notes"} left empty ${deleted === 1 ? "was" : "were"} deleted.` : "")
         : deleted > 0
           ? "Link removed. The note held only this link, so it was deleted."
           : "Link removed from the note";
-      toast.success(message, {
-        duration: domain ? 12000 : 6000,
-        action: { label: "Undo", onClick: () => void undoChanges(changes) },
-      });
-    }).catch(() => { /* the failure was toasted by the write */ });
-  }, [updateBlock, deleteBlock, undoChanges]);
+    }, domain ? 12000 : 6000);
+  }, [removeFromNotes]);
 
   const removeLink = useCallback((url: string, blockId: string) => removeLinks([{ url, blockId }]), [removeLinks]);
 

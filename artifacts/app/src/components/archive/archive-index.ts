@@ -1,4 +1,5 @@
 import { LINK_REGEX, type ArchiveBlock } from "@/lib/archive-data";
+import { imagesIn } from "@/lib/note-images";
 import { inFolder, isTypeTag, tagPaths, type TypeTag } from "@/lib/archive-tags";
 import { isSmartNote } from "@/lib/smart-note";
 
@@ -16,7 +17,6 @@ import { isSmartNote } from "@/lib/smart-note";
  */
 
 const IMAGE_TAG_REGEX = /\[image\]\s*(https?:\/\/[^\s]+)/g;
-const BARE_IMG_REGEX = /https?:\/\/[^\s]+\.(?:png|jpg|jpeg|gif|webp|svg|bmp)/gi;
 const VIDEO_DOMAINS = ["youtube.com", "youtu.be", "vimeo.com", "twitch.tv", "dailymotion.com"];
 const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico"];
 
@@ -116,12 +116,7 @@ export function blockLinks(b: ArchiveBlock): BlockLinks {
 /** "[image] url" tags first, then bare image links, each once. */
 export function blockImages(b: ArchiveBlock): string[] {
   const e = entry(b);
-  if (!e.images) {
-    const urls = new Set<string>();
-    for (const m of b.content.matchAll(IMAGE_TAG_REGEX)) urls.add(m[1]);
-    for (const m of b.content.matchAll(BARE_IMG_REGEX)) urls.add(m[0]);
-    e.images = [...urls];
-  }
+  if (!e.images) e.images = imagesIn(b.content);
   return e.images;
 }
 

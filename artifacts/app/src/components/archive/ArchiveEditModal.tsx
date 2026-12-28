@@ -15,8 +15,8 @@ import { useLinkAutocomplete } from "./LinkAutocomplete";
 import NoteConnections from "./NoteConnections";
 import { useArchiveLinks } from "@/hooks/useArchiveLinks";
 import { withRelatedLink } from "@/lib/related-notes";
-
-const IMAGE_TAG_REGEX = /\[image\]\s*(https?:\/\/[^\s]+)/g;
+import { findImage, imagesIn, removeImage, shortAddress } from "@/lib/note-images";
+import { X } from "lucide-react";
 
 interface Props {
   block: ArchiveBlock | null;
@@ -53,15 +53,22 @@ const ArchiveEditModal = ({ block, open, onClose, onSave, onDelete, onEditBlock 
     }
   }, [block]);
 
-  const imageUrls = useMemo(() => {
-    const urls: string[] = [];
-    let match;
-    const regex = new RegExp(IMAGE_TAG_REGEX.source, "g");
-    while ((match = regex.exec(content)) !== null) {
-      urls.push(match[1]);
-    }
-    return urls;
-  }, [content]);
+  const imageUrls = useMemo(() => imagesIn(content), [content]);
+  /** Selects a picture's link in the text and scrolls to it. */
+  const showLink = (url: string) => {
+    const box = contentRef.current, at = findImage(content, url);
+    if (!box || !at) return;
+    box.focus();
+    box.setSelectionRange(at[0], at[1]);
+    // A copy of the box holding only the text up to the link says how far down it is.
+    const copy = box.cloneNode() as HTMLTextAreaElement;
+    copy.removeAttribute("id");
+    Object.assign(copy.style, { position: "absolute", visibility: "hidden", width: `${box.offsetWidth}px`, height: "0", minHeight: "0" });
+    copy.value = content.slice(0, at[1]);
+    box.parentElement!.appendChild(copy);
+    box.scrollTop = copy.scrollHeight - box.clientHeight / 2;
+    copy.remove();
+  };
 
   const togglePillar = useCallback((id: string) =>
     setPillars((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id])), []);
@@ -137,9 +144,15 @@ const ArchiveEditModal = ({ block, open, onClose, onSave, onDelete, onEditBlock 
 
           {imageUrls.length > 0 && (
             <div className="flex gap-2 flex-wrap">
-              {imageUrls.map((url, i) => (
-                <div key={i} className="w-16 h-16 rounded-lg overflow-hidden border border-white/10 bg-muted/50">
-                  <img src={url} alt="" className="w-full h-full object-cover" loading="lazy" onError={(e) => (e.currentTarget.style.display = "none")} />
+              {imageUrls.map((url) => (
+                <div key={url} className="group relative w-16 h-16 rounded-lg border border-white/10 bg-muted/50">
+                  <button type="button" onClick={() => showLink(url)} title={`${shortAddress(url)}: show its link in the text`} aria-label={`Show the link of ${shortAddress(url)}`} className="block w-full h-full overflow-hidden rounded-lg">
+                    <img src={url} alt="" className="w-full h-full object-cover" loading="lazy" onError={(e) => (e.currentTarget.style.display = "none")} />
+                  </button>
+                  {/* Into the draft: Save writes it, Cancel drops it. */}
+                  <button type="button" onClick={() => setContent((c) => removeImage(c, url))} title="Remove this picture and its link" aria-label={`Remove ${shortAddress(url)}`} className="absolute -right-1.5 -top-1.5 rounded-full bg-black/80 p-1 text-white hover:bg-destructive">
+                    <X size={12} />
+                  </button>
                 </div>
               ))}
             </div>
