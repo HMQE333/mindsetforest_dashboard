@@ -25,7 +25,7 @@ serve(async (req) => {
     const xp = Math.min(500, Math.max(3, Math.round(Number(body.xp) || 20)));
     const OPENROUTER_API_KEY = Deno.env.get("OPENROUTER_API_KEY");
     if (!OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY not configured");
-    const AI_MODEL = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-2.5-flash";
+    const AI_MODEL = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-3.5-flash-lite";
 
     const perTaskXP = Math.max(1, Math.round(xp / 3));
 

@@ -15,15 +15,15 @@ import { corsHeaders, jsonResponse, getUserClient } from "../_shared/planner.ts"
  *
  * Models are OpenRouter slugs. Override with secrets:
  *   ASSISTANT_MODEL           smart chat model   (default anthropic/claude-haiku-4.5; anthropic/claude-sonnet-5.5 for the best quality)
- *   ASSISTANT_FALLBACK_MODEL  over-budget model  (default OPENROUTER_MODEL or google/gemini-2.5-flash)
- *   ASSISTANT_ROUTER_MODEL    scope router       (default google/gemini-2.5-flash)
+ *   ASSISTANT_FALLBACK_MODEL  over-budget model  (default OPENROUTER_MODEL or google/gemini-3.5-flash-lite)
+ *   ASSISTANT_ROUTER_MODEL    scope router       (default google/gemini-3.5-flash-lite)
  *   ASSISTANT_BUDGET_USD      monthly cap per user, USD (default 10)
  */
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const SMART_MODEL = Deno.env.get("ASSISTANT_MODEL") || "anthropic/claude-haiku-4.5";
-const CHEAP_MODEL = Deno.env.get("ASSISTANT_FALLBACK_MODEL") || Deno.env.get("OPENROUTER_MODEL") || "google/gemini-2.5-flash";
-const ROUTER_MODEL = Deno.env.get("ASSISTANT_ROUTER_MODEL") || "google/gemini-2.5-flash";
+const CHEAP_MODEL = Deno.env.get("ASSISTANT_FALLBACK_MODEL") || Deno.env.get("OPENROUTER_MODEL") || "google/gemini-3.5-flash-lite";
+const ROUTER_MODEL = Deno.env.get("ASSISTANT_ROUTER_MODEL") || "google/gemini-3.5-flash-lite";
 const BUDGET_USD = (() => {
   const n = Number(Deno.env.get("ASSISTANT_BUDGET_USD") || "10");
   return Number.isFinite(n) && n > 0 ? n : 10;

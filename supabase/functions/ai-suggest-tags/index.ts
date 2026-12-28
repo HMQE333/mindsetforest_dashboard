@@ -52,7 +52,7 @@ import {
  * Everything else is read with the caller's token, so RLS keeps it to his own rows.
  */
 
-const MODEL = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-2.5-flash";
+const MODEL = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-3.5-flash-lite";
 const FEATURE = "archive-tags";
 const MAX_BLOCKS = 20;
 const PAGE = 1000;

@@ -10,11 +10,11 @@ These are the AI backend functions the app invokes via `supabase.functions.invok
 | Every other AI feature (missions, paths, recipes, archive clean/expand/process/multi, assistant chat, book suggest, health extract, task split) | the `ai-*` LLM functions | **OpenRouter** | `OPENROUTER_API_KEY` (+ optional `OPENROUTER_MODEL`) |
 | **Speech to text** (`ai-transcribe`): the assistant microphone, voice mode and voice notes. GPT-4o Transcribe detects the language (Polish and English in one sentence) and does not invent Whisper's "thank you" on silence; about $0.003 per minute; Whisper turbo is the fallback | `ai-transcribe` | **OpenRouter** | `OPENROUTER_API_KEY`, optional `TRANSCRIBE_MODEL` (default `openai/gpt-4o-transcribe`; `openai/gpt-4o-mini-transcribe` costs half) |
 | **Assistant voice** (`ai-tts`): reads replies aloud in voice mode; without the key the browser voice is used | `ai-tts` | **ElevenLabs** | `ELEVENLABS_API_KEY`, optional `ELEVENLABS_VOICE_ID` (default: the first male voice on the account; users pick any account voice in Settings -> AI Context or in the voice strip), `ELEVENLABS_MODEL` (default `eleven_flash_v2_5`; `eleven_multilingual_v2` for top quality at 2x credits) |
-| **Video summaries** (`ai-video-summary`): on request from a YouTube link's menu. Gemini watches the video once through OpenRouter's `video_url` (a link in plain text gets an invented summary) and writes the transcript; the summary, questions and search vector are made from the text; the workshop is a second watch. About 0.7 cents per minute of video per watch; logged to `ai_usage_log`. Stored in `link_summaries` | `ai-video-summary` (search via `ai-embed-block`) | **OpenRouter** | `OPENROUTER_API_KEY`, optional `VIDEO_MODEL` / `VIDEO_TEXT_MODEL` (default `google/gemini-2.5-flash`; the video model must accept `video_url`) |
+| **Video summaries** (`ai-video-summary`): on request from a YouTube link's menu. Gemini watches the video once through OpenRouter's `video_url` (a link in plain text gets an invented summary) and writes the transcript; the summary, questions and search vector are made from the text; the workshop is a second watch. About 0.7 cents per minute of video per watch; logged to `ai_usage_log`. Stored in `link_summaries` | `ai-video-summary` (search via `ai-embed-block`) | **OpenRouter** | `OPENROUTER_API_KEY`, optional `VIDEO_MODEL` / `VIDEO_TEXT_MODEL` (default `google/gemini-3.5-flash-lite`; the video model must accept `video_url`) |
 | `video-read` | A saved video link (Facebook, Instagram, TikTok, X, YouTube) watched once for Grove: the file goes to `archive-library-private/<user>/video-<note>.mp4`, the points, what is seen and the speech into the note. YouTube is not downloaded. Deleting a note does not delete its file. Optional `VIDEO_BUDGET_USD` (default 10 a month), `VIDEO_MODEL` | `OPENROUTER_API_KEY`, `APIFY_TOKEN` |  |
 | **Archive tag suggestions** (`ai-suggest-tags`): chips for a note from his most similar tagged notes, his past answers, a type rule and the model (mode `learn`), or plain model tags (mode `items`, the Inbox's AI Tag). About a tenth of a cent per 20 notes; logged to `ai_usage_log` as `archive-tags` | `ai-suggest-tags` (embeds a just-saved note through `ai-embed-block`) | **OpenRouter** | `OPENROUTER_API_KEY`, optional `OPENROUTER_MODEL`, `TAGS_BUDGET_USD` (monthly cap per user for this feature, default 1) |
-| **Screen-time classes** (`ai-usage-classify`): the "Przypisz w 10 sekund" dialog in Stats -> Komputer asks it for a class for the app keys the catalog, rules and keywords left unassigned. Answers are cached in `app_class_suggestions`, so a repeated run is free; about 1 cent for a first run of 60 keys; logged to `ai_usage_log` as `usage-classify` | `ai-usage-classify` | **OpenRouter** | `OPENROUTER_API_KEY`, optional `CLASSIFY_MODEL` (default `OPENROUTER_MODEL`, then `google/gemini-2.5-flash`), `CLASSIFY_BUDGET_USD` (monthly cap per user for this feature, default 1) |
-| **Assistant chat** (`ai-assistant-chat`): smart model until a monthly cap, cheap model after; a small router model picks context sections | `ai-assistant-chat` | **OpenRouter** | `ASSISTANT_MODEL` (default `anthropic/claude-haiku-4.5`; `anthropic/claude-sonnet-5.5` for top quality, `google/gemini-3-flash-preview` for the cheapest decent option), `ASSISTANT_FALLBACK_MODEL` (default `OPENROUTER_MODEL` or `google/gemini-2.5-flash`), `ASSISTANT_ROUTER_MODEL` (default `google/gemini-2.5-flash`), `ASSISTANT_BUDGET_USD` (default `10`) |
+| **Screen-time classes** (`ai-usage-classify`): the "Przypisz w 10 sekund" dialog in Stats -> Komputer asks it for a class for the app keys the catalog, rules and keywords left unassigned. Answers are cached in `app_class_suggestions`, so a repeated run is free; about 1 cent for a first run of 60 keys; logged to `ai_usage_log` as `usage-classify` | `ai-usage-classify` | **OpenRouter** | `OPENROUTER_API_KEY`, optional `CLASSIFY_MODEL` (default `OPENROUTER_MODEL`, then `google/gemini-3.5-flash-lite`), `CLASSIFY_BUDGET_USD` (monthly cap per user for this feature, default 1) |
+| **Assistant chat** (`ai-assistant-chat`): smart model until a monthly cap, cheap model after; a small router model picks context sections | `ai-assistant-chat` | **OpenRouter** | `ASSISTANT_MODEL` (default `anthropic/claude-haiku-4.5`; `anthropic/claude-sonnet-5.5` for top quality, `google/gemini-3-flash-preview` for the cheapest decent option), `ASSISTANT_FALLBACK_MODEL` (default `OPENROUTER_MODEL` or `google/gemini-3.5-flash-lite`), `ASSISTANT_ROUTER_MODEL` (default `google/gemini-3.5-flash-lite`), `ASSISTANT_BUDGET_USD` (default `10`) |
 
 ### Assistant budget
 
@@ -144,7 +144,7 @@ missing, so a partly set-up account still works.
 
 The LLM functions previously used the Lovable AI gateway; they now call
 `https://openrouter.ai/api/v1/chat/completions`. The default model is
-`google/gemini-2.5-flash` (cheap, ~1M-token context, strong at large/abstract
+`google/gemini-3.5-flash-lite` (cheap, ~1M-token context, strong at large/abstract
 text). Override per project with the `OPENROUTER_MODEL` secret.
 
 ## Connecting your real API keys
@@ -160,7 +160,7 @@ text). Override per project with the `OPENROUTER_MODEL` secret.
    Or set them individually:
    ```bash
    supabase secrets set OPENROUTER_API_KEY=sk-or-...
-   supabase secrets set OPENROUTER_MODEL=google/gemini-2.5-flash
+   supabase secrets set OPENROUTER_MODEL=google/gemini-3.5-flash-lite
    ```
 3. Deploy the functions:
    ```bash

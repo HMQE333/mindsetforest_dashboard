@@ -25,7 +25,7 @@ serve(async (req) => {
     }
     const OPENROUTER_API_KEY = Deno.env.get("OPENROUTER_API_KEY");
     if (!OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY not configured");
-    const AI_MODEL = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-2.5-flash";
+    const AI_MODEL = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-3.5-flash-lite";
 
     const systemPrompt = `You are a knowledge organization AI. For each note provided:
 1. Generate a concise, descriptive title

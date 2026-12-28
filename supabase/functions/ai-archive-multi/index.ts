@@ -63,7 +63,7 @@ serve(async (req) => {
     if (!instruction) return jsonResponse({ error: "Write what the AI should do with the notes" }, 400);
     const OPENROUTER_API_KEY = Deno.env.get("OPENROUTER_API_KEY");
     if (!OPENROUTER_API_KEY) return jsonResponse({ error: NO_KEY_MESSAGE }, 503);
-    const AI_MODEL = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-2.5-flash";
+    const AI_MODEL = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-3.5-flash-lite";
 
     const notesText = notes.map((n: { title: string; content: string }, i: number) => `--- Note ${i + 1}: ${n.title} ---\n${n.content}`).join("\n\n");
 

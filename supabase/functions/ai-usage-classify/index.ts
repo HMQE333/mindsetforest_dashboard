@@ -28,7 +28,7 @@ const MAX_VALUE = 200;
 const BATCH = 20;
 const PAGE = 1000;
 const MAX_PAGES = 10;
-const MODEL = Deno.env.get("CLASSIFY_MODEL") || Deno.env.get("OPENROUTER_MODEL") || "google/gemini-2.5-flash";
+const MODEL = Deno.env.get("CLASSIFY_MODEL") || Deno.env.get("OPENROUTER_MODEL") || "google/gemini-3.5-flash-lite";
 // A key the user decided before comes back below any pre-selection threshold.
 const DECIDED_CONFIDENCE = 0.5;
 const DECIDED_WHY = "Twój wcześniejszy wybór";

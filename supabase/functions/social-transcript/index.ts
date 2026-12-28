@@ -66,7 +66,7 @@ async function viaApify(url: string): Promise<Found | null> {
     return null;
   }
 }
-const MODEL = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-2.5-flash";
+const MODEL = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-3.5-flash-lite";
 const SOCIAL = /^(?:https?:\/\/)?(?:www\.|m\.|[a-z]{2}\.)?(?:instagram\.com|tiktok\.com|vm\.tiktok\.com|x\.com|twitter\.com|facebook\.com|fb\.watch|youtube\.com|youtu\.be|pinterest\.[a-z.]{2,6}|pin\.it)\//i;
 const PIN = /^(?:https?:\/\/)?(?:www\.|m\.|[a-z]{2}\.)?(?:pinterest\.[a-z.]{2,6}|pin\.it)\//i;
 
@@ -303,7 +303,7 @@ declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
 // ---- Workshop: the reel watched as a video maker would (the same pass as ai-video-summary's workshop for YouTube) ----
 
-const WORKSHOP_MODEL = Deno.env.get("VIDEO_MODEL") || "google/gemini-2.5-flash";
+const WORKSHOP_MODEL = Deno.env.get("VIDEO_MODEL") || "google/gemini-3.5-flash-lite";
 const WORKSHOP_PROMPT = `Watch this short vertical video (a reel or short) as a video maker studying the craft, not the topic. The reader records short videos and wants to learn from this one.
 You see about one frame per second: describe rhythm and editing qualitatively, never exact cut counts.
 

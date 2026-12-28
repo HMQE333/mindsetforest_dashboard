@@ -25,7 +25,7 @@ import { corsHeaders, jsonResponse, getUserClient, replaceDashes } from "../_sha
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
-const VIDEO_MODEL = Deno.env.get("VIDEO_MODEL") || "google/gemini-2.5-flash";
+const VIDEO_MODEL = Deno.env.get("VIDEO_MODEL") || "google/gemini-3.5-flash-lite";
 const TEXT_MODEL = Deno.env.get("VIDEO_TEXT_MODEL") || VIDEO_MODEL;
 // A run that has not moved for this long died with its worker; start again.
 const STALE_MS = 12 * 60 * 1000;

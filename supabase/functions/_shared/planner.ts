@@ -307,7 +307,7 @@ interface ChatOptions {
 export async function callPlanner({ systemPrompt, userPrompt, toolName, toolDescription, parameters }: ChatOptions): Promise<Record<string, unknown>> {
   const key = Deno.env.get("OPENROUTER_API_KEY");
   if (!key) throw new Error("OPENROUTER_API_KEY not configured");
-  const model = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-2.5-flash";
+  const model = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-3.5-flash-lite";
 
   const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",

@@ -18,7 +18,7 @@ import { autoTitle, noteText, parseVideo, readAnswer, youtubeId } from "./note.t
  */
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
 
-const MODEL = Deno.env.get("VIDEO_MODEL") || "google/gemini-2.5-flash";
+const MODEL = Deno.env.get("VIDEO_MODEL") || "google/gemini-3.5-flash-lite";
 const FEATURE = "video-read";
 const BUDGET = Number(Deno.env.get("VIDEO_BUDGET_USD")) > 0 ? Number(Deno.env.get("VIDEO_BUDGET_USD")) : 10;
 const MAX_FILE = 24_000_000;

@@ -23,7 +23,7 @@ serve(async (req) => {
     const prompt = String(body.prompt ?? "").slice(0, 2_000);
     const OPENROUTER_API_KEY = Deno.env.get("OPENROUTER_API_KEY");
     if (!OPENROUTER_API_KEY) throw new Error("OPENROUTER_API_KEY is not configured");
-    const AI_MODEL = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-2.5-flash";
+    const AI_MODEL = Deno.env.get("OPENROUTER_MODEL") || "google/gemini-3.5-flash-lite";
 
     const systemPrompt = `You are an expert chef and culinary assistant.
 When given a recipe and a user request, transform the recipe accordingly and return a clean, well-structured result.
