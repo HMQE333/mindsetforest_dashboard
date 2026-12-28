@@ -7,6 +7,7 @@ from conftest import SHELF, source
 
 import box as kit
 import fence
+import shelf
 import studio
 from boxes import process
 from boxes.process import color_named
@@ -143,6 +144,14 @@ def test_the_film_holds_on_an_earlier_stage(view):
 
 
 # --- Words in a tree --------------------------------------------------------------------------------------
+
+def test_what_is_not_related_has_a_root_of_its_own():
+    """Two unrelated words hung on one made-up ancestor, for the line in the catalogue did not say what a branch means."""
+    b, _, _ = ready("tree", "wide", paths=["twardy > krzepki > dziarski", "patrzeć > wygląd > widok"])
+    assert sum(len(level) for level in b.links) == 4 and len(b.levels[0]) == 4        # a card and its word for each of two roots, and nothing between them
+    line = shelf.for_planner("tree", SHELF.builtin["tree"].manifest)
+    assert "comes from" in line["line"] and "a root each" in line["always"]["en"] and "własny korzeń" in line["always"]["pl"]
+
 
 @VIEWS
 def test_long_words_in_a_tree_get_room_or_two_lines(view):

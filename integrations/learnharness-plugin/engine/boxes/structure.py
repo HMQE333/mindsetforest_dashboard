@@ -221,8 +221,8 @@ class Tree(Box):
         "title": {"en": "Hierarchy", "pl": "Hierarchia"},
         "says": {"en": "A whole split into parts, and those into smaller parts.",
                  "pl": "Co należy do czego: całość dzieli się na części, a te na mniejsze."},
-        "always": {"en": "nothing belongs to two at once",
-                   "pl": "każda gałąź należy do poprzedniej; nic nie należy do dwóch naraz"},
+        "always": {"en": "each branch comes from or is part of the one before; the unrelated need a root each",
+                   "pl": "każda gałąź pochodzi od poprzedniej albo jest jej częścią; co nie jest spokrewnione, ma własny korzeń"},
         "good_for": ["classification", "hierarchy", "decision tree", "breakdown of a goal", "taxonomy", "table of contents", "family",
                      "hierarchia", "podział", "klasyfikacja", "drzewo", "rozbicie celu", "taksonomia", "rodzina"],
         "shape": ["tree", "part and whole", "branching"],
@@ -461,7 +461,10 @@ class Bars(Box):
         # Names stand beside the bars in the wide view, above them in the compact one.
         above = narrow()
         names, field = (area, area) if above else area.cut("left", 4.7, 0.2)
-        numbers = [self._number(p, name, value, (area.w * 0.5 if above else 4.1)) for name, value, _ in rows]
+        most = [min(area.w * 0.5, max(area.w - text_width(name, 0.34) - 0.3, 2.0)) if above else 4.1 for name, *_ in rows]
+        numbers = [self._number(p, value, room, True) for (_, value, _), room in zip(rows, most)]
+        if self.by and any(text_width(t, 0.34) > room for t, room in zip(numbers, most)):      # the amounts and the names come first
+            numbers = [self._number(p, value, room, False) for (_, value, _), room in zip(rows, most)]
         room = 0.0 if above else max(2.8, *(text_width(t, 0.34) + 0.25 for t in numbers))  # for the number at the end of a bar
         scale = (field.w - room * (2 if low < 0 else 1)) / max(high - low, 1e-12)
         self.zero = zero = field.x0 + (room if low < 0 else 0) - low * scale
@@ -470,6 +473,7 @@ class Bars(Box):
         # A bar named after a color has that color; the others share one, and the stressed one stands out by its words too.
         called = [r[0] for r in rows]
         own = self.own = said_colors(called)
+        lines = [zero + value * scale for on, value in ((self.medians, float(np.median(self.values))), (self.means, sum(self.values) / n), (self.by, self.by and self.by[1])) if on]
         plain, stressed = free_color(called, BLUE, TEAL, PURPLE), free_color(called, YELLOW)
         for k, (name, value, strong) in enumerate(rows):
             color = own[k] if own[k] else stressed if strong else plain if not p.highlight else "#3F7F92"
@@ -483,25 +487,33 @@ class Bars(Box):
                 y, thick = top - line_ - (block - line_) * 0.42, (block - line_) * 0.72
                 wide = min(text_width(number_, 0.34) + 0.1, area.w * 0.5)
                 words_.append(label(name, 0.34, ink, at=(area.x0, top - line_ * 0.52), width=area.w - wide - 0.2, align="left"))
-                word = label(number_, 0.34, ink, at=(area.x1, top - line_ * 0.52), width=wide, align="right")
+                word = label(number_, 0.34, ink, at=(self._free(area.x1, wide, lines, area.x0 + text_width(name, 0.34) + 0.2, area.x1, -1), top - line_ * 0.52), width=wide, align="right")
             else:
                 y, thick = top - strip / 2, min(strip * 0.62, 0.95)
                 words_.append(label(name, 0.36, ink, at=(names.x1, y), width=names.w, height=max(strip - 0.06, 0.4), align="right"))
                 way = 1 if value >= 0 else -1
-                word = label(number_, 0.34, INK, at=(zero + value * scale + way * 0.15, y), width=room - 0.2, align="left" if way > 0 else "right")
+                at = self._free(zero + value * scale + way * 0.15, text_width(number_, 0.34), lines, field.x0, field.x1, way)
+                word = label(number_, 0.34, INK, at=(at, y), width=room - 0.2, align="left" if way > 0 else "right")
             words_[-1].stands_for = color
             self.rows.append((y, value, color, thick, word))
         # In the compact view the line of zero stands only beside the bars: it would cross the names.
         zero_line = [[(zero, y - t / 2 - 0.04), (zero, y + t / 2 + 0.04)] for y, _, _, t, _ in self.rows] if above else [[(zero, area.y0), (zero, area.y1)]]
         self.base = [title(p.title), segments(zero_line, MUTED, 3), *words_, *self.sketch, *scale_head(p, zero, foot)]
 
-    def _number(self, p, name, value, room):
-        """What stands at the end of a bar: its value, and how many times the measuring bar it is."""
+    @staticmethod
+    def _free(at, wide, lines, low, high, way):
+        """The edge of a number, `way` 1 the left one and -1 the right one, moved beside every line that would run through it, where there is room for that."""
+        crossed = lambda edge: any(min(edge, edge + way * wide) - 0.1 < x < max(edge, edge + way * wide) + 0.1 for x in lines)      # noqa: E731
+        beside = [x + side * 0.15 + (0 if side == way else side * wide) for x in lines for side in (1, -1)]
+        fits = [e for e in beside if not crossed(e) and low <= min(e, e + way * wide) and max(e, e + way * wide) <= high + 1e-6]
+        return min(fits, key=lambda e: (way * (e - at) < 0, abs(e - at))) if crossed(at) and fits else at
+
+    def _number(self, p, value, room, measured):
+        """What stands at the end of a bar: its value with its unit, and when `measured` how many times the measuring bar it is; that one is 1×."""
         if p.sketch:
             return ""
-        times = f" ({fmt(value / self.by[1], 2)}×)" if self.by and (name, value) != self.by else ""
-        # The unit stands at the bar that measures; beside the others there is no room for both.
-        return amount(value, "" if times else p.unit, room - text_width(times, 0.34)) + times
+        times = f" ({fmt(value / self.by[1], 2)}×)" if self.by and measured else ""
+        return amount(value, p.unit, room - text_width(times, 0.34)) + times
 
     def _draw(self, p, t):
         """0 to 1: the bars grow, one after another. 1 to 2: the lines find their places."""

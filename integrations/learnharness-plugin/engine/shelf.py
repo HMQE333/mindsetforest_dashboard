@@ -50,7 +50,7 @@ HINTS = {
     "network_spread": {"people": "", "links": "each has", "chance": "to pass on", "start": "", "draw": "another try"}, "selection_pressure": {"tough_start": "%", "rounds": "with it", "after": "rounds after"},
     "spreading_out": {"times": "further"}, "samples": {"stills": "a second", "swings": "a second"}, "bell_curve": {"mean": "", "x_label": ""}, "sampling_bell": {"sample_size": ""},
     "close_starts": {"start": "angle", "gap": "degrees (weather: units)"},
-    "tree": {"paths": "whole > part > smaller part, each up to 16 characters"}, "quadrants": {"corners": "top left, right, bottom left, right", "x": "0 to 10", "y": "0 to 10"},
+    "tree": {"paths": "whole > part > smaller, each up to 16 characters"}, "quadrants": {"corners": "top left, right, bottom left, right", "x": "0 to 10", "y": "0 to 10"},
     "analogy_bridge": {"known": "", "new_parts": "", "links": "what the pair shares", "breaks": "where it stops", "break_at": "that pair"},
     "memory_palace": {"images": "", "facts": ""},
     "places_on_map": {"places": "", "east": "longitude, west < 0", "north": "latitude, south < 0", "when": "", "sea": "which places by ship", "canals": "Suez, Panama", "came_from": "which place (empty = previous)", "earth": "", "borders": "today's", "moment": "reached"},
@@ -75,6 +75,7 @@ HINTS = {
 
 # A shorter first sentence for the planner, where the one on the page is longer than choosing needs.
 LINES = {
+    "tree": "What is part of what, or comes from what",
     "valve_by_itself": "What it feels moves a pin that shuts or opens the way", "color_mixing": "Lamps add light, paints swallow it", "piano_keys": "Which keys, and how many half steps between them",
     "shared_cost": "Some leave, the bill stays, the share of the rest jumps",
     "parts_of_whole": "Wholes cut into the same named parts", "arrows_agree": "The shadow of one arrow on another, times the length of the other", "circle_drawing": "Arrows on arrows, each turning steadily, draw any outline",

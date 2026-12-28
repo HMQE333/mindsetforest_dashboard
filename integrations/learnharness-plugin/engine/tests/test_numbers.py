@@ -140,11 +140,29 @@ def test_names_with_a_number_are_names():
 def test_bars_against_one_of_them():
     given = {"names": ["siedzenie", "bieganie", "pączek"], "values": [90, 690, 330], "unit": "kcal", "against": 3, "highlight": 0}
     words = " | ".join(picture_words("bars", **given))
-    assert "90 (0,27×)" in words and "690 (2,1×)" in words and "330 kcal" in words
+    assert "90 kcal (0,27×)" in words and "690 kcal (2,1×)" in words and "330 kcal (1×)" in words
     cls = SHELF.builtin["bars"]
     facts = lambda **more: cls().facts(kit.normalize(cls.manifest, {**given, **more}))["times"]     # noqa: E731
     assert facts() == "pączek = 1: siedzenie 0.273, bieganie 2.09"
     assert facts(against=0, highlight=1).startswith("siedzenie = 1:") and facts(against=0).startswith("bieganie = 1:") and facts(values=[0, 0, 0], against=0) is None
+
+
+@pytest.mark.parametrize("view", ["wide", "compact"])
+@pytest.mark.parametrize("more", [{"against": 3}, {"marks": "both"}, {"against": 1, "marks": "mean"}])
+def test_no_line_across_the_bars_runs_through_a_number(view, more):
+    """The line of the measuring bar stood in the very number that was asked about."""
+    cls = SHELF.builtin["bars"]
+    for values in ([13.5, 19.5, 14.87], [15, 14, 16, 40], [3, 3.2, 2.9]):
+        p = kit.normalize(cls.manifest, {"names": ["taniej na 45 l", "taniej na 65 l", "paliwo", "reszta"][:len(values)], "values": values, "unit": "zł", "highlight": 0, **more})
+        with studio.seen_in(cls, view):
+            b = cls()
+            parts = b.build(p)
+            xs = [b.zero + v * b.scale for on, v in ((b.by, b.by and b.by[1]), (b.means, sum(values) / len(values)), (b.medians, float(kit.np.median(values)))) if on]
+            for word in (row[-1] for row in b.rows):
+                assert "zł" in word.text and not word.cut
+                low, high = word.get_center()[0] - word.get_width() / 2, word.get_center()[0] + word.get_width() / 2
+                assert all(not low - 0.05 < x < high + 0.05 for x in xs), (view, values, word.text)
+            assert kit.picture_problems(parts) == []
 
 
 @pytest.mark.parametrize("box_id", ["bars", "compare_curves"])
