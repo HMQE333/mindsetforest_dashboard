@@ -294,6 +294,7 @@ const WORKSPACE_WIDGET_INSTRUCTIONS =
   "limit is a whole number from 1 to 50 and is always required for dynamic sources. " +
   "Links are https URLs only, max 2000 characters, no credentials. Thumbnails are https images from only these hosts: " +
   "hmqe.org, www.hmqe.org, ozmephoezqjlblamwrnk.supabase.co, i.ytimg.com, img.youtube.com, img-c.udemycdn.com; any other thumb host is refused. " +
+  "Never make up a thumb: leave it out, and a card in layout cards gets the real picture of the page its link opens (link the exact course or video, not a search page; Udemy pages give none). " +
   "Text fields cannot contain < or >. " +
   "Never send HTML, CSS or code. Use it when the user asks for a list, counter, checklist, table or view of their data " +
   '("show my open tasks", "make a counter for push-ups", "list my notes tagged #learn", "a list of places with photos and links"). ' +

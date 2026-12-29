@@ -1,85 +1,19 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, getUserClient, jsonResponse } from "../_shared/planner.ts";
+import { coverUrl, findCover, keepCover } from "../_shared/covers.ts";
+import { fetchPreview, publicUrl } from "../_shared/page.ts";
 
 /**
  * Title, image and site of web pages, for the Archive mosaic.
  * { urls: string[] } (at most 40) -> { previews: { [url]: { title, description, image, site } | null } }
  * Cached in link_previews (a failed fetch too, retried after a week); at most
  * FETCH_PER_CALL pages are fetched per call, the rest come back on a later call.
+ * { covers: string[] } (at most 30) -> { covers: { [url]: address of its picture, copied to the user's storage | null } }
  * Only public http(s) hosts; no private addresses, small reads, short timeouts.
  */
 const FETCH_PER_CALL = 8;
-const MAX_BYTES = 400_000;
 const RETRY_FAILED_MS = 7 * 86_400_000;
-
-function publicUrl(raw: string): URL | null {
-  try {
-    const u = new URL(raw);
-    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
-    const h = u.hostname.toLowerCase();
-    if (!h.includes(".") || h === "localhost" || h.endsWith(".local") || h.endsWith(".internal")) return null;
-    if (/^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(":")) return null; // no literal IPs at all
-    return u;
-  } catch {
-    return null;
-  }
-}
-
-const decode = (s: string) =>
-  s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).trim();
-
-function meta(html: string, keys: string[]): string | null {
-  for (const k of keys) {
-    const re = new RegExp(`<meta[^>]+(?:property|name)=["']${k}["'][^>]*>`, "i");
-    const tag = html.match(re)?.[0];
-    const content = tag?.match(/content=["']([^"']*)["']/i)?.[1];
-    if (content) return decode(content);
-  }
-  return null;
-}
-
-async function fetchPreview(u: URL) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 5000);
-  try {
-    const res = await fetch(u.href, {
-      signal: ctrl.signal,
-      redirect: "follow",
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; MindsetForestPreview/1.0)", Accept: "text/html" },
-    });
-    if (!res.ok || !(res.headers.get("content-type") || "").includes("html") || !res.body) return null;
-    if (!publicUrl(res.url)) return null; // redirected somewhere private
-    const reader = res.body.getReader();
-    let html = "";
-    const dec = new TextDecoder();
-    while (html.length < MAX_BYTES) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      html += dec.decode(value, { stream: true });
-      if (/<\/head>/i.test(html)) break;
-    }
-    reader.cancel().catch(() => {});
-    const title = meta(html, ["og:title", "twitter:title"]) || decode(html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] || "") || null;
-    let image = meta(html, ["og:image", "og:image:url", "twitter:image", "twitter:image:src"]);
-    if (image) {
-      try {
-        const abs = new URL(image, res.url);
-        image = abs.protocol === "https:" || abs.protocol === "http:" ? abs.href : null;
-      } catch { image = null; }
-    }
-    return {
-      title: title?.slice(0, 300) || null,
-      description: meta(html, ["og:description", "description", "twitter:description"])?.slice(0, 500) || null,
-      image: image?.slice(0, 1000) || null,
-      site: (meta(html, ["og:site_name"]) || new URL(res.url).hostname.replace(/^www\./, "")).slice(0, 100),
-    };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
@@ -87,6 +21,15 @@ serve(async (req) => {
   if (!caller) return jsonResponse({ error: "Unauthorized" }, 401);
 
   const body = await req.json().catch(() => ({}));
+  if (Array.isArray(body?.covers)) {
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const pages = [...new Set(body.covers.filter((u: unknown): u is string => typeof u === "string" && u.length < 2000))].slice(0, 30) as string[];
+    const covers = await Promise.all(pages.map(async (page) => {
+      const picture = await findCover(page);
+      return [page, picture ? await keepCover(db, caller.userId, picture).then((f) => coverUrl(db, caller.userId, f), () => null) : null];
+    }));
+    return jsonResponse({ covers: Object.fromEntries(covers) });
+  }
   const urls = [...new Set((Array.isArray(body?.urls) ? body.urls : []).filter((u: unknown): u is string => typeof u === "string" && u.length < 2000))].slice(0, 40);
   if (urls.length === 0) return jsonResponse({ previews: {} });
 

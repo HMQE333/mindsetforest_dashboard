@@ -9,7 +9,7 @@ import {
   createElement,
   type ReactNode,
 } from "react";
-import { validateWidgetSpec } from "@/lib/workspace-widget-spec";
+import { validateWidgetSpec, type WidgetSource } from "@/lib/workspace-widget-spec";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -58,6 +58,16 @@ const AUTO_KEY = "assistant_auto_context";
  */
 const CONTEXT_MAX_CHARS = 120_000;
 const CONTEXT_CUT_NOTE = "\n\n(Data cut here to fit the request size.)";
+/** Cards with a link and no picture get the one their page gives (copied to the user's storage by link-preview). */
+async function withCovers(source: WidgetSource): Promise<WidgetSource> {
+  if (source.kind !== "static" || source.layout !== "cards") return source;
+  const bare = source.items.flatMap((i) => (i.link && !i.thumb ? [i.link] : []));
+  if (!bare.length) return source;
+  const { data } = await supabase.functions.invoke("link-preview", { body: { covers: bare } }).catch(() => ({ data: null }));
+  const covers = (data?.covers ?? {}) as Record<string, string | null>;
+  return { ...source, items: source.items.map((i) => (i.link && !i.thumb && covers[i.link] ? { ...i, thumb: covers[i.link]! } : i)) };
+}
+
 /** Cross-page navigation event handled by pages/Index.tsx. */
 export const NAVIGATE_EVENT = "lov:navigate-module";
 
@@ -775,7 +785,7 @@ function useAssistantValue() {
                 created_by: "user",
                 title: checked.value.title,
                 type: checked.value.type,
-                source: checked.value.source,
+                source: await withCovers(checked.value.source),
                 size: checked.value.size,
                 position,
               });

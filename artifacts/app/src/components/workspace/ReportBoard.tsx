@@ -8,7 +8,7 @@ import { reportGeometry, type Geometry } from "@/lib/card-geometry";
 import { openAgentSettings } from "./shared";
 import FreeResize, { MD_COL_SPAN, type Dim } from "./FreeResize";
 
-type Item = { label: string; detail?: string; url?: string; progress?: number };
+type Item = { label: string; detail?: string; url?: string; image?: string; progress?: number };
 type Report = { template: "courses" | "tasks" | "report"; text: string; screenshot?: string; items: Item[] };
 
 function safeUrl(s: unknown): string | undefined {
@@ -20,7 +20,36 @@ function safeUrl(s: unknown): string | undefined {
   return undefined;
 }
 
-function parse(raw: string): Report | null {
+/** A cover the server copied into this user's storage; nothing else is loaded. */
+function coverOf(file: unknown, user: string | undefined): string | undefined {
+  if (!user || typeof file !== "string" || !/^cover-[0-9a-f]{24}\.(?:jpg|png|webp|gif)$/.test(file)) return;
+  return supabase.storage.from("archive-images").getPublicUrl(`${user}/${file}`).data.publicUrl;
+}
+
+/** Items with pictures: the cover on top, then the name, the detail and how far along it is. */
+export function CoverGrid({ items }: { items: Item[] }) {
+  return <ul className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(min(100%,135px),1fr))] gap-x-4 gap-y-6">
+    {items.map((item, index) => {
+      const face = <>
+        <span className="block aspect-video w-full overflow-hidden rounded-xl bg-white/[0.06]">
+          {item.image && <img src={item.image} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" onError={(e) => (e.currentTarget.style.display = "none")} />}
+        </span>
+        <strong className="mt-2 line-clamp-3 text-[15px] leading-snug group-hover:underline">{item.label}</strong>
+      </>;
+      return <li key={index} className="min-w-0 text-sm">
+        {item.url ? <a href={item.url} target="_blank" rel="noopener noreferrer" className="group block">{face}</a> : face}
+        {item.detail && <div className="mt-1 text-xs text-muted-foreground">{item.detail}</div>}
+        {item.progress !== undefined && <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+          <span role="progressbar" aria-label={item.label} aria-valuenow={item.progress} className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10">
+            <span className="block h-full rounded-full bg-purple-500" style={{ width: `${item.progress}%` }} />
+          </span>{item.progress}%
+        </div>}
+      </li>;
+    })}
+  </ul>;
+}
+
+export function parse(raw: string, user?: string): Report | null {
   try {
     const r = JSON.parse(raw);
     if (!["courses", "tasks", "report"].includes(r.template) || typeof r.text !== "string" || !Array.isArray(r.items)) return null;
@@ -28,7 +57,7 @@ function parse(raw: string): Report | null {
       template: r.template, text: r.text, screenshot: safeUrl(r.screenshot),
       items: r.items.slice(0, 12).filter((i: Item) => i && typeof i.label === "string")
         .map((i: Item) => ({
-          label: i.label, url: safeUrl(i.url), detail: typeof i.detail === "string" ? i.detail : undefined,
+          label: i.label, url: safeUrl(i.url), image: coverOf(i.image, user), detail: typeof i.detail === "string" ? i.detail : undefined,
           progress: typeof i.progress === "number" && Number.isInteger(i.progress) && i.progress >= 0 && i.progress <= 100 ? i.progress : undefined,
         })),
     };
@@ -49,10 +78,10 @@ function Screenshot({ src }: { src: string }) {
 }
 
 function Card({ row, defaultCols }: { row: ReportRow; defaultCols: number }) {
-  const report = parse(row.summary);
   const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState(false);
   const { user } = useAuth();
+  const report = parse(row.summary, user?.id);
   const [preview, setPreview] = useState<Dim | null>(null);
   const [saved, setSaved] = useState<Dim | null>(null);
   // A fresh row from the server replaces the size shown after a save.
@@ -93,7 +122,7 @@ function Card({ row, defaultCols }: { row: ReportRow; defaultCols: number }) {
     </div>
     <h3 className="mt-3 text-lg font-bold">{row.title}</h3>
     <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{report?.text ?? "This report could not be displayed. Ask the agent to republish it."}</p>
-    <ul className="mt-3 divide-y divide-white/10">
+    {report?.items.some((i) => i.image) ? <CoverGrid items={report.items} /> : <ul className="mt-3 divide-y divide-white/10">
       {report?.items.map((item, index) => <li key={index} className="py-3 text-sm">
         {report.template === "tasks" && <span aria-hidden className="mr-2 text-purple-300">◆</span>}
         {item.url ? <a href={item.url} className="font-medium text-purple-300 hover:underline" target="_blank" rel="noopener noreferrer">{item.label} ↗</a> : <strong>{item.label}</strong>}
@@ -102,7 +131,7 @@ function Card({ row, defaultCols }: { row: ReportRow; defaultCols: number }) {
           <progress aria-label={item.label} className="h-1.5 flex-1 accent-purple-500" max={100} value={item.progress} />{item.progress}%
         </div>}
       </li>)}
-    </ul>
+    </ul>}
     {/* The screenshot loads when the card opens, so it follows the same host allowlist as thumbnails. */}
     {report?.screenshot && thumbHostOk(report.screenshot) && <Screenshot key={report.screenshot} src={report.screenshot} />}
   </article>
@@ -116,6 +145,8 @@ export default function ReportBoard({ rows, loading }: { rows: ReportRow[]; load
       <summary className="cursor-pointer font-semibold">{rows.length ? "Agent reports · Add another" : "Set up agent reports · University, courses and tasks"}</summary>
       <p className="my-3 leading-relaxed">Connect an MCP agent with Sessions permission. Give it access to the source and schedule updates there. For example, ask it to</p>
       <blockquote className="select-all rounded-lg bg-black/20 p-3">Every morning, review my university announcements and homework. Call publish_widget with key university, template tasks, a short summary in text and one item per deadline. Include source links. Reuse this key each day.</blockquote>
+      <p className="my-3 leading-relaxed">For your courses with their covers</p>
+      <blockquote className="select-all rounded-lg bg-black/20 p-3">Every day, open my course list. Call publish_widget with key udemy-progress, template courses and one item per course: label, progress, url, and image set to the address of the cover shown on that course. Send a real image for every item.</blockquote>
       <button onClick={openAgentSettings} className="mt-3 font-semibold text-purple-300">Open agent settings ↗</button>
     </details>
     {loading && !rows.length && <p className="text-xs text-muted-foreground">Loading reports…</p>}

@@ -100,6 +100,7 @@ export async function fakeSupabase(port = 0) {
     const obj = /^\/storage\/v1\/object\/(.+)$/.exec(u.pathname);
     if (obj) {
       const key = decodeURIComponent(obj[1]);
+      if (key.startsWith("list/")) { const at = `${key.slice(5)}/${body().prefix}/`; return send(200, [...objects.keys()].filter((k) => k.startsWith(at) && k.slice(at.length).includes(body().search ?? "")).map((k) => ({ name: k.slice(at.length) }))); }
       if (req.method === "DELETE") { for (const p of body().prefixes) objects.delete(`${key}/${p}`); return send(200, []); }
       if (req.method === "GET") { const o = objects.get(key); if (!o) return send(404, { message: "Object not found" }); res.writeHead(200, { "Content-Type": o.type, ...cors }); return res.end(o.bytes); }
       let type = req.headers["content-type"] ?? "", bytes = raw;

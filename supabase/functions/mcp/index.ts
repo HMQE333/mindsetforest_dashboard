@@ -2,7 +2,8 @@ import { compileCanvas } from "../_shared/canvas.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 import { PictureError, searchArchive, seePictures, storePicture } from "./pictures.ts";
-import { validateWidgetSpec, type WidgetSpec } from "./widget-spec.ts";
+import { COVER, coverUrl, findCover, keepCover } from "../_shared/covers.ts";
+import { thumbHostOk, validateWidgetSpec, type WidgetSpec } from "./widget-spec.ts";
 
 /**
  * MindsetForest MCP server (Streamable HTTP, stateless, JSON responses).
@@ -19,7 +20,7 @@ import { validateWidgetSpec, type WidgetSpec } from "./widget-spec.ts";
  */
 
 const PROTOCOL = "2025-06-18";
-const SERVER = { name: "mindsetforest", version: "0.4.0" };
+const SERVER = { name: "mindsetforest", version: "0.5.0" };
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, content-type, mcp-protocol-version, mcp-session-id",
@@ -44,6 +45,38 @@ function checkWidget(v: unknown): WidgetSpec {
   const r = validateWidgetSpec(v);
   if (!r.ok) throw new ToolError(r.error);
   return r.value;
+}
+
+/**
+ * Thumbs from any site: one that is not on a known picture host is copied to the user's storage, and a
+ * card with a link and no thumb gets the picture its page gives. The result goes through the validator.
+ */
+async function withOwnThumbs(ctx: Ctx, source: unknown): Promise<unknown> {
+  const s = source as { kind?: unknown; items?: unknown; layout?: unknown } | null;
+  if (!s || s.kind !== "static" || !Array.isArray(s.items) || s.items.length > 30) return source;
+  const items = await Promise.all(s.items.map(async (it, i) => {
+    if (!isPlainObject(it)) return it;
+    if (typeof it.thumb === "string" && /^https:\/\//i.test(it.thumb) && !thumbHostOk(it.thumb)) {
+      try { return { ...it, thumb: coverUrl(ctx.db, ctx.agent.userId, await keepCover(ctx.db, ctx.agent.userId, it.thumb)) }; }
+      catch (e) { throw new ToolError(`item ${i + 1} thumb could not be copied: ${(e as Error).message}`); }
+    }
+    if (it.thumb === undefined && s.layout === "cards" && typeof it.link === "string") {
+      const found = await findCover(it.link);
+      const file = found && await keepCover(ctx.db, ctx.agent.userId, found).catch(() => null);
+      if (file) return { ...it, thumb: coverUrl(ctx.db, ctx.agent.userId, file) };
+    }
+    return it;
+  }));
+  return { ...s, items };
+}
+
+/** The covers a report card already shows, by the item's link and by its label. */
+function coversOf(summary: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  try {
+    for (const it of JSON.parse(String(summary)).items) if (COVER.test(it.image ?? "")) { out.set(it.label, it.image); if (it.url) out.set(it.url, it.image); }
+  } catch { /* none, or not a card */ }
+  return out;
 }
 
 /** A stored static source with its thumbs removed (used only to re-check a widget whose source is not being changed). */
@@ -766,7 +799,7 @@ const TOOLS: Tool[] = [
   {
     name: "publish_widget",
     scope: "sessions",
-    description: "Create or refresh a visible Workspace card. Reuse key for recurring updates. Use report for university or mail, courses for Udemy, tasks for homework. Only include authorized information. Screenshot must be an HTTPS image accessible to the user. Total encoded content <=4000 characters.",
+    description: "Create or refresh a visible Workspace card. Reuse key for recurring updates. Use report for university or mail, courses for Udemy, Coursera and the like, tasks for homework. Items with a picture are drawn as a grid of picture cards. For courses give EVERY item its real cover in items[].image: the https address of the picture as the course page or the user's own course list shows it (on Udemy the src of the course's img, https://img-c.udemycdn.com/course/...). Pictures from any site work: each is copied to the user's storage, so the address may expire later. For Coursera, YouTube and most public pages the cover is found from url when image is left out; for Udemy you must send it. A cover sent once is kept when you refresh the same item without image. Never invent a picture address. The answer lists the items still without a picture. Only include authorized information. screenshot is one extra picture under the card, from the user's own storage or a known picture host. Total encoded content <=4000 characters.",
     inputSchema: {
       type: "object", required: ["key", "title", "template", "text"],
       properties: {
@@ -778,6 +811,7 @@ const TOOLS: Tool[] = [
         items: { type: "array", maxItems: 12, items: {
           type: "object", required: ["label"], properties: {
             label: { type: "string" }, detail: { type: "string" }, url: { type: "string" },
+            image: { type: "string", description: "https address of this item's own picture, e.g. the course cover" },
             progress: { type: "integer", minimum: 0, maximum: 100 },
           },
         } },
@@ -796,24 +830,41 @@ const TOOLS: Tool[] = [
       if (!Array.isArray(list) || list.length > 12) throw new ToolError("Expected up to 12 items");
       const items = list.map((item: unknown) => {
         if (!item || typeof item !== "object" || Array.isArray(item)) throw new ToolError("Invalid item");
-        const { label, detail, url, progress } = item as Json;
+        const { label, detail, url, image, progress } = item as Json;
         if (progress !== undefined && (typeof progress !== "number" || !Number.isInteger(progress) || progress < 0 || progress > 100)) throw new ToolError("Progress must be 0-100");
         const name = str(label, "label", 180);
         if (!name) throw new ToolError("Blank label");
-        return { label: name, detail: str(detail, "detail", 320, false), url: link(url, "url", false, true), progress };
+        return { label: name, detail: str(detail, "detail", 320, false), url: link(url, "url", false, true), image: link(image, "image", false, true), progress };
       });
-      const summary = JSON.stringify({ template, text, screenshot, items });
-      if (summary.length > 4000) throw new ToolError("Shorten widget content to 4000 characters");
+      const body = (list: Json[]) => JSON.stringify({ template, text, screenshot, items: list });
+      if (body(items.map((i) => ({ ...i, image: undefined }))).length > 4000) throw new ToolError("Shorten widget content to 4000 characters");
       const { data: before, error: readError } = await ctx.db.from("agent_sessions").select("*")
         .eq("user_id", ctx.agent.userId).eq("agent_name", ctx.agent.name).eq("external_id", external_id).maybeSingle();
       if (readError) throw new ToolError("Couldn't read widget");
+      const had = coversOf(before?.summary), problems: string[] = [];
+      const drawn: Json[] = await Promise.all(items.map(async (i) => {
+        const kept = had.get(i.url ?? "") ?? had.get(i.label);
+        const from = i.image ?? (kept || template !== "courses" || !i.url ? null : await findCover(i.url));
+        const image = !from ? kept : await keepCover(ctx.db, ctx.agent.userId, from).catch((e: Error) => {
+          if (i.image) problems.push(`${i.label}: ${e.message}`);
+          return kept;
+        });
+        return { ...i, image };
+      }));
+      // Words come before pictures: the last pictures go when the card would be too long.
+      for (let n = drawn.length - 1; n >= 0 && body(drawn).length > 4000; n--) if (drawn[n].image) { problems.push(`${drawn[n].label}: no room, shorten the text`); drawn[n] = { ...drawn[n], image: undefined }; }
+      const summary = body(drawn), bare = drawn.filter((i) => !i.image).map((i) => i.label);
       const { data: after, error } = await ctx.db.from("agent_sessions").upsert({
         user_id: ctx.agent.userId, agent_name: ctx.agent.name, agent_key_id: ctx.agent.keyId,
         external_id, title, summary, status: "done", updated_at: now(),
       }, { onConflict: "user_id,agent_name,external_id" }).select().single();
       if (error || !after) throw new ToolError("Couldn't publish widget");
       const action = await log(ctx, "publish_widget", "Widget: " + title, "agent_sessions", after.id, before ?? null, after);
-      return { id: after.id, created: !before, action_id: action };
+      return {
+        id: after.id, created: !before, action_id: action, pictures: drawn.length - bare.length,
+        ...(bare.length && (template === "courses" || bare.length < drawn.length) ? { without_picture: bare, next: "Publish again with items[].image for these: the https address of each real cover." } : {}),
+        ...(problems.length ? { picture_problems: problems } : {}),
+      };
     },
   },
   {
@@ -1042,7 +1093,7 @@ const TOOLS: Tool[] = [
   // ------------------------------------------------------------ workspace widgets
   {
     name: "create_widget",
-    description: "Add a widget to the user's Workspace. A widget is declarative: a type and a source, never markup or code. type: list (rows, with optional thumb and link), checklist, table, text (one static item; its detail is the body), counter or progress (today's total of one of the user's metrics), tasks, sessions, reminders, feed, next_actions, smart_notes. source.kind: static (items you write, at most 30; each item has label, optional detail, done, link, thumb; optional layout: rows (default) or cards), notes (tags: 1-10 Archive tags), smart_notes, tasks (status, assignee), sessions, reminders, feed (status), next_actions (project), metric (metric_id from list_metrics, goal). layout cards draws a responsive grid of cards, each with its thumb on top at 16:9, then label and detail; use it for type list only (for example a list of courses or videos). Every source has limit 1-50 except static and metric. Links are any https URL. Thumbs must be https images from one of these hosts: hmqe.org, www.hmqe.org, ozmephoezqjlblamwrnk.supabase.co, i.ytimg.com, img.youtube.com, img-c.udemycdn.com; any other thumb host is refused. Text is plain: no < or >. Undo with undo_action while nobody has changed the widget.",
+    description: "Add a widget to the user's Workspace. A widget is declarative: a type and a source, never markup or code. type: list (rows, with optional thumb and link), checklist, table, text (one static item; its detail is the body), counter or progress (today's total of one of the user's metrics), tasks, sessions, reminders, feed, next_actions, smart_notes. source.kind: static (items you write, at most 30; each item has label, optional detail, done, link, thumb; optional layout: rows (default) or cards), notes (tags: 1-10 Archive tags), smart_notes, tasks (status, assignee), sessions, reminders, feed (status), next_actions (project), metric (metric_id from list_metrics, goal). layout cards draws a responsive grid of cards, each with its thumb on top at 16:9, then label and detail; use it for type list only (for example a list of courses or videos). Every source has limit 1-50 except static and metric. Links are any https URL. thumb is the https address of a real picture on any site; it is copied to the user's storage. A card with a link and no thumb gets the picture its page gives, when the site allows it (Udemy does not: send the cover). Text is plain: no < or >. Undo with undo_action while nobody has changed the widget.",
     scope: "widgets",
     inputSchema: {
       type: "object",
@@ -1055,7 +1106,8 @@ const TOOLS: Tool[] = [
       required: ["title", "type", "source"],
     },
     run: async (ctx, a) => {
-      const spec = checkWidget(a);
+      checkWidget({ ...a, source: withoutThumbs(a.source) }); // the words first, before any picture is fetched
+      const spec = checkWidget({ ...a, source: await withOwnThumbs(ctx, a.source) });
       const uid = ctx.agent.userId;
       // The same agent making the same widget within ten minutes is a retry.
       const since = new Date(Date.now() - 10 * 60_000).toISOString();
@@ -1077,7 +1129,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "update_widget",
-    description: "Change a widget this agent created: title, source (must still fit its type; layout cards needs type list; thumbs must come from the allowed hosts listed in create_widget), size, position (0-10000) or hidden. Only the fields you send change. Logged with the widget before and after, so the change can be undone.",
+    description: "Change a widget this agent created: title, source (must still fit its type; layout cards needs type list; thumbs as in create_widget), size, position (0-10000) or hidden. Only the fields you send change. Logged with the widget before and after, so the change can be undone.",
     scope: "widgets",
     inputSchema: {
       type: "object",
@@ -1100,7 +1152,7 @@ const TOOLS: Tool[] = [
       const before = await loadWidget(ctx, id);
       const patch: Json = {};
       if (a.title !== undefined) patch.title = a.title;
-      if (a.source !== undefined) patch.source = a.source;
+      if (a.source !== undefined) patch.source = await withOwnThumbs(ctx, a.source);
       if (a.size !== undefined) patch.size = a.size;
       if (Object.keys(patch).length) {
         // The merged widget must pass the same validator as a new one (type and source must still fit).
