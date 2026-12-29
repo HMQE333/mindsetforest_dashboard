@@ -97,10 +97,11 @@ function Home() {
       <h1>{s.email ? "Ready to save" : "Save to my grove…"}</h1>
       {problem && <p role="alert" className="problem">{problem}</p>}
       {!s.email && <form onSubmit={(e) => void go(e)}>
-        <p>Use your MindsetForest account.</p>
+        <p>Use your Grove account.</p>
         <label>Email<input name="email" type="email" autoComplete="username" required autoFocus /></label>
         <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
         <button className="solid" disabled={busy}>{busy ? "Opening…" : "Sign in"}</button>
+        <a className="quiet" href={GROVE} target="_blank" rel="noopener noreferrer">Create an account or a new password</a>
       </form>}
       {s.waiting.length > 0 && <section><h2>Not in Grove yet</h2><ul>{s.waiting.map((w) => <li key={w.id}><span>{w.title.slice(0, 80)}<small>{w.problem}</small></span><button className="quiet" onClick={() => run(ask({ do: "retry", id: w.id }))}>Try again</button><button className="quiet" onClick={() => run(ask({ do: "forget", id: w.id }))}>Do not save</button></li>)}</ul></section>}
       {s.email && <>

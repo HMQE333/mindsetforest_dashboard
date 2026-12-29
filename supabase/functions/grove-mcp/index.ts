@@ -185,6 +185,9 @@ async function whose(req: Request, db: SupabaseClient): Promise<Ctx | string> {
   const { data } = await db.from("agent_keys").select("id,user_id,name,scopes,revoked_at,last_used_at").eq("key_hash", hash).maybeSingle();
   if (!data || data.revoked_at) return "This key does not work any more. Make a new one in Grove, in the MCP tab.";
   if (!data.scopes.includes("grove")) return "This key is not for Grove. Make one in Grove, in the MCP tab.";
+  // Grove's accounts are its own; a key made before that opened a MindsetForest account.
+  const { data: owner } = await db.auth.admin.getUserById(data.user_id);
+  if (owner.user?.user_metadata?.app !== "grove") return "This key is from before Grove had its own accounts. Make a new one in Grove, in the MCP tab.";
   if (!data.last_used_at || Date.now() - Date.parse(data.last_used_at) > 60_000) await db.from("agent_keys").update({ last_used_at: new Date().toISOString() }).eq("id", data.id);
   return { db, user: data.user_id, key: data.id, name: data.name, save: data.scopes.includes("grove_save"), ai: Deno.env.get("OPENROUTER_API_KEY") };
 }

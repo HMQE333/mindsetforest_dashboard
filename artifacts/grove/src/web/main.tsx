@@ -11,7 +11,7 @@ import "@fontsource/space-mono/latin-ext-400.css";
 import "./style.css";
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
-import { backend, LOCAL } from "./client";
+import { backend, LANDED, LOCAL } from "./client";
 import { watchInstall } from "./install";
 import Share from "./Share";
 import { waitingShares, type Shared } from "./shared";
@@ -27,9 +27,10 @@ function Root() {
     if (LOCAL) setShares([]); else waitingShares().then(setShares, () => setShares([]));
     if (new URLSearchParams(location.search).has("shared")) history.replaceState(null, "", "/");
   }, []);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), [fresh, setFresh] = useState(LANDED === "recovery");
   if (user === undefined || !shares) return null;
   if (!user) return <SignIn onDone={() => backend.store.user().then(setUser)} />;
+  if (fresh) return <SignIn fresh onDone={() => setFresh(false)} />;
   if (!open && (shares.length || failed)) return <Share shares={shares} failed={failed} onOpen={() => setOpen(true)} />;
   return <App email={user.email} onSignOut={() => setUser(null)} />;
 }

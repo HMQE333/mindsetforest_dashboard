@@ -19,6 +19,7 @@ export async function fakeSupabase(port = 0) {
   const state = { down: false, refuse: "" };
   /** Real edge functions, put here by a test (tests/edge.ts); they check their own keys. */
   const edge: Record<string, (r: Request) => Promise<Response>> = {};
+  const owner = { id: OWNER, email: "owner@example.com", user_metadata: { app: "grove" } };
   const token = `${b64({ alg: "none" })}.${b64({ sub: OWNER, exp: 4102444800, role: "authenticated" })}.eHh4`;
 
   const vec = (topic: string) => { const v = new Array(1536).fill(0.001); for (const w of topic.toLowerCase().match(/[a-ząćęłńóśźż]{4,}/g) ?? []) { let h = 7; for (const c of w.slice(0, 5)) h = (h * 31 + c.charCodeAt(0)) >>> 0; v[h % 1536] += 1; } return v; };
@@ -84,10 +85,15 @@ export async function fakeSupabase(port = 0) {
     calls.push(`${req.method} ${u.pathname}`);
     if (u.pathname === "/auth/v1/token") {
       const b = body();
+      if (b.email === "old@example.com") return send(200, { access_token: token, refresh_token: "r", token_type: "bearer", expires_in: 3600, expires_at: 4102444800, user: { id: OWNER, email: b.email, user_metadata: {} } });
+      if (b.email === "new@example.com") return send(400, { code: 400, error_code: "email_not_confirmed", msg: "Email not confirmed" });
       if (b.password && b.password !== "correct-horse") return send(400, { code: "invalid_credentials", msg: "Invalid login credentials" });
-      return send(200, { access_token: token, refresh_token: "r", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: OWNER, email: "owner@example.com" } });
+      return send(200, { access_token: token, refresh_token: "r", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: owner });
     }
-    if (u.pathname === "/auth/v1/user") return req.headers.authorization === `Bearer ${token}` ? send(200, { id: OWNER, email: "owner@example.com" }) : send(401, { message: "no" });
+    if (u.pathname === "/auth/v1/signup") { const b = body(); return send(200, { id: crypto.randomUUID(), email: b.email, user_metadata: b.data, identities: b.email === "owner@example.com" ? [] : [{ id: "i" }] }); }
+    if (u.pathname === "/auth/v1/recover") return send(200, {});
+    if (u.pathname.startsWith("/auth/v1/admin/users/")) return send(200, { ...owner, id: u.pathname.split("/").at(-1), user_metadata: u.pathname.endsWith(OWNER) ? owner.user_metadata : {} });
+    if (u.pathname === "/auth/v1/user") return req.headers.authorization === `Bearer ${token}` ? send(200, owner) : send(401, { message: "no" });
     if (u.pathname.startsWith("/auth/")) return send(204);
     const pub = /^\/storage\/v1\/object\/public\/(.+)$/.exec(u.pathname);
     if (pub) { const o = objects.get(decodeURIComponent(pub[1])); if (!o) return send(404, {}); res.writeHead(200, { "Content-Type": o.type, ...cors }); return res.end(o.bytes); }
@@ -151,7 +157,7 @@ export async function fakeSupabase(port = 0) {
     const cut = (r: Row) => (cols && cols[0] !== "*" ? Object.fromEntries(cols.map((c) => [c, r[c]])) : r);
     const one = String(req.headers.accept).includes("pgrst.object");
     const answer = (rows: Row[], h = {}) => (one ? (rows.length === 1 ? send(200, cut(rows[0]), h) : send(406, { code: "PGRST116", message: "not one row" })) : send(200, rows.map(cut), h));
-    let rows = t[table].filter(mine);
+    let rows = t[table].filter((r) => mine(r) || u.searchParams.has("key_hash")); // a server function looks for the key of anyone
     for (const [k, v] of u.searchParams) {
       if (["select", "order", "offset", "limit", "columns", "on_conflict"].includes(k)) continue;
       if (v.startsWith("eq.")) rows = rows.filter((r) => String(r[k]) === v.slice(3));

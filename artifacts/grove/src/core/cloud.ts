@@ -8,6 +8,11 @@ export const COLUMNS = "id,title,content,tags,pillars,source_url,is_pinned,is_st
 const META = "block_id,url,kind,description,text_in_image,objects,tags,colors,hues";
 const PAGE = 1000;
 
+/** Grove's accounts and MindsetForest's are in one Supabase project; this mark, given at sign-up, tells them apart. */
+const APP = "grove";
+export const MIN_PASSWORD = 8;
+const ours = (u: { user_metadata?: Record<string, unknown> } | null | undefined) => u?.user_metadata?.app === APP;
+
 /** Carries the database's own code, so a refusal can be told from a lost connection. */
 export class DbError extends Error { constructor(message: string, readonly code = "") { super(message); } }
 const fail = (e: { message?: string; code?: string; statusCode?: string } | null) => { if (e) throw new DbError(e.message || "The database did not answer", e.code || e.statusCode || ""); };
@@ -25,7 +30,7 @@ export const shorten = (v: readonly number[], by = 8): number[] => {
 };
 
 /**
- * The Archive as it is in Supabase: the same tables, bucket and functions the dashboard uses, with
+ * The notes as they are in Supabase: the tables, bucket and functions the dashboard uses too, with
  * the signed-in user's own token, so the database's row rules decide what can be read. Runs in the
  * browser and in the local server alike.
  */
@@ -36,15 +41,37 @@ export class CloudStore implements Store {
     const { data, error } = await this.db.auth.getSession();
     // Without a connection an old session cannot be renewed; that is not the same as being signed out.
     if (!data.session && error?.name === "AuthRetryableFetchError") throw new Error("network: the session could not be renewed");
-    if (!data.session) throw new Error("Sign in first");
+    if (!data.session || !ours(data.session.user)) throw new Error("Sign in first");
     return data.session.user.id;
   }
   async user() {
     const { data } = await this.db.auth.getSession();
+    if (data.session && !ours(data.session.user)) { await this.signOut(); return null; } // from before Grove had its own accounts
     return data.session ? { email: data.session.user.email ?? "" } : null;
   }
   async signIn(email: string, password: string) {
-    const { error } = await this.db.auth.signInWithPassword({ email, password });
+    const { data, error } = await this.db.auth.signInWithPassword({ email, password });
+    if (error?.code === "email_not_confirmed") throw new Error("Open the link in the email we sent you first. To get a new one, create the account again.");
+    fail(error);
+    if (!ours(data.user)) { await this.signOut(); throw new Error("There is no grove for this email. Grove has its own accounts: create one with an email you do not use for MindsetForest."); }
+  }
+  /** True when the account is open at once, false when the link in the email comes first. */
+  async signUp(email: string, password: string, back: string): Promise<boolean> {
+    const { data, error } = await this.db.auth.signUp({ email, password, options: { data: { app: APP }, emailRedirectTo: back } });
+    if (error?.code === "over_email_send_rate_limit") throw new Error("Too many emails were sent just now. Try again in an hour.");
+    fail(error);
+    // For an address that is taken the server answers as if all went well, but with no identity and no email.
+    if (data.user?.identities?.length === 0) throw new Error("This email is already taken. Sign in, or use another one.");
+    return !!data.session;
+  }
+  async forgot(email: string, back: string) {
+    const { error } = await this.db.auth.resetPasswordForEmail(email, { redirectTo: back });
+    if (error?.code === "over_email_send_rate_limit") throw new Error("Too many emails were sent just now. Try again in an hour.");
+    fail(error);
+  }
+  async newPassword(password: string) {
+    await this.uid();
+    const { error } = await this.db.auth.updateUser({ password });
     fail(error);
   }
   async signOut() {

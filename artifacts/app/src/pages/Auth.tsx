@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import { motion } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "react-router-dom";
-import { useAuth } from "@/hooks/useAuth";
+import { isGroveAccount, useAuth } from "@/hooks/useAuth";
 import { useEffect } from "react";
 
 function getPasswordStrength(pw: string): { label: string; percent: number; color: string } {
@@ -57,7 +57,7 @@ export default function Auth() {
     setLoading(true);
     try {
       if (isLogin) {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) {
           const code = (error as any).code ?? "";
           const msg = error.message.toLowerCase();
@@ -67,10 +67,16 @@ export default function Auth() {
           }
           throw error;
         }
+        if (isGroveAccount(data.user)) {
+          setError("There is no MindsetForest account for this email. It belongs to a Grove account; the two are separate.");
+          return;
+        }
         navigate("/");
       } else {
         const { data, error } = await supabase.auth.signUp({ email, password });
         if (error) throw error;
+        // For an address that is taken the server answers as if all went well, but with no identity and no email.
+        if (data.user?.identities?.length === 0) throw new Error("This email is already taken. Sign in, or use another one.");
         if (data.session) {
           navigate("/");
         } else {

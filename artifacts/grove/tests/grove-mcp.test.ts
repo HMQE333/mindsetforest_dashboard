@@ -52,6 +52,19 @@ it("a dashboard key does not open Grove, a wrong or ended one neither", async ()
   for (const k of [other, `mfa_${"00".repeat(24)}`, "x", ""]) expect((await post(k, { jsonrpc: "2.0", id: 1, method: "tools/list" })).status).toBe(401);
   expect((await readAgents(store.db)).keys.map((k) => k.name).sort()).toEqual(["Claude", "Reader"]);
 });
+it("a key of a MindsetForest account does not open Grove", async () => {
+  const old = `mfa_${"c3".repeat(24)}`;
+  sb.tables.agent_keys.push({ id: "old", user_id: "22222222-2222-4222-8222-222222222222", name: "Old", scopes: ["read", "grove"], revoked_at: null, last_used_at: null, key_hash: createHash("sha256").update(old).digest("hex") });
+  const r = await post(old, { jsonrpc: "2.0", id: 1, method: "tools/list" }); expect(r.status).toBe(401); expect(JSON.stringify(await r.json())).toMatch(/own accounts/);
+});
+it("a MindsetForest account does not open Grove, and a new one is marked as Grove's", async () => {
+  const other = new CloudStore(createClient(sb.url, "anon", { auth: { persistSession: false } }));
+  await expect(other.signIn("old@example.com", "correct-horse")).rejects.toThrow(/no grove for this email/); expect(await other.user()).toBeNull();
+  await expect(other.signUp("owner@example.com", "long-enough", "http://x")).rejects.toThrow(/already taken/);
+  expect(await other.signUp("fresh@example.com", "long-enough", "http://x")).toBe(false);
+  await expect(other.signIn("new@example.com", "long-enough")).rejects.toThrow(/Open the link/);
+  await expect(other.newPassword("long-enough")).rejects.toThrow(/Sign in first/);
+});
 it("a Grove key opens nothing in the dashboard's server", async () => {
   const dash = await edgeFunction("mcp", { SUPABASE_URL: sb.url, SUPABASE_SERVICE_ROLE_KEY: sb.token });
   const ask = async (method: string, params = {}) => (await dash(new Request("http://x", { method: "POST", headers: { Authorization: `Bearer ${all}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }))).json();

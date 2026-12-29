@@ -76,6 +76,22 @@ async function edits(p, tag) {
   assert.equal((await p.locator("#new-note").inputValue()).trim(), "and a second"); await p.locator("#new-note").fill(""); ok(`${tag}: typing on while saving loses nothing`);
 }
 
+/** Grove's own accounts: a new one, a taken email, one from MindsetForest, a lost password and a dead link. */
+async function accounts(p, tag) {
+  const url = p.url().split("#")[0], fill = async (email, password) => { await p.getByLabel("Email").fill(email); if (password) await p.getByLabel("Password").fill(password); };
+  const alert = (t) => p.getByRole("alert").filter({ hasText: t }).waitFor(), press = (name) => p.getByRole("button", { name }).click();
+  await shot(p, `${tag}-0-signin`); await fill("old@example.com", "correct-horse"); await press("Sign in"); await alert("Grove has its own accounts");
+  await press("Create an account"); await fill("owner@example.com", "long-enough"); await shot(p, `${tag}-0-signup`); await press("Create account"); await alert("already taken");
+  await fill("fresh@example.com", "short"); await press("Create account"); assert.equal(await p.locator("input:invalid").count(), 1);
+  await fill("fresh@example.com", "long-enough"); await press("Create account"); await p.getByRole("status").filter({ hasText: "fresh@example.com" }).waitFor(); await press("Back to sign in");
+  await press("Forgot password?"); await fill("owner@example.com"); await press("Send me a link"); await p.getByRole("status").waitFor();
+  await p.goto("about:blank"); await p.goto(`${url}#error=access_denied&error_code=otp_expired&error_description=x`); await alert("too old");
+  await p.goto("about:blank"); await p.goto(`${url}#access_token=${sb.token}&refresh_token=r&expires_in=3600&token_type=bearer&type=recovery`);
+  await p.getByLabel("New password").fill("a-new-long-one"); await shot(p, `${tag}-0-newpassword`); await press("Save password"); await p.locator(".card.picture").first().waitFor(); assert.ok(!p.url().includes("access_token"));
+  await p.evaluate(() => localStorage.clear()); await p.goto(url); await p.getByLabel("Email").waitFor();
+  assert.ok(!(await p.locator("body").innerText()).includes("MindsetForest")); ok(`${tag}: own accounts, a new one, a taken email, a lost password`);
+}
+
 async function common(p, tag) {
   await p.getByLabel("Email").fill("owner@example.com"); await p.getByLabel("Password").fill("wrong"); await p.getByRole("button", { name: "Sign in" }).click();
   await p.getByRole("alert").filter({ hasText: "Invalid login" }).waitFor(); ok(`${tag}: a wrong password says so`);
@@ -210,7 +226,7 @@ async function webPart() {
   const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
   const site = createServer((q, r) => { const f = path.join(web, q.url.split("?")[0] === "/" ? "index.html" : q.url.split("?")[0]); if (!existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { "Content-Type": types[path.extname(f)] ?? "application/octet-stream" }); r.end(readFileSync(f)); });
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
-  if (part !== "phone") { const p = await open(`http://127.0.0.1:${site.address().port}/`); await common(p, "web"); await agents(p); }
+  if (part !== "phone") { const p = await open(`http://127.0.0.1:${site.address().port}/`); await accounts(p, "web"); await common(p, "web"); await agents(p); }
   if (part !== "web") await phone(`http://127.0.0.1:${site.address().port}/`, web);
   site.closeAllConnections(); site.close();
 }

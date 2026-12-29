@@ -8,7 +8,12 @@ import type { PictureMeta, Store, Vec } from "../core/types";
 declare const __GROVE_LOCAL__: boolean;
 export const LOCAL = __GROVE_LOCAL__;
 
-// Both are public by design: they are in every page of the dashboard too, and row rules guard the data.
+/** How the page was opened from an email: to choose a new password, or by a link that no longer works. Read before the client clears the address. */
+const hash = new URLSearchParams(location.hash.slice(1));
+export const LANDED = LOCAL ? null : hash.get("type") === "recovery" ? "recovery" : hash.has("error_code") ? "expired" : null;
+if (LANDED === "expired") history.replaceState(null, "", location.pathname + location.search);
+
+// Both are public by design: they are in every page, and row rules guard the data.
 const URL_ = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || "https://ozmephoezqjlblamwrnk.supabase.co";
 const KEY = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) || "sb_publishable_WEOezHCeFNm1WhAKniVyzQ_Y0Y8jFyL";
 
