@@ -1,11 +1,11 @@
 {
   "name": "@workspace/grove",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "vite build",
+    "build": "vite build && node scripts/pack-extension.mjs && cp dist-extension/save-to-grove.zip dist/",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "walk": "node tests/walk.mjs",

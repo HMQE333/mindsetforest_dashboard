@@ -226,7 +226,8 @@ async function webPart() {
   const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
   const site = createServer((q, r) => { const f = path.join(web, q.url.split("?")[0] === "/" ? "index.html" : q.url.split("?")[0]); if (!existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { "Content-Type": types[path.extname(f)] ?? "application/octet-stream" }); r.end(readFileSync(f)); });
   await new Promise((r) => site.listen(0, "127.0.0.1", r));
-  if (part !== "phone") { const p = await open(`http://127.0.0.1:${site.address().port}/`); await accounts(p, "web"); await common(p, "web"); await agents(p); }
+  if (part !== "phone") { const p = await open(`http://127.0.0.1:${site.address().port}/`); await accounts(p, "web"); await common(p, "web"); await agents(p); await p.keyboard.press("Escape"); await p.getByRole("button", { name: "Settings", exact: true }).click();
+    const get = p.getByRole("link", { name: "Download the extension" }); assert.equal(await get.getAttribute("href"), "/save-to-grove.zip"); await get.scrollIntoViewIfNeeded(); await shot(p, "web-24-extension"); ok("web: Settings gives the Chrome extension"); }
   if (part !== "web") await phone(`http://127.0.0.1:${site.address().port}/`, web);
   site.closeAllConnections(); site.close();
 }

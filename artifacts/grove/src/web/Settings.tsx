@@ -37,6 +37,18 @@ export default function Settings({ videos, email, notes, ix, onClose, onSignOut,
           <h3>Save from your phone</h3>
           {installed() ? <p>Grove is installed. In any app choose Share, then Grove: links, text and pictures are saved at once.</p>
             : <><p>On Android install Grove once; then it is in the Share menu of every app, for links, text and pictures.{!install && " In Chrome open the ⋮ menu, then Add to Home screen, then Install."}</p>{install && <button className="solid" onClick={install}>Install Grove</button>}</>}
+          {matchMedia("(hover: hover)").matches && <>
+            <h3>Save from Chrome</h3>
+            <p>One click or Alt+G saves the page you are on. Alt+N opens a quick note, and a right-click saves a picture, a link or selected text.</p>
+            <a className="solid" href="/save-to-grove.zip" download>Download the extension</a>
+            <ol>
+              <li>Unpack the file into a folder that stays where it is.</li>
+              <li>Open this address in Chrome and turn on Developer mode, top right:<Copy text="chrome://extensions" /></li>
+              <li>Press Load unpacked and choose the save-to-grove folder.</li>
+              <li>Sign in on the page that opens.</li>
+            </ol>
+            <p>To update, unpack the new file over the old folder and press the round arrow on the extension there.</p>
+          </>}
         </>}
         {LOCAL && ag && <>
           <h3>Agents</h3>
