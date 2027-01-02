@@ -799,7 +799,7 @@ const TOOLS: Tool[] = [
   {
     name: "publish_widget",
     scope: "sessions",
-    description: "Create or refresh a visible Workspace card. Reuse key for recurring updates. Use report for university or mail, courses for Udemy, Coursera and the like, tasks for homework. Items with a picture are drawn as a grid of picture cards. For courses give EVERY item its real cover in items[].image: the https address of the picture as the course page or the user's own course list shows it (on Udemy the src of the course's img, https://img-c.udemycdn.com/course/...). Pictures from any site work: each is copied to the user's storage, so the address may expire later. For Coursera, YouTube and most public pages the cover is found from url when image is left out; for Udemy you must send it. A cover sent once is kept when you refresh the same item without image. Never invent a picture address. The answer lists the items still without a picture. Only include authorized information. screenshot is one extra picture under the card, from the user's own storage or a known picture host. Total encoded content <=4000 characters.",
+    description: "Create or refresh a visible Workspace card. Reuse key for recurring updates. Use report for university or mail, courses for Udemy, Coursera and the like, tasks for homework. Items with a picture are drawn as a grid of picture cards. For courses give EVERY item its real cover in items[].image: the https address of the picture as the course page or the user's own course list shows it (on Udemy the src of the course's img, https://img-c.udemycdn.com/course/...). Pictures from any site work: each is copied to the user's storage, so the address may expire later. For Coursera, YouTube and most public pages the cover is found from url when image is left out; for Udemy you must send it. A cover sent once is kept when you refresh the same item without image. Never invent a picture address. The answer lists the items still without a picture. Only include authorized information. screenshot is one extra picture under the card, from the user's own storage or a known picture host. Total encoded content <=4000 characters. Optional position (0-10000) sets the card's place; leave it out to keep the current place. A new card without position goes to the end.",
     inputSchema: {
       type: "object", required: ["key", "title", "template", "text"],
       properties: {
@@ -808,6 +808,7 @@ const TOOLS: Tool[] = [
         template: { type: "string", enum: ["report", "courses", "tasks"] },
         text: { type: "string", maxLength: 3200 },
         screenshot: { type: "string", description: "Optional HTTPS screenshot URL" },
+        position: { type: "integer", minimum: 0, maximum: 10000, description: "Optional place on Workspace. 0 is first. Omit to keep the current place, or to append a new card." },
         items: { type: "array", maxItems: 12, items: {
           type: "object", required: ["label"], properties: {
             label: { type: "string" }, detail: { type: "string" }, url: { type: "string" },
@@ -826,6 +827,12 @@ const TOOLS: Tool[] = [
       const text = str(a.text, "text", 3200)!;
       if (!title || !text) throw new ToolError("Title and text cannot be blank");
       const screenshot = link(a.screenshot, "screenshot", false, true);
+      let position: number | undefined;
+      if (a.position !== undefined && a.position !== null && a.position !== "") {
+        const n = num(a.position, "position");
+        if (!Number.isInteger(n) || n < 0 || n > 10000) throw new ToolError("position must be a whole number from 0 to 10000");
+        position = n;
+      }
       const list = a.items ?? [];
       if (!Array.isArray(list) || list.length > 12) throw new ToolError("Expected up to 12 items");
       const items = list.map((item: unknown) => {
@@ -854,10 +861,43 @@ const TOOLS: Tool[] = [
       // Words come before pictures: the last pictures go when the card would be too long.
       for (let n = drawn.length - 1; n >= 0 && body(drawn).length > 4000; n--) if (drawn[n].image) { problems.push(`${drawn[n].label}: no room, shorten the text`); drawn[n] = { ...drawn[n], image: undefined }; }
       const summary = body(drawn), bare = drawn.filter((i) => !i.image).map((i) => i.label);
-      const { data: after, error } = await ctx.db.from("agent_sessions").upsert({
-        user_id: ctx.agent.userId, agent_name: ctx.agent.name, agent_key_id: ctx.agent.keyId,
-        external_id, title, summary, status: "done", updated_at: now(),
-      }, { onConflict: "user_id,agent_name,external_id" }).select().single();
+      // Refresh in place: never write position unless the caller sent one, so a daily
+      // republish cannot undo the order the owner set in Edit.
+      let after: Json | null = null;
+      let error: { message?: string } | null = null;
+      if (before) {
+        const patch: Json = { agent_key_id: ctx.agent.keyId, title, summary, status: "done", updated_at: now() };
+        if (position !== undefined) patch.position = position;
+        const updated = await ctx.db.from("agent_sessions").update(patch)
+          .eq("id", before.id).eq("user_id", ctx.agent.userId).select().single();
+        after = updated.data as Json | null;
+        error = updated.error;
+      } else {
+        let place = position;
+        if (place === undefined) {
+          const { data: last } = await ctx.db.from("agent_sessions").select("position")
+            .eq("user_id", ctx.agent.userId).like("external_id", "widget:%")
+            .order("position", { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
+          place = Number(last?.position ?? -1) + 1;
+        }
+        const inserted = await ctx.db.from("agent_sessions").insert({
+          user_id: ctx.agent.userId, agent_name: ctx.agent.name, agent_key_id: ctx.agent.keyId,
+          external_id, title, summary, status: "done", updated_at: now(), position: place,
+        }).select().single();
+        after = inserted.data as Json | null;
+        error = inserted.error;
+        // Two publishes of a new key at once: the unique constraint wins, then this
+        // call refreshes the row that landed and still leaves its position alone
+        // unless this call sent one.
+        if (error && /duplicate|unique|23505/i.test(error.message ?? "")) {
+          const patch: Json = { agent_key_id: ctx.agent.keyId, title, summary, status: "done", updated_at: now() };
+          if (position !== undefined) patch.position = position;
+          const updated = await ctx.db.from("agent_sessions").update(patch)
+            .eq("user_id", ctx.agent.userId).eq("agent_name", ctx.agent.name).eq("external_id", external_id).select().single();
+          after = updated.data as Json | null;
+          error = updated.error;
+        }
+      }
       if (error || !after) throw new ToolError("Couldn't publish widget");
       const action = await log(ctx, "publish_widget", "Widget: " + title, "agent_sessions", after.id, before ?? null, after);
       return {

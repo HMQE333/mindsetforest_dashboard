@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ArrowLeft, ArrowRight, GripVertical } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -77,9 +78,16 @@ function Screenshot({ src }: { src: string }) {
   </div>;
 }
 
-function Card({ row, defaultCols }: { row: ReportRow; defaultCols: number }) {
+function Card({
+  row, defaultCols, editing, dragId, setDragId, onDropFrom, onShift,
+}: {
+  row: ReportRow; defaultCols: number; editing: boolean;
+  dragId: string | null; setDragId: (id: string | null) => void;
+  onDropFrom: (fromId: string) => void; onShift: (by: -1 | 1) => void;
+}) {
   const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState(false);
   const { user } = useAuth();
   const report = parse(row.summary, user?.id);
   const [preview, setPreview] = useState<Dim | null>(null);
@@ -110,9 +118,23 @@ function Card({ row, defaultCols }: { row: ReportRow; defaultCols: number }) {
     setGone(true);
   };
   if (gone) return null;
-  return <div className={`col-span-1 min-w-0 ${MD_COL_SPAN[geo.cols]}`}>
+  return <div className={`col-span-1 min-w-0 ${MD_COL_SPAN[geo.cols]} ${dragId === row.id ? "opacity-40" : ""}`}>
+  <div
+    draggable={editing}
+    onDragStart={(e) => { setDragId(row.id); e.dataTransfer.setData("text/plain", row.id); }}
+    onDragEnd={() => { setDragId(null); setOver(false); }}
+    onDragOver={(e) => { if (editing && dragId && dragId !== row.id) { e.preventDefault(); setOver(true); } }}
+    onDragLeave={() => setOver(false)}
+    onDrop={(e) => {
+      e.preventDefault();
+      setOver(false);
+      if (dragId && dragId !== row.id) onDropFrom(dragId);
+      setDragId(null);
+    }}
+    className={`h-full ${editing ? "cursor-grab active:cursor-grabbing" : ""}`}
+  >
   <FreeResize cols={geo.cols} h={geo.h} enabled label={row.title} onPreview={setPreview} onCommit={(g) => void commit(g)}>
-  <article className="glass-card h-full min-w-0 rounded-2xl p-5 text-left [overflow-wrap:anywhere]">
+  <article className={`glass-card relative h-full min-w-0 rounded-2xl p-5 text-left [overflow-wrap:anywhere] ${over ? "ring-2 ring-primary/60" : ""} ${editing ? "pb-16" : ""}`}>
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
       <span className="font-semibold capitalize text-purple-300">{report?.template ?? "Report"} · {row.agent_name}</span>
       <span className="flex items-center gap-3">
@@ -121,6 +143,7 @@ function Card({ row, defaultCols }: { row: ReportRow; defaultCols: number }) {
       </span>
     </div>
     <h3 className="mt-3 text-lg font-bold">{row.title}</h3>
+    <div className={editing ? "pointer-events-none select-none opacity-80" : ""} aria-hidden={editing || undefined}>
     <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{report?.text ?? "This report could not be displayed. Ask the agent to republish it."}</p>
     {report?.items.some((i) => i.image) ? <CoverGrid items={report.items} /> : <ul className="mt-3 divide-y divide-white/10">
       {report?.items.map((item, index) => <li key={index} className="py-3 text-sm">
@@ -134,12 +157,36 @@ function Card({ row, defaultCols }: { row: ReportRow; defaultCols: number }) {
     </ul>}
     {/* The screenshot loads when the card opens, so it follows the same host allowlist as thumbnails. */}
     {report?.screenshot && thumbHostOk(report.screenshot) && <Screenshot key={report.screenshot} src={report.screenshot} />}
+    </div>
+    {editing && (
+      <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+        <div className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-white/10 bg-background/90 p-1 shadow-lg backdrop-blur">
+          <span className="grid h-7 w-7 place-items-center text-muted-foreground" title="Drag to reorder"><GripVertical className="h-3.5 w-3.5" /></span>
+          <button type="button" title="Move earlier" aria-label={`Move ${row.title} earlier`} onClick={() => onShift(-1)}
+            className="grid h-7 w-7 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground">
+            <ArrowLeft className="h-3.5 w-3.5" />
+          </button>
+          <button type="button" title="Move later" aria-label={`Move ${row.title} later`} onClick={() => onShift(1)}
+            className="grid h-7 w-7 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground">
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    )}
   </article>
   </FreeResize>
+  </div>
   </div>;
 }
 
-export default function ReportBoard({ rows, loading }: { rows: ReportRow[]; loading: boolean }) {
+export default function ReportBoard({
+  rows, loading, editing = false, onReorder, onShift,
+}: {
+  rows: ReportRow[]; loading: boolean; editing?: boolean;
+  onReorder?: (fromId: string, toId: string) => void;
+  onShift?: (id: string, by: -1 | 1) => void;
+}) {
+  const [dragId, setDragId] = useState<string | null>(null);
   return <section aria-label="Agent reports" className="mt-6 text-left">
     <details className="mb-3 rounded-xl border border-white/10 bg-white/[0.02] px-4 py-3 text-xs">
       <summary className="cursor-pointer font-semibold">{rows.length ? "Agent reports · Add another" : "Set up agent reports · University, courses and tasks"}</summary>
@@ -149,9 +196,15 @@ export default function ReportBoard({ rows, loading }: { rows: ReportRow[]; load
       <blockquote className="select-all rounded-lg bg-black/20 p-3">Every day, open my course list. Call publish_widget with key udemy-progress, template courses and one item per course: label, progress, url, and image set to the address of the cover shown on that course. Send a real image for every item.</blockquote>
       <button onClick={openAgentSettings} className="mt-3 font-semibold text-purple-300">Open agent settings ↗</button>
     </details>
+    {editing && rows.length > 1 && (
+      <p className="mb-3 text-xs text-muted-foreground">Drag a report card to reorder it, or use the arrows. The order stays after a refresh.</p>
+    )}
     {loading && !rows.length && <p className="text-xs text-muted-foreground">Loading reports…</p>}
     <div data-free-grid className="grid grid-cols-1 items-start gap-4 md:grid-cols-12">
-      {rows.map(row => <Card key={row.id} row={row} defaultCols={rows.length === 1 ? 12 : 6} />)}
+      {rows.map(row => <Card key={row.id} row={row} defaultCols={rows.length === 1 ? 12 : 6} editing={editing}
+        dragId={dragId} setDragId={setDragId}
+        onDropFrom={(from) => onReorder?.(from, row.id)}
+        onShift={(by) => onShift?.(row.id, by)} />)}
     </div>
   </section>;
 }

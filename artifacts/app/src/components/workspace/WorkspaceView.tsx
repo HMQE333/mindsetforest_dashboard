@@ -73,7 +73,9 @@ export default function WorkspaceView() {
       {tab === "Bookmarks" ? <Suspense fallback={<WidgetSkeleton />}><Bookmarks /></Suspense> : <>
 
       <Suspense fallback={null}><CanvasBoard /></Suspense>
-      {!ws.missing && <ReportBoard rows={ws.reports} loading={ws.loading} />}
+      {!ws.missing && <ReportBoard rows={ws.reports} loading={ws.loading} editing={editing}
+        onReorder={(from, to) => void ws.reorderReports(from, to).then((r) => { if (!r.ok) toast.error(r.error); })}
+        onShift={(id, by) => void ws.shiftReport(id, by).then((r) => { if (!r.ok) toast.error(r.error); })} />}
 
       {(ws.missing || wd.missing) && (
         <div className="mx-auto mt-6 max-w-[720px] rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-xs leading-relaxed text-amber-200">
@@ -93,7 +95,7 @@ export default function WorkspaceView() {
       <section className="mt-5">
         {editing && (
           <div className="mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-2.5 text-xs text-muted-foreground">
-            <span>Drag to reorder, or use the arrows · resize or hide each card.</span>
+            <span>Drag to reorder report cards and widgets, or use the arrows · resize or hide each card.</span>
             {hidden.length > 0 && (
               <span className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
                 {hidden.map((w) => (

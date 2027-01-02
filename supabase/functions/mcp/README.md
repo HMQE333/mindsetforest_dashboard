@@ -62,6 +62,7 @@ checked in the function). Needs migrations `20261210120000_agents_mcp.sql`,
 | `get_answer` | questions | `{id}` → status, answer, `approved` for approve questions |
 | `list_my_questions` | questions | Your questions `{status?, limit}` |
 | `report_session` | sessions | Upsert on (user, agent, `external_id`): `{title, project?, summary?, status?, pending?, url?}` |
+| `publish_widget` | sessions | Create or refresh a Workspace report card `{key, title, template, text, items?, screenshot?, position?}`. Reuse `key` to update in place. Omit `position` on a refresh so the owner's order stays; a new card without it goes to the end. |
 | `add_feed_item` | feed | One My Feed item; a link already in the feed returns the existing item |
 | `replace_feed_collection` | feed | `{collection, items[]}`: drops your unseen items not in the list, adds new ones, never touches saved/dismissed |
 | `list_feed_items` | feed | Feed items `{status?, collection?, limit}` with the user's feedback |
