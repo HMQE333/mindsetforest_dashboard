@@ -3,6 +3,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "./useAuth";
 import { ARCHIVE_BLOCKS_CHANGED_EVENT } from "@/lib/archive-data";
 import type { Geometry } from "@/lib/card-geometry";
+import { applyReportOrder, orderReports, reorderReportChanges, shiftReportChanges } from "@/lib/report-layout";
+import type { LayoutChange } from "@/lib/workspace-layout";
 import {
   answerFor, answerPatch, feedNote, fleetTask,
   type AgentQuestion, type AgentSession, type AgentTask, type FeedItem, type NextAction, type QuestionReply, type SmartNote,
@@ -11,7 +13,10 @@ import {
 // The agent tables are not in the generated types yet.
 const db = supabase as unknown as { from: (t: string) => any };
 
-export type ReportRow = { id: string; agent_name: string; title: string; summary: string; updated_at: string; geometry: Partial<Geometry> | null };
+export type ReportRow = {
+  id: string; agent_name: string; title: string; summary: string; updated_at: string; created_at: string;
+  position: number | null; geometry: Partial<Geometry> | null;
+};
 const REPORT_PREFIX = "widget:%";
 type Table = "reports" | "agent_tasks" | "agent_questions" | "agent_sessions" | "feed_items" | "next_actions";
 const LIVE: Exclude<Table, "reports">[] = ["agent_tasks", "agent_questions", "agent_sessions", "feed_items", "next_actions"];
@@ -43,6 +48,7 @@ export function useWorkspaceData() {
   /** The agent tables are missing (migration 20261210130000 not applied). */
   const [missing, setMissing] = useState(false);
   const seq = useRef<Record<string, number>>({});
+  const reportsRef = useRef<ReportRow[]>([]);
 
   const fetchTable = useCallback(async (table: Table) => {
     if (!userId) return;
@@ -59,12 +65,31 @@ export function useWorkspaceData() {
           .select("id,task_id,agent_name,kind,question,detail,options,status,created_at,task:agent_tasks(title)")
           .eq("user_id", userId).eq("status", "open").order("created_at", { ascending: true }).limit(30);
         break;
-      case "reports":
-        res = await db.from("agent_sessions")
-          .select("id,agent_name,title,summary,updated_at,geometry")
+      case "reports": {
+        // Order is the owner's position. A database that has not applied
+        // 20270102120000 yet has no position column: keep the old updated_at order.
+        const withPosition = await db.from("agent_sessions")
+          .select("id,agent_name,title,summary,updated_at,created_at,geometry,position")
           .eq("user_id", userId).like("external_id", REPORT_PREFIX)
-          .order("updated_at", { ascending: false }).limit(24);
+          .order("position", { ascending: true, nullsFirst: false })
+          .order("created_at", { ascending: true }).limit(24);
+        const missingPosition = !!withPosition.error && (
+          withPosition.error.code === "42703" ||
+          /column .*position.* does not exist|Could not find the 'position' column/i.test(withPosition.error.message ?? "")
+        );
+        if (missingPosition) {
+          res = await db.from("agent_sessions")
+            .select("id,agent_name,title,summary,updated_at,created_at,geometry")
+            .eq("user_id", userId).like("external_id", REPORT_PREFIX)
+            .order("updated_at", { ascending: false }).limit(24);
+          if (!res.error) {
+            res = { ...res, data: ((res.data ?? []) as ReportRow[]).map((r, i) => ({ ...r, position: i, created_at: r.created_at ?? r.updated_at })) };
+          }
+        } else {
+          res = withPosition;
+        }
         break;
+      }
       case "agent_sessions":
         res = await db.from("agent_sessions")
           .select("id,agent_name,project,title,summary,status,pending,url,updated_at").not("external_id", "like", REPORT_PREFIX)
@@ -89,11 +114,17 @@ export function useWorkspaceData() {
     }
     const rows = (res.data ?? []) as never[];
     const key = ({ reports: "reports", agent_tasks: "tasks", agent_questions: "questions", agent_sessions: "sessions", feed_items: "feed", next_actions: "actions" } as const)[table];
+    if (table === "reports") {
+      const reports = orderReports(rows as ReportRow[]);
+      reportsRef.current = reports;
+      setData((d) => ({ ...d, reports }));
+      return;
+    }
     setData((d) => ({ ...d, [key]: rows }));
   }, [userId]);
 
   const loadAll = useCallback(async () => {
-    if (!userId) { setData(EMPTY); setLoading(false); return; }
+    if (!userId) { reportsRef.current = []; setData(EMPTY); setLoading(false); return; }
     await Promise.all((["agent_questions", "feed_items", "next_actions", "reports"] as const).map(fetchTable));
     setLoading(false);
   }, [userId, fetchTable]);
@@ -202,6 +233,31 @@ export function useWorkspaceData() {
     return { ok: true };
   }, [userId, fetchTable]);
 
+  /**
+   * Report-card order: shown at once, then written per row. Only `position` is
+   * touched, so a republish that lands in the same moment keeps the new place.
+   * A failure reloads the saved order.
+   */
+  const applyReportLayout = useCallback(async (changes: LayoutChange[]): Promise<Result> => {
+    if (!userId || !changes.length) return { ok: true };
+    const next = orderReports(applyReportOrder(reportsRef.current, changes));
+    reportsRef.current = next;
+    setData((d) => ({ ...d, reports: next }));
+    const results = await Promise.all(changes.map((c) =>
+      db.from("agent_sessions").update({ position: c.position }).eq("id", c.id).eq("user_id", userId).like("external_id", REPORT_PREFIX),
+    ));
+    if (results.some((r) => r.error)) { void fetchTable("reports"); return fail("Couldn't save the card order"); }
+    return { ok: true };
+  }, [userId, fetchTable]);
+
+  const reorderReports = useCallback(async (fromId: string, toId: string): Promise<Result> => {
+    return applyReportLayout(reorderReportChanges(reportsRef.current, fromId, toId));
+  }, [applyReportLayout]);
+
+  const shiftReport = useCallback(async (id: string, by: -1 | 1): Promise<Result> => {
+    return applyReportLayout(shiftReportChanges(reportsRef.current, id, by));
+  }, [applyReportLayout]);
+
   /** More / less like this; the same choice again clears it. */
   const feedFeedback = useCallback(async (f: FeedItem, feedback: "more" | "less"): Promise<Result> => {
     if (!userId) return fail("Sign in first");
@@ -215,6 +271,7 @@ export function useWorkspaceData() {
   return {
     ...data, loading, missing,
     answer, cancelTask, askFleet, setActionStatus, saveFeedItem, dismissFeedItem, feedFeedback,
+    reorderReports, shiftReport,
     refresh: loadAll,
   };
 }
